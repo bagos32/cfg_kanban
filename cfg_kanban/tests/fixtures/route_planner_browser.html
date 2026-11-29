@@ -40,6 +40,12 @@ window.runPlannerTests=async()=>{
  check(element.querySelectorAll('tbody tr').length===2,'One comparison row is rendered per original stop');
  check(element.querySelector('tbody tr').textContent.includes('Customer A')&&element.querySelector('tbody tr').textContent.includes('Customer B'),'Current and reversed mock orders are compared');
  check(element.textContent.includes('08:10:00 MYT'),'Simulated times are explicitly labelled Malaysia local time');
+ run.planning_timezone='Europe/Berlin';data.planning_timezone='America/New_York';
+ const originalTime=run.proposed[0].start_time;run.proposed[0].start_time='2026-11-22T08:10:00Z';await api.refresh();
+ check(element.textContent.includes('09:10:00 Europe/Berlin'),'Foreign Company proposal uses its captured timezone rather than Malaysia');
+ check(element.textContent.includes('Company planning timezone: America/New_York'),'Current Company timezone stays distinct from a historical proposal timezone');
+ delete run.planning_timezone;delete data.planning_timezone;run.proposed[0].start_time=originalTime;await api.refresh();
+
  check(element.textContent.includes('no savings are claimed'),'No road savings are invented');
  element.querySelector('[data-planner-action="accept"]').click();await pause(25);
  check(!calls.some(row=>row.method.endsWith('decide_mock_proposal')),'Accept requires a reason before an RPC');

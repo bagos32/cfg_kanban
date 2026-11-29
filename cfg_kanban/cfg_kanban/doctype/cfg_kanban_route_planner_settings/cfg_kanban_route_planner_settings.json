@@ -7,6 +7,8 @@
  "track_changes": 1,
  "field_order": [
   "company",
+  "operating_country",
+  "planning_timezone",
   "enabled",
   "provider",
   "pilot_notice",
@@ -21,7 +23,14 @@
   "verified_by",
   "verified_on",
   "max_stops",
-  "max_attempts_per_trip"
+  "max_attempts_per_trip",
+  "google_preparation_section",
+  "google_connection_profile",
+  "google_billing_country",
+  "google_agreement_type",
+  "google_terms_url",
+  "google_privacy_url",
+  "google_review_reference"
  ],
  "fields": [
   {
@@ -73,12 +82,12 @@
   },
   {
    "fieldname": "shift_start",
-   "label": "Depot Departure (MYT)",
+   "label": "Depot Departure (Planning Timezone)",
    "fieldtype": "Time"
   },
   {
    "fieldname": "shift_end",
-   "label": "Depot Return Deadline (MYT)",
+   "label": "Depot Return Deadline (Planning Timezone)",
    "fieldtype": "Time"
   },
   {
@@ -122,6 +131,66 @@
    "label": "Maximum Mock Attempts per Trip (1\u2013100)",
    "fieldtype": "Int",
    "default": "10"
+  },
+  {
+   "fieldname": "operating_country",
+   "label": "Operating Country",
+   "fieldtype": "Link",
+   "options": "Country",
+   "description": "Country for this Company pilot. Independent of Google billing country."
+  },
+  {
+   "fieldname": "planning_timezone",
+   "label": "Planning Timezone",
+   "fieldtype": "Autocomplete",
+   "description": "IANA timezone for departure, return and receiving windows. Legacy setups retain Asia/Kuala_Lumpur. Choose explicitly for a new country."
+  },
+  {
+   "fieldname": "google_preparation_section",
+   "label": "Google Connection Preparation",
+   "fieldtype": "Section Break",
+   "description": "Validation only. These settings do not enable a Google Trip provider, approve retention/map use or enable live Trip acceptance."
+  },
+  {
+   "fieldname": "google_connection_profile",
+   "label": "Named Google Connection Profile",
+   "fieldtype": "Autocomplete",
+   "description": "Server-managed alias. Companies may share one approved alias or select separate profiles. No credential paths or secrets belong here."
+  },
+  {
+   "fieldname": "google_billing_country",
+   "label": "Google Billing Country",
+   "fieldtype": "Link",
+   "options": "Country",
+   "description": "Actual billing-account country; it may differ from this Company operating country."
+  },
+  {
+   "fieldname": "google_agreement_type",
+   "label": "Google Agreement Type",
+   "fieldtype": "Select",
+   "options": "Not Reviewed\nStandard non-EEA\nStandard EEA\nNegotiated / Reseller",
+   "default": "Not Reviewed",
+   "description": "Record the applicable agreement, including transition/reseller arrangements. Country selection does not grant any rights."
+  },
+  {
+   "fieldname": "google_terms_url",
+   "label": "Public Application Terms URL",
+   "fieldtype": "Data",
+   "options": "URL",
+   "length": 2000
+  },
+  {
+   "fieldname": "google_privacy_url",
+   "label": "Public Application Privacy URL",
+   "fieldtype": "Data",
+   "options": "URL",
+   "length": 2000
+  },
+  {
+   "fieldname": "google_review_reference",
+   "label": "Agreement Review Reference",
+   "fieldtype": "Small Text",
+   "description": "Internal review reference only. This does not approve retained Google itineraries, non-Google maps or live acceptance."
   }
  ],
  "permissions": [

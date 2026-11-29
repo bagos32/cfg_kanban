@@ -15,6 +15,7 @@ from unittest.mock import Mock, patch
 
 from cfg_kanban.integrations import google_route_optimizer as google
 from cfg_kanban.integrations import google_route_runtime as runtime
+from cfg_kanban.integrations import google_route_profiles as profiles
 from cfg_kanban.services import route_planner_model as model
 from cfg_kanban.tests.test_google_route_optimizer import credential_info
 from cfg_kanban.tests.test_vehicle_overview import Row, load
@@ -55,7 +56,7 @@ class TestGoogleRouteConnection(unittest.TestCase):
         self.runtime=types.SimpleNamespace(**runtime.__dict__)
         self.runtime.validate=self.client.validate
         self.runtime.inspect_runtime=Mock(return_value=dict(self.client.validate.return_value))
-        self.ns=load('services/google_route_connection.py',dict(frappe=self.frappe,google=self.google,runtime=self.runtime,model=model,
+        self.ns=load('services/google_route_connection.py',dict(frappe=self.frappe,google=self.google,runtime=self.runtime,profiles=profiles,model=model,
             get_job=lambda key:self.jobs.get((self.frappe.local.site,key)),dt=dt,hashlib=hashlib,re=re,
             version=lambda name:'1.29.0-fixture',PackageNotFoundError=PackageNotFoundError,
             socket=Row(gethostname=lambda:'test-queue-worker'),os=Row(getpid=lambda:1234)))

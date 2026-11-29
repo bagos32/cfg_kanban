@@ -63,8 +63,11 @@ Trip's **Mock Route Planner** tab. This opens a normal DocType form.
 3. Enter **Usable Packed Payload (grams)**, including the effect of any physical capacity
    reduction. For example, 500,000 grams means 500 kg. This pilot cannot include other ERP stock
    already in that lorry; move/reconcile it through its owning workflow first.
-4. Enter same-day **Depot Departure (MYT)** and **Depot Return Deadline (MYT)**, such as 08:00 and
-   18:00. The deadline must follow departure. The model uses dated Asia/Kuala Lumpur times.
+4. Choose **Operating Country** and **Planning Timezone** for this Company. Legacy setups retain
+   Asia/Kuala_Lumpur; new foreign-country setups require an explicit IANA timezone. Enter same-day
+   **Depot Departure (Planning Timezone)** and **Depot Return Deadline (Planning Timezone)**, such
+   as 08:00 and 18:00. The model uses dated local offsets, including DST; ambiguous/nonexistent
+   local times block. The deadline must follow departure.
 5. Place one marker for each verified depot departure and return entrance. Empty map defaults
    continue using the existing Kuala Lumpur map setup. Review the pins and check **Both Depot
    Gates Verified**. Changing a gate or Warehouse clears verification; review and save again.
@@ -94,7 +97,7 @@ pins block this optional planner, not the manual delivery workflow.
 2. Set **Trip Date** and leave Expected Return Date blank or use that same date. Assign the
    source and lorry Warehouses matching the company pilot setup. Do not generate dispatch yet.
 3. For every **Customer Stops** row, enter **Planner Service Minutes**, **Planner Receiving
-   Opens/Closes (MYT)** and, if required, **Finish Service Before Closing**. Windows must fit the
+   Opens/Closes (Planning Timezone)** and, if required, **Finish Service Before Closing**. Windows must fit the
    single-day departure/return window. A finish-by-close window subtracts service duration from
    the latest allowed start. Each visit needs at least one assigned stock SO Item.
 4. Under **Order Assignments → Trip Order Assignments**, open each physical row and enter
@@ -160,7 +163,9 @@ DocTypes and optional/default-off fields. The new `cfg_route_planner.bundle.js` 
 content-hashed asset loader. No dependency installation, Google credential, API enablement,
 Frappe/ERPNext upgrade or stock backfill is required. Existing settings/Trips are not enabled.
 
-See [the test and native acceptance record](TEST_MOCK_ROUTE_PLANNER.md). Offline fixtures are not
+See [Company/country setup](USER_GUIDE_COMPANY_ROUTE_PLANNING.md),
+[the new Company test record](TEST_COMPANY_ROUTE_PLANNING.md) and
+[the original mock native acceptance record](TEST_MOCK_ROUTE_PLANNER.md). Offline fixtures are not
 live acceptance. Verify real Company/source permissions, after-commit worker execution, concurrent
 edits/duplicate actions and database rollback on the ERPNext test site, then the unchanged normal
 loading → Delivery Note → proof → reconciliation path. The separate Package L1 same-Company

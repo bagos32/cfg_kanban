@@ -3,9 +3,11 @@ import datetime as dt
 from decimal import Decimal, InvalidOperation, ROUND_CEILING
 import hashlib
 import json
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 PROVIDER = 'Mock (test only)'
 MYT = dt.timezone(dt.timedelta(hours=8))
+DEFAULT_TIMEZONE = 'Asia/Kuala_Lumpur'
 MAX_STOPS = 50
 
 
@@ -31,7 +33,17 @@ def number(value, label, *, integer=False, maximum=1_000_000_000):
         raise ValueError(f'{label} must be a positive finite {"whole number" if integer else "number"}') from None
 
 
-def clock(value, date):
+def planning_zone(value=None):
+    name = DEFAULT_TIMEZONE if value in (None, '') else value
+    try:
+        if not isinstance(name, str) or len(name) > 100:
+            raise ValueError()
+        return ZoneInfo(name)
+    except (ValueError, ZoneInfoNotFoundError):
+        raise ValueError('Select a valid IANA planning timezone, such as Asia/Kuala_Lumpur or Europe/Berlin') from None
+
+
+def clock(value, date, timezone=None):
     text = str(value or '')
     if text.count(':') in (1, 2) and len(text.split(':')[0]) == 1:
         text = '0' + text
@@ -41,9 +53,19 @@ def clock(value, date):
         time = dt.time.fromisoformat(text)
         if time.tzinfo or time.microsecond:
             raise ValueError()
-        return dt.datetime.combine(date, time, MYT)
+        naive = dt.datetime.combine(date, time)
     except (ValueError, TypeError):
         raise ValueError('Enter a valid local time (HH:MM or HH:MM:SS)') from None
+    zone = planning_zone(timezone)
+    candidates = [naive.replace(tzinfo=zone, fold=fold) for fold in (0, 1)]
+    valid = [value for value in candidates
+        if value.astimezone(dt.timezone.utc).astimezone(zone).replace(tzinfo=None) == naive]
+    if not valid:
+        raise ValueError('This local planning time does not exist during the daylight-saving transition')
+    if len({value.utcoffset() for value in valid}) != 1:
+        raise ValueError('This local planning time is ambiguous during the daylight-saving transition; choose another time')
+    # Fixed offsets make arithmetic absolute across a shift containing a DST transition.
+    return dt.datetime.fromisoformat(valid[0].isoformat())
 
 
 def point(value, label):
@@ -64,6 +86,7 @@ def readiness(snapshot):
     errors = list(snapshot.get('errors') or [])
     warnings = ['Mock fixture only: reversed flexible order and ten-minute legs; no road, traffic or savings estimate.']
     trip, setup = snapshot['trip'], snapshot.get('settings') or {}
+    timezone = setup.get('planning_timezone') or DEFAULT_TIMEZONE
     if not setup.get('enabled'):
         errors.append('Enable the company Mock Route Planner Settings for this test pilot')
     if setup.get('provider') != PROVIDER:
@@ -79,7 +102,7 @@ def readiness(snapshot):
         date = dt.date.fromisoformat(str(trip['trip_date']))
         if trip.get('expected_return_date') and str(trip['expected_return_date']) != str(date):
             raise ValueError('This pilot supports one day; Expected Return Date must equal Trip Date or be blank')
-        start, end = clock(setup.get('shift_start'), date), clock(setup.get('shift_end'), date)
+        start, end = clock(setup.get('shift_start'), date, timezone), clock(setup.get('shift_end'), date, timezone)
         if end <= start:
             raise ValueError('The single-day return deadline must be after the departure time')
         model.update(start_time=start.isoformat(), end_time=end.isoformat(),
@@ -138,8 +161,8 @@ def readiness(snapshot):
                 raise ValueError('Assign at least one submitted stock Sales Order Item to this visit')
             if date is None:
                 continue
-            opening = clock(stop.get('planner_window_start'), date)
-            closing = clock(stop.get('planner_window_end'), date)
+            opening = clock(stop.get('planner_window_start'), date, timezone)
+            closing = clock(stop.get('planner_window_end'), date, timezone)
             latest = closing - dt.timedelta(seconds=int(seconds)) if stop.get('planner_finish_by_close') else closing
             if latest < opening or closing <= opening or opening < start or closing > end:
                 raise ValueError('Receiving window/service duration must fit the same-day departure and return window')
@@ -147,7 +170,7 @@ def readiness(snapshot):
                 earliest_start=opening.isoformat(), latest_start=latest.isoformat(), load_grams=demand[stop['stop_key']]))
         except ValueError as exc:
             errors.append(f'{prefix}: {exc}')
-    return dict(ready=not errors, errors=errors, warnings=warnings,
+    return dict(ready=not errors, errors=errors, warnings=warnings, planning_timezone=timezone,
                 model=model if not errors else None, total_load_grams=total)
 
 
@@ -156,7 +179,7 @@ def timestamp(value):
         result = dt.datetime.fromisoformat(value.replace('Z', '+00:00'))
         if result.tzinfo is None:
             raise ValueError()
-        return result.astimezone(MYT)
+        return result
     except (ValueError, TypeError, AttributeError):
         raise ValueError('Proposal contains an invalid or undated service time') from None
 

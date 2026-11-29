@@ -149,8 +149,8 @@
    "read_only": 1
   },
  {"fieldname":"planner_service_minutes","label":"Planner Service Minutes","fieldtype":"Float","precision":"2","description":"Required only for the mock pilot. Planned unloading duration."},
- {"fieldname":"planner_window_start","label":"Planner Receiving Opens (MYT)","fieldtype":"Time"},
- {"fieldname":"planner_window_end","label":"Planner Receiving Closes (MYT)","fieldtype":"Time"},
+ {"fieldname":"planner_window_start","label":"Planner Receiving Opens (Planning Timezone)","fieldtype":"Time"},
+ {"fieldname":"planner_window_end","label":"Planner Receiving Closes (Planning Timezone)","fieldtype":"Time"},
  {"fieldname":"planner_finish_by_close","label":"Finish Service Before Closing","fieldtype":"Check","default":"0"}
  ],
  "istable": 1

@@ -2,8 +2,8 @@
 
 29 November 2026. Original adapter base `7144f4e`; isolated-runtime change base `873749e`.
 Development implementation. Historical owner evidence is recorded separately from offline tests.
-The new isolated runtime has not yet passed an actual server-worker check; live Trip acceptance
-remains disabled.
+The owner reported a successful isolated server-worker check on deployed `1172733`; live Trip
+acceptance remains disabled. This connection result does not close the remaining native checks.
 
 ## Owner-reported evidence before this package
 
@@ -66,6 +66,45 @@ The new implementation removes the app's Google SDK extra. It uses a separate pi
 and rejects Bench/shared-system packages or missing runtime setup without fallback. This
 supersedes the original guide's instruction to reuse Bench SDK packages.
 
+## Owner-reported isolated worker pass — 29 November 2026
+
+Tester: project owner, reporting the development server console output in this chat. Site:
+`site1.local`, development worker `ip-172-31-4-211`. Deployed Git revision: **1172733**,
+`Isolate Google route integration runtime` (reported HEAD/main/upstream/main).
+
+Initial inspection rejected the correctly configured runtime before enqueueing. The owner supplied
+modes **775** on the runtime and bin directories, **664** on pyvenv.cfg, and **755** on the Python
+symlink target `/usr/bin/python3.12`. The owner changed only the separate runtime directories to
+**755** and pyvenv.cfg to **644**, then supplied **Queued → Passed**, code **OK**:
+
+| Reported field | Value |
+| --- | --- |
+| Check ID | dev-isolated-20261129-1 |
+| Mode / live Trip acceptance | VALIDATE_ONLY / False |
+| Checked on | 2026-11-29T09:34:37.215456+00:00 / 17:34:37.215456 MYT |
+| Project | cfg-kanban-ijv |
+| Service account | cfg-route-worker@cfg-kanban-ijv.iam.gserviceaccount.com |
+| Worker / queue | ip-172-31-4-211 / home-erp-frappe-bench:short |
+| Worker process ID | 4067388 |
+| Helper process ID | 4067390 |
+| Helper Python | /home/erp/cfg-google-route-runtime/bin/python |
+| Helper prefix | /home/erp/cfg-google-route-runtime |
+| Helper google-auth / Requests | 2.63.1 / 2.34.2 |
+| Bench google-auth distribution | 1.29.0 |
+| Isolated / system site packages | True / False |
+| IMDSv2 verified / credential source | True / AWS IMDSv2 |
+| Message | Queued worker validation passed through the separate IMDSv2 Google runtime. |
+
+The owner previously reported the separate environment's `pip check`: **No broken requirements
+found**. The worker result identifies a distinct helper process, approved project/service account
+and an observed IMDSv2 credential path, while the Bench SDK distribution remains 1.29.0. It does
+not prove instance-wide IMDSv2 policy, every shared dependency/version, permissions for other
+users, duplicate/concurrent requests, stock-ledger absence or real Trip optimization/acceptance.
+
+This is owner-provided native evidence, not independent site access or an inference from offline
+tests. No Google route content or tokens are recorded. A paid solve, Trip provider, retention/map-use
+approval and live acceptance were not enabled. Remaining acceptance rows stay open.
+
 ## Isolated-runtime offline tests — current package
 
 **472 Python tests passed**, with no skips: **64** Google adapter/connection/runtime checks plus
@@ -101,8 +140,8 @@ unittest workflow using a parent Python with those test SDK packages available, 
 `CFG_GOOGLE_TEST_PYTHON` to the separate venv's absolute `bin/python`. This enables both real
 subprocess checks; do not accept skipped SDK/process coverage as a complete run.
 
-No local test contacts Google, EC2 metadata or an ERPNext site. The new server-side runtime
-installation, real IMDSv2 authentication and actual queued-worker pass are **Not run**.
+No local test contacts Google, EC2 metadata or an ERPNext site. The subsequent isolated server
+worker pass is recorded above as owner-provided native evidence, separate from these offline tests.
 
 ## Original adapter offline tests
 
@@ -133,17 +172,27 @@ and the two illustrative visits; do not substitute a live Trip.
 
 | Check | Required evidence | Result |
 | --- | --- | --- |
-| Deployment | Separate runtime installed and inspected; shared SDK/Frappe/ERPNext versions unchanged; no schema/backfill. | Not run |
+| Deployment | Separate runtime installed and inspected; shared SDK/Frappe/ERPNext versions unchanged; no schema/backfill. | Partial: owner reported deployed 1172733, separate pip check and working runtime; Bench SDK remains 1.29.0. Full environment/schema checks not re-run. |
 | Default off | Unconfigured site queues nothing; manual/mock planning remains usable. | Not run |
-| Actual worker | Queued → Passed through separate helper, distinct SDK/worker/helper metadata and imdsv2_verified; VALIDATE_ONLY. | New runtime Not run; old shared-SDK pass recorded above |
-| Worker environment | Approved service account/project; external config and IMDSv2/Google endpoints accessible from the worker. SSH-only success is insufficient. | New runtime Not run; old Google access pass is historical evidence only |
+| Actual worker | Queued → Passed through separate helper, distinct SDK/worker/helper metadata and imdsv2_verified; VALIDATE_ONLY. | Owner-reported pass on 1172733, 29 November; isolated check recorded above |
+| Worker environment | Approved service account/project; external config and IMDSv2/Google endpoints accessible from the worker. SSH-only success is insufficient. | Owner-reported pass for this development worker and IMDSv2 path; instance-wide policy not verified |
 | Permissions | Ordinary/Guest users denied; another admin's ID denied; site isolation retained. | Not run |
 | Duplicate/recovery | Repeated/concurrent retained ID enqueues once; failed/completed ID is not reissued; expired readback is not automatically a pass. | Not run |
 | Changes while queued | Disable probe, revoke requester or change runtime/code/credentials before execution; no API request runs. | Not run |
-| Errors | Missing/stopped worker, SDK failure, IAM denial, quota and timeout return safe metadata without tokens/signed AWS requests/provider bodies. | Not run |
+| Errors | Missing/stopped worker, SDK failure, IAM denial, quota and timeout return safe metadata without tokens/signed AWS requests/provider bodies. | Partial: group-writable runtime rejected before enqueue and recovered after permission correction. Other native error cases Not run. |
 | No ERP effect | No Trip/Run/SO/allocation/Manifest/Stock Entry/DN/SLE or stock-balance change; no Google route data in DB, RQ result or Leaflet. | Not run |
 | Normal execution | Mock accept/LIFO and dispatch/loading/delivery/proof/reconciliation remain unchanged. | Not run |
 
 The separate [Package L1 gate](TEST_PACKAGE_L1_TRANSFER_KANBAN.md) remains open.
 See [setup and recovery](USER_GUIDE_GOOGLE_ROUTE_CONNECTION.md).
 
+
+## Subsequent Company/country package
+
+A later change prepared above `1172733` adds optional Company/country settings and named,
+Company-allowlisted validation profiles. The existing unscoped API remains compatible. The owner
+confirmed Malaysia billing under standard online terms for the development project; that fact is
+not a default licence decision for other Companies/countries. The original worker pass above does
+not verify the new scoped package. See [its separate test record](TEST_COMPANY_ROUTE_PLANNING.md)
+and [the engineering content review](GOOGLE_ROUTE_CONTENT_REVIEW_2026-11-29.md). Existing native
+Not run/Partial rows are not promoted by the new offline tests. Live Trip acceptance remains off.

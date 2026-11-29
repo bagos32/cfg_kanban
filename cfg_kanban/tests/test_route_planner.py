@@ -14,6 +14,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from cfg_kanban.services import route_planner_model as model
+from cfg_kanban.integrations import google_route_profiles as profiles
 from cfg_kanban.services.customer_locations import delivery_pin, pin_geojson
 from cfg_kanban.tests import test_office_delivery_trip as base
 from cfg_kanban.tests.test_vehicle_overview import Row, load
@@ -30,7 +31,7 @@ class TestRoutePlanner(unittest.TestCase):
             has_permission=self.has_permission)
         self.frappe.db.update(get_value=self.value,commit=lambda:self.commits.append('commit'))
         self.office=types.SimpleNamespace(**self.b.ns)
-        self.ns=load('services/route_planner.py',dict(frappe=self.frappe,office=self.office,model=model,
+        self.ns=load('services/route_planner.py',dict(frappe=self.frappe,office=self.office,model=model,profiles=profiles,
             copy=copy,dt=dt,json=json,time=time,delivery_pin=delivery_pin,record=self.events,
             cint=lambda value:int(value or 0),get_datetime=lambda value:dt.datetime.fromisoformat(str(value)),
             now_datetime=lambda:self.clock))

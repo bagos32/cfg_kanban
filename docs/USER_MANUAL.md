@@ -6998,10 +6998,13 @@ pinned modern SDK packages, isolated imports, restricted environment, bounded pi
 required IMDSv2 token-authenticated metadata. Shared Bench/Frappe/ERPNext dependencies stay unchanged.
 It uses the approved federation file outside Git, sends two illustrative dated visits, reads no
 customer/order/stock records, and retains only diagnostic metadata. The earlier owner-reported
-worker pass used the old SDK; it does not verify this new helper or an IMDSv2 path.
+worker pass used the old SDK. The owner subsequently reported a successful isolated worker
+check on deployed **1172733**, with helper SDK **2.63.1**, Bench SDK **1.29.0** and
+`imdsv2_verified: True`; see the acceptance record below. Broader native checks remain open.
 
 After owner deployment, use [the Google connection setup guide](USER_GUIDE_GOOGLE_ROUTE_CONNECTION.md)
-to create the separate runtime, set `cfg_google_route_python`, run the no-network `inspect_runtime()`
+to create the separate runtime with directories 755 and pyvenv.cfg 644, set
+`cfg_google_route_python`, run the no-network `inspect_runtime()`
 check, then queue one fresh validation and read its original result. Results identify the helper
 SDK/path/PID separately from the Bench SDK/worker PID and report `imdsv2_verified`. Only System
 Manager or CFG Kanban System Maintenance can use their own checks. Duplicate retained IDs replay;
@@ -7016,3 +7019,27 @@ proposal retention/attribution, provider selection and live guarded acceptance r
 See [offline results and native checks](TEST_GOOGLE_ROUTE_CONNECTION.md). No new schema or stock
 backfill is required. Install Google requirements only with the separate runtime's Python; never
 upgrade the shared Bench SDK. Missing/broken runtimes fail without shared-SDK fallback.
+
+
+## Company/country route planner setup — 29 November 2026
+
+Use the normal **CFG Kanban Route Planner Settings** form for each Company. Choose its Operating
+Country and IANA Planning Timezone independently of Google Billing Country and Agreement Type.
+Departure/return/receiving windows and proposal comparisons use that timezone; old Malaysia
+setups/history keep their original clock. New foreign-country setup needs an explicit timezone;
+invalid or ambiguous DST times block. Changing timezone stales an unused proposal, while accepted
+history retains its captured timezone. The existing single-day, one-lorry pilot limits remain.
+
+Optional named Google connections are configured on the server with an explicit Company allowlist.
+Companies may share an approved project/runtime or use separate projects/configs. Only matching
+Company billing/agreement settings can use an alias, and native Company/settings permissions plus
+administrator check roles remain mandatory. No secrets are entered on the form. Scoped runtime
+inspection and queued validation use `company=`; existing unscoped administrative checks still
+work. Selecting a country or agreement never enables a Google Trip provider or live acceptance.
+
+See [Company setup and test steps](USER_GUIDE_COMPANY_ROUTE_PLANNING.md),
+[content/retention review](GOOGLE_ROUTE_CONTENT_REVIEW_2026-11-29.md) and
+[offline results/native checks](TEST_COMPANY_ROUTE_PLANNING.md). Normal migration/build/cache/restart
+adds optional fields and new labels. No stock backfill or shared dependency upgrade is required.
+Native multi-Company/country verification remains pending; the earlier 1172733 unscoped pass does
+not accept this package.

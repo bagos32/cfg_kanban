@@ -11,16 +11,25 @@
   const roles = ['Stock Manager', 'Sales Manager', 'System Manager', 'CFG Kanban System Maintenance'];
   const canWrite = frm => Boolean(frm.perm?.some(row => row.write)) && (root.frappe.user_roles || []).some(role => roles.includes(role));
   const clean = frm => !frm.is_new() && !frm.is_dirty();
-  function displayTime(value) {
+  function displayTime(value, timezone) {
     if (!value) return '—';
-    return String(value).replace('T', ' ').replace('+08:00', ' MYT');
+    try {
+      const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: timezone,
+        year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+        second: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(value)).map(p => [p.type, p.value]));
+      const label = timezone === 'Asia/Kuala_Lumpur' ? 'MYT' : timezone;
+      return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second} ${label}`;
+    } catch (_) { return tr('Invalid planning timezone or service time'); }
   }
+
   function render(data, selected, reason, busy, error) {
     const run = (data.runs || []).find(row => row.name === selected);
+    const timezone = run?.planning_timezone || data.planning_timezone || 'Asia/Kuala_Lumpur';
     const action = (name, label, enabled = true) => `<button type="button" class="btn btn-default btn-sm mr-2 mb-2" data-planner-action="${name}"${busy || !enabled ? ' disabled' : ''}>${tr(label)}</button>`;
     return `<div class="alert alert-warning"><strong>${tr('Mock Route Planner — test fixtures only')}</strong><br>${tr('No Google request, road routing, traffic estimate, savings calculation or stock posting. Acceptance changes only this Draft stop order and its normal LIFO instructions.')}</div>
       ${error ? `<div role="alert" class="alert alert-danger">${escape(error)}</div>` : ''}
       <div>${action('refresh', 'Refresh Readiness / History')}${action('settings', 'Company Planner Settings')}${action('request', 'Generate Mock Proposal', data.ready)}</div>
+      <p>${tr('Company planning timezone')}: ${escape(data.planning_timezone || 'Asia/Kuala_Lumpur')}</p>
       <p><strong>${tr('Data readiness')}: ${tr(data.ready ? 'Ready for a mock request' : 'Needs attention')}</strong> · ${tr('Packed load')}: ${escape(data.total_load_grams || 0)} g</p>
       <ul>${(data.errors || []).map(value => `<li class="text-danger">${escape(value)}</li>`).join('')}${(data.warnings || []).map(value => `<li>${escape(value)}</li>`).join('')}</ul>
       <label>${tr('Proposal history')}</label><select class="form-control mb-3" data-planner-run${busy ? ' disabled' : ''}>
@@ -28,9 +37,9 @@
       ${run ? `<p><strong>${escape(run.name)} · ${escape(run.status)}</strong> · ${tr('Source revision')}: ${escape(run.source_revision)} · ${tr('Attempt')}: ${escape(run.attempt_count)}</p>
         ${run.stale && run.status !== 'Accepted' ? `<div class="alert alert-warning">${tr('Inputs changed. Save the Trip and generate a fresh proposal; the old result cannot be accepted.')}</div>` : ''}
         ${run.failure ? `<p role="alert" class="text-danger">${escape(run.failure)}</p>` : ''}
-        <div class="table-responsive"><table class="table table-bordered"><thead><tr><th>${tr('Original order')}</th><th>${tr('Mock proposed order')}</th><th>${tr('Simulated service start (MYT)')}</th></tr></thead><tbody>
-        ${(run.original || []).map((row, index) => { const proposed = run.proposed?.[index]; return `<tr><td>${index + 1}. ${escape(row.site_name || row.customer)}<br><small>${escape(row.stop_key)}</small></td><td>${proposed ? `${index + 1}. ${escape(proposed.site_name || proposed.customer)}<br><small>${escape(proposed.stop_key)}</small>` : '—'}</td><td>${escape(displayTime(proposed?.start_time))}</td></tr>`; }).join('')}
-        </tbody></table></div><p>${tr('Simulated depot return')}: ${escape(displayTime(run.end_time))}. ${tr('No equivalent road baseline is available; no savings are claimed.')}</p>
+        <div class="table-responsive"><table class="table table-bordered"><thead><tr><th>${tr('Original order')}</th><th>${tr('Mock proposed order')}</th><th>${tr('Simulated service start')} (${escape(timezone)})</th></tr></thead><tbody>
+        ${(run.original || []).map((row, index) => { const proposed = run.proposed?.[index]; return `<tr><td>${index + 1}. ${escape(row.site_name || row.customer)}<br><small>${escape(row.stop_key)}</small></td><td>${proposed ? `${index + 1}. ${escape(proposed.site_name || proposed.customer)}<br><small>${escape(proposed.stop_key)}</small>` : '—'}</td><td>${escape(displayTime(proposed?.start_time, timezone))}</td></tr>`; }).join('')}
+        </tbody></table></div><p>${tr('Simulated depot return')}: ${escape(displayTime(run.end_time, timezone))}. ${tr('No equivalent road baseline is available; no savings are claimed.')}</p>
         ${run.accepted_by ? `<p>${tr('Accepted by')}: ${escape(run.accepted_by)} · ${escape(run.accepted_on)} · ${tr('Resulting revision')}: ${escape(run.resulting_revision)}</p>` : ''}
         ${run.decision_reason ? `<p>${tr('Decision reason')}: ${escape(run.decision_reason)}</p>` : ''}
         <label>${tr('Decision / retry reason')}</label><textarea class="form-control mb-3" maxlength="500" data-planner-reason${busy ? ' disabled' : ''}>${escape(reason)}</textarea>

@@ -78,9 +78,18 @@ bench --site site1.local set-config cfg_google_route_probe_enabled 0
 ```bash
 cd ~/frappe-bench
 env/bin/python -m venv ~/cfg-google-route-runtime
+chmod 755 ~/cfg-google-route-runtime
+chmod 755 ~/cfg-google-route-runtime/bin
+chmod 644 ~/cfg-google-route-runtime/pyvenv.cfg
 ~/cfg-google-route-runtime/bin/python -m pip install -r apps/cfg_kanban/cfg_kanban/integrations/google_route_requirements.txt
 ~/cfg-google-route-runtime/bin/python -m pip check
 ```
+
+The three permission commands apply only to the new runtime directories and pyvenv.cfg. A
+server using umask 0002 can create these as 775/775/664; the runtime guard rejects group/other
+write access even when the interpreter path is correct. Do not change the base Python executable
+or shared Bench environment. No SDK reinstall or restart is required solely for this permission
+correction; repeat inspect_runtime, then enqueue only after inspection succeeds.
 
 3. Configure the dedicated interpreter and the existing approved development federation file.
    The Python path must be absolute and must retain `venv/bin/python`; do not resolve its symlink
@@ -128,8 +137,20 @@ without a new request; concurrent duplicates share a Redis lock. RQ's normal res
 silently. Use a new ID explicitly. Retained older probe results are not rewritten by this change.
 
 Record the deployed Git SHA, runtime/Bench versions, exact result and tester in
-[the acceptance record](TEST_GOOGLE_ROUTE_CONNECTION.md). No server runtime setup or new worker
-pass has been established by the offline tests for this package.
+[the acceptance record](TEST_GOOGLE_ROUTE_CONNECTION.md). The owner reported the first isolated
+worker pass on deployed **1172733**, 29 November 2026, after the permission correction above. That
+is owner-provided server evidence, separate from offline tests; broader native checks remain open.
+
+## Company/country connections
+
+The new [Company setup guide](USER_GUIDE_COMPANY_ROUTE_PLANNING.md) adds operating country/IANA
+timezone and independent Google billing/agreement metadata on the normal Company Planner Settings
+form. Named server profiles may be shared by allowed Companies or use separate Google projects.
+The existing site-level calls above remain compatible; Company calls supply `company=` explicitly
+and require the Company's allowed alias. No country/agreement selection enables live acceptance.
+The [content review](GOOGLE_ROUTE_CONTENT_REVIEW_2026-11-29.md) records the remaining retention/map
+question. The Company's operating location must not be used as a substitute for billing-country
+and actual agreement review. New Company-scoped execution still needs native verification.
 
 ## Recovery
 
@@ -137,7 +158,7 @@ pass has been established by the offline tests for this package.
 | --- | --- |
 | Queued / Running | Check the short worker and read the same ID; do not repeatedly create checks. |
 | DISABLED / CONFIGURATION | Check enablement, approved project, credential path/permissions and exact AWS federation format. |
-| RUNTIME_CONFIGURATION | Check the absolute separate venv path, interpreter, pyvenv.cfg and ownership. System-site-packages and Bench's own venv are rejected. |
+| RUNTIME_CONFIGURATION | Check the absolute separate venv path, interpreter, pyvenv.cfg and ownership. Set the separate runtime and bin directories to 755 and pyvenv.cfg to 644 as above if group-writable. System-site-packages and Bench's own venv are rejected. |
 | DEPENDENCY | Install the pinned file with the separate runtime's Python, then run its pip check. Do not upgrade shared Bench packages. |
 | RUNTIME_PROCESS / RUNTIME_PROTOCOL | Check the configured interpreter and complete deployed helper source; use inspect_runtime first. SDK errors never expose raw output. |
 | RUNTIME_TIMEOUT | The helper was stopped. Check metadata/network/worker health before an explicit new check. |

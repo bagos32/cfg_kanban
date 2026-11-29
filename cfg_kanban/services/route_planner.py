@@ -8,6 +8,7 @@ import frappe
 from frappe.utils import cint, get_datetime, now_datetime
 
 from cfg_kanban.services import delivery_trips as office
+from cfg_kanban.integrations import google_route_profiles as profiles
 from cfg_kanban.services import route_planner_model as model
 from cfg_kanban.services.customer_locations import delivery_pin
 from cfg_kanban.services.events import record
@@ -119,6 +120,10 @@ def validate_settings(doc):
     before = None if doc.is_new() else doc.get_doc_before_save()
     if before and before.company != doc.company and frappe.db.exists(RUN, {'company': before.company}):
         frappe.throw('Company cannot change after this pilot has planning history; create separate company settings')
+    try:
+        profiles.validate_settings(doc, office._read)
+    except ValueError as exc:
+        frappe.throw(str(exc))
     changed = before and (any(delivery_pin(before.get(f)) != pins[i] for i, f in
                 enumerate(('start_location', 'end_location'))) or any(doc.get(f) != before.get(f)
                 for f in ('company', 'source_warehouse', 'vehicle_warehouse')))
@@ -144,7 +149,7 @@ def validate_settings(doc):
     try:
         model.number(doc.capacity_grams, 'Usable payload (grams)', integer=True)
         date = dt.date(2026, 1, 1)
-        if model.clock(doc.shift_end, date) <= model.clock(doc.shift_start, date):
+        if model.clock(doc.shift_end, date, doc.planning_timezone) <= model.clock(doc.shift_start, date, doc.planning_timezone):
             raise ValueError('Return deadline must follow departure on the same day')
     except ValueError as exc:
         frappe.throw(str(exc))
@@ -210,7 +215,7 @@ def _capture(doc, current=False):
     settings = _current_rows(SETTINGS, {'company': doc.company}, ['name'], current)
     setup = office._read(SETTINGS, settings[0].name, current=current) if len(settings) == 1 else None
     values = {f: setup.get(f) for f in ('enabled', 'provider', 'source_warehouse', 'vehicle_warehouse',
-        'gates_verified', 'capacity_grams', 'max_stops', 'max_attempts_per_trip', 'shift_start', 'shift_end')} if setup else {}
+        'gates_verified', 'capacity_grams', 'max_stops', 'max_attempts_per_trip', 'shift_start', 'shift_end', 'operating_country', 'planning_timezone')} if setup else {}
     values.update(name=setup.name if setup else None, modified=_stamp(setup.modified) if setup else '')
     for field, target in [('start_location', 'start_pin'), ('end_location', 'end_pin')]:
         try:
@@ -329,11 +334,27 @@ def _view(run, snapshot=None):
                 proposed_sequence=index + 1, start_time=visit.get('start_time')))
     stale = snapshot is not None and model.fingerprint(snapshot) != run.input_key
     return dict(name=run.name, status=run.status, provider=run.provider, source_revision=run.source_revision,
+        planning_timezone=saved.get('settings', {}).get('planning_timezone') or model.DEFAULT_TIMEZONE,
         requested_by=run.requested_by, requested_on=run.requested_on, attempt_count=run.attempt_count,
         original=[dict(stop_key=row['stop_key'], site_name=row['site_name'], customer=row['customer']) for row in saved['stops']],
         proposed=rows, stale=stale, failure=run.failure_message, decision_reason=run.decision_reason,
         accepted_by=run.accepted_by, accepted_on=run.accepted_on, resulting_revision=run.resulting_revision,
         preserve_order=captured_model['preserve_order'], end_time=(response or {}).get('end_time'))
+
+
+@frappe.whitelist()
+def get_setup_options(company):
+    frappe.only_for(office.EDITORS)
+    source = office._read('Company', company)
+    office._company(company)
+    frappe.has_permission(SETTINGS, 'read', throw=True)
+    # Existing record-level restrictions apply even when the Company itself is readable.
+    for row in _current_rows(SETTINGS, {'company': company}, ['name']):
+        office._read(SETTINGS, row.name)
+    return dict(operating_country=source.get('country'),
+        timezones=sorted(model.available_timezones()),
+        google_profiles=profiles.profile_choices(getattr(frappe, 'conf', {}) or {}, company),
+        live_trip_acceptance=False)
 
 
 @frappe.whitelist()

@@ -33,6 +33,7 @@ MESSAGES = {
     'DISABLED': 'Enable the site Google route connection probe explicitly.',
     'CONFIGURATION': 'Check the approved Google project and AWS federation configuration file.',
     'CONFIGURATION_CHANGED': 'The Google connection configuration changed; request a fresh check.',
+    'COMPANY_PROFILE': 'Check this Company’s named Google profile, allowlist, billing country and agreement settings.',
     'DEPENDENCY': 'Install the pinned SDK packages in the separate Google runtime; leave Bench dependencies unchanged.',
     'RUNTIME_CONFIGURATION': 'Set cfg_google_route_python to a separate isolated venv/bin/python; do not use Bench Python.',
     'RUNTIME_PROCESS': 'The separate Google helper could not run; inspect its runtime setup before retrying.',

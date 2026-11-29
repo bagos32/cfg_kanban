@@ -107,3 +107,20 @@ test('form loads a hashed planner bundle and destroys the previous component on 
   assert.match(source, /frm.__cfg_route_planner\?\.destroy\(\)/);
   assert.doesNotMatch(source, /route_planner.*Dialog/);
 });
+
+test('another Company timezone formats the captured proposal time without a Malaysia label', () => {
+  const html = ui.render({ ready: true, planning_timezone: 'America/New_York', runs: [{ name: 'R',
+    status: 'Ready', planning_timezone: 'Europe/Berlin', original: [{ stop_key: 'S', site_name: 'Berlin' }],
+    proposed: [{ start_time: '2026-07-01T08:00:00Z', stop_key: 'S', site_name: 'Berlin' }],
+    end_time: '2026-07-01T10:00:00Z' }] }, 'R', '', false, '');
+  assert.match(html, /2026-07-01 10:00:00 Europe\/Berlin/);
+  assert.match(html, /Company planning timezone.*America\/New_York/);
+  assert.doesNotMatch(html, /MYT/);
+});
+
+test('timezone and proposal content are escaped and invalid clocks fail visibly', () => {
+  const html = ui.render({ ready: false, runs: [{ name: 'R', planning_timezone: '<img onerror=x>',
+    status: 'Ready', original: [{ stop_key: 'S' }], proposed: [{ start_time: 'not a date' }] }] }, 'R', '', false, '');
+  assert.match(html, /&lt;img/); assert.doesNotMatch(html, /<img/);
+  assert.match(html, /Invalid planning timezone or service time/);
+});
