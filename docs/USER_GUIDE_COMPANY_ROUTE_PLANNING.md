@@ -147,3 +147,16 @@ this new Company-scoped package. Use test Companies/Trips; do not replan active 
 See [content/retention review](GOOGLE_ROUTE_CONTENT_REVIEW_2026-11-29.md),
 [isolated runtime setup](USER_GUIDE_GOOGLE_ROUTE_CONNECTION.md), and
 [Company test record](TEST_COMPANY_ROUTE_PLANNING.md).
+
+## Recovery: URL field length migration error
+
+If deployment of **3a7df1b** stops with `Length of google_terms_url should be between 1 and 1000`,
+apply the subsequent source correction before retrying. Both public-notice URLs are limited to
+**1000 characters**, matching Frappe v15's Data/varchar migration rule. The correction also aligns
+backend validation. Do not change Frappe core or edit DocField/database records to bypass the rule.
+
+A completed asset build or restart does not complete a failed migration. After pulling the fix,
+run `bench --site site1.local migrate` successfully before proceeding with build, cache clearing
+and restart. Stop on the first failure and retain its traceback. No dependency upgrade is needed.
+Generated `cfg_kanban/public/dist/` files may remain untracked; preserve them and exclude them from
+source commits. Native Company-scoped checks should follow the successful corrected migration.

@@ -26,6 +26,21 @@ class TestDocTypeSchema(TestCase):
             with self.subTest(doctype=schema.get("name"), path=path):
                 self.assertLessEqual(len(schema.get("search_fields") or ""), 140)
 
+    def test_varchar_field_lengths_fit_frappe_v15_migration_limit(self):
+        # frappe/database/schema.py DBTable.validate at v15.69.2 requires 1..1000.
+        # Cover every explicit field length, not just the newly added URL fields.
+        varchar_types = {"Data", "Link", "Dynamic Link", "Select", "Autocomplete",
+                         "Color", "Icon", "Phone", "Read Only"}
+        for path, schema in self._schemas():
+            for field in schema.get("fields", []):
+                if field.get("fieldtype") in varchar_types and field.get("length"):
+                    with self.subTest(doctype=schema.get("name"), field=field.get("fieldname")):
+                        length = field["length"]
+                        self.assertIsInstance(length, int)
+                        self.assertGreaterEqual(length, 1)
+                        self.assertLessEqual(length, 1000,
+                            "Frappe v15 cannot migrate varchar fields longer than 1000")
+
     def test_patch_file_declares_both_frappe_migration_phases(self):
         patches = (APP_ROOT / "patches.txt").read_text()
         self.assertIn("[pre_model_sync]", patches)

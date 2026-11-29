@@ -54,6 +54,26 @@ class TestPlanningCountries(unittest.TestCase):
             with self.subTest(values=values),self.assertRaises(ValueError):profiles.validate_settings(Doc(name='S',company='A',**values),self.read)
         self.rows[('Country','Germany')]._denied=True
         with self.assertRaises(PermissionError):profiles.validate_settings(Doc(name='S',company='A',operating_country='Germany'),self.read)
+    def test_notice_urls_match_schema_and_frappe_v15_length_boundaries(self):
+        root=Path(__file__).resolve().parents[1]
+        schema=json.loads((root/'cfg_kanban/doctype/cfg_kanban_route_planner_settings/cfg_kanban_route_planner_settings.json').read_text())
+        fields={row['fieldname']:row for row in schema['fields']}
+        prefix='https://example.com/'
+        for name in ('google_terms_url','google_privacy_url'):
+            self.assertEqual(fields[name]['length'],profiles.NOTICE_URL_MAX_LENGTH)
+            self.assertEqual(fields[name]['length'],1000)
+            for length in (1000,1001,2000):
+                doc=Doc(name='S',company='A',**{name:prefix+'a'*(length-len(prefix))})
+                if length==1000:
+                    profiles.validate_settings(doc,self.read)
+                    self.assertEqual(len(doc[name]),1000)
+                else:
+                    with self.assertRaisesRegex(ValueError,'1000 characters or fewer'):
+                        profiles.validate_settings(doc,self.read)
+        # The separate Small Text review reference is not a varchar URL.
+        doc=Doc(name='S',company='A',google_review_reference='x'*2000)
+        profiles.validate_settings(doc,self.read)
+
     def test_each_company_has_its_own_local_clock(self):
         for timezone,offset in [('Asia/Kuala_Lumpur','+08:00'),('Asia/Kolkata','+05:30'),
                 ('Europe/Berlin','+01:00'),('America/New_York','-05:00'),('Pacific/Auckland','+13:00')]:

@@ -9,6 +9,8 @@ from urllib.parse import urlsplit
 from cfg_kanban.integrations import google_route_optimizer as google
 from cfg_kanban.services import route_planner_model as model
 
+NOTICE_URL_MAX_LENGTH = 1000
+
 AGREEMENTS = ('Not Reviewed', 'Standard non-EEA', 'Standard EEA', 'Negotiated / Reseller')
 ALIAS = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z')
 
@@ -46,11 +48,13 @@ def validate_settings(doc, read):
         value = doc.get(field)
         if not value:
             continue
+        if isinstance(value, str) and len(value) > NOTICE_URL_MAX_LENGTH:
+            raise ValueError('Public terms and privacy URLs must be 1000 characters or fewer')
         try:
             if not isinstance(value, str):
                 raise ValueError()
             parsed = urlsplit(value)
-            if (len(value) > 2000 or parsed.scheme != 'https'
+            if (parsed.scheme != 'https'
                     or not parsed.hostname or parsed.username or parsed.password or parsed.fragment
                     or any(c.isspace() for c in value)):
                 raise ValueError()

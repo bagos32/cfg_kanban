@@ -177,14 +177,14 @@
    "label": "Public Application Terms URL",
    "fieldtype": "Data",
    "options": "URL",
-   "length": 2000
+   "length": 1000
   },
   {
    "fieldname": "google_privacy_url",
    "label": "Public Application Privacy URL",
    "fieldtype": "Data",
    "options": "URL",
-   "length": 2000
+   "length": 1000
   },
   {
    "fieldname": "google_review_reference",

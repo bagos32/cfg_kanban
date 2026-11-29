@@ -72,3 +72,29 @@ See [Company setup](USER_GUIDE_COMPANY_ROUTE_PLANNING.md),
 [public-material engineering review](GOOGLE_ROUTE_CONTENT_REVIEW_2026-11-29.md),
 [original worker evidence](TEST_GOOGLE_ROUTE_CONNECTION.md).
 The separate Package L1 acceptance gate remains open.
+
+## Migration correction after owner deployment of 3a7df1b
+
+The owner supplied a development-server log showing successful pull to **3a7df1b**, followed by
+migration failure at **CFG Kanban Route Planner Settings** (CFG sync approximately 14%):
+`Length of google_terms_url should be between 1 and 1000`. Both new notice URL Data fields had
+incorrect metadata length 2000. The subsequent asset build completed, but that does not prove
+schema migration completed; restart was at a sudo prompt in the supplied log.
+
+Correction: set `google_terms_url` and `google_privacy_url` lengths to **1000**, and match backend
+URL validation to that limit. The separate Small Text review-reference limit remains 2000.
+No Frappe/ERPNext dependency or core-source change, SQL bypass or direct record update is needed.
+Reference: [Frappe v15.69.2 DBTable.validate](https://github.com/frappe/frappe/blob/v15.69.2/frappe/database/schema.py)
+and its [MariaDB varchar type map](https://github.com/frappe/frappe/blob/v15.69.2/frappe/database/mariadb/database.py).
+
+The new schema regression failed on **both** URL fields before correction, matching the reported
+constraint. It now checks all explicit varchar field lengths across app DocTypes against the
+v15 1..1000 migration range. The new URL boundary test accepts exactly 1000 characters, rejects
+1001 and 2000 for either URL, and confirms the Small Text reference is unaffected.
+
+**503 Python tests passed** after correction, including the existing Company/connection/runtime,
+planner, schema, office, dispatch, driver and continuation regressions. These are offline tests;
+the corrected native migration is **Not run** until the owner retries and supplies its result.
+No JavaScript or dependencies change in this correction. Earlier native Not run/Partial rows
+remain open. Pull the corrective commit, rerun migration successfully, then build/cache/restart.
+Keep generated `cfg_kanban/public/dist/` output untracked; it is not the migration blocker.
