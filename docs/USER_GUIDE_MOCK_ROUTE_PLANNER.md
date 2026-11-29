@@ -10,6 +10,10 @@ The planner is a tab on the normal **CFG Kanban Delivery Trip** form. Existing S
 consolidated preparation, manual sequencing, dispatch, driver delivery and ERP posting remain
 their existing workflows. This package introduces no floor/scanner action.
 
+A separate [Google connection/adapter package](USER_GUIDE_GOOGLE_ROUTE_CONNECTION.md) adds an
+administrator-only queued validation check. It does not change this mock provider or enable
+Google Trip acceptance; the owner has deferred live acceptance pending content/map-use review.
+
 ## Supported pilot
 
 - One company setup, one assigned company lorry and depot, one departure/return day. The start

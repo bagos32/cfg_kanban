@@ -1,0 +1,262 @@
+"""Bounded Google REST adapter; callers own permission checks and content retention.
+
+No SDK import, credential discovery, HTTP request or persistence happens on import.
+The current office Trip provider remains Mock; the queued probe uses VALIDATE_ONLY.
+"""
+import copy
+from datetime import timedelta
+import hashlib
+import json
+from pathlib import Path
+import re
+import time
+
+from cfg_kanban.services import route_planner_model as model
+
+SCOPE = 'https://www.googleapis.com/auth/cloud-platform'
+ENDPOINT = 'https://routeoptimization.googleapis.com/v1/projects/{project}:optimizeTours'
+MAX_RESPONSE_BYTES = 1024 * 1024
+MAX_CREDENTIAL_BYTES = 16384
+DEADLINE_SECONDS = 60
+SOLVE_SECONDS = 20
+PROJECT = re.compile(r'[a-z][a-z0-9-]{4,28}[a-z0-9]\Z')
+AUDIENCE = re.compile(r'//iam\.googleapis\.com/projects/[1-9][0-9]{5,}/locations/global/'
+    r'workloadIdentityPools/[a-z0-9-]{4,32}/providers/[a-z0-9-]{4,32}\Z')
+AWS_SOURCE = {
+    'environment_id': 'aws1',
+    'region_url': 'http://169.254.169.254/latest/meta-data/placement/availability-zone',
+    'url': 'http://169.254.169.254/latest/meta-data/iam/security-credentials',
+    'regional_cred_verification_url': 'https://sts.{region}.amazonaws.com?Action=GetCallerIdentity&Version=2011-06-15',
+    'imdsv2_session_token_url': 'http://169.254.169.254/latest/api/token',
+}
+MESSAGES = {
+    'DISABLED': 'Enable the site Google route connection probe explicitly.',
+    'CONFIGURATION': 'Check the approved Google project and AWS federation configuration file.',
+    'CONFIGURATION_CHANGED': 'The Google connection configuration changed; request a fresh check.',
+    'DEPENDENCY': 'The Bench needs a compatible google-auth package and its Requests transport.',
+    'AUTHENTICATION': 'AWS federation or service-account authentication failed; check the approved IAM bindings.',
+    'PERMISSION': 'Google denied API access; check Route Optimization and quota-project permissions.',
+    'QUOTA': 'Google rejected the request because of quota; review usage before an explicit retry.',
+    'TIMEOUT': 'Google connection deadline exceeded; no automatic request retry was made.',
+    'HTTP': 'Google returned an unsuccessful response; review the connection setup before retrying.',
+    'RESPONSE': 'Google returned an invalid, oversized or unsupported response.',
+    'VALIDATION': 'Google reported request validation errors or warnings.',
+}
+
+
+class RouteOptimizationError(ValueError):
+    """Only fixed safe messages cross the adapter boundary, never provider exceptions."""
+    def __init__(self, code):
+        self.code = code
+        super().__init__(MESSAGES[code])
+
+
+def validate_credentials(project, info):
+    """Accept only the reviewed AWS/IMDSv2 format, not arbitrary credential URLs/code."""
+    if not isinstance(project, str) or not PROJECT.fullmatch(project) or not isinstance(info, dict):
+        raise RouteOptimizationError('CONFIGURATION')
+    allowed = {'type', 'universe_domain', 'audience', 'subject_token_type', 'token_url',
+        'credential_source', 'service_account_impersonation_url'}
+    email = r'([a-z][a-z0-9-]{4,28}[a-z0-9]@' + re.escape(project) + r'\.iam\.gserviceaccount\.com)'
+    impersonation = re.fullmatch(r'https://iamcredentials\.googleapis\.com/v1/projects/-/'
+        r'serviceAccounts/' + email + r':generateAccessToken', str(info.get('service_account_impersonation_url') or ''))
+    if (set(info) - allowed or info.get('type') != 'external_account'
+            or info.get('universe_domain', 'googleapis.com') != 'googleapis.com'
+            or not isinstance(info.get('audience'), str) or not AUDIENCE.fullmatch(info['audience'])
+            or info.get('subject_token_type') != 'urn:ietf:params:aws:token-type:aws4_request'
+            or info.get('token_url') != 'https://sts.googleapis.com/v1/token'
+            or info.get('credential_source') != AWS_SOURCE or not impersonation):
+        raise RouteOptimizationError('CONFIGURATION')
+    return impersonation.group(1)
+
+
+def read_configuration(conf):
+    if conf.get('cfg_google_route_probe_enabled') not in (1, '1', True):
+        raise RouteOptimizationError('DISABLED')
+    project = conf.get('cfg_google_route_project_id')
+    try:
+        path = Path(conf.get('cfg_google_route_credentials_file') or '')
+        if not path.is_absolute() or path.stat().st_mode & 0o022:
+            raise ValueError()
+        with path.open('rb') as stream:
+            raw = stream.read(MAX_CREDENTIAL_BYTES + 1)
+        if len(raw) > MAX_CREDENTIAL_BYTES:
+            raise ValueError()
+        info = json.loads(raw)
+        email = validate_credentials(project, info)
+    except (OSError, ValueError, TypeError):
+        raise RouteOptimizationError('CONFIGURATION') from None
+    identity = hashlib.sha256(model.encode(dict(project=project, credentials=info)).encode()).hexdigest()
+    return dict(project=project, credentials=info, service_account=email, fingerprint=identity)
+
+
+def build_request(payload, mode='VALIDATE_ONLY'):
+    """Project only dated, opaque single-vehicle planning inputs to Google's schema."""
+    if mode not in ('VALIDATE_ONLY', 'DEFAULT_SOLVE'):
+        raise ValueError('Use an explicit supported Google solving mode')
+    required = {'vehicle_label', 'shipments', 'preserve_order', 'start_time', 'end_time',
+        'start_location', 'end_location', 'capacity_grams'}
+    if not isinstance(payload, dict) or set(payload) != required or payload['vehicle_label'] != 'V0001':
+        raise ValueError('Use the bounded single-vehicle planner model')
+    if not isinstance(payload['preserve_order'], bool):
+        raise ValueError('Specify the planned-order policy explicitly')
+    start, end = model.timestamp(payload['start_time']), model.timestamp(payload['end_time'])
+    if start.date() != end.date() or end <= start:
+        raise ValueError('Use a dated single-day departure and return window')
+    capacity = int(model.number(payload['capacity_grams'], 'Usable payload (grams)', integer=True))
+    vehicle = dict(label='V0001', startLocation=model.point(payload['start_location'], 'Start gate'),
+        endLocation=model.point(payload['end_location'], 'Return gate'),
+        startTimeWindows=[dict(startTime=start.isoformat(), endTime=start.isoformat())],
+        endTimeWindows=[dict(startTime=start.isoformat(), endTime=end.isoformat())],
+        loadLimits={'grams': {'maxLoad': str(capacity)}}, costPerKilometer=1)
+    if not isinstance(payload['shipments'], list) or not 1 <= len(payload['shipments']) <= model.MAX_STOPS:
+        raise ValueError('Use one to fifty mandatory visits')
+    shipments, total = [], 0
+    for index, row in enumerate(payload['shipments'], 1):
+        expected = {'label', 'arrival_location', 'service_seconds', 'earliest_start', 'latest_start', 'load_grams'}
+        if not isinstance(row, dict) or set(row) != expected or row['label'] != f'S{index:04d}':
+            raise ValueError('Every mandatory visit needs its original opaque label')
+        opening, closing = model.timestamp(row['earliest_start']), model.timestamp(row['latest_start'])
+        seconds = int(model.number(row['service_seconds'], 'Service seconds', integer=True, maximum=28800))
+        weight = int(model.number(row['load_grams'], 'Packed load (grams)', integer=True))
+        if opening < start or closing < opening or closing + timedelta(seconds=seconds) > end:
+            raise ValueError('Every receiving window and service duration must fit the shift')
+        total += weight
+        shipments.append(dict(label=row['label'], allowedVehicleIndices=[0],
+            loadDemands={'grams': {'amount': str(weight)}}, deliveries=[dict(
+                arrivalLocation=model.point(row['arrival_location'], row['label']), duration=f'{seconds}s',
+                timeWindows=[dict(startTime=opening.isoformat(), endTime=closing.isoformat())])]))
+    if total > capacity:
+        raise ValueError('Packed load exceeds usable payload')
+    result = dict(globalStartTime=start.isoformat(), globalEndTime=end.isoformat(),
+        vehicles=[vehicle], shipments=shipments)
+    if payload['preserve_order']:
+        result['precedenceRules'] = [dict(firstIndex=i, secondIndex=i + 1,
+            firstIsDelivery=True, secondIsDelivery=True) for i in range(len(shipments) - 1)]
+    # A nonzero distance objective avoids Google warning 920. No optional penalty can skip an order.
+    return dict(solvingMode=mode, timeout=f'{SOLVE_SECONDS}s', model=result,
+        considerRoadTraffic=False, populatePolylines=False, populateTransitionPolylines=False,
+        maxValidationErrors=10)
+
+
+def parse_response(payload, response):
+    """Normalize in memory; no raw Google response or metrics are retained here."""
+    build_request(payload, 'DEFAULT_SOLVE')
+    if not isinstance(response, dict):
+        raise RouteOptimizationError('RESPONSE')
+    if response.get('validationErrors'):
+        raise RouteOptimizationError('VALIDATION')
+    if response.get('skippedShipments'):
+        raise ValueError('Google skipped a mandatory visit')
+    routes = response.get('routes')
+    if not isinstance(routes, list) or len(routes) != 1 or not isinstance(routes[0], dict):
+        raise RouteOptimizationError('RESPONSE')
+    route = routes[0]
+    if route.get('vehicleLabel') != payload['vehicle_label'] or type(route.get('vehicleIndex', 0)) is not int or route.get('vehicleIndex', 0) != 0:
+        raise ValueError('Google returned a different vehicle')
+    visits = route.get('visits')
+    if not isinstance(visits, list) or len(visits) != len(payload['shipments']):
+        raise ValueError('Google must return every mandatory visit exactly once')
+    normalized = []
+    for visit in visits:
+        if not isinstance(visit, dict):
+            raise RouteOptimizationError('RESPONSE')
+        index = visit.get('shipmentIndex', 0)  # Protobuf omits the default zero index.
+        if (type(index) is not int or not 0 <= index < len(payload['shipments'])
+                or visit.get('shipmentLabel') != payload['shipments'][index]['label']
+                or type(visit.get('visitRequestIndex', 0)) is not int or visit.get('visitRequestIndex', 0) != 0
+                or visit.get('isPickup', False) is not False
+                or visit.get('visitType') not in (None, 'DELIVER_SHIPMENT')):
+            raise ValueError('Google returned an unknown or incompatible delivery visit')
+        normalized.append(dict(shipment_label=visit['shipmentLabel'], start_time=visit.get('startTime')))
+    output = dict(vehicle_label=route['vehicleLabel'], visits=normalized,
+        skipped_shipments=[], end_time=route.get('vehicleEndTime'))
+    model.validate_proposal(payload, output)
+    departure = model.timestamp(route.get('vehicleStartTime'))
+    if departure != model.timestamp(payload['start_time']) or departure > model.timestamp(normalized[0]['start_time']):
+        raise ValueError('Google changed the fixed departure time')
+    return output
+
+
+class GoogleRouteOptimizer:
+    def __init__(self, configuration):
+        self.configuration = copy.deepcopy(configuration)
+        validate_credentials(configuration['project'], configuration['credentials'])
+
+    def _post(self, payload, mode):
+        body = build_request(payload, mode)
+        try:
+            from google.auth import aws
+            from google.auth.transport.requests import AuthorizedSession, Request
+            import requests
+        except ImportError:
+            raise RouteOptimizationError('DEPENDENCY') from None
+        deadline = time.monotonic() + DEADLINE_SECONDS
+        transport = Request()
+
+        def bounded_request(*args, **kwargs):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RouteOptimizationError('TIMEOUT')
+            kwargs['timeout'] = min(20, remaining)
+            return transport(*args, **kwargs)
+
+        try:
+            credentials = aws.Credentials.from_info(self.configuration['credentials'], scopes=[SCOPE])
+            credentials.refresh(bounded_request)
+        except RouteOptimizationError:
+            transport.session.close()
+            raise
+        except requests.exceptions.Timeout:
+            transport.session.close()
+            raise RouteOptimizationError('TIMEOUT') from None
+        except Exception:
+            transport.session.close()
+            raise RouteOptimizationError('AUTHENTICATION') from None
+        try:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RouteOptimizationError('TIMEOUT')
+            with AuthorizedSession(credentials, auth_request=bounded_request, max_refresh_attempts=0) as session:
+                with session.post(ENDPOINT.format(project=self.configuration['project']), json=body,
+                        headers={'X-Goog-User-Project': self.configuration['project']},
+                        timeout=min(35, remaining), allow_redirects=False, stream=True) as response:
+                    code = response.status_code
+                    if code != 200:
+                        category = {400: 'VALIDATION', 401: 'AUTHENTICATION', 403: 'PERMISSION',
+                            408: 'TIMEOUT', 429: 'QUOTA', 504: 'TIMEOUT'}.get(code, 'HTTP')
+                        raise RouteOptimizationError(category)
+                    content = bytearray()
+                    for part in response.iter_content(chunk_size=16384):
+                        content.extend(part)
+                        if len(content) > MAX_RESPONSE_BYTES:
+                            raise RouteOptimizationError('RESPONSE')
+                        if time.monotonic() >= deadline:
+                            raise RouteOptimizationError('TIMEOUT')
+            result = json.loads(content)
+            if not isinstance(result, dict):
+                raise RouteOptimizationError('RESPONSE')
+            return result
+        except RouteOptimizationError:
+            raise
+        except requests.exceptions.Timeout:
+            raise RouteOptimizationError('TIMEOUT') from None
+        except requests.exceptions.RequestException:
+            raise RouteOptimizationError('HTTP') from None
+        except Exception:
+            raise RouteOptimizationError('RESPONSE') from None
+        finally:
+            transport.session.close()
+
+    def validate(self, payload):
+        response = self._post(payload, 'VALIDATE_ONLY')
+        if set(response) - {'validationErrors'} or ('validationErrors' in response
+                and not isinstance(response['validationErrors'], list)):
+            raise RouteOptimizationError('RESPONSE')
+        if response.get('validationErrors'):
+            raise RouteOptimizationError('VALIDATION')
+        return dict(validated=True)  # No Google content enters a connection job/result.
+
+    def solve(self, payload):
+        """Transient adapter only: deliberately not wired to office Trip/Run persistence."""
+        return parse_response(payload, self._post(payload, 'DEFAULT_SOLVE'))

@@ -6989,3 +6989,25 @@ See [Mock Route Planner setup, permissions and recovery](USER_GUIDE_MOCK_ROUTE_P
 [offline tests / native acceptance](TEST_MOCK_ROUTE_PLANNER.md). Owner migration and CFG asset
 build are required; no Google credential or dependency/version update is needed for the mock.
 Native database, worker, browser and end-to-end execution acceptance remains pending.
+
+## Google Route Optimization adapter and connection check — 29 November 2026
+
+The optional Google backend now has a bounded request/response adapter and an administrator-only
+queued **VALIDATE_ONLY** check. It uses an approved AWS/IMDSv2 federation file outside source
+control and app-specific site configuration. It sends two illustrative dated visits, reads no
+customer/order/stock records, and retains only its own worker/check metadata in RQ. The owner's
+successful SSH/Bench Python authentication and API validation do not prove actual worker access.
+
+After owner deployment, use [the Google connection setup guide](USER_GUIDE_GOOGLE_ROUTE_CONNECTION.md)
+to configure the development site, queue one check and read its original result. Only System
+Manager or CFG Kanban System Maintenance can use their own checks. Duplicate retained IDs replay;
+revoked authority or changed/disabled configuration prevents a pending network call. The adapter
+has fixed endpoints, a nonzero distance objective, bounded requests, strict response mapping and
+safe errors. No global ADC setting or Frappe/ERPNext version is changed.
+
+**Live Google Trip acceptance remains disabled pending the owner's agreement/retention/map-use
+review.** The normal Trip form still offers Mock only. This package adds no Google route content
+to planning history or Leaflet and makes no ERP posting. Paid live Trip requests, approved
+proposal retention/attribution, provider selection and live guarded acceptance remain later work.
+See [offline results and native checks](TEST_GOOGLE_ROUTE_CONNECTION.md). No new schema or stock
+backfill is required; the optional Google SDK is loaded only when the explicit check is requested.
