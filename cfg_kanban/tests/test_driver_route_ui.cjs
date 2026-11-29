@@ -21,6 +21,22 @@ test('uses existing operator session and exact trip; refresh calls only read ser
   assert.equal(h.calls.length,2);assert(h.calls.every(row => row.args.operator_session_token==='TOKEN'));
   assert(h.calls.every(row => /get_driver_trips|get_driver_trip/.test(row.method)));
 });
+test('refresh renders the saved accepted customer sequence from the office plan', async () => {
+  const h=harness();
+  const first={...structuredClone(stop),site_name:'Customer A',state:'Awaiting preparation',plans:[],sources:[]};
+  const second={...structuredClone(first),stop_key:'STOP2',site_name:'Customer B',sequence:2,office_sequence:2};
+  let payload={...structuredClone(detail),trip:{...structuredClone(detail.trip),planning_state:'Draft',driver_route_state:'Not Started'},
+    current_stop_key:null,next_stop_key:'STOP1',stops:[first,second],total_stops:2};
+  h.respond(async method=>method.endsWith('get_driver_trips')?{operator:{employee:'EMP'},trips:[{name:trip,planning_state:'Draft'}]}:structuredClone(payload));
+  await h.app.show(trip);
+  payload={...payload,next_stop_key:'STOP2',stops:[{...second,sequence:1,office_sequence:1},{...first,sequence:2,office_sequence:2}]};
+  await h.app.refresh(trip,false);
+  assert.deepEqual(h.app.state.detail.stops.map(row=>row.stop_key),['STOP2','STOP1']);
+  const html=ui.detailView(h.app.state);
+  assert(html.indexOf('data-stop="STOP2"')<html.indexOf('data-stop="STOP1"'));
+  assert.match(html,/1\. Customer B/);assert.match(html,/2\. Customer A/);
+  assert(h.calls.every(row=>/get_driver_trips|get_driver_trip/.test(row.method)));
+});
 test('list pagination and closed-history choice retain explicit current trip', async () => {
   const h=harness();await h.app.show(trip);await h.app.page(1);
   assert.equal(h.calls.at(-2).args.start,20);await h.app.showClosed(true);

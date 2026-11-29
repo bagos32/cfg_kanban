@@ -114,6 +114,20 @@ test('reordering changes sequence numbers while preserving exact stop identities
   assert.equal(order.stop_key, 'STOP_KEY_1'); assert.equal(order.stop_sequence, 2);
   assert.equal(frm.doc.dispatch_plans[0].stop_sequence, 2);
 });
+test('native form refresh retains accepted customer and SO row order when grids sort by saved idx', () => {
+  const { frm } = harness();
+  frm.doc.stops = [...frm.doc.stops].reverse().map((row, index) => ({ ...row, idx: index + 1 }));
+  frm.doc.orders = [
+    { name: 'ROW-B', idx: 1, stop_key: 'STOP_KEY_2', customer: 'C2', sales_order: 'SO2', planned_qty: 2 },
+    { name: 'ROW-A', idx: 2, stop_key: 'STOP_KEY_1', customer: 'C1', sales_order: 'SO1', planned_qty: 3 },
+  ];
+  frm.refresh_field = field => { if (Array.isArray(frm.doc[field])) frm.doc[field].sort((a, b) => a.idx - b.idx); };
+  ui.renumber(frm);
+  assert.deepEqual(frm.doc.stops.map(row => row.stop_key), ['STOP_KEY_2', 'STOP_KEY_1']);
+  assert.deepEqual(frm.doc.orders.map(row => row.customer), ['C2', 'C1']);
+  assert.deepEqual(frm.doc.orders.map(row => row.stop_sequence), [1, 2]);
+  assert.deepEqual(frm.doc.orders.map(row => [row.name, row.sales_order, row.planned_qty]), [['ROW-B', 'SO2', 2], ['ROW-A', 'SO1', 3]]);
+});
 test('late Customer Site lookup never overwrites a newly selected Site', async () => {
   const { frm } = harness(); let finish;
   frappe.db.get_value = () => new Promise(resolve => { finish = resolve; });

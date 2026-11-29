@@ -6,6 +6,7 @@ concurrency, after-commit queueing and native permissions remain site acceptance
 import copy
 import datetime as dt
 import json
+import math
 import sys
 import time
 import types
@@ -43,6 +44,11 @@ class TestRoutePlanner(unittest.TestCase):
                     if outer.ns['run_has_permission'](doc,user=outer.frappe.session.user,ptype=kind) is False:
                         raise PermissionError('Not allowed via controller permission check')
             def as_dict(doc):return {k:v for k,v in super().as_dict().items() if k!='flags'}
+            def set(doc,key,value):
+                super().set(key,value)
+                if key in ('stops','orders','loading_sequence','dispatch_plans'):
+                    for index,row in enumerate(doc.get(key) or [],1):
+                        if not row.get('idx'):row.idx=index
             def insert(doc,**kwargs):
                 doc.assert_controlled()
                 doc.name='RPR-'+str(len(outer.data.setdefault(outer.ns['RUN'],{}))+1)
@@ -50,7 +56,7 @@ class TestRoutePlanner(unittest.TestCase):
                 outer.data[doc.doctype][doc.name]=base.document(doc.as_dict());outer.saved.append(('insert',doc.doctype))
                 return doc
             def save(doc,**kwargs):
-                before=base.document(outer.data[doc.doctype][doc.name].as_dict());doc._before=before
+                before=base.document(outer.get_doc(doc.doctype,doc.name).as_dict());doc._before=before
                 if doc.doctype==base.TRIP:
                     outer.trip_controller.validate(doc)
                     doc.modified=str(outer.clock+dt.timedelta(seconds=len(outer.saved)+1))
@@ -78,6 +84,11 @@ class TestRoutePlanner(unittest.TestCase):
         self.b.doc.update(sequence_policy='Flexible Order',vehicle_warehouse='LORRY',source_warehouse='SOURCE',
             expected_return_date=self.b.doc.trip_date,planner_enabled=1,planner_load_verified=1)
         self.b.persist()
+        # Real saved child rows carry indexes/names; Frappe reloads tables by idx, not list order.
+        for field in ('stops','orders','loading_sequence','dispatch_plans'):
+            for index,row in enumerate(self.data[base.TRIP]['TRIP1'].get(field) or [],1):
+                row.idx=index
+                row.name=row.get('name') or f'TRIP1-{field}-{index}'
         self.original=self.data[base.TRIP]['TRIP1'].as_dict()
 
     def get_doc(self,doctype,name=None,**kwargs):
@@ -85,6 +96,9 @@ class TestRoutePlanner(unittest.TestCase):
         else:
             self.b.reads.append((doctype,name,kwargs))
             values=base.document(self.data[doctype][name].as_dict())
+            if doctype==base.TRIP:
+                for field in ('stops','orders','loading_sequence','dispatch_plans'):
+                    if isinstance(values.get(field),list):values[field].sort(key=lambda row:row.get('idx') or 0)
             for flag in ('_denied','_deny_write'):
                 values[flag]=self.data[doctype][name].get(flag)
         doc=self.Doc(values);doc.flags=base.Doc();return doc
@@ -138,6 +152,90 @@ class TestRoutePlanner(unittest.TestCase):
         self.assertEqual([row.delivery_sequence for row in trip.loading_sequence],[2,1])
         self.assertEqual(self.b.template,template);self.assertEqual(self.inventory(),inventory)
         self.assertEqual(trip.planner_accepted_run,run.name);self.events.assert_called_once()
+
+    def test_accepted_customer_order_survives_native_child_index_reload(self):
+        original_keys=[row['stop_key'] for row in self.original['stops']]
+        original_names={row['stop_key']:row['name'] for row in self.original['stops']}
+        orders=copy.deepcopy(self.original['orders']);stock=self.inventory()
+        run=self.ready();self.decide(run)
+        trip=self.office._read(base.TRIP,'TRIP1')
+        self.assertEqual([row.stop_key for row in trip.stops],original_keys[::-1])
+        self.assertEqual([row.idx for row in trip.stops],[1,2])
+        self.assertEqual([row.delivery_sequence for row in trip.stops],[1,2])
+        self.assertEqual({row.stop_key:row.name for row in trip.stops},original_names)
+        self.assertEqual([row.stop_key for row in trip.loading_sequence],original_keys)
+        self.assertEqual({row.sales_order:row.stop_sequence for row in trip.orders},{'SO1':2,'SO2':1})
+        self.assertEqual([row.customer for row in trip.orders],['C2','C1'])
+        self.assertEqual([row.idx for row in trip.orders],[1,2])
+        self.assertEqual(sorted((row.name,row.sales_order,row.sales_order_item,row.planned_qty,row.stock_uom) for row in trip.orders),
+                         sorted((row['name'],row['sales_order'],row['sales_order_item'],row['planned_qty'],row['stock_uom']) for row in orders))
+        self.assertEqual(self.inventory(),stock)
+
+    def test_driver_preview_reads_the_accepted_saved_customer_order(self):
+        self.data[base.TRIP]['TRIP1'].route_sequence_revision=0
+        original=[row['stop_key'] for row in self.original['stops']]
+        run=self.ready();self.decide(run)
+        operator=base.Doc(employee='SUPERVISOR',kanban_role='Supervisor',view_all_responsibilities=1)
+        routes=load('services/driver_routes.py',dict(frappe=self.frappe,math=math,
+            cint=lambda value:int(value or 0),flt=lambda value:float(value or 0),now_datetime=lambda:self.clock,
+            require_operator=Mock(return_value=(operator,base.Doc(name='DRIVER-SESSION'))),public_operator=Mock()))
+        routes['_delivery']=lambda:Row(_require_customer_delivery=Mock())
+        sequence=types.ModuleType('cfg_kanban.services.trip_sequence')
+        sequence.__dict__.update(load('services/trip_sequence.py',dict(frappe=self.frappe,json=json,
+            cint=lambda value:int(value or 0),now_datetime=lambda:self.clock)))
+        with patch.dict(sys.modules,{sequence.__name__:sequence}):
+            view=routes['get_driver_trip']('TRIP1','TOKEN')
+        self.assertEqual([row['stop_key'] for row in view['stops']],original[::-1])
+        self.assertEqual([row['customer'] for row in view['stops']],['C2','C1'])
+        self.assertEqual(view['source_stop_order'],original[::-1])
+        self.assertEqual(view['sequence_source'],'Office plan')
+        self.assertEqual(view['next_stop_key'],original[1])
+
+    def test_pre_fix_accepted_index_mismatch_needs_a_fresh_proposal_not_replay(self):
+        old=self.ready();self.decide(old)
+        trip=self.data[base.TRIP]['TRIP1']
+        old_idx={row['stop_key']:row['idx'] for row in self.original['stops']}
+        for row in trip.stops:row.idx=old_idx[row.stop_key]
+        before=copy.deepcopy(self.data);events=self.events.call_count
+        self.assertTrue(self.decide(old)['already_recorded']);self.assertEqual(self.data,before)
+        self.assertEqual(self.events.call_count,events)
+        fresh=self.ready();self.assertNotEqual(fresh.name,old.name);self.decide(fresh)
+        reloaded=self.office._read(base.TRIP,'TRIP1')
+        self.assertEqual([row.stop_key for row in reloaded.stops],list(old_idx)[::-1])
+        self.assertEqual([row.idx for row in reloaded.stops],[1,2])
+        self.assertEqual([row.customer for row in reloaded.orders],['C2','C1'])
+
+    def test_three_customer_reload_keeps_order_assignment_rows_stable_within_each_stop(self):
+        trip=self.get_doc(base.TRIP,'TRIP1');date=trip.trip_date
+        self.b.add('Customer','C3',customer_name='Customer 3',disabled=0)
+        self.b.add('Address','A3',address_line1='Third street',links=[base.Doc(link_doctype='Customer',link_name='C3')])
+        self.b.add('CFG Kanban Customer Scan Point','SITE3',active=1,selling_company='A',customer='C3',customer_address='A3',
+            site_name='Third stop',delivery_location=pin_geojson(dict(latitude=3.03,longitude=101.53)),planner_pin_verified=1)
+        self.b.add('Sales Order','SO3',company='A',cfg_delivery_route='ROUTE',customer='C3',shipping_address_name='A3',
+            docstatus=1,status='To Deliver and Bill',delivery_date=date,items=[base.Doc(name='ROW3',item_code='ITEM1',
+                item_name='Item 1',stock_uom='Nos',qty=10,delivered_qty=0,conversion_factor=1)])
+        self.data['Sales Order']['SO1']['items'].append(base.Doc(name='ROW1-B',item_code='ITEM2',item_name='Item 2',
+            stock_uom='Nos',qty=10,delivered_qty=0,conversion_factor=1))
+        first=trip.stops[0].stop_key
+        trip.set('stops',[row.as_dict() for row in trip.stops]+[dict(name='TRIP1-stops-3',stop_key='THIRD_STOP_KEY',
+            stop_purpose='Delivery',customer_scan_point='SITE3',customer='C3',customer_address='A3',
+            planner_service_minutes=10,planner_window_start='08:00',planner_window_end='17:30',planner_finish_by_close=1)])
+        trip.set('orders',[row.as_dict() for row in trip.orders]+[
+            dict(name='TRIP1-orders-extra-A',sales_order='SO1',sales_order_item='ROW1-B',stop_key=first,planned_qty=1,planner_grams_per_stock_uom=2000),
+            dict(name='TRIP1-orders-C',sales_order='SO3',sales_order_item='ROW3',stop_key='THIRD_STOP_KEY',planned_qty=2,planner_grams_per_stock_uom=1500)])
+        trip.save();original_keys=[row.stop_key for row in trip.stops]
+        original_assignments={row.name:(row.sales_order,row.sales_order_item,row.stop_key,row.planned_qty,row.stock_uom) for row in trip.orders}
+        stock=self.inventory();run=self.ready();self.decide(run)
+        reloaded=self.office._read(base.TRIP,'TRIP1')
+        self.assertEqual([row.stop_key for row in reloaded.stops],original_keys[::-1])
+        self.assertEqual([row.customer for row in reloaded.orders],['C3','C2','C1','C1'])
+        self.assertEqual([row.name for row in reloaded.orders if row.customer=='C1'],['TRIP1-orders-1','TRIP1-orders-extra-A'])
+        self.assertEqual([row.idx for row in reloaded.orders],[1,2,3,4])
+        self.assertEqual({row.name:(row.sales_order,row.sales_order_item,row.stop_key,row.planned_qty,row.stock_uom) for row in reloaded.orders},original_assignments)
+        self.assertEqual(self.inventory(),stock)
+        reloaded.save();again=self.office._read(base.TRIP,'TRIP1')
+        self.assertEqual([row.stop_key for row in again.stops],original_keys[::-1])
+        self.assertEqual([row.customer for row in again.orders],['C3','C2','C1','C1'])
 
     def test_duplicate_request_worker_and_acceptance_never_create_a_second_run_or_reapply(self):
         first=self.request();again=self.request();self.assertEqual(first['name'],again['name']);self.assertEqual(len(self.jobs),1)

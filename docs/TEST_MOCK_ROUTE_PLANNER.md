@@ -92,6 +92,36 @@ this package passed **404 tests**. Native verification remains Not run: after ow
 existing Run as the affected office user, refresh the Trip comparison and verify allowed/denied
 source access on the test site. No live Run or User Permission record was read or changed here.
 
+## Follow-up: accepted customer order after reload — 29 November 2026
+
+Reported above `ea805bb`: accepting a mock changed LIFO but the customer order remained old in
+Customer Stops, Order Assignments and Driver Route. The service reordered copied stop rows while
+retaining their original child `idx`. Frappe preserves an existing index when assigning a child
+table and [reloads children by idx](https://github.com/frappe/frappe/blob/v15.69.2/frappe/model/document.py#L180).
+The previous test store kept Python list order and did not model that reload, so it missed the
+persisted-order defect. A regression with real saved indexes first reproduced the old order on
+reload before the correction.
+
+Acceptance now saves sequential stop indexes and orders the existing SO assignment rows by their
+accepted visit, assigning sequential child indexes there too. Relative row order within one stop,
+child-row names, stable stop keys, SO Item links/UOMs/quantities and stock remain intact. Native
+Trip validation still owns delivery/assignment sequence numbers and LIFO. The real Driver Route
+projection and its normal UI refresh use that same saved order. Tests cover index-sorted reload,
+three customers, multiple rows for one customer, unchanged save/reload, native form grid refresh,
+driver projection/rendering, stock inventory and receipt-only duplicate acceptance.
+
+An already Accepted pre-fix Run is not silently reapplied or edited. A fresh reviewed proposal on
+an unused Draft corrects its order through the normal acceptance path; trips with generated
+dispatch remain blocked. This recovery is tested with synthetic data. No live Trip/Run is read
+or edited, no stock is moved and no schema migration is introduced by this correction.
+
+Verification: **408 Python tests** and **169 Node tests** passed, including the saved-index reload,
+three-customer/grouped assignments, actual driver projection and office/driver rendering checks.
+The store models native child index behavior; it does not prove real database persistence.
+Native acceptance remains Not run:
+verify all three views after real server save/reload, exact unchanged SO quantities, reversed
+LIFO, duplicate acceptance and an old unused Draft recovery before continuing normal dispatch.
+
 ## Native-site acceptance — not run
 
 Record deployed revision, test Company/settings, test Trip/Run, expected/actual results and

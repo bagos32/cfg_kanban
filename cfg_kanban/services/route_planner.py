@@ -483,6 +483,13 @@ def decide_mock_proposal(run_name, decision, reason):
         mapping = {f'S{i + 1:04d}': row.stop_key for i, row in enumerate(doc.stops)}
         stops = {row.stop_key: row.as_dict() for row in doc.stops}
         doc.set('stops', [stops[mapping[label]] for label in labels])
+        positions = {row.stop_key: index for index, row in enumerate(doc.stops, 1)}
+        # Frappe preserves existing child idx on set() and reloads tables by idx.
+        for row in doc.stops:
+            row.idx = positions[row.stop_key]
+        doc.set('orders', sorted([row.as_dict() for row in doc.orders], key=lambda row: positions[row['stop_key']]))
+        for index, row in enumerate(doc.orders, 1):
+            row.idx = index
         doc.planner_accepted_run, doc.planner_accepted_by, doc.planner_accepted_on = run.name, frappe.session.user, now_datetime()
         _flag(doc, True).save()  # Native permissions, exact SO validation, revisions and LIFO.
         run.status, run.accepted_by, run.accepted_on = 'Accepted', frappe.session.user, now_datetime()

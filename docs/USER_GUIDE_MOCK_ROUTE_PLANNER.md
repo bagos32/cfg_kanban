@@ -93,7 +93,8 @@ pins block this optional planner, not the manual delivery workflow.
    Opens/Closes (MYT)** and, if required, **Finish Service Before Closing**. Windows must fit the
    single-day departure/return window. A finish-by-close window subtracts service duration from
    the latest allowed start. Each visit needs at least one assigned stock SO Item.
-4. On each physical **Assigned Sales Orders** row enter **Packed Grams per Stock UOM**. Include
+4. Under **Order Assignments → Trip Order Assignments**, open each physical row and enter
+   **Packed Grams per Stock UOM**. Include
    packaging. For example, three Nos at 1,500 g/Nos contribute 4,500 g. Fractional gram totals
    round up, never down. These values are per-Trip planning inputs, not ERP conversion factors.
 5. In **Mock Route Planner**, select **Enable Mock Route Planner** and confirm **Packed load
@@ -118,8 +119,10 @@ route-template defaults and live routing belong to later packages.
    Proposal**. Acceptance rechecks native permissions, current Trip revision, exact SO balances
    and assignments, stop set, pins, lorry, settings and dispatch stage. An unknown, duplicate,
    omitted/skipped visit, wrong vehicle, invalid timing or stale input blocks acceptance.
-5. Acceptance uses normal Trip validation to reorder the existing stop rows and rebuild LIFO.
-   Stop IDs, SO Item IDs and quantities are preserved. The native form reloads. Run history and
+5. Acceptance saves the Customer Stops row indexes in the accepted order. **Order Assignments**
+   follows that customer sequence, preserving the relative order of multiple rows for one stop.
+   Normal Trip validation rebuilds LIFO; Driver Route reads the same saved customer order on
+   refresh. Stop IDs, existing child-row names, SO Item IDs and quantities are preserved. The native form reloads. Run history and
    a Kanban Event retain actor, time, reason and source/result revisions. A retry of an accepted
    Run returns its receipt and never reorders a later edit. An unchanged accepted order may
    retain the same planning revision; the decision audit still records its acceptance.
@@ -144,6 +147,7 @@ displays the latest ten Runs; older records remain in the normal **Route Plannin
 | Rejected result | Keep/manual-sequence this Trip, or change and save planning inputs before generating a different proposal. |
 | Dispatch already exists | Use the existing preparation/recovery/route-change workflow. This pilot cannot rewrite committed dispatch work. |
 | Run says “Not allowed via controller permission check” despite granted access | Update the permission-call correction prepared above `fb3763b`, restart/clear cache, and reopen the existing Run. It fixes a v15 API argument error; it does not require recreating the Run or granting broad permissions. Native Run/Company/Trip/captured SO/Site read access is still required. |
+| Old accepted test changed LIFO but customer order returned after reload | Deploy the child-row index correction prepared above `ea805bb`. On an unused Draft with no generated dispatch work, generate a fresh mock proposal, review its order and accept it. Then refresh Customer Stops, Order Assignments and Driver Route. Replaying the old Accepted Run returns its receipt without rewriting it. A Trip already in dispatch stays in its existing controlled workflow. |
 
 ## Migration and verification
 
