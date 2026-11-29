@@ -1,0 +1,23 @@
+{
+ "doctype": "Page",
+ "module": "CFG Kanban",
+ "name": "kanban-google-preview",
+ "page_name": "kanban-google-preview",
+ "roles": [
+  {
+   "role": "Stock Manager"
+  },
+  {
+   "role": "Sales Manager"
+  },
+  {
+   "role": "System Manager"
+  },
+  {
+   "role": "CFG Kanban System Maintenance"
+  }
+ ],
+ "standard": "Yes",
+ "system_page": 0,
+ "title": "Google Trip Preview"
+}

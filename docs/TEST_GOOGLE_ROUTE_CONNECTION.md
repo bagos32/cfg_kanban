@@ -1,5 +1,10 @@
 # Google adapter and queued connection check — acceptance record
 
+Subsequent evidence: the owner reported a successful Company-scoped isolated worker check on
+30 November 2026 for **IJVALAI SDN. BHD. / ijv-dev**. Its exact runtime/identity evidence and limits
+are recorded in [Company tests](TEST_COMPANY_ROUTE_PLANNING.md). This remains VALIDATE_ONLY,
+not acceptance of the separately implemented [Google Trip preview](TEST_GOOGLE_TRIP_PREVIEW.md).
+
 29 November 2026. Original adapter base `7144f4e`; isolated-runtime change base `873749e`.
 Development implementation. Historical owner evidence is recorded separately from offline tests.
 The owner reported a successful isolated server-worker check on deployed `1172733`; live Trip

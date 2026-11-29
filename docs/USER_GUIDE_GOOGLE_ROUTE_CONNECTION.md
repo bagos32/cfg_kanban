@@ -185,3 +185,12 @@ References: [Python venv isolation](https://docs.python.org/3/library/venv.html)
 [Python isolated mode](https://docs.python.org/3/using/cmdline.html#cmdoption-I),
 [Google AWS federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-other-clouds),
 [Route Optimization policies](https://developers.google.com/maps/documentation/route-optimization/policies).
+
+## Subsequent preview phase — 30 November 2026
+
+The connection APIs above remain validation/inspection only. The isolated helper now also has
+a bounded preview protocol used exclusively by a separately enabled office request service.
+It returns normalized proposal data transiently to a private realtime user event; the preview
+worker's RQ result and audit contain request metadata only. No SDK installation or credential
+change is needed for a working isolated connection. Saved Google Trip application remains
+disabled. See [preview setup and lifecycle](USER_GUIDE_GOOGLE_TRIP_PREVIEW.md).

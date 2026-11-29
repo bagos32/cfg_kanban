@@ -1,0 +1,73 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Offline Google Trip Preview fixture</title>
+<style>body{font:15px Arial;margin:16px;background:#f4f5f6}main{padding:20px;background:white;max-width:1100px;margin:auto}.alert{padding:12px;margin:12px 0;background:#e8f4fd}.alert-warning{background:#fff3d8}.btn{padding:10px;border:1px solid #aaa;border-radius:5px;background:#fff;cursor:pointer}.mr-2{margin-right:8px}.mb-2{margin-bottom:8px}.p-2{padding:10px}.border{border:1px solid #ddd}.rounded{border-radius:5px}.table-responsive{overflow:auto}table{width:100%;border-collapse:collapse}td,th{padding:12px;border:1px solid #ddd;text-align:left}small,.text-muted{color:#666}h4{font-size:20px}h5{font-size:16px}</style>
+<main><h1>Google Trip Preview — demo</h1><p>Offline synthetic fixture. No ERPNext site or Google project is connected.</p><div id="panel"></div><pre id="results">Running…</pre></main>
+<script>
+window.__=text=>text;
+class Wrapper {
+ constructor(node){this.node=node;this.handlers=[];}
+ html(value){this.node.innerHTML=value;return this;} empty(){this.node.innerHTML='';return this;}
+ off(){for(const [type,fn] of this.handlers)this.node.removeEventListener(type,fn);this.handlers=[];return this;}
+ on(event,selector,fn){const type=event.split('.')[0],handler=e=>{const target=e.target.closest(selector);if(target&&this.node.contains(target))fn({currentTarget:target});};this.node.addEventListener(type,handler);this.handlers.push([type,handler]);return this;}
+}
+window.$=node=>({attr:key=>node.getAttribute(key)});
+const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function until(test){for(let i=0;i<200;i++){if(test())return;await pause(20);}throw new Error('Fixture wait timed out');}
+window.runGooglePreviewTests=async()=>{
+ const checks=[],check=(value,label)=>{if(!value)throw new Error(label);checks.push(label);};
+ const element=document.querySelector('#panel'),wrapper=new Wrapper(element),events=new Map(),calls=[],routeEvents=new Set();
+ let data={trip:'KTRIP-DEMO',company:'Demo Company',source_modified:'2026-11-30 08:00:00',input_key:'LOCAL-INPUT',source_revision:1,
+  ready:true,errors:[],warnings:[],history:[],attempts_used:0,attempts_limit:10,shipment_count:2,planning_timezone:'Asia/Kuala_Lumpur',
+  terms_url:'https://example.test/terms',privacy_url:'https://example.test/privacy',
+  original:[{stop_key:'A',site_name:'ABC Customer'},{stop_key:'B',site_name:'XYZ Customer'}]};
+ let route=['kanban-google-preview','KTRIP-DEMO'],paid=0,cancel=false,lose=false;
+ window.frappe={session:{user:'office@example.test'},get_route:()=>route,confirm:(_message,yes,no)=>cancel?no():yes(),set_route:()=>{},
+  router:{on:(_event,fn)=>routeEvents.add(fn),off:(_event,fn)=>routeEvents.delete(fn)},
+  realtime:{socket:{connected:true},on:(name,fn)=>events.set(name,fn),off:name=>events.delete(name)},
+  async call(request){calls.push(request);
+   if(request.method.endsWith('get_preview_panel'))return {message:structuredClone(data)};
+   if(request.method.endsWith('request_preview')){let row=data.history.find(r=>r.request_token===request.args.request_token);
+    if(!row){paid++;row={name:'GPR-DEMO-'+paid,status:'Queued',requested_by:frappe.session.user,requested_on:'2026-11-30 08:00:00',request_token:request.args.request_token};data.history.unshift(row);data.attempts_used++;}
+    if(lose)throw new Error('Lost synthetic response');return {message:structuredClone(row)};}
+   throw new Error('Unexpected endpoint');}};
+ const content=()=>({preview_name:data.history[0].name,request_token:data.history[0].request_token,trip:data.trip,company:data.company,
+  source_modified:data.source_modified,input_key:data.input_key,requested_by:frappe.session.user,planning_timezone:data.planning_timezone,
+  proposed:[{stop_key:'B',start_time:'2026-11-30T09:00:00+08:00'},{stop_key:'A',start_time:'2026-11-30T10:00:00+08:00'}],
+  end_time:'2026-11-30T11:00:00+08:00',live_trip_acceptance:false,display_seconds:300});
+ let api=cfg_google_route_preview.mount(wrapper,data.trip);
+ await until(()=>element.querySelector('[data-google-preview="request"]'));
+ check(/cfg_google_preview\.bundle\.[A-Z0-9]+\.js$/.test(document.querySelector('[data-google-preview-bundle]').src),'Content-hashed preview bundle loads');
+ check(element.querySelectorAll('tbody tr').length===2,'Saved two-stop order renders');
+ check(!element.querySelector('iframe,.leaflet-container'),'The comparison contains no map');
+ check(!element.textContent.includes('Google Maps'),'No provider result is shown before the solve');
+ cancel=true;element.querySelector('[data-google-preview="request"]').click();await pause(30);check(paid===0,'Cancelled confirmation makes no paid request');cancel=false;
+ frappe.realtime.socket.connected=false;await api.act('request');check(paid===0&&element.textContent.includes('Realtime connection is unavailable'),'Disconnected socket prevents a paid request');frappe.realtime.socket.connected=true;
+ await api.act('request');check(paid===1&&data.history[0].status==='Queued','One explicit click queues one synthetic request');
+ check(/^[a-f0-9]{32}$/.test(data.history[0].request_token),'Secure request identity is retained');
+ data.history[0].status='Preview Sent';await api.receive({...content(),company:'Other Company'});check(!element.textContent.includes('Google Maps'),'Wrong Company result is ignored');
+ await events.get('cfg_google_route_preview')(content());
+ check(element.querySelector('tbody tr td:first-child').textContent.includes('ABC')&&element.querySelector('tbody tr td:nth-child(2)').textContent.includes('XYZ'),'Current and proposed stop order compare side by side');
+ check(element.textContent.includes('Asia/Kuala_Lumpur')&&element.textContent.includes('09:00'),'Estimates use Company timezone');
+ check(element.textContent.includes('Google Maps')&&element.querySelector('[translate="no"]'),'Provider content has Google Maps attribution');
+ check(element.textContent.includes('No live traffic')&&!element.querySelector('[data-google-preview="accept"]'),'Preview has no traffic claim or Apply action');
+ check(!JSON.stringify(calls).includes('proposed'),'No RPC request sends provider output back to persistence');
+ await api.act('refresh');check(!element.textContent.includes('Google Maps')&&element.textContent.includes('Preview Sent'),'Refresh clears the result and retains only request status');
+ check(paid===1,'Status refresh makes no new solve');
+ lose=true;await api.act('request');check(paid===2,'Ambiguous reply still creates only one request');lose=false;
+ check(!element.querySelector('[data-google-preview="retry"]'),'Recorded metadata resolves an ambiguous enqueue without a new request');
+ data.history[0].status='Preview Sent';await api.receive(content());data.input_key='NEW-INPUT';await api.refresh(true);
+ check(!element.textContent.includes('Google Maps'),'Changed inputs clear the displayed result');
+ await api.act('request');data.history[0].status='Preview Sent';await api.receive(content());window.dispatchEvent(new Event('beforeprint'));
+ check(!element.textContent.includes('Google Maps'),'Printing clears provider content');
+ route=['Form','CFG Kanban Delivery Trip','KTRIP-DEMO'];for(const fn of [...routeEvents])fn();
+ check(element.textContent===''&&events.size===0,'Leaving route clears DOM and private listener');
+ route=['kanban-google-preview','KTRIP-DEMO'];data.original[0].site_name='<img src=x onerror=alert(1)>';
+ api=cfg_google_route_preview.mount(wrapper,data.trip);await until(()=>element.querySelector('tbody tr'));
+ check(!element.querySelector('img')&&element.textContent.includes('<img'),'Customer labels are HTML escaped');
+ api.destroy();data.original[0].site_name='ABC Customer';api=cfg_google_route_preview.mount(wrapper,data.trip);
+ await until(()=>element.querySelector('[data-google-preview="request"]'));await api.act('request');data.history[0].status='Preview Sent';await api.receive(content());
+ document.querySelector('#results').textContent=checks.length+' checks passed';
+ return {checks:checks.length,passed:checks,paid_fixture_requests:paid,browser:navigator.userAgent};
+};
+</script>
+<script src="__CFG_GOOGLE_PREVIEW_BUNDLE__" data-google-preview-bundle></script>

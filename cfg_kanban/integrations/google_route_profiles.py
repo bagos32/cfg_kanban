@@ -63,6 +63,13 @@ def validate_settings(doc, read):
             raise ValueError('Use an absolute HTTPS URL without embedded credentials for the public terms/privacy notice') from None
     if len(str(doc.get('google_review_reference') or '')) > 2000:
         raise ValueError('Keep the agreement review reference within 2000 characters')
+    limit = doc.get('google_preview_limit')
+    if limit is not None:
+        model.number(limit, 'Maximum Google previews per Trip', integer=True, maximum=20)
+    if doc.get('google_preview_enabled'):
+        if not (doc.get('google_preview_reviewed') and alias and agreement != 'Not Reviewed'
+                and all(doc.get(field) for field in ('google_terms_url', 'google_privacy_url', 'google_review_reference'))):
+            raise ValueError('Record the reviewed preview data handling, named connection, agreement and public notices before enabling Google previews')
 
 
 def company_configuration(conf, company, settings):

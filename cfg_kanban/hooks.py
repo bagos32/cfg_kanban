@@ -16,9 +16,11 @@ app_include_js = [
 # Planner history inherits its Trip/source access; these hooks grant no new ERP rights.
 has_permission = {
     "CFG Kanban Route Planning Run": "cfg_kanban.services.route_planner.run_has_permission",
+    "CFG Kanban Google Preview": "cfg_kanban.services.google_route_preview.preview_has_permission",
 }
 permission_query_conditions = {
     "CFG Kanban Route Planning Run": "cfg_kanban.services.route_planner.run_query_conditions",
+    "CFG Kanban Google Preview": "cfg_kanban.services.google_route_preview.preview_query_conditions",
 }
 
 doctype_js = {

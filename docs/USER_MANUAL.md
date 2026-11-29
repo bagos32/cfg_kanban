@@ -7043,3 +7043,23 @@ See [Company setup and test steps](USER_GUIDE_COMPANY_ROUTE_PLANNING.md),
 adds optional fields and new labels. No stock backfill or shared dependency upgrade is required.
 Native multi-Company/country verification remains pending; the earlier 1172733 unscoped pass does
 not accept this package.
+
+## Google Trip preview and comparison — 30 November 2026
+
+From a saved unused Draft office Delivery Trip, open **Mock Route Planner → Google Preview /
+Comparison**. The separate Desk page compares saved stops with Google-proposed stops and estimated
+service/return times. An administrator must enable the Company/site preview after recording the
+reviewed transient handling and actual public application notices. Each explicitly confirmed
+request may be billed; the Company cap defaults to three attempts per Trip.
+
+Results arrive once in the requesting user's open page. Provider output is not saved in the
+Trip, Mock history, request audit, RQ result, browser storage or Leaflet maps. Refreshing, hiding,
+printing, leaving or five-minute expiry clears it. **CFG Kanban Google Preview** retains our
+request metadata and fixed outcomes only. Retry the original request identity after an ambiguous
+enqueue; a lost published result needs an explicit new paid request. A stuck request can be
+marked interrupted after two minutes, retaining its audit and conservative attempt count.
+
+There is no Google Apply/Accept action; exact SO assignments, LIFO, dispatch and stock remain
+unchanged. The existing Google connection check stays VALIDATE_ONLY. A passing Company probe is
+separate from native preview acceptance. See [setup and recovery](USER_GUIDE_GOOGLE_TRIP_PREVIEW.md)
+and [test results/native checklist](TEST_GOOGLE_TRIP_PREVIEW.md). Live Trip acceptance remains disabled.

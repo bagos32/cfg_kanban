@@ -30,7 +30,11 @@
   "google_agreement_type",
   "google_terms_url",
   "google_privacy_url",
-  "google_review_reference"
+  "google_review_reference",
+  "google_preview_section",
+  "google_preview_reviewed",
+  "google_preview_enabled",
+  "google_preview_limit"
  ],
  "fields": [
   {
@@ -191,6 +195,33 @@
    "label": "Agreement Review Reference",
    "fieldtype": "Small Text",
    "description": "Internal review reference only. This does not approve retained Google itineraries, non-Google maps or live acceptance."
+  },
+  {
+   "fieldname": "google_preview_section",
+   "label": "Google Trip Preview",
+   "fieldtype": "Section Break",
+   "description": "Separate map-free preview only. A reviewed preview does not enable Trip acceptance or establish rights to retain Google itineraries."
+  },
+  {
+   "fieldname": "google_preview_reviewed",
+   "label": "Preview Data Handling Reviewed",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Administrator confirms the proposed transient display, permitted input provenance and public notices were reviewed under the applicable agreement. Record the review reference above."
+  },
+  {
+   "fieldname": "google_preview_enabled",
+   "label": "Enable Google Trip Preview",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Administrator controlled. Each explicit request may be billed. Google order and estimates are not saved or applied."
+  },
+  {
+   "fieldname": "google_preview_limit",
+   "label": "Maximum Google Previews per Trip (1\u201320)",
+   "fieldtype": "Int",
+   "default": "3",
+   "description": "Counts every queued request, including failures and interrupted requests. Duplicate retries of the same token do not consume another attempt."
   }
  ],
  "permissions": [

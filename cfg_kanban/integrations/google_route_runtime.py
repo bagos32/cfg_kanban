@@ -1,7 +1,7 @@
 """Stdlib-only bridge to an isolated Google SDK process; never import that SDK in Bench.
 
-Only validation and a no-network runtime inspection are supported. No paid solve or
-Trip acceptance operation exists in this protocol. Configuration is administrator-owned.
+Validation, no-network inspection and a transient preview are supported. Preview results
+must never enter a persisted job result. No Trip acceptance operation exists here.
 """
 import hashlib
 import json
@@ -153,8 +153,8 @@ def _result(configuration, operation, message):
         code = response['code']
         raise google.RouteOptimizationError(code if isinstance(code, str) and code in google.MESSAGES else 'RUNTIME_PROTOCOL')
     required = {'protocol', 'ok', 'operation', 'runtime'}
-    if operation == 'validate':
-        required |= {'validated', 'imdsv2_verified'}
+    if operation in ('validate', 'preview'):
+        required |= {'validated', 'imdsv2_verified'} if operation == 'validate' else {'proposal', 'imdsv2_verified'}
     if (set(response) != required or response.get('ok') is not True
             or response.get('operation') != operation
             or (operation == 'validate' and (response['validated'] is not True or response['imdsv2_verified'] is not True))):
@@ -167,6 +167,14 @@ def _result(configuration, operation, message):
             or type(runtime.get('helper_process_id')) is not int or runtime['helper_process_id'] <= 0
             or runtime.get('isolated') is not True or runtime.get('system_site_packages') is not False):
         raise google.RouteOptimizationError('RUNTIME_PROTOCOL')
+    if operation == 'preview':
+        if response['imdsv2_verified'] is not True:
+            raise google.RouteOptimizationError('RUNTIME_PROTOCOL')
+        try:
+            model.validate_proposal(message['model'], response['proposal'])
+        except (ValueError, TypeError, KeyError):
+            raise google.RouteOptimizationError('RESPONSE') from None
+        return dict(runtime, imdsv2_verified=True, proposal=response['proposal'])
     return dict(runtime, **({'imdsv2_verified': True, 'credential_source': 'AWS IMDSv2'} if operation == 'validate' else {}))
 
 
@@ -181,3 +189,12 @@ def validate(configuration, payload):
         credentials_file=configuration['credentials_file'],
         credential_fingerprint=configuration['credential_fingerprint'], model=payload)
     return _result(configuration, 'validate', message)
+
+
+def preview(configuration, payload):
+    """One bounded paid solve; returned content is for immediate display only, never a cache."""
+    google.build_request(payload, 'DEFAULT_SOLVE')
+    message = dict(protocol=PROTOCOL, operation='preview', project=configuration['project'],
+        credentials_file=configuration['credentials_file'],
+        credential_fingerprint=configuration['credential_fingerprint'], model=payload)
+    return _result(configuration, 'preview', message)

@@ -115,3 +115,22 @@ Before live rollout, verify that content retention/cleanup, Company isolation, p
 handling, native Draft acceptance/LIFO and the unchanged delivery/proof/reconciliation flow pass
 on the test site. The separate Package L1 acceptance gate remains open. This phase performs no
 paid solve and does not modify a live Trip, Company setup or server configuration.
+
+## Preview implementation decision — 30 November 2026
+
+Owner requested the smallest Google Trip preview/comparison phase after the Company-scoped
+worker validation passed. Implement a separate map-free table, private one-shot realtime delivery
+and no saved provider output. Metadata-only audit/usage records are retained. The five-minute
+screen timeout is not asserted as a Google caching exception. A missed result is not replayed
+from Redis/RQ/history; only an explicit further paid request can regenerate it within the cap.
+
+Actual requests stay off by default behind site and administrator-controlled Company preview
+enablement, an explicit transient-handling review acknowledgement/reference and real application
+notice URLs. Agreement/country selection alone grants nothing. Review infrastructure tracing and
+input provenance before enabling. No Google order enters saved Trip/LIFO, Leaflet maps, route
+printing or Waze/navigation. A future retained itinerary or Google Maps feature needs its own
+reviewed content lifecycle. This supersedes the validation-only implementation boundary, not
+the unresolved operational retention/map decision or the disabled live acceptance boundary.
+
+See [preview guide](USER_GUIDE_GOOGLE_TRIP_PREVIEW.md) and
+[offline/native acceptance](TEST_GOOGLE_TRIP_PREVIEW.md).

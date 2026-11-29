@@ -1,0 +1,178 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Google Preview",
+ "module": "CFG Kanban",
+ "engine": "InnoDB",
+ "autoname": "GPR-.YYYY.-.#####",
+ "track_changes": 1,
+ "field_order": [
+  "delivery_trip",
+  "company",
+  "status",
+  "requested_by",
+  "requested_on",
+  "started_on",
+  "finished_on",
+  "interrupted_by",
+  "source_modified",
+  "source_revision",
+  "connection_profile",
+  "project_id",
+  "shipment_count",
+  "attempt_number",
+  "outcome_code",
+  "request_key",
+  "request_token",
+  "input_key",
+  "configuration_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "delivery_trip",
+   "label": "Delivery Trip",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Delivery Trip",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "Status",
+   "fieldtype": "Select",
+   "options": "Queued\nRunning\nPreview Sent\nFailed\nInterrupted",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "requested_by",
+   "label": "Requested By",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "ignore_user_permissions": 1
+  },
+  {
+   "fieldname": "requested_on",
+   "label": "Requested On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "started_on",
+   "label": "Worker Started On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "finished_on",
+   "label": "Worker Finished On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "interrupted_by",
+   "label": "Interrupted By",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "ignore_user_permissions": 1
+  },
+  {
+   "fieldname": "source_modified",
+   "label": "Source Trip Modified",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_revision",
+   "label": "Source Planning Revision",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "connection_profile",
+   "label": "Named Google Connection Profile",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "project_id",
+   "label": "Google Project",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "shipment_count",
+   "label": "Requested Shipment Units",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "attempt_number",
+   "label": "Trip Attempt Number",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "outcome_code",
+   "label": "Outcome Code",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "Request Identity",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "request_token",
+   "label": "Original Request Token",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "input_key",
+   "label": "Local Input Fingerprint",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "configuration_key",
+   "label": "Connection Fingerprint",
+   "fieldtype": "Data",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Stock Manager",
+   "read": 1
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1
+  },
+  {
+   "role": "CFG Kanban System Maintenance",
+   "read": 1
+  }
+ ],
+ "allow_rename": 0,
+ "quick_entry": 0,
+ "sort_field": "requested_on",
+ "sort_order": "DESC"
+}

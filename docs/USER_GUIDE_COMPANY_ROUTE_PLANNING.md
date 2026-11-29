@@ -105,6 +105,11 @@ are not exposed by that endpoint. Save/reload the form after administrator confi
 After owner deployment/migration and configuration, use the development Bench console as an
 authorised admin. Substitute the exact Company name:
 
+Use a fresh console after saving the browser form. If this dedicated test console was already
+open during that save, run `frappe.db.rollback()` before inspecting so an old database snapshot
+does not produce a misleading profile mismatch. This is for the test console with no pending
+document edits; it does not undo the separately saved site configuration file.
+
 ```python
 from cfg_kanban.services import google_route_connection as g
 g.inspect_runtime(company="Company A")
@@ -160,3 +165,16 @@ run `bench --site site1.local migrate` successfully before proceeding with build
 and restart. Stop on the first failure and retain its traceback. No dependency upgrade is needed.
 Generated `cfg_kanban/public/dist/` files may remain untracked; preserve them and exclude them from
 source commits. Native Company-scoped checks should follow the successful corrected migration.
+
+## Optional Google Trip preview — 30 November 2026
+
+The separate preview phase adds **Preview Data Handling Reviewed**, **Enable Google Trip Preview**
+and a per-Trip preview attempt limit under **Google Trip Preview**. Both checkboxes default off.
+System Manager/CFG maintenance controls enablement and changes to an active policy. The existing
+Google review reference and public notice URLs are required before enabling it. The server's
+separate `cfg_google_route_preview_enabled` switch must also be explicitly enabled.
+
+These controls enable a map-free, transient comparison only; the existing Provider remains
+**Mock (test only)** for saved proposals and live Trip acceptance stays disabled. Other Companies
+and agreements have the same explicit review boundary. See the dedicated
+[Google Trip preview guide](USER_GUIDE_GOOGLE_TRIP_PREVIEW.md).

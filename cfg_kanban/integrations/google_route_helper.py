@@ -1,6 +1,7 @@
 """Fixed stdin/stdout entrypoint, launched by the bridge with isolated Python (-I).
 
-No Frappe import, database, shell, listener, credential output, solve or Trip acceptance.
+No Frappe import, database, shell, listener, credential output or Trip acceptance.
+Preview output exists only in this process and its bounded pipe to the live publisher.
 """
 import contextlib
 from importlib.metadata import version
@@ -54,21 +55,32 @@ def handle(message):
     operation = message.get('operation')
     if operation == 'inspect' and set(message) == {'protocol', 'operation'}:
         return dict(protocol=runtime.PROTOCOL, ok=True, operation=operation, runtime=_runtime_info())
-    if operation != 'validate' or set(message) != {'protocol', 'operation', 'project',
+    if operation not in ('validate', 'preview') or set(message) != {'protocol', 'operation', 'project',
             'credentials_file', 'credential_fingerprint', 'model'}:
         raise google.RouteOptimizationError('RUNTIME_PROTOCOL')
-    google.build_request(message['model'], 'VALIDATE_ONLY')
+    google.build_request(message['model'], 'VALIDATE_ONLY' if operation == 'validate' else 'DEFAULT_SOLVE')
     configuration = google.read_configuration(dict(cfg_google_route_probe_enabled=1,
         cfg_google_route_project_id=message['project'], cfg_google_route_credentials_file=message['credentials_file']))
     if configuration['fingerprint'] != message['credential_fingerprint']:
         raise google.RouteOptimizationError('CONFIGURATION_CHANGED')
     info = _runtime_info()
     client = google.GoogleRouteOptimizer(configuration, require_imdsv2=True)
-    client.validate(message['model'])
+    if operation == 'validate':
+        client.validate(message['model'])
+        content = dict(validated=True)
+    else:
+        try:
+            proposal = client.solve(message['model'])
+            runtime.model.validate_proposal(message['model'], proposal)
+        except google.RouteOptimizationError:
+            raise
+        except (ValueError, TypeError, KeyError):
+            raise google.RouteOptimizationError('RESPONSE') from None
+        content = dict(proposal=proposal)
     if not client.imdsv2_verified:
         raise google.RouteOptimizationError('AUTHENTICATION')
     return dict(protocol=runtime.PROTOCOL, ok=True, operation=operation,
-        runtime=info, validated=True, imdsv2_verified=True)
+        runtime=info, imdsv2_verified=True, **content)
 
 
 def main():

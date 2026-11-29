@@ -28,7 +28,7 @@
     const action = (name, label, enabled = true) => `<button type="button" class="btn btn-default btn-sm mr-2 mb-2" data-planner-action="${name}"${busy || !enabled ? ' disabled' : ''}>${tr(label)}</button>`;
     return `<div class="alert alert-warning"><strong>${tr('Mock Route Planner — test fixtures only')}</strong><br>${tr('No Google request, road routing, traffic estimate, savings calculation or stock posting. Acceptance changes only this Draft stop order and its normal LIFO instructions.')}</div>
       ${error ? `<div role="alert" class="alert alert-danger">${escape(error)}</div>` : ''}
-      <div>${action('refresh', 'Refresh Readiness / History')}${action('settings', 'Company Planner Settings')}${action('request', 'Generate Mock Proposal', data.ready)}</div>
+      <div>${action('refresh', 'Refresh Readiness / History')}${action('settings', 'Company Planner Settings')}${action('request', 'Generate Mock Proposal', data.ready)}${action('google', 'Google Preview / Comparison')}</div>
       <p>${tr('Company planning timezone')}: ${escape(data.planning_timezone || 'Asia/Kuala_Lumpur')}</p>
       <p><strong>${tr('Data readiness')}: ${tr(data.ready ? 'Ready for a mock request' : 'Needs attention')}</strong> · ${tr('Packed load')}: ${escape(data.total_load_grams || 0)} g</p>
       <ul>${(data.errors || []).map(value => `<li class="text-danger">${escape(value)}</li>`).join('')}${(data.warnings || []).map(value => `<li>${escape(value)}</li>`).join('')}</ul>
@@ -86,6 +86,7 @@
         return root.frappe.new_doc('CFG Kanban Route Planner Settings', { company: frm.doc.company });
       }
       if (action === 'refresh') { polls = 0; error = ''; return refresh(); }
+      if (action === 'google') return root.frappe.set_route('kanban-google-preview', frm.doc.name);
       const run = data?.runs?.find(row => row.name === selected);
       if (action !== 'request' && (!run || !reason.trim())) { error = tr('Select the exact Run and enter a reason first.'); draw(); return; }
       const identity = context();

@@ -61,7 +61,7 @@ Use test Companies/Trips and approved development profiles, not active customer 
 | Scope | A restricted Company A editor cannot read B options/settings/Run; denied admin cannot inspect/enqueue/read B checks. | Not run |
 | Shared project | A/B explicitly listed in one test alias; independent jobs/results and selected local clocks. | Not run |
 | Separate project | Company C uses its approved project/config; no fallback to another project's credential file. | Not run |
-| Worker | Company-scoped Queued → Passed includes alias, country/agreement/timezone, correct service account, isolated helper and IMDSv2 proof. | Not run |
+| Worker | Company-scoped Queued → Passed includes alias, country/agreement/timezone, correct service account, isolated helper and IMDSv2 proof. | Owner-reported Passed, 30 November; scope and remaining limits below. |
 | Pending changes | Revoke access, remove allowlist membership, disable, change setup/project/credentials while queued; no old call runs. | Not run |
 | Mock acceptance | Saved Draft with foreign timezone → comparison/accept → reload order/SO identities/LIFO; stale proposal rejected; no stock documents. | Not run |
 | Recovery | Duplicate requests/lost reply reuse the same Company receipt; failures require explicit fresh identity; wrong scope denied. | Not run |
@@ -98,3 +98,34 @@ the corrected native migration is **Not run** until the owner retries and suppli
 No JavaScript or dependencies change in this correction. Earlier native Not run/Partial rows
 remain open. Pull the corrective commit, rerun migration successfully, then build/cache/restart.
 Keep generated `cfg_kanban/public/dist/` output untracked; it is not the migration blocker.
+
+## Owner-reported Company-scoped worker pass — 30 November 2026
+
+The owner supplied an initial COMPANY_PROFILE rejection in an already-open Bench console, then
+a successful inspection/queue/read after `frappe.db.rollback()` refreshed its database snapshot.
+No credential change was needed between those supplied checks. This is owner-provided native
+evidence, not a live inspection by Codex. The supplied console output did not include a deployed
+Git SHA; record that separately rather than infer it from the local checkout.
+
+| Evidence | Supplied value |
+| --- | --- |
+| Check | ijv-company-20261130-1 — Queued → Passed / OK |
+| Company / Settings | IJVALAI SDN. BHD. / RPS-00001 |
+| Settings modified | 2026-11-30 00:15:45.158626 |
+| Profile / project | ijv-dev / cfg-kanban-ijv |
+| Billing / agreement | Malaysia / Standard non-EEA |
+| Operating / timezone | Malaysia / Asia/Kuala_Lumpur |
+| Validation time | 2026-11-29T16:16:32.148506+00:00 (30 November 00:16:32 MYT) |
+| Service identity | cfg-route-worker@cfg-kanban-ijv.iam.gserviceaccount.com |
+| Worker / queue / PID | ip-172-31-4-211 / home-erp-frappe-bench:short / 4073191 |
+| Helper Python / prefix | /home/erp/cfg-google-route-runtime/bin/python / /home/erp/cfg-google-route-runtime |
+| Helper / SDKs | PID 4073193 / google-auth 2.63.1 / Requests 2.34.2 |
+| Boundary | isolated True / system_site_packages False / imdsv2_verified True / AWS IMDSv2 |
+| Bench distribution metadata | google-auth 1.29.0 |
+| Mode / live acceptance | VALIDATE_ONLY / False |
+
+This proves selection of this Company's saved profile and the observed isolated authentication/
+validation path. Foreign Companies/timezones, denied-user tests, pending configuration changes,
+concurrent requests and real Trip optimization are not established by this single pass. A full
+migration command result was not included in this evidence. The separate preview implementation
+has its own [acceptance record](TEST_GOOGLE_TRIP_PREVIEW.md).
