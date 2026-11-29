@@ -40,6 +40,12 @@ This package installs/upgrades no server packages and changes no Frappe/ERPNext 
 any missing dependency against the Bench's approved constraints separately. Configuration is
 app-specific; existing global ADC settings used by other integrations are not overwritten.
 
+The owner subsequently reported a successful actual queued-worker probe with a **google-auth
+1.29.0** distribution. That is outside the tested optional-extra range above. Keep the successful
+validation result, but verify the loaded SDK/credential path before claiming IMDSv2-only support;
+see [the recorded compatibility exception](TEST_GOOGLE_ROUTE_CONNECTION.md). Do not upgrade the
+shared Bench SDK or change EC2 metadata policy from this diagnostic alone.
+
 ## Development setup after owner deployment
 
 First deploy using the usual CFG pull/migrate/build/cache/restart procedure. There are no new
