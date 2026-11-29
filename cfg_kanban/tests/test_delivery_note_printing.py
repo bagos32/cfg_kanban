@@ -112,4 +112,90 @@ class TestDeliveryNoteAcknowledgement(unittest.TestCase):
         self.media.create_view_url.assert_not_called()
 
 
+class TestDeliveryNoteItemTags(unittest.TestCase):
+    def setUp(self):
+        self.data = {}
+        self.lookups = []
+        self.note = self.add('Delivery Note', 'DN', company='A', items=[], docstatus=1)
+        self.company = self.add('Company', 'A')
+        self.frappe = Row(get_doc=lambda dt,name:self.data[(dt,name)],
+            db=Row(get_value=self.get_value),
+            throw=lambda msg,exc=ValueError:(_ for _ in ()).throw(exc(msg)))
+        self.ns = load('services/delivery_note_printing.py',dict(frappe=self.frappe,cint=lambda x:int(x or 0)))
+    def add(self, dt, name, **values):
+        doc = Doc(doctype=dt,name=name,**values)
+        self.data[(dt,name)] = doc
+        return doc
+    def get_value(self, dt, name, fields, as_dict=False):
+        self.lookups.append((dt,name))
+        doc = self.data.get((dt,name))
+        return Row({f:doc.get(f) for f in fields}) if doc else None
+    def item(self, name, item_code, unit=None, **values):
+        row = Doc(name=name,item_code=item_code,cfg_handling_unit=unit,idx=len(self.note.items)+1,**values)
+        self.note.items.append(row)
+        return row
+    def tags(self, doc=None):
+        return self.ns['delivery_note_item_tags'](doc or self.note)
+    def test_two_skus_use_visible_stock_tag_numbers_without_changing_delivered_quantities(self):
+        self.item('ROW-A','A','HUT-A',qty=3,stock_uom='Nos')
+        self.item('ROW-B','B','HUT-B',qty=2,stock_uom='Nos')
+        self.add('CFG Kanban Handling Unit','HUT-A',item_code='A',handling_unit_id='P06516')
+        self.add('CFG Kanban Handling Unit','HUT-B',item_code='B',handling_unit_id='P06520')
+        self.assertEqual(self.tags(),{'ROW-A':dict(label='Stock Tag',code='P06516'),
+            'ROW-B':dict(label='Stock Tag',code='P06520')})
+        self.assertEqual([r.qty for r in self.note.items],[3,2])
+        self.assertEqual([r.cfg_handling_unit for r in self.note.items],['HUT-A','HUT-B'])
+    def test_normal_dn_user_can_print_historical_tag_without_hu_browse_or_current_stock(self):
+        self.item('ROW','A','HUT')
+        unit=self.add('CFG Kanban Handling Unit','HUT',item_code='A',handling_unit_id='P06516',
+            current_qty=0,identity_state='Empty',inventory_company='NEW OWNER',current_warehouse='ELSEWHERE')
+        unit.denied={'read','print'}
+        self.assertEqual(self.tags()['ROW']['code'],'P06516')
+        self.assertEqual(self.lookups,[('CFG Kanban Handling Unit','HUT')])
+    def test_native_dn_read_print_and_company_permissions_are_still_required(self):
+        self.item('ROW','A','HUT')
+        for doc,permission in ((self.note,'read'),(self.note,'print'),(self.company,'read')):
+            doc.denied={permission}
+            with self.assertRaises(PermissionError):self.tags()
+            doc.denied=set()
+        self.assertEqual(self.lookups,[])
+    def test_caller_cannot_supply_rows_in_place_of_the_saved_authorised_note(self):
+        self.item('ROW','A','HUT')
+        self.add('CFG Kanban Handling Unit','HUT',item_code='A',handling_unit_id='P06516')
+        forged=Doc(doctype='Delivery Note',name='DN',items=[Doc(name='FOREIGN',cfg_handling_unit='FOREIGN')])
+        self.assertEqual(self.tags(forged),{'ROW':dict(label='Stock Tag',code='P06516')})
+        with self.assertRaisesRegex(ValueError,'requires a Delivery Note'):
+            self.tags(Doc(doctype='Sales Invoice',name='DN'))
+    def test_multi_sku_loose_box_uses_its_printed_pack_number_on_each_line(self):
+        for suffix in ('A','B'):
+            self.item('ROW-'+suffix,suffix,'HUT-'+suffix)
+            self.add('CFG Kanban Handling Unit','HUT-'+suffix,item_code=suffix,
+                handling_unit_id='LOOSE-LINE-'+suffix,loose_tag='KLT-2026-00001')
+        self.assertEqual(self.tags(),{r.name:dict(label='Loose Tag',code='KLT-2026-00001')
+            for r in self.note.items})
+    def test_quantity_bin_uses_permanent_bin_number_after_its_contents_have_changed(self):
+        self.item('ROW','A','FILL')
+        self.add('CFG Kanban Handling Unit','FILL',item_code='A',handling_unit_id='QBIN-FILL-1',
+            virtual_content=1,physical_container='BIN')
+        self.add('CFG Kanban Handling Unit','BIN',handling_unit_id='LORRY-BIN-1',
+            tag_kind='Reusable Container',current_qty=99,item_code='NEW PRODUCT')
+        self.assertEqual(self.tags(),{'ROW':dict(label='Container',code='LORRY-BIN-1')})
+    def test_untagged_native_dn_needs_no_handling_unit_lookup(self):
+        self.item('ROW','A',qty=2)
+        self.assertEqual(self.tags(),{});self.assertEqual(self.lookups,[])
+    def test_missing_or_mismatched_tag_cannot_print_a_wrong_physical_number(self):
+        self.item('ROW','A','MISSING')
+        with self.assertRaisesRegex(ValueError,'row 1.*tag'):self.tags()
+        self.add('CFG Kanban Handling Unit','MISSING',item_code='B',handling_unit_id='WRONG')
+        with self.assertRaisesRegex(ValueError,'row 1.*tag'):self.tags()
+        self.data[('CFG Kanban Handling Unit','MISSING')].item_code='A'
+        self.data[('CFG Kanban Handling Unit','MISSING')].handling_unit_id=None
+        with self.assertRaisesRegex(ValueError,'row 1.*printable tag code'):self.tags()
+    def test_missing_quantity_bin_cannot_expose_an_internal_fill_as_a_physical_tag(self):
+        self.item('ROW','A','FILL')
+        self.add('CFG Kanban Handling Unit','FILL',item_code='A',handling_unit_id='QBIN-FILL-1',
+            virtual_content=1,physical_container='MISSING')
+        with self.assertRaisesRegex(ValueError,'printable tag code'):self.tags()
+
+
 if __name__ == '__main__':unittest.main()

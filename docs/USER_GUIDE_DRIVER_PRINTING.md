@@ -34,6 +34,32 @@ select it in the profile. Keep your custom format under its own name so app upda
 Several enabled formats of the same DocType can be selected on the driver page. The driver’s
 last format choice is saved for that browser and Company.
 
+**Delivery Note tag numbers:** `CFG Delivery Note 80mm` prints the physical **Stock Tag** number
+beneath each Item, beside that row's delivered quantity/UOM and Batch. Several tags of the same
+Item retain separate DN rows. A multi-SKU box shows its **Loose Tag** number on each contained
+Item; a Logistics Quantity Bin shows its permanent **Container** code. Internal `LOOSE-LINE-`
+and `QBIN-FILL-` identities are not customer-facing tag numbers. Goods with no linked tag show
+**Untagged**. These details appear in both normal ERPNext printing and direct receipt printing,
+including recipient and office copies. Reprints use the saved DN's linked identity, never the
+tag's current stock balance or a bin's later contents. Existing DN read/print and Company access
+remain required; no Handling Unit browsing permission is needed just to print these codes.
+
+For a custom DN format, set `{% set item_tags = delivery_note_item_tags(doc) %}` before the Item
+loop, then put this inside the Item cell:
+
+```jinja
+{% set tag = item_tags.get(item.name) %}
+{% if tag %}
+<br>{{ _(tag.label) | e }}: <b>{{ tag.code | e }}</b>
+{% elif not item.get('cfg_handling_unit') %}
+<br>{{ _('Untagged') | e }}
+{% endif %}
+```
+
+Normal app migration syncs the supplied standard format; separately named custom copies remain
+under office control. A print job prepared with the old layout must be closed with a reason and
+prepared again when its rendered content changes; it is not silently replaced or reprinted.
+
 A custom **Credit Note** remains optional. No mandatory custom-app dependency or custom DocType
 is installed. If it exists, select an existing format with **DocType = Credit Note**, or duplicate
 and adapt the Sales Invoice receipt format for that DocType. An empty format setting uses the native DocType default Print Format, falling back to

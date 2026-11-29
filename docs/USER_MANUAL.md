@@ -6394,6 +6394,18 @@ policy rejects formats that omit the captured images. Private images use authori
 references and transient browser downloads from S3. No stock, billing, signature or source record
 is created by printing. Use the printer guide for permissions, CORS and native-PDF acceptance.
 
+**Delivery Note tag verification:** `CFG Delivery Note 80mm` also prints each row's physical
+**Stock Tag** number so the customer can match it to the goods and delivered quantity. Multi-SKU
+boxes show their **Loose Tag** number on every included Item; Logistics Quantity Bins show their
+permanent **Container** code. Untagged goods are labelled **Untagged**. Both normal and direct
+prints, including both copies, use these details. Historical reprints do not use current stock
+balances or a bin's later contents. Native DN read/print and Company checks still apply without
+requiring Handling Unit browsing access. Custom DN formats can use
+`delivery_note_item_tags(doc)`; see [the driver printing guide](USER_GUIDE_DRIVER_PRINTING.md)
+for the Item-cell snippet. App migration updates the supplied preset and preserves custom copies.
+If the changed output invalidates an unfinished print job, close that job with a reason and review
+a new one through the existing controls.
+
 Preparation shows its current stage and the preview's job number. A rendering error displays
 the actual reason; a stalled preview stops after 60 seconds of browser execution. The recorded
 job remains recoverable and is never automatically recreated or sent. Choose **Documents** to

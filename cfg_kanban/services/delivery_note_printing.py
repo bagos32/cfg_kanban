@@ -1,4 +1,4 @@
-"""Native DN acknowledgement images; private bytes still travel directly from S3."""
+"""Native DN tag identities and acknowledgement; signature bytes travel directly from S3."""
 from urllib.parse import urlencode
 
 import frappe
@@ -18,6 +18,45 @@ def _read(doctype, name):
     doc = frappe.get_doc(doctype, name)
     doc.check_permission('read')
     return doc
+
+
+def delivery_note_item_tags(doc):
+    """Project the physical codes behind saved DN rows, without reading current stock."""
+    if doc.doctype != 'Delivery Note':
+        frappe.throw('Tag printing requires a Delivery Note')
+    note = _read('Delivery Note', doc.name)
+    note.check_permission('print')
+    _read('Company', note.company)
+    result, units, codes = {}, {}, {}
+    for row in note.get('items') or []:
+        name = row.get('cfg_handling_unit')
+        if not name:
+            continue
+        # The saved, authorised DN owns this reference. Project only its printed identity;
+        # ordinary DN users need no new permission to browse Handling Unit documents.
+        if name not in units:
+            units[name] = frappe.db.get_value('CFG Kanban Handling Unit', name,
+                ['handling_unit_id', 'item_code', 'tag_kind', 'loose_tag',
+                 'virtual_content', 'physical_container'], as_dict=True)
+        unit = units[name]
+        if not unit or (unit.item_code and unit.item_code != row.item_code):
+            frappe.throw(f'Delivery Note row {row.idx}: linked tag does not match its Item or is unavailable')
+        if name not in codes:
+            if unit.get('loose_tag'):
+                identity = dict(label='Loose Tag', code=unit.loose_tag)
+            elif cint(unit.get('virtual_content')):
+                container = frappe.db.get_value('CFG Kanban Handling Unit', unit.physical_container,
+                    ['handling_unit_id', 'tag_kind'], as_dict=True) if unit.get('physical_container') else None
+                identity = dict(label='Container', code=container.handling_unit_id
+                    if container and container.tag_kind == 'Reusable Container' else None)
+            else:
+                identity = dict(label='Container' if unit.get('tag_kind') == 'Reusable Container'
+                    else 'Stock Tag', code=unit.handling_unit_id)
+            if not identity['code']:
+                frappe.throw(f'Delivery Note row {row.idx}: printable tag code is unavailable; check its linked identity')
+            codes[name] = identity
+        result[row.name] = dict(codes[name])
+    return result
 
 
 def delivery_note_acknowledgement(doc):

@@ -10,6 +10,7 @@ except ImportError:
     SandboxedEnvironment = None
 
 from cfg_kanban.tests.test_mobile_printing import Doc
+from cfg_kanban.tests.test_vehicle_overview import Row, load
 
 ROOT = Path(__file__).resolve().parents[1] / 'cfg_kanban' / 'print_format'
 
@@ -29,6 +30,7 @@ class TestMobilePrintTemplates(unittest.TestCase):
                 quality_state='Released',movement_state='Received',effective_expiry='2027-01-01')])],
             trip_vehicle_warehouse=lambda trip:trip.vehicle_warehouse,
             trip_driver_display=lambda trip:trip.get("driver_display") or trip.get("driver") or "",
+            delivery_note_item_tags=lambda doc:{},
             delivery_note_acknowledgement=lambda doc:None,
             frappe=types.SimpleNamespace(utils=types.SimpleNamespace(now_datetime=lambda:'2026-11-23 12:00:00')),
         )
@@ -67,6 +69,37 @@ class TestMobilePrintTemplates(unittest.TestCase):
     def test_native_delivery_without_amounts_does_not_leak_financial_columns(self):
         html=self.render('cfg_delivery_note_80mm',self.invoice(doctype='Delivery Note',print_without_amount=1))
         self.assertIn('BAG',html);self.assertNotIn('RM 10.60',html);self.assertNotIn('RM 2.00',html)
+    def test_delivery_prints_each_physical_tag_with_its_own_item_and_delivered_quantity(self):
+        doc=self.invoice(doctype='Delivery Note',print_without_amount=1)
+        first=doc.items[0];first.name='ROW-A';first.cfg_handling_unit='HUT-A';first.qty=3
+        second=self.document(name='ROW-B',cfg_handling_unit='HUT-B',item_code='SKU-B',
+            item_name='Second SKU',qty=2,uom='Nos',stock_uom='Nos',batch_no='LOT-B')
+        doc.items.append(second)
+        units={'HUT-A':Row(item_code='BAG',handling_unit_id='P06516'),
+            'HUT-B':Row(item_code='SKU-B',handling_unit_id='P06520')}
+        records={('Delivery Note',doc.name):doc,('Company',doc.company):self.document()}
+        native=Row(get_doc=lambda dt,name:records[(dt,name)],
+            db=Row(get_value=lambda dt,name,fields,**kw:units[name]))
+        self.environment.globals['delivery_note_item_tags']=load('services/delivery_note_printing.py',
+            dict(frappe=native,cint=lambda x:int(x or 0)))['delivery_note_item_tags']
+        html=self.render('cfg_delivery_note_80mm',doc)
+        rows=html.split('<tbody>')[1].split('</tbody>')[0].split('</tr>')
+        for row,code,qty in zip(rows,('P06516','P06520'),('3 Nos','2 Nos')):
+            self.assertIn('Stock Tag',row);self.assertIn(code,row);self.assertIn(qty,row)
+        self.assertNotIn('HUT-',html);self.assertNotIn('RM 10.60',html)
+    def test_delivery_escapes_box_bin_and_tag_codes_and_marks_untagged_goods(self):
+        doc=self.invoice(doctype='Delivery Note');item=doc.items[0];item.name='ROW'
+        item.cfg_handling_unit='INTERNAL'
+        for label in ('Stock Tag','Loose Tag','Container'):
+            self.environment.globals['delivery_note_item_tags']=lambda doc:{
+                'ROW':dict(label=label,code='BOX-<script>&CODE')}
+            html=self.render('cfg_delivery_note_80mm',doc)
+            self.assertIn(label,html);self.assertIn('BOX-&lt;script&gt;&amp;CODE',html)
+            self.assertNotIn('BOX-<script>',html)
+        item.cfg_handling_unit=None
+        self.environment.globals['delivery_note_item_tags']=lambda doc:{}
+        html=self.render('cfg_delivery_note_80mm',doc)
+        self.assertIn('Untagged',html);self.assertNotIn('Stock Tag:',html)
     def test_delivery_acknowledgement_renders_signature_below_terms_and_escapes_recipient(self):
         self.environment.globals['delivery_note_acknowledgement']=lambda doc:dict(
             proof_name='PROOF',recipient_name='<script>Recipient</script>',captured_on='2026-11-23 12:00:00',

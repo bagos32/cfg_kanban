@@ -5,6 +5,36 @@ Prepared 23 November 2026. Record site, deployed SHA, tester, native versions, d
 Label Bridge version, printer model/DPI/printable width, and evidence for every test below.
 Do not equate offline tests or the companion-app launch with physical printing or accounting acceptance.
 
+## Delivery Note physical tag numbers — 29 November 2026
+
+Base `7d5234c`. The shipped `CFG Delivery Note 80mm` format previously printed Item, Batch and
+serial details but omitted its linked physical tag number. It now prints the Stock Tag number
+under each Item. Loose Tag lines show their shared printed pack number; internal Quantity Bin
+fills show the permanent container code. Untagged goods are labelled explicitly. The helper reads
+only identities linked by the saved, authorised DN, without requiring HU browsing access or using
+current stock quantities/ownership/bin contents. Native DN read/print and Company checks remain.
+No posting, reservation, delivery or proof logic is changed.
+
+Recorded offline verification:
+
+- **121 Python tests passed** across `test_delivery_note_printing`, `test_mobile_print_templates`,
+  `test_mobile_printing` and `test_dispatch_fulfilment`. Includes actual helper-to-Jinja rendering
+  for two SKUs/quantities, physical versus internal IDs, multi-SKU boxes, Quantity Bins, historical
+  moved/empty tags, native permission denial, forged caller rows, missing/mismatched links, HTML
+  escaping, signature footer, amounts suppression and existing print-job content-change controls.
+- **Two isolated Chrome 158 layout samples passed** at 80mm, with and without amounts. Long tag
+  codes wrap in the Item column; Qty/Amount headings and quantities fit. Each sample renders the
+  real Jinja body and tag helper against synthetic documents. Repeated renders were identical.
+
+Deployment uses the normal app migration to sync the standard Print Format and refresh hooks/cache;
+there are no new DocTypes/fields or data backfills. Custom format copies require the documented
+Item-cell update. Changed output intentionally invalidates old prepared print content: close the
+old job with a reason and review a new job using the existing workflow.
+
+Native ERPNext permissions/rendering, PDF output, Label Bridge raster/handoff and physical paper
+with a real DN remain **Not run**. Complete the new DN tag acceptance rows below on a test site;
+these offline results do not establish live-site printing behavior.
+
 ## Isolated test-site prerequisites
 
 Use a restorable test Company and completed/part-completed Driver Trip with lead and assistant,
@@ -54,6 +84,8 @@ ERPNext Desk, hooks and custom apps requires the database tests above; mocks can
 | Test | Required result | Evidence |
 |---|---|---|
 | Normal print | Configured ERPNext format/letterhead/80mm paper works using the installed system printer | Not run |
+| DN tag verification | Each delivered row prints its physical Stock Tag number with the correct Item/Batch/quantity; repeated SKUs retain separate tags. Multi-SKU Loose Tag lines show the shared box number, Quantity Bin lines show the permanent bin code, and untagged lines say Untagged. Both print paths and recipient/office copies agree; no internal fill IDs or current-bin stock replace the delivered identity. | Not run |
+| DN tag access/history | Normal DN user without HU browsing access can print saved tag identities; native DN read/print and Company denial still apply. Empty/moved/replaced source tags and later bin loads do not alter historical identity. Missing or mismatched linked identities fail with the exact DN row; no stock or source records change. | Not run |
 | Direct protocol | Installed 0.4.0+ companion accepts v2 P-256/raw-signature jobs; explicit 0.3.0+ fallback still accepts signed v1 UTF-8-key HMAC; correct printer receives it | Not run |
 | Short documents | DN, Draft/submitted SI, SI return/custom Credit Note and Temporary Return Note match native values | Not run |
 | QR/expiry | e-Invoice QR and custody/Stock Tag QR scan on paper; Batch/expiry/UOM/serial text legible | Not run |
