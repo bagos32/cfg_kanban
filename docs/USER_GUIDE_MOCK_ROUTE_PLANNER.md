@@ -143,6 +143,7 @@ displays the latest ten Runs; older records remain in the normal **Route Plannin
 | Trip attempt cap reached | Review the pilot usage. An authorised settings editor may change the cap; that settings change makes old inputs stale, so generate a fresh proposal. |
 | Rejected result | Keep/manual-sequence this Trip, or change and save planning inputs before generating a different proposal. |
 | Dispatch already exists | Use the existing preparation/recovery/route-change workflow. This pilot cannot rewrite committed dispatch work. |
+| Run says “Not allowed via controller permission check” despite granted access | Update the permission-call correction prepared above `fb3763b`, restart/clear cache, and reopen the existing Run. It fixes a v15 API argument error; it does not require recreating the Run or granting broad permissions. Native Run/Company/Trip/captured SO/Site read access is still required. |
 
 ## Migration and verification
 

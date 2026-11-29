@@ -43,7 +43,8 @@ def run_has_permission(doc, user=None, ptype=None, **kwargs):
             key = (user, doctype, name)
             if key not in cache:
                 source = trip if doctype == office.TRIP else frappe.get_doc(doctype, name)
-                cache[key] = bool(frappe.has_permission(doctype, 'read', doc=source, user=user, raise_exception=False))
+                # Public Frappe API uses throw; raise_exception is its internal delegate's option.
+                cache[key] = bool(frappe.has_permission(doctype, 'read', doc=source, user=user, throw=False))
             if not cache[key]:
                 return False
     except Exception:

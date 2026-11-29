@@ -22,9 +22,11 @@ class TestRoutePlanner(unittest.TestCase):
     def setUp(self):
         self.b=base.TestOfficeDeliveryTrip();self.b.setUp();self.data=self.b.data
         self.jobs=[];self.commits=[];self.events=Mock();self.saved=[];self.clock=dt.datetime(2026,11,21,10)
+        self.permission_calls=[];self.denied_permissions=set()
         self.frappe=self.b.frappe
         self.frappe.update(PermissionError=PermissionError,session=Row(user='planner@example.com'),
-            get_all=self.get_list,get_list=self.get_list,get_doc=self.get_doc,enqueue=self.enqueue,throw=self.throw)
+            get_all=self.get_list,get_list=self.get_list,get_doc=self.get_doc,enqueue=self.enqueue,throw=self.throw,
+            has_permission=self.has_permission)
         self.frappe.db.update(get_value=self.value,commit=lambda:self.commits.append('commit'))
         self.office=types.SimpleNamespace(**self.b.ns)
         self.ns=load('services/route_planner.py',dict(frappe=self.frappe,office=self.office,model=model,
@@ -37,6 +39,9 @@ class TestRoutePlanner(unittest.TestCase):
         class StoredDoc(base.Doc):
             def check_permission(doc,kind):
                 if doc.get('_denied') or (kind=='write' and doc.get('_deny_write')):raise PermissionError('Access denied')
+                if doc.doctype==outer.ns['RUN'] and kind=='read':
+                    if outer.ns['run_has_permission'](doc,user=outer.frappe.session.user,ptype=kind) is False:
+                        raise PermissionError('Not allowed via controller permission check')
             def as_dict(doc):return {k:v for k,v in super().as_dict().items() if k!='flags'}
             def insert(doc,**kwargs):
                 doc.assert_controlled()
@@ -84,6 +89,15 @@ class TestRoutePlanner(unittest.TestCase):
                 values[flag]=self.data[doctype][name].get(flag)
         doc=self.Doc(values);doc.flags=base.Doc();return doc
     def throw(self,message,exc=ValueError):raise exc(message)
+    def has_permission(self,doctype=None,ptype='read',doc=None,user=None,throw=False,*,
+                       parent_doctype=None,debug=False,ignore_share_permissions=False):
+        # Exact public frappe.has_permission signature at v15.69.2, not its internal delegate.
+        user=user or self.frappe.session.user
+        self.permission_calls.append((doctype,ptype,doc.name if doc else None,user,throw))
+        permitted=(user,doctype,doc.name if doc else None) not in self.denied_permissions
+        if doc and doc.get('_denied'):permitted=False
+        if throw and not permitted:raise PermissionError('Native permission denied')
+        return permitted
     def get_list(self,doctype,filters=None,fields=None,pluck=None,**kwargs):
         rows=[row for row in self.data.get(doctype,{}).values() if self.b.matches(row,filters)]
         if 'desc' in kwargs.get('order_by',''):rows=list(reversed(rows))
@@ -338,6 +352,34 @@ class TestRoutePlanner(unittest.TestCase):
         self.assertFalse(self.ns['run_has_permission'](run,ptype='read'))
         self.assertIsNone(self.ns['run_has_permission'](run,ptype='write'))  # Native role/controller still deny edits.
         run.company='B';self.assertFalse(self.ns['run_has_permission'](run,ptype='read'))
+
+    def test_v15_public_permission_signature_allows_authorized_non_admin_run_view(self):
+        self.request();name=self.jobs[-1][1]['run_name'];run=self.data[self.ns['RUN']][name]
+        self.assertIsNone(self.ns['run_has_permission'](run,user='office@example.com',ptype='read'))
+        self.office._read(self.ns['RUN'],name)
+        self.assertTrue(self.permission_calls)
+        self.assertTrue(all(call[1]=='read' and call[4] is False for call in self.permission_calls))
+        self.assertEqual({call[0] for call in self.permission_calls},{'Company',base.TRIP,'Sales Order','CFG Kanban Customer Scan Point'})
+
+    def test_controller_still_denies_each_native_source_permission_without_mutation(self):
+        run=self.ready()
+        for doctype,name in [('Company','A'),(base.TRIP,'TRIP1'),('Sales Order','SO1'),('CFG Kanban Customer Scan Point','SITE1')]:
+            with self.subTest(doctype=doctype):
+                self.denied_permissions={('planner@example.com',doctype,name)}
+                before=copy.deepcopy(self.data)
+                with self.assertRaisesRegex(PermissionError,'controller permission check'):self.office._read(self.ns['RUN'],run.name)
+                self.assertEqual(self.data,before)
+
+    def test_request_local_permission_cache_keeps_different_users_and_requests_separate(self):
+        run=self.ready();self.frappe.local=Row()
+        self.denied_permissions={('restricted@example.com','Sales Order','SO1')}
+        self.assertFalse(self.ns['run_has_permission'](run,user='restricted@example.com',ptype='read'))
+        self.assertIsNone(self.ns['run_has_permission'](run,user='office@example.com',ptype='read'))
+        calls=len(self.permission_calls)
+        self.assertIsNone(self.ns['run_has_permission'](run,user='office@example.com',ptype='read'))
+        self.assertEqual(len(self.permission_calls),calls)
+        self.frappe.local=Row();self.denied_permissions=set()
+        self.assertIsNone(self.ns['run_has_permission'](run,user='restricted@example.com',ptype='read'))
 
     def test_history_list_uses_native_trip_scope_and_raw_json_is_not_a_role_level_zero_field(self):
         self.frappe.get_list=Mock(return_value=['TRIP1',"TRIP'2"])

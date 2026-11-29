@@ -72,6 +72,26 @@ Native acceptance remains Not run: after the owner deploys, refresh readiness on
 without editing the old Reconciled Plan. If a different active Plan or current ERP stock remains,
 its own blocker should still appear. No schema migration is introduced by this follow-up.
 
+## Follow-up: native Run permission API — 29 November 2026
+
+Reported above `fb3763b`: an office user could not read an existing Planning Run despite granted
+permissions. The controller called public `frappe.has_permission` with `raise_exception=False`.
+That option belongs to its internal delegate; the public v15 wrapper accepts `throw=False`.
+The resulting TypeError was caught by the fail-closed hook and became a controller denial.
+Source: [Frappe v15.69.2 public wrapper](https://github.com/frappe/frappe/blob/v15.69.2/frappe/__init__.py#L956).
+
+The regression first reproduced an authorised non-administrator's false denial against a strict
+fixture with that exact public API signature. The corrected call preserves native Run role,
+Company, Trip, captured SO and Customer Site checks, field-level JSON restrictions and per-user,
+per-request cache isolation. The default service test fixture now invokes the real Run controller
+permission hook on reads instead of accepting arbitrary keyword arguments via a Mock. Existing
+Runs need no recreation or data change. No broad permission grant or schema change is involved.
+
+Focused planner/model/office tests passed **75 tests**; the full Python regression command for
+this package passed **404 tests**. Native verification remains Not run: after owner deployment, reopen the
+existing Run as the affected office user, refresh the Trip comparison and verify allowed/denied
+source access on the test site. No live Run or User Permission record was read or changed here.
+
 ## Native-site acceptance — not run
 
 Record deployed revision, test Company/settings, test Trip/Run, expected/actual results and
