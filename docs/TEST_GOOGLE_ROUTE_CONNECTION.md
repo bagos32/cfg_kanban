@@ -1,7 +1,9 @@
 # Google adapter and queued connection check — acceptance record
 
-29 November 2026. Base `7144f4e`. Development implementation; actual queued worker execution
-and live Trip optimization acceptance are not established by offline tests.
+29 November 2026. Original adapter base `7144f4e`; isolated-runtime change base `873749e`.
+Development implementation. Historical owner evidence is recorded separately from offline tests.
+The new isolated runtime has not yet passed an actual server-worker check; live Trip acceptance
+remains disabled.
 
 ## Owner-reported evidence before this package
 
@@ -38,7 +40,7 @@ This records the owner's actual queued-worker result, not an offline-test infere
 at recording is `f8a42e7`; the server's deployed SHA and broader native acceptance evidence were
 not supplied. Do not mark other acceptance rows complete from this single probe.
 
-**SDK compatibility exception:** the reported distribution is below the optional extra's tested
+**Historical SDK compatibility exception:** the reported distribution is below the original optional extra's tested
 `google-auth>=2.38,<3` range. The published
 [1.29.0 AWS implementation](https://github.com/googleapis/google-auth-library-python/blob/v1.29.0/google/auth/aws.py)
 does not implement IMDSv2 token retrieval. The successful probe does not identify whether AWS
@@ -49,7 +51,60 @@ change is made here. This exception does not erase the successful validation res
 
 Live Google Trip requests/acceptance remain disabled pending the previously recorded review.
 
-## Recorded offline tests
+## Owner-reported read-only dependency check — 29 November 2026
+
+The server reported deployed `873749e`, Python 3.12, installed and loaded google-auth **1.29.0**,
+AWS module under `frappe-bench/env/lib/python3.12/site-packages`, no IMDSv2 code marker, and no AWS
+key/session/region variable names set in the SSH environment. Worker environment variables were
+not independently inspected. Reported constraints include Frappe **15.69.2** requiring
+`google-auth~=1.29.0` and google-api-python-client **2.2.0** requiring `google-auth<2dev`.
+A shared SDK upgrade would conflict. The owner authorised a separate runtime/helper, preserving
+shared dependencies and keeping live Trip acceptance disabled. No EC2 metadata-policy change
+was authorised or made.
+
+The new implementation removes the app's Google SDK extra. It uses a separate pinned runtime
+and rejects Bench/shared-system packages or missing runtime setup without fallback. This
+supersedes the original guide's instruction to reuse Bench SDK packages.
+
+## Isolated-runtime offline tests — current package
+
+**472 Python tests passed**, with no skips: **64** Google adapter/connection/runtime checks plus
+**408** existing planner/model, office Trip, dispatch/consolidation, locations, schema, ad hoc SO,
+optional pool, sequence, driver execution, continuation and E3 regression tests. Separate-runtime
+`pip check` passed. Packages were installed only in a temporary local venv; no shared Bench,
+Frappe/ERPNext environment or server package was changed.
+
+Tested Python **3.12**, google-auth **2.63.1**, Requests **2.34.2**, with the complete transitive
+snapshot pinned in `cfg_kanban/integrations/google_route_requirements.txt`.
+
+Coverage includes:
+
+- A real `-I` subprocess loads the pinned SDK exclusively from its own venv, and an empty real
+  venv fails without falling back to packages available to the parent.
+- The worker test harness runs enqueue → actual helper process → real modern SDK → result
+  readback. Its database/RQ context is doubled; every HTTP call is intercepted using synthetic
+  metadata/STS/impersonation/API responses. It validates protocol and IMDSv2 behaviour, not a
+  native ERP/RQ deployment or real IAM configuration.
+- The real SDK retrieves IMDSv2 tokens, sends them on region/role/credential metadata reads,
+  then impersonates and makes one VALIDATE_ONLY call. Token rejection cannot fall back to
+  IMDSv1, and inherited environment credentials cannot satisfy the required metadata proof.
+- Child environment excludes parent AWS/ADC/Python/proxy settings; parent environment remains
+  unchanged. Bridge import does not import Frappe or the Google SDK.
+- Missing/shared/misconfigured runtimes, changed configuration/code, malformed/oversized replies,
+  unexpected data, SDK mismatch, process failure and timeout fail safely. Timeout kills/reaps the
+  child. Fixed errors exclude stderr, tokens, signed requests and Google response content.
+- Helper rejects solve/unknown operations; no new provider/acceptance/ERP posting path exists.
+  Existing owner/site/role, duplicate/retry, queue and Mock/LIFO checks remain covered.
+
+To run all Google tests locally, install the requirements in a separate test venv. Run the normal
+unittest workflow using a parent Python with those test SDK packages available, and set
+`CFG_GOOGLE_TEST_PYTHON` to the separate venv's absolute `bin/python`. This enables both real
+subprocess checks; do not accept skipped SDK/process coverage as a complete run.
+
+No local test contacts Google, EC2 metadata or an ERPNext site. The new server-side runtime
+installation, real IMDSv2 authentication and actual queued-worker pass are **Not run**.
+
+## Original adapter offline tests
 
 **445 Python tests passed**, with no skips: both new modules below plus the existing planner/model,
 office Trip, trip/consolidated dispatch, Customer Site, schema, ad hoc SO, optional route pool,
@@ -78,13 +133,13 @@ and the two illustrative visits; do not substitute a live Trip.
 
 | Check | Required evidence | Result |
 | --- | --- | --- |
-| Deployment | Modules import; approved SDK reused; no Frappe/ERPNext version change, schema or backfill. | Not run |
+| Deployment | Separate runtime installed and inspected; shared SDK/Frappe/ERPNext versions unchanged; no schema/backfill. | Not run |
 | Default off | Unconfigured site queues nothing; manual/mock planning remains usable. | Not run |
-| Actual worker | Queued → Passed with real queue/host/PID/SDK metadata; request is VALIDATE_ONLY. | Owner-reported pass, 29 November; see check above |
-| Worker environment | Approved service account/project; external config and IMDSv2/Google endpoints accessible from the worker. SSH-only success is insufficient. | Google access passed; SDK/IMDSv2-only credential-path verification remains open |
+| Actual worker | Queued → Passed through separate helper, distinct SDK/worker/helper metadata and imdsv2_verified; VALIDATE_ONLY. | New runtime Not run; old shared-SDK pass recorded above |
+| Worker environment | Approved service account/project; external config and IMDSv2/Google endpoints accessible from the worker. SSH-only success is insufficient. | New runtime Not run; old Google access pass is historical evidence only |
 | Permissions | Ordinary/Guest users denied; another admin's ID denied; site isolation retained. | Not run |
 | Duplicate/recovery | Repeated/concurrent retained ID enqueues once; failed/completed ID is not reissued; expired readback is not automatically a pass. | Not run |
-| Changes while queued | Disable probe, revoke requester or change credentials before execution; no API request runs. | Not run |
+| Changes while queued | Disable probe, revoke requester or change runtime/code/credentials before execution; no API request runs. | Not run |
 | Errors | Missing/stopped worker, SDK failure, IAM denial, quota and timeout return safe metadata without tokens/signed AWS requests/provider bodies. | Not run |
 | No ERP effect | No Trip/Run/SO/allocation/Manifest/Stock Entry/DN/SLE or stock-balance change; no Google route data in DB, RQ result or Leaflet. | Not run |
 | Normal execution | Mock accept/LIFO and dispatch/loading/delivery/proof/reconciliation remain unchanged. | Not run |

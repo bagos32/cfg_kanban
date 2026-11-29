@@ -14,6 +14,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from cfg_kanban.integrations import google_route_optimizer as google
+from cfg_kanban.integrations import google_route_runtime as runtime
 from cfg_kanban.services import route_planner_model as model
 from cfg_kanban.tests.test_google_route_optimizer import credential_info
 from cfg_kanban.tests.test_vehicle_overview import Row, load
@@ -23,6 +24,10 @@ class TestGoogleRouteConnection(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.path=Path(self.temp.name)/'google.json';self.path.write_text(json.dumps(credential_info()));self.path.chmod(0o600)
+        prefix=Path(self.temp.name)/'runtime';(prefix/'bin').mkdir(parents=True)
+        (prefix/'bin/python').symlink_to(sys.executable)
+        (prefix/'pyvenv.cfg').write_text('include-system-site-packages = false\n')
+        self.python=str(prefix/'bin/python')
         self.jobs={};self.enqueued=[];self.active=None;self.roles={'System Manager'};self.locks={}
         self.guard=threading.RLock();outer=self
         class Cache:
@@ -37,17 +42,22 @@ class TestGoogleRouteConnection(unittest.TestCase):
             def get_status(self):return self.state
         self.Job=Job
         self.frappe=Row(conf=dict(cfg_google_route_probe_enabled=1,cfg_google_route_project_id='cfg-route-test',
-            cfg_google_route_credentials_file=str(self.path)),session=Row(user='admin@example.com'),
+            cfg_google_route_credentials_file=str(self.path),cfg_google_route_python=self.python),session=Row(user='admin@example.com'),
             local=Row(site='site.test',flags=Row()),flags=Row(),cache=Cache(),PermissionError=PermissionError,
             only_for=self.only_for,throw=self.throw,enqueue=self.enqueue,
             get_doc=Mock(side_effect=AssertionError('Probe must not read or write ERP documents')),
             db=Row(sql=Mock(side_effect=AssertionError('Probe must not move or query stock'))))
-        self.client=Mock();self.client.validate.return_value=dict(validated=True)
-        self.google=types.SimpleNamespace(**google.__dict__)
-        self.google.GoogleRouteOptimizer=Mock(return_value=self.client)
-        self.ns=load('services/google_route_connection.py',dict(frappe=self.frappe,google=self.google,model=model,
+        self.client=Mock();self.client.validate.return_value=dict(google_auth_version=runtime.GOOGLE_AUTH_VERSION,
+            requests_version=runtime.REQUESTS_VERSION,python_executable=self.python,
+            python_prefix=str(Path(self.python).parent.parent),helper_process_id=4321,
+            isolated=True,system_site_packages=False,imdsv2_verified=True,credential_source='AWS IMDSv2')
+        self.google=google
+        self.runtime=types.SimpleNamespace(**runtime.__dict__)
+        self.runtime.validate=self.client.validate
+        self.runtime.inspect_runtime=Mock(return_value=dict(self.client.validate.return_value))
+        self.ns=load('services/google_route_connection.py',dict(frappe=self.frappe,google=self.google,runtime=self.runtime,model=model,
             get_job=lambda key:self.jobs.get((self.frappe.local.site,key)),dt=dt,hashlib=hashlib,re=re,
-            version=lambda name:'2.38.0-fixture',PackageNotFoundError=PackageNotFoundError,
+            version=lambda name:'1.29.0-fixture',PackageNotFoundError=PackageNotFoundError,
             socket=Row(gethostname=lambda:'test-queue-worker'),os=Row(getpid=lambda:1234)))
         rq=types.ModuleType('rq');rq.get_current_job=lambda:self.active
         item=patch.dict(sys.modules,{'rq':rq});item.start();self.addCleanup(item.stop)
@@ -81,9 +91,12 @@ class TestGoogleRouteConnection(unittest.TestCase):
         self.job().state='started';self.assertEqual(self.read()['state'],'Running')
         result=self.run_worker();self.assertEqual(result['state'],'Passed')
         self.assertEqual(result['worker'],'test-queue-worker');self.assertEqual(result['queue'],'bench-short')
+        self.assertEqual(result['worker_google_auth_version'],'1.29.0-fixture')
+        self.assertEqual(result['google_auth_version'],runtime.GOOGLE_AUTH_VERSION)
+        self.assertTrue(result['imdsv2_verified'])
         self.assertEqual(result['service_account'],'cfg-route-worker@cfg-route-test.iam.gserviceaccount.com')
         self.assertEqual(self.read()['state'],'Passed');self.assertFalse(self.read()['live_trip_acceptance'])
-        request=self.client.validate.call_args.args[0]
+        request=self.client.validate.call_args.args[1]
         body=google.build_request(request)
         self.assertEqual(body['solvingMode'],'VALIDATE_ONLY')
         self.assertIn('+08:00',body['model']['globalStartTime'])
@@ -164,6 +177,25 @@ class TestGoogleRouteConnection(unittest.TestCase):
             self.job().state=state
             self.assertEqual(self.read()['code'],'WORKER')
         self.assertEqual(len(self.enqueued),1);self.client.validate.assert_not_called()
+    def test_missing_or_shared_runtime_fails_closed_without_parent_sdk_fallback(self):
+        self.frappe.conf.pop('cfg_google_route_python')
+        with self.assertRaisesRegex(ValueError,'separate'):self.enqueue_check()
+        self.assertEqual(self.enqueued,[]);self.client.validate.assert_not_called()
+    def test_worker_fences_changed_runtime_path(self):
+        self.enqueue_check()
+        other=Path(self.temp.name)/'other';(other/'bin').mkdir(parents=True)
+        (other/'bin/python').symlink_to(sys.executable)
+        (other/'pyvenv.cfg').write_text('include-system-site-packages = false\n')
+        self.frappe.conf['cfg_google_route_python']=str(other/'bin/python')
+        self.assertEqual(self.run_worker()['code'],'CONFIGURATION_CHANGED')
+        self.client.validate.assert_not_called()
+    def test_runtime_inspection_is_authorized_read_only_and_does_not_enqueue(self):
+        result=self.ns['inspect_runtime']()
+        self.assertEqual(result['mode'],'INSPECT_ONLY');self.assertFalse(result['live_trip_acceptance'])
+        self.assertEqual(self.enqueued,[]);self.client.validate.assert_not_called()
+        self.roles.clear()
+        with self.assertRaises(PermissionError):self.ns['inspect_runtime']()
+
     def test_existing_mock_provider_is_still_the_only_trip_setting_and_not_modified(self):
         root=Path(__file__).resolve().parents[1]
         definition=json.loads((root/'cfg_kanban/doctype/cfg_kanban_route_planner_settings/cfg_kanban_route_planner_settings.json').read_text())

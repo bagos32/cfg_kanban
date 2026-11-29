@@ -33,7 +33,11 @@ MESSAGES = {
     'DISABLED': 'Enable the site Google route connection probe explicitly.',
     'CONFIGURATION': 'Check the approved Google project and AWS federation configuration file.',
     'CONFIGURATION_CHANGED': 'The Google connection configuration changed; request a fresh check.',
-    'DEPENDENCY': 'The Bench needs a compatible google-auth package and its Requests transport.',
+    'DEPENDENCY': 'Install the pinned SDK packages in the separate Google runtime; leave Bench dependencies unchanged.',
+    'RUNTIME_CONFIGURATION': 'Set cfg_google_route_python to a separate isolated venv/bin/python; do not use Bench Python.',
+    'RUNTIME_PROCESS': 'The separate Google helper could not run; inspect its runtime setup before retrying.',
+    'RUNTIME_PROTOCOL': 'The separate Google helper returned an invalid or oversized protocol response.',
+    'RUNTIME_TIMEOUT': 'The separate Google helper exceeded its deadline and was stopped; request an explicit fresh check.',
     'AUTHENTICATION': 'AWS federation or service-account authentication failed; check the approved IAM bindings.',
     'PERMISSION': 'Google denied API access; check Route Optimization and quota-project permissions.',
     'QUOTA': 'Google rejected the request because of quota; review usage before an explicit retry.',
@@ -178,8 +182,65 @@ def parse_response(payload, response):
     return output
 
 
+class _IMDSv2Transport:
+    """Require observed token-authenticated metadata; never permit IMDSv1 fallback.
+
+    Tokens stay only in this transient request object. Only the verified boolean is
+    returned to the helper. Google token exchange is gated on all metadata checks.
+    """
+    def __init__(self, request, configuration):
+        self.request = request
+        self.impersonation = configuration['credentials']['service_account_impersonation_url']
+        self.tokens = set()
+        self.successful = set()
+        self.exchanges = set()
+
+    @property
+    def verified(self):
+        return self.successful == {'region', 'role', 'credentials'} and bool(self.tokens)
+
+    def __call__(self, url, method='GET', headers=None, **kwargs):
+        method = method.upper()
+        category = None
+        source = AWS_SOURCE
+        if url == source['imdsv2_session_token_url'] and method == 'PUT':
+            category = 'token'
+        elif method == 'GET':
+            if url == source['region_url']:
+                category = 'region'
+            elif url == source['url']:
+                category = 'role'
+            elif re.fullmatch(re.escape(source['url']) + r'/[A-Za-z0-9+=,.@_-]{1,64}', url):
+                category = 'credentials'
+            token = next((v for k, v in (headers or {}).items() if k.lower() == 'x-aws-ec2-metadata-token'), None)
+            if isinstance(token, str):
+                token = token.encode()
+            if category is None or token not in self.tokens:
+                raise RouteOptimizationError('AUTHENTICATION')
+        elif url in ('https://sts.googleapis.com/v1/token', self.impersonation) and method == 'POST':
+            if not self.verified or url in self.exchanges:
+                raise RouteOptimizationError('AUTHENTICATION')
+            self.exchanges.add(url)  # SDK-internal retries must not resubmit an auth exchange.
+        else:
+            raise RouteOptimizationError('AUTHENTICATION')
+        # Reject metadata redirects even inside SDK authentication, independently of caller.
+        kwargs['allow_redirects'] = False
+        response = self.request(url=url, method=method, headers=headers, **kwargs)
+        if response.status == 200:
+            if category == 'token':
+                token = response.data.encode() if isinstance(response.data, str) else response.data
+                if not isinstance(token, bytes) or not token or len(token) > 4096:
+                    raise RouteOptimizationError('AUTHENTICATION')
+                self.tokens.add(token)
+            elif category:
+                self.successful.add(category)
+        return response
+
+
 class GoogleRouteOptimizer:
-    def __init__(self, configuration):
+    def __init__(self, configuration, *, require_imdsv2=False):
+        self.require_imdsv2 = require_imdsv2
+        self.imdsv2_verified = False
         self.configuration = copy.deepcopy(configuration)
         validate_credentials(configuration['project'], configuration['credentials'])
 
@@ -193,17 +254,25 @@ class GoogleRouteOptimizer:
             raise RouteOptimizationError('DEPENDENCY') from None
         deadline = time.monotonic() + DEADLINE_SECONDS
         transport = Request()
+        transport.session.trust_env = False
+        self.imdsv2_verified = False
+        metadata = _IMDSv2Transport(transport, self.configuration) if self.require_imdsv2 else transport
 
         def bounded_request(*args, **kwargs):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise RouteOptimizationError('TIMEOUT')
             kwargs['timeout'] = min(20, remaining)
-            return transport(*args, **kwargs)
+            kwargs['allow_redirects'] = False
+            return metadata(*args, **kwargs)
 
         try:
             credentials = aws.Credentials.from_info(self.configuration['credentials'], scopes=[SCOPE])
             credentials.refresh(bounded_request)
+            if self.require_imdsv2:
+                self.imdsv2_verified = metadata.verified
+                if not self.imdsv2_verified:
+                    raise RouteOptimizationError('AUTHENTICATION')
         except RouteOptimizationError:
             transport.session.close()
             raise
@@ -218,6 +287,7 @@ class GoogleRouteOptimizer:
             if remaining <= 0:
                 raise RouteOptimizationError('TIMEOUT')
             with AuthorizedSession(credentials, auth_request=bounded_request, max_refresh_attempts=0) as session:
+                session.trust_env = False
                 with session.post(ENDPOINT.format(project=self.configuration['project']), json=body,
                         headers={'X-Goog-User-Project': self.configuration['project']},
                         timeout=min(35, remaining), allow_redirects=False, stream=True) as response:

@@ -15,6 +15,7 @@ import frappe
 from frappe.utils.background_jobs import get_job
 
 from cfg_kanban.integrations import google_route_optimizer as google
+from cfg_kanban.integrations import google_route_runtime as runtime
 from cfg_kanban.services import route_planner_model as model
 
 METHOD = 'cfg_kanban.services.google_route_connection._run_check'
@@ -37,7 +38,7 @@ def _job_id(check_id):
 
 def _configuration():
     try:
-        return google.read_configuration(frappe.conf)
+        return runtime.read_configuration(frappe.conf)
     except google.RouteOptimizationError as exc:
         frappe.throw(str(exc))
 
@@ -64,7 +65,9 @@ def _view(check_id, job):
     if state == 'finished':
         outcome = job.result
         allowed = {'state', 'code', 'message', 'project_id', 'service_account', 'worker',
-            'queue', 'checked_on', 'google_auth_version', 'process_id'}
+            'queue', 'checked_on', 'google_auth_version', 'process_id', 'worker_google_auth_version',
+            'requests_version', 'python_executable', 'python_prefix', 'helper_process_id',
+            'isolated', 'system_site_packages', 'imdsv2_verified', 'credential_source'}
         if (not isinstance(outcome, dict) or set(outcome) - allowed
                 or outcome.get('state') not in ('Passed', 'Failed')):
             return dict(result, state='Failed', code='RESULT', message='Unexpected worker check result.')
@@ -80,6 +83,17 @@ def get_check(check_id):
     _admin()
     check_id = _request_id(check_id)
     return _view(check_id, _scoped_job(check_id))
+
+
+@frappe.whitelist(methods=['POST'])
+def inspect_runtime():
+    """Read-only package/path check. No metadata or Google HTTP and no ERP writes."""
+    _admin()
+    try:
+        return dict(mode='INSPECT_ONLY', live_trip_acceptance=False,
+            **runtime.inspect_runtime(_configuration()))
+    except google.RouteOptimizationError as exc:
+        frappe.throw(str(exc))
 
 
 @frappe.whitelist(methods=['POST'])
@@ -130,17 +144,17 @@ def _run_check(check_id, requested_by, configuration_fingerprint):
                 or (job.kwargs.get('kwargs') or {}).get('requested_by') != requested_by
                 or getattr(getattr(frappe.local, 'job', None), 'method', None) != METHOD):
             return dict(outcome, code='WORKER_REQUIRED', message='This check must run through its queued worker job.')
-        configuration = google.read_configuration(frappe.conf)
+        configuration = runtime.read_configuration(frappe.conf)
         if configuration['fingerprint'] != configuration_fingerprint:
             raise google.RouteOptimizationError('CONFIGURATION_CHANGED')
         outcome.update(project_id=configuration['project'], service_account=configuration['service_account'],
             worker=socket.gethostname(), queue=job.origin, process_id=os.getpid())
-        google.GoogleRouteOptimizer(configuration).validate(_sample_model())
+        outcome.update(runtime.validate(configuration, _sample_model()))
         try:
-            outcome['google_auth_version'] = version('google-auth')
+            outcome['worker_google_auth_version'] = version('google-auth')
         except PackageNotFoundError:
-            outcome['google_auth_version'] = 'unknown'
-        outcome.update(state='Passed', code='OK', message='Queued worker Route Optimization validation passed.')
+            outcome['worker_google_auth_version'] = 'not installed'
+        outcome.update(state='Passed', code='OK', message='Queued worker validation passed through the separate IMDSv2 Google runtime.')
     except google.RouteOptimizationError as exc:
         outcome.update(code=exc.code, message=str(exc))
     except frappe.PermissionError:

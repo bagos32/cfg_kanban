@@ -6993,13 +6993,17 @@ Native database, worker, browser and end-to-end execution acceptance remains pen
 ## Google Route Optimization adapter and connection check — 29 November 2026
 
 The optional Google backend now has a bounded request/response adapter and an administrator-only
-queued **VALIDATE_ONLY** check. It uses an approved AWS/IMDSv2 federation file outside source
-control and app-specific site configuration. It sends two illustrative dated visits, reads no
-customer/order/stock records, and retains only its own worker/check metadata in RQ. The owner's
-successful SSH/Bench Python authentication and API validation do not prove actual worker access.
+queued **VALIDATE_ONLY** check. It now launches a separate Python venv/helper process, with
+pinned modern SDK packages, isolated imports, restricted environment, bounded pipes/deadlines and
+required IMDSv2 token-authenticated metadata. Shared Bench/Frappe/ERPNext dependencies stay unchanged.
+It uses the approved federation file outside Git, sends two illustrative dated visits, reads no
+customer/order/stock records, and retains only diagnostic metadata. The earlier owner-reported
+worker pass used the old SDK; it does not verify this new helper or an IMDSv2 path.
 
 After owner deployment, use [the Google connection setup guide](USER_GUIDE_GOOGLE_ROUTE_CONNECTION.md)
-to configure the development site, queue one check and read its original result. Only System
+to create the separate runtime, set `cfg_google_route_python`, run the no-network `inspect_runtime()`
+check, then queue one fresh validation and read its original result. Results identify the helper
+SDK/path/PID separately from the Bench SDK/worker PID and report `imdsv2_verified`. Only System
 Manager or CFG Kanban System Maintenance can use their own checks. Duplicate retained IDs replay;
 revoked authority or changed/disabled configuration prevents a pending network call. The adapter
 has fixed endpoints, a nonzero distance objective, bounded requests, strict response mapping and
@@ -7010,4 +7014,5 @@ review.** The normal Trip form still offers Mock only. This package adds no Goog
 to planning history or Leaflet and makes no ERP posting. Paid live Trip requests, approved
 proposal retention/attribution, provider selection and live guarded acceptance remain later work.
 See [offline results and native checks](TEST_GOOGLE_ROUTE_CONNECTION.md). No new schema or stock
-backfill is required; the optional Google SDK is loaded only when the explicit check is requested.
+backfill is required. Install Google requirements only with the separate runtime's Python; never
+upgrade the shared Bench SDK. Missing/broken runtimes fail without shared-SDK fallback.

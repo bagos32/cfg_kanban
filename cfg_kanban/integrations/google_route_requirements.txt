@@ -1,0 +1,13 @@
+# ONLY install with the separate Google runtime's Python, never Bench env/bin/pip.
+# Tested snapshot 2026-11-29 on Python 3.12; includes transitive dependencies.
+google-auth==2.63.1
+requests==2.34.2
+certifi==2026.11.20
+cffi==2.1.1
+charset-normalizer==3.5.3
+cryptography==50.0.2
+idna==3.20
+pyasn1==0.6.5
+pyasn1-modules==0.4.2
+pycparser==3.12
+urllib3==2.8.0

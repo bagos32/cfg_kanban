@@ -1,121 +1,166 @@
-# Google Route Optimization connection and adapter
+# Google Route Optimization connection and isolated runtime
 
-29 November 2026, base `7144f4e`. This package prepares the server-side adapter and an
-administrator-only queued **VALIDATE_ONLY** check. The Delivery Trip provider remains
-**Mock (test only)**. The owner explicitly chose **keep live acceptance disabled pending review**
-on 29 November. Passing this connection check does not enable Google Trip proposals or acceptance.
+29 November 2026. The queued **VALIDATE_ONLY** check now uses a separate Python environment
+and helper process. Existing Frappe/ERPNext packages stay unchanged. Delivery Trip provider
+selection remains **Mock (test only)** and **live Trip acceptance is disabled pending review**.
+A passing connection check does not enable Google Trip proposals or acceptance.
 
-## Implemented scope
+## Why a separate environment
 
-The adapter projects the bounded model into one dated lorry request with opaque visit labels,
-input coordinates, integer gram loads, receiving/service windows and hard capacity. Its nonzero
-distance objective prevents warning 920; Planned Order uses delivery precedences. Required
-visits have no optional skip penalty. The in-memory response mapper verifies labels against
-indexes (including omitted index zero), exact vehicle, all deliveries, windows and planned order.
+The owner's development server uses Frappe 15.69.2, which requires `google-auth~=1.29.0`.
+Its google-api-python-client 2.2.0 also requires `google-auth<2dev`. The owner confirmed that the
+loaded 1.29.0 AWS module lacks IMDSv2 support. Upgrading the shared Bench SDK conflicts with
+these constraints. The earlier successful worker check remains recorded as historical evidence;
+it does not prove an IMDSv2 credential path.
 
-HTTP uses fixed Google endpoints, bounded authentication/request/response handling, no redirects
-or automatic resubmission, and safe errors excluding tokens/provider bodies. The paid solve
-adapter is not exposed by an office action. No Google response is saved to a Trip/Run or map.
+Install the reviewed packages only in the new runtime. The main app no longer exposes a Google
+SDK extra that could upgrade Bench. The separate requirements file pins google-auth **2.63.1**,
+Requests **2.34.2** and their transitive dependencies. Python **3.12** is the tested runtime.
+The helper checks its SDK versions and library paths; missing/wrong packages fail without any
+fallback to Bench, global ADC or environment AWS credentials.
 
-The queued probe validates two illustrative Klang Valley visits on the current MYT date. It
-reads no native Trip/customer/SO/stock records and creates no ERP document or stock movement.
-Only its own diagnostic metadata is retained in RQ for the configured result TTL.
+## Implemented boundary
 
-## Requirements and permissions
+The RQ worker calls a fixed helper with `-I -B`, no shell, no inherited Python/ADC/AWS/proxy
+settings, bounded JSON pipes, discarded stderr and a 75-second process deadline. Authentication
+and the API call have a 60-second deadline inside the helper; native queue timeout is 90 seconds.
+Timeout/error cleanup kills and reaps the child. No listening HTTP service is installed.
 
-Use the approved AWS role, Google workload identity provider and service-account impersonation
-bindings. The account needs Route Optimization and quota-project access. Store the generated
-external-account JSON outside the app repository, readable by the Bench user and not writable
-by other users. Only the reviewed AWS/IMDSv2 format is supported; private keys, executable
-sources and arbitrary credential URLs are rejected. No browser API key is used.
+The helper permits **inspect** (no network) or **validate** only. It reads the approved external
+AWS federation configuration, checks its queued identity again, and requires successful IMDSv2
+token retrieval plus token-authenticated region, role and credential reads before Google token
+exchange. Redirects, unauthenticated metadata fallback and repeated auth exchanges are rejected.
+This proves the helper's observed credential path, not the EC2 instance-wide metadata policy.
 
-Only **System Manager** or **CFG Kanban System Maintenance** can enqueue/read their own checks.
-Frappe restores that User in the worker; authority and configuration are rechecked there.
-Revocation, disabling or changed credential identity before execution stops the network call.
-A direct synchronous call cannot masquerade as the queued check.
+The adapter sends dated synthetic Klang Valley visits, opaque labels, integer gram loads,
+receiving/service windows, hard capacity and a nonzero distance objective. Planned Order uses
+delivery precedences. The transient solve mapper remains unexposed. No paid solve, Trip/Run/SO
+read, ERP write, stock movement, Google route history or Leaflet content is added by this check.
+Only diagnostic metadata is retained in RQ for its normal result TTL.
 
-Google SDK libraries are an optional `google_route` extra, imported only during a request. The
-owner's Bench has already passed the inline authentication test; reuse its existing packages.
-This package installs/upgrades no server packages and changes no Frappe/ERPNext version. Resolve
-any missing dependency against the Bench's approved constraints separately. Configuration is
-app-specific; existing global ADC settings used by other integrations are not overwritten.
+## Permissions and prerequisites
 
-The owner subsequently reported a successful actual queued-worker probe with a **google-auth
-1.29.0** distribution. That is outside the tested optional-extra range above. Keep the successful
-validation result, but verify the loaded SDK/credential path before claiming IMDSv2-only support;
-see [the recorded compatibility exception](TEST_GOOGLE_ROUTE_CONNECTION.md). Do not upgrade the
-shared Bench SDK or change EC2 metadata policy from this diagnostic alone.
+Only **System Manager** or **CFG Kanban System Maintenance** can inspect/enqueue/read their own
+checks. Worker execution rechecks the requesting User, site, role, queue context and configuration.
+Changing the runtime path, application helper code or credential identity while queued stops
+execution. Original authorised requesters may read their retained results after disabling probes.
+
+Keep the reviewed federation JSON outside the Git repository, readable by the Bench user and
+not writable by others. Only the approved AWS/IMDSv2 source and dedicated service-account
+impersonation are accepted; private keys, executable sources and arbitrary endpoints are rejected.
+No browser API key is used. Do not copy credentials or temporary tokens into chat or Git.
+
+The helper must be able to reach EC2 metadata directly and the approved Google STS, IAM Credentials
+and Route Optimization HTTPS endpoints. Ambient proxies, custom ADC and AWS profile/region/key
+variables are deliberately not inherited. Keep existing AWS/Google IAM bindings and EC2 metadata
+policy unchanged during this package's setup.
 
 ## Development setup after owner deployment
 
-First deploy using the usual CFG pull/migrate/build/cache/restart procedure. There are no new
-DocTypes, fields or stock backfills. Keep the approved federation file at its server path.
-For the development setup used in this chat, run on the development server:
+Use the existing development Bench/site. The following commands install packages only in
+`/home/erp/cfg-google-route-runtime`; they do not update Frappe, ERPNext or Bench packages.
+No new DocType, field, database patch or stock backfill is required. Keep the normal CFG deployment
+procedure, finishing its restart after the settings below are ready.
+
+1. Before deploying this change, disable new probes. Preserve existing check IDs as historical
+   results; use a new ID for the separate runtime.
 
 ```bash
 cd ~/frappe-bench
+bench --site site1.local set-config cfg_google_route_probe_enabled 0
+```
+
+2. After the new CFG code is present, create the separate environment **without**
+   `--system-site-packages`. Do not activate it in the Bench shell or install the main app into it.
+   Run these with the normal Bench service account, not root. If this directory already exists,
+   inspect it rather than overwriting an environment used for something else.
+
+```bash
+cd ~/frappe-bench
+env/bin/python -m venv ~/cfg-google-route-runtime
+~/cfg-google-route-runtime/bin/python -m pip install -r apps/cfg_kanban/cfg_kanban/integrations/google_route_requirements.txt
+~/cfg-google-route-runtime/bin/python -m pip check
+```
+
+3. Configure the dedicated interpreter and the existing approved development federation file.
+   The Python path must be absolute and must retain `venv/bin/python`; do not resolve its symlink
+   to the base Python. Do not point this setting at `frappe-bench/env/bin/python`.
+
+```bash
+cd ~/frappe-bench
+bench --site site1.local set-config cfg_google_route_python /home/erp/cfg-google-route-runtime/bin/python
 bench --site site1.local set-config cfg_google_route_project_id cfg-kanban-ijv
 bench --site site1.local set-config cfg_google_route_credentials_file /home/erp/frappe-bench/config/cfg-route-dev.json
 bench --site site1.local set-config cfg_google_route_probe_enabled 1
+bench restart
 bench --site site1.local console
 ```
 
-Then in the Bench console:
+4. First check the subprocess/package boundary. This performs no metadata or Google request.
 
 ```python
 from cfg_kanban.services import google_route_connection as g
-g.enqueue_check("dev-probe-20261129-1")
+g.inspect_runtime()
 ```
 
-Expected immediately: **Queued**, `mode: VALIDATE_ONLY`, `live_trip_acceptance: False`.
-The health check queues immediately because it has no transactional ERP writes to commit.
-Normal mock planning still uses its existing after-commit queueing.
+Expect `mode: INSPECT_ONLY`, `isolated: True`, `system_site_packages: False`, the separate runtime
+path/prefix and SDK versions **2.63.1 / 2.34.2**. `live_trip_acceptance` must remain **False**.
+A failure does not trigger shared-SDK fallback. The path check alone is not an authentication test.
 
-After the short worker has had time to run, use the same console:
+5. Queue one explicit validation, then read its result in the same console after the short worker
+   has had time to execute:
 
 ```python
-g.get_check("dev-probe-20261129-1")
+g.enqueue_check("dev-isolated-20261129-1")
+g.get_check("dev-isolated-20261129-1")
 ```
 
-Expected: **Passed**, code **OK**, approved project/service account, worker hostname, queue,
-process ID, checked timestamp and SDK version. No token, raw response, route, ETA or distance is
-returned or saved. `checked_on` is UTC; the synthetic request uses dated MYT windows.
+First expect **Queued**. Later expect **Passed**, code **OK**, `mode: VALIDATE_ONLY`,
+`live_trip_acceptance: False`, `imdsv2_verified: True`, `credential_source: AWS IMDSv2`, and the
+approved project/service account. The result includes the worker host/queue/PID and a separate
+helper PID, runtime path and SDK versions. `worker_google_auth_version` is the Bench distribution
+metadata (expected **1.29.0** on this server); `google_auth_version` is the actual helper SDK
+(**2.63.1**). The worker never imports the Google SDK for its network operation.
 
-Readback is safe to repeat. Enqueueing the same retained ID reuses its queued/running/finished/
-failed record without a new request; concurrent duplicates share a Redis lock. RQ uses its
-normal result TTL (Frappe v15.69.2 defaults to ten minutes). Expiry cannot prove an old outcome;
-use a new check ID explicitly if another test is needed. This is not permanent Trip history.
+Readback is safe to repeat. The same retained ID returns its queued/running/finished/failed result
+without a new request; concurrent duplicates share a Redis lock. RQ's normal result TTL is used
+(Frappe v15.69.2 defaults to ten minutes). An expired result is not a pass or permission to retry
+silently. Use a new ID explicitly. Retained older probe results are not rewritten by this change.
+
+Record the deployed Git SHA, runtime/Bench versions, exact result and tester in
+[the acceptance record](TEST_GOOGLE_ROUTE_CONNECTION.md). No server runtime setup or new worker
+pass has been established by the offline tests for this package.
 
 ## Recovery
 
 | Result | Action |
 | --- | --- |
 | Queued / Running | Check the short worker and read the same ID; do not repeatedly create checks. |
-| DISABLED / CONFIGURATION | Check the three site settings, absolute path, file permissions and approved AWS/IMDSv2 JSON. |
-| CONFIGURATION_CHANGED | Review the changed setup, then explicitly use a new check ID. |
+| DISABLED / CONFIGURATION | Check enablement, approved project, credential path/permissions and exact AWS federation format. |
+| RUNTIME_CONFIGURATION | Check the absolute separate venv path, interpreter, pyvenv.cfg and ownership. System-site-packages and Bench's own venv are rejected. |
+| DEPENDENCY | Install the pinned file with the separate runtime's Python, then run its pip check. Do not upgrade shared Bench packages. |
+| RUNTIME_PROCESS / RUNTIME_PROTOCOL | Check the configured interpreter and complete deployed helper source; use inspect_runtime first. SDK errors never expose raw output. |
+| RUNTIME_TIMEOUT | The helper was stopped. Check metadata/network/worker health before an explicit new check. |
+| CONFIGURATION_CHANGED | Review the changed runtime/code/credentials, then explicitly request a new check. |
 | AUTHORITY | Restore the intended admin's authority or request as an authorised admin with a new ID. |
-| DEPENDENCY | Inspect installed SDK/Requests packages; do not run a broad Bench update. |
-| AUTHENTICATION | Check AWS role, provider condition, workloadIdentityUser binding and impersonation. |
+| AUTHENTICATION | Check direct IMDSv2 access, EC2 role, provider condition, workloadIdentityUser binding and impersonation. No IMDSv1 fallback occurs. |
 | PERMISSION | Check API enablement and Route Optimization/quota-project permissions. |
-| VALIDATION | Investigate the fixed sample; do not ignore warnings or switch the probe to a paid solve. |
-| QUOTA / TIMEOUT / HTTP | Review service/worker health before an explicit new check. No automatic retry occurs. |
-| WORKER_REQUIRED | Use enqueue_check; an SSH call to the internal function is not a worker test. |
-| WORKER / Not Found | Review worker health/result expiry; an unknown outcome is not a pass. |
+| VALIDATION | Investigate the sample; do not ignore warnings or enable a paid solve. |
+| QUOTA / TIMEOUT / HTTP | Review service health before a new explicit check. No route request retry occurs. |
+| WORKER_REQUIRED / WORKER / Not Found | Use enqueue_check; inspect actual worker health or result expiry. A synchronous call/expired result is not a worker pass. |
 
-Set `cfg_google_route_probe_enabled` to `0` to disable new and pending probes. Original authorised
-requesters can still read retained historical results.
+Set `cfg_google_route_probe_enabled` to `0` to stop new/pending probes. Leave the shared SDK alone;
+there is no automatic package uninstall, worker service installation or EC2 policy change.
 
 ## Remaining live integration
 
-Google's published policies restrict storing route content and using it with non-Google maps.
-This package adds no Google content to Leaflet and leaves the mock provider/Run workflow unchanged.
-Confirm permitted accepted-sequence/history/map use, notices, attribution and retention before
-connecting paid Trip requests or acceptance. No legal permission is inferred from authentication.
-Then implement the provider/UI and approved content lifecycle with per-Company usage controls,
-reusing existing permission/source/fingerprint checks, explicit retry, SO Item identities and LIFO.
+Google's content storage/non-Google map policies still require review. This package does not
+store Google route content, change Leaflet views, wire a Google Trip provider or enable acceptance.
+After the review, implement the separately approved provider/UI and content lifecycle with
+Company usage controls, preserving permission/source/fingerprint checks, explicit retry, SO row
+identities and LIFO. Neither the older worker pass nor isolated offline tests satisfy that gate.
 
-See [test evidence](TEST_GOOGLE_ROUTE_CONNECTION.md),
+References: [Python venv isolation](https://docs.python.org/3/library/venv.html),
+[Python isolated mode](https://docs.python.org/3/using/cmdline.html#cmdoption-I),
 [Google AWS federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-other-clouds),
-[request schema](https://developers.google.com/maps/documentation/route-optimization/reference/rest/v1/projects/optimizeTours)
-and [Route Optimization policies](https://developers.google.com/maps/documentation/route-optimization/policies).
-
+[Route Optimization policies](https://developers.google.com/maps/documentation/route-optimization/policies).

@@ -186,7 +186,7 @@ class TestGoogleRouteConfiguration(unittest.TestCase):
         self.assertNotEqual(first,g.read_configuration(self.conf)['fingerprint'])
 
 
-@unittest.skipUnless(SDK,'Optional google_route SDK extra is needed for real transport contract tests')
+@unittest.skipUnless(SDK,'Separate Google runtime SDK is needed for real transport contract tests')
 class TestGoogleRouteHTTP(unittest.TestCase):
     def setUp(self):
         self.calls=[];self.auth_failure=None;self.http_failure=None;self.status=200;self.body=b'{}'
