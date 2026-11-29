@@ -23,6 +23,10 @@ their existing workflows. This package introduces no floor/scanner action.
 - An empty ERP lorry Warehouse, with no active dispatch execution for that lorry. This first
   package excludes shared/Open Route stock, Visit Only stops, follow-on Trips, multi-day trips
   and any Trip whose dispatch work has already been generated. Use their existing controls.
+- Previous **Reconciled** or **Cancelled** Plans on that lorry are history and do not by
+  themselves block a new Draft Trip. A **Fulfilled** Plan still needs settlement. Current ERP
+  lorry stock and unfinished dispatch work still block this pilot, and a Trip with its own
+  generated dispatch history cannot be replanned here.
 - Packed weight is the modelled capacity. Office staff must also verify volume, stacking,
   segregation and local vehicle/site access; the mock has no Malaysian truck-road model.
 

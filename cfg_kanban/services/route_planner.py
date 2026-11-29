@@ -15,6 +15,8 @@ from cfg_kanban.services.events import record
 SETTINGS = 'CFG Kanban Route Planner Settings'
 RUN = 'CFG Kanban Route Planning Run'
 WORKER_SECONDS = 30
+# Office history stays immutable after reconciliation, but a settled lorry can be reused.
+LORRY_BUSY_STATES = office.EXECUTING - {'Reconciled'}
 
 
 def run_has_permission(doc, user=None, ptype=None, **kwargs):
@@ -178,7 +180,7 @@ def _current_rows(doctype, filters, fields, current=False):
 def _dispatch_guard(doc, current=False):
     return dict(linked=_current_rows('CFG Kanban Dispatch Plan', {'office_delivery_trip': doc.name}, ['name'], current),
         vehicle=_current_rows('CFG Kanban Dispatch Plan', {'vehicle_warehouse': doc.get('vehicle_warehouse'),
-            'state': ['in', sorted(office.EXECUTING)]}, ['name'], current) if doc.get('vehicle_warehouse') else [])
+            'state': ['in', sorted(LORRY_BUSY_STATES)]}, ['name'], current) if doc.get('vehicle_warehouse') else [])
 
 
 def _eligible(doc, current=False):

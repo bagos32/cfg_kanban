@@ -202,6 +202,56 @@ class TestRoutePlanner(unittest.TestCase):
                 self.assertEqual(self.data,before)
                 self.data.clear();self.data.update(saved)
 
+    def test_settled_lorry_history_allows_a_new_draft_without_rewriting_old_stock_or_plan(self):
+        old=self.b.add('CFG Kanban Dispatch Plan','OLD-SETTLED',state='Reconciled',dispatch_review_state='Settled',
+            vehicle_warehouse='LORRY',fulfilment_status='Completed',total_requested_qty=5,total_reserved_qty=0,
+            total_loaded_qty=5,total_delivered_qty=5,prepared_stock_commitment=0,route_stock_commitment=0,
+            movement_manifest='HISTORICAL-MANIFEST',delivery_note='HISTORICAL-DN',active_dispatch_review='HISTORICAL-REVIEW',
+            lines=[base.Doc(item_code='ITEM1',stock_uom='Nos',requested_qty=5,reserved_qty=0,loaded_qty=5,line_state='Loaded')])
+        before=copy.deepcopy(old);inventory=self.inventory()
+        panel=self.ns['get_planning_panel']('TRIP1')
+        self.assertTrue(panel['ready'],panel['errors'])
+        run=self.ready();self.assertEqual(run.status,'Ready');self.decide(run)
+        self.assertEqual(self.data['CFG Kanban Dispatch Plan'][old.name],before)
+        self.assertEqual(self.inventory(),inventory)
+        self.assertEqual(len(self.jobs),1)
+        self.assertIn('Reconciled',self.office.EXECUTING)  # Its shared history-protection purpose is unchanged.
+
+    def test_unfinished_lorry_dispatch_still_blocks_with_settled_history_present(self):
+        self.b.add('CFG Kanban Dispatch Plan','A-OLD-SETTLED',state='Reconciled',dispatch_review_state='Settled',vehicle_warehouse='LORRY')
+        for state in ('Vehicle Claimed','Loading','Ready to Dispatch','Dispatch Pending','Loaded','Fulfilment In Progress','Fulfilled'):
+            with self.subTest(state=state):
+                self.b.add('CFG Kanban Dispatch Plan','Z-UNFINISHED',state=state,vehicle_warehouse='LORRY')
+                before=copy.deepcopy(self.data)
+                panel=self.ns['get_planning_panel']('TRIP1')
+                self.assertFalse(panel['ready']);self.assertTrue(any('Z-UNFINISHED' in e for e in panel['errors']))
+                self.assertFalse(any('A-OLD-SETTLED' in e for e in panel['errors']))
+                with self.assertRaisesRegex(ValueError,'Z-UNFINISHED'):self.request()
+                self.assertEqual(self.data,before);self.assertFalse(self.jobs)
+
+    def test_reconciled_history_does_not_bypass_the_actual_lorry_stock_check(self):
+        self.b.add('CFG Kanban Dispatch Plan','OLD-SETTLED',state='Reconciled',dispatch_review_state='Settled',vehicle_warehouse='LORRY')
+        self.b.add('Bin','REMAINING-STOCK',warehouse='LORRY',item_code='ITEM1',actual_qty=1)
+        before=copy.deepcopy(self.data);panel=self.ns['get_planning_panel']('TRIP1')
+        self.assertFalse(panel['ready']);self.assertTrue(any('existing ERP stock (ITEM1)' in e for e in panel['errors']))
+        self.assertFalse(any('already in dispatch execution' in e for e in panel['errors']))
+        with self.assertRaisesRegex(ValueError,'existing ERP stock'):self.request()
+        self.assertEqual(self.data,before);self.assertFalse(self.jobs)
+
+    def test_cancelled_lorry_history_remains_non_blocking(self):
+        self.b.add('CFG Kanban Dispatch Plan','OLD-CANCELLED',state='Cancelled',vehicle_warehouse='LORRY')
+        before=self.inventory();panel=self.ns['get_planning_panel']('TRIP1')
+        self.assertTrue(panel['ready'],panel['errors']);self.assertEqual(self.request()['status'],'Queued')
+        self.assertEqual(self.inventory(),before)
+
+    def test_reconciled_plan_linked_to_the_current_trip_still_blocks_replanning(self):
+        self.b.add('CFG Kanban Dispatch Plan','THIS-TRIP-HISTORY',state='Reconciled',dispatch_review_state='Settled',
+            vehicle_warehouse='LORRY',office_delivery_trip='TRIP1')
+        before=copy.deepcopy(self.data);panel=self.ns['get_planning_panel']('TRIP1')
+        self.assertFalse(panel['ready']);self.assertTrue(any('Dispatch work has been generated' in e for e in panel['errors']))
+        with self.assertRaisesRegex(ValueError,'Dispatch work has been generated'):self.request()
+        self.assertEqual(self.data,before);self.assertFalse(self.jobs)
+
     def test_failed_and_timeout_runs_keep_manual_trip_and_need_explicit_bounded_retry(self):
         before=copy.deepcopy(self.data[base.TRIP]['TRIP1'])
         self.ns['_provider']=Mock(side_effect=TimeoutError())

@@ -50,6 +50,28 @@ rollback boundary; it does not prove real MariaDB rollback or distributed concur
 No result above proves real native permissions, database locking/rollback, Redis/RQ delivery,
 Bench migration/build or actual ERP execution. Those acceptance rows remain open below.
 
+## Follow-up: settled lorry history — 29 November 2026
+
+Reported above `232ab4a`: readiness identified an old Reconciled Plan as active dispatch even
+though its review was Settled, commitments were zero and delivery was Completed. The planner
+reused the office `EXECUTING` set, which includes Reconciled to protect historical Trip edits.
+The regression reproduced the same readiness error before applying the correction.
+
+The planner now derives its own lorry-busy states excluding Reconciled. The shared office set,
+historical Plan/line/DN/Manifest/review records and normal Trip history protection remain
+unchanged. Tests use synthetic Plans, including retained Loaded line quantities, never the live
+reported record. They cover preflight, proposal, worker and acceptance on a new Draft; all seven
+unfinished execution states; Cancelled history; nonzero actual lorry stock; and generated history
+on the same Trip. No stock movement or historical Plan update is performed by the fix.
+
+Verification: the focused planner/model/office suite passed **72 tests**; the wider Python
+regression command used for the initial package, including these five new cases, passed
+**401 tests**. These are offline results using synthetic records and explicit DB/ERP doubles.
+
+Native acceptance remains Not run: after the owner deploys, refresh readiness on the test Draft
+without editing the old Reconciled Plan. If a different active Plan or current ERP stock remains,
+its own blocker should still appear. No schema migration is introduced by this follow-up.
+
 ## Native-site acceptance — not run
 
 Record deployed revision, test Company/settings, test Trip/Run, expected/actual results and
