@@ -4,7 +4,9 @@
  "planner_pin_section",
  "planner_pin_verified",
  "planner_pin_verified_by",
- "planner_pin_verified_on"
+ "planner_pin_verified_on",
+ "planner_standard_service_minutes",
+ "planner_assisted_service_minutes"
  ],
  "fields":[
   {"fieldname":"identity_section","label":"Permanent Customer Site Identity","fieldtype":"Section Break","description":"Create one permanent scan identity for each customer delivery address or site."},
@@ -47,10 +49,12 @@
   {"fieldname":"auto_print_draft_invoice","label":"Auto Print Draft Sales Invoice — 2 Copies","fieldtype":"Check","default":"0","description":"Print one linked Draft. Enable Auto Create Draft Sales Invoice too if it should be created automatically."},
   {"fieldname":"auto_print_return_note","label":"Auto Print Return Custody Note — 2 Copies","fieldtype":"Check","default":"0","description":"Prepare the Temporary Return Note after collection or a QC refusal. No stock receipt or credit is created."},
   {"fieldname":"auto_print_custody_label","label":"Auto Print Custody Label After Creation","fieldtype":"Check","default":"0","description":"Prepare one copy of each newly created old-return custody label using the Company Mobile Print Profile format, then open paired Label Bridge when the browser permits. Paper output must still be confirmed; uncertain prints are never resent automatically."},
- {"fieldname":"planner_pin_section","label":"Route Planner Pin Verification","fieldtype":"Section Break"},
+ {"fieldname":"planner_pin_section","label":"Route Planning — Entrance and Service Durations","fieldtype":"Section Break"},
  {"fieldname":"planner_pin_verified","label":"Entrance Pin Verified for Route Planning","fieldtype":"Check","default":"0","description":"Office manager verifies the unloading entrance. Changing the pin, Company, Customer or address clears verification; review and save again."},
  {"fieldname":"planner_pin_verified_by","label":"Entrance Verified By","fieldtype":"Link","options":"User","read_only":1,"ignore_user_permissions":1},
- {"fieldname":"planner_pin_verified_on","label":"Entrance Verified On","fieldtype":"Datetime","read_only":1}
+ {"fieldname":"planner_pin_verified_on","label":"Entrance Verified On","fieldtype":"Datetime","read_only":1},
+ {"fieldname":"planner_standard_service_minutes","label":"Standard Service Duration (Minutes)","fieldtype":"Float","precision":"2","description":"Driver-only service/unloading duration copied onto new Draft Trip stops; opening hours remain separate."},
+ {"fieldname":"planner_assisted_service_minutes","label":"Optional Assisted Service Duration (Minutes)","fieldtype":"Float","precision":"2","description":"Only set where assistance changes service duration. Blank/zero means use standard time. Existing Trips retain their saved values."}
  ],
  "permissions":[
   {"role":"Stock Manager","read":1,"create":1,"write":1,"delete":1,"print":1},

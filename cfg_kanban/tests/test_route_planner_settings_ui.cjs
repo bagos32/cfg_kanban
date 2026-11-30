@@ -35,6 +35,8 @@ test('changing Company clears previous connection, billing and timezone choices'
   assert.equal(h.frm.doc.operating_country, 'Germany'); assert.equal(h.frm.doc.planning_timezone, null);
   assert.equal(h.frm.doc.google_connection_profile, null); assert.equal(h.frm.doc.google_billing_country, null);
   assert.equal(h.frm.doc.google_agreement_type, 'Not Reviewed');
+  assert.equal(h.frm.doc.google_road_preview_enabled,0);assert.equal(h.frm.doc.google_road_storage_enabled,0);
+  assert.equal(h.frm.doc.google_road_retention_days,0);assert.equal(h.frm.doc.google_road_costs_configured,0);
 });
 test('late setup reply from a previous Company cannot overwrite current choices', async () => {
   const h = harness(); let finish; h.frappe.call = () => new Promise(resolve => { finish = resolve; });

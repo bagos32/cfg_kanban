@@ -49,6 +49,19 @@ class TestOfficeDeliveryTrip(unittest.TestCase):
         self.add('Warehouse','SOURCE',company='A',disabled=0,is_group=0)
         self.doc = self.trip()
 
+    def test_customer_standard_and_optional_assisted_defaults_copy_only_to_new_draft_stops(self):
+        self.data['CFG Kanban Customer Scan Point']['SITE1'].update(planner_standard_service_minutes=30,planner_assisted_service_minutes=15)
+        self.data['CFG Kanban Customer Scan Point']['SITE2'].update(planner_standard_service_minutes=10)
+        self.ns['validate_stops'](self.doc)
+        self.assertEqual(self.doc.stops[0].planner_service_minutes,30)
+        self.assertEqual(self.doc.stops[0].planner_assisted_service_minutes,15)
+        self.assertEqual(self.doc.stops[1].planner_service_minutes,10)
+        self.assertFalse(self.doc.stops[1].planner_assisted_service_minutes)
+        before=document(self.doc.as_dict());self.doc._before=before
+        self.doc.stops[0].planner_assisted_service_minutes=None
+        self.ns['validate_stops'](self.doc)
+        self.assertIsNone(self.doc.stops[0].planner_assisted_service_minutes)
+
     def throw(self, message, *args):raise ValueError(message)
     def only_for(self, roles):
         if not set(roles).intersection(self.roles):raise PermissionError('Planner role required')

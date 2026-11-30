@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from cfg_kanban.integrations import google_route_optimizer as google
+from cfg_kanban.integrations import google_road_details as details
 from cfg_kanban.integrations import google_route_profiles as profiles
 from cfg_kanban.services import route_planner_model as model
 from cfg_kanban.tests import test_route_planner as harness
@@ -30,8 +31,9 @@ class TestGooglePreview(unittest.TestCase):
         self.connection=Row(_read_configuration=Mock(return_value=self.config))
         self.runtime=Row(preview=Mock(side_effect=lambda config,payload:dict(proposal=model.mock_solve(payload))))
         self.planner=types.SimpleNamespace(**self.h.ns)
+        self.roads=types.SimpleNamespace(**load('services/google_road_preview.py',dict(frappe=self.frappe,details=details,model=model,copy=copy,re=re,dt=dt)))
         self.ns=load('services/google_route_preview.py',dict(frappe=self.frappe,planner=self.planner,
-            model=model,google=google,runtime=self.runtime,connection=self.connection,re=re,
+            model=model,google=google,runtime=self.runtime,connection=self.connection,re=re,roads=self.roads,
             now_datetime=lambda:self.h.clock,get_datetime=lambda value:dt.datetime.fromisoformat(str(value))))
         self.data[self.ns['DOC']]={};outer=self
         class PreviewDoc(self.h.Doc):
@@ -56,7 +58,7 @@ class TestGooglePreview(unittest.TestCase):
         self.frappe.get_doc=get_doc
         def enqueue(method,**kwargs):
             self.assertEqual(method,self.ns['METHOD']);self.assertEqual(kwargs['queue'],'short')
-            self.assertEqual(kwargs['timeout'],90);self.assertTrue(kwargs['enqueue_after_commit'])
+            self.assertEqual(kwargs['timeout'],180 if (self.data[self.ns['DOC']][kwargs['preview_name']].get('request_mode') or '').startswith('Road ') else 90);self.assertTrue(kwargs['enqueue_after_commit'])
             self.jobs.append(Row(kwargs=dict(site=self.frappe.local.site,method=method,
                 user=self.frappe.session.user,kwargs=dict(preview_name=kwargs['preview_name']))))
         self.frappe.enqueue=enqueue

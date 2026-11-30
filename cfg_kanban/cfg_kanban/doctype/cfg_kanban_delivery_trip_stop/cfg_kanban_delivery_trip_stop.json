@@ -23,6 +23,7 @@
   "stop_cancelled_by",
   "stop_cancellation_reason",
  "planner_service_minutes",
+ "planner_assisted_service_minutes",
  "planner_window_start",
  "planner_window_end",
  "planner_finish_by_close"
@@ -148,7 +149,8 @@
    "fieldtype": "Small Text",
    "read_only": 1
   },
- {"fieldname":"planner_service_minutes","label":"Planner Service Minutes","fieldtype":"Float","precision":"2","description":"Required only for the mock pilot. Planned unloading duration."},
+ {"fieldname":"planner_service_minutes","label":"Standard Service Duration (Minutes)","fieldtype":"Float","precision":"2","description":"Driver-only service/unloading duration. Customer receiving opens/closes are separate constraints."},
+ {"fieldname":"planner_assisted_service_minutes","label":"Optional Assisted Service Duration (Minutes)","fieldtype":"Float","precision":"2","description":"Use only for customers whose service duration changes with assistance. Blank/zero retains the standard time; no global reduction is applied."},
  {"fieldname":"planner_window_start","label":"Planner Receiving Opens (Planning Timezone)","fieldtype":"Time"},
  {"fieldname":"planner_window_end","label":"Planner Receiving Closes (Planning Timezone)","fieldtype":"Time"},
  {"fieldname":"planner_finish_by_close","label":"Finish Service Before Closing","fieldtype":"Check","default":"0"}

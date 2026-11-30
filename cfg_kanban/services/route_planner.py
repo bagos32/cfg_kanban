@@ -9,6 +9,7 @@ from frappe.utils import cint, get_datetime, now_datetime
 
 from cfg_kanban.services import delivery_trips as office
 from cfg_kanban.integrations import google_route_profiles as profiles
+from cfg_kanban.integrations import google_road_details as road_details
 from cfg_kanban.services import route_planner_model as model
 from cfg_kanban.services.customer_locations import delivery_pin
 from cfg_kanban.services.events import record
@@ -120,8 +121,8 @@ def validate_settings(doc):
     before = None if doc.is_new() else doc.get_doc_before_save()
     preview_fields = ('google_preview_enabled', 'google_preview_reviewed', 'google_preview_limit',
         'google_review_reference', 'google_terms_url', 'google_privacy_url', 'google_connection_profile',
-        'google_billing_country', 'google_agreement_type')
-    if (doc.get('google_preview_enabled') or (before and before.get('google_preview_enabled'))):
+        'google_billing_country', 'google_agreement_type') + road_details.POLICY_FIELDS
+    if (doc.get('google_preview_enabled') or doc.get('google_road_preview_enabled') or (before and (before.get('google_preview_enabled') or before.get('google_road_preview_enabled')))):
         if not before or any(doc.get(field) != before.get(field) for field in preview_fields):
             frappe.only_for(('System Manager', 'CFG Kanban System Maintenance'))
     if before and before.company != doc.company and (frappe.db.exists(RUN, {'company': before.company})
@@ -130,6 +131,7 @@ def validate_settings(doc):
         frappe.throw('Company cannot change after this pilot has planning history; create separate company settings')
     try:
         profiles.validate_settings(doc, office._read)
+        road_details.validate_settings(doc)
     except ValueError as exc:
         frappe.throw(str(exc))
     changed = before and (any(delivery_pin(before.get(f)) != pins[i] for i, f in
@@ -266,7 +268,7 @@ def _capture(doc, current=False):
             address=address, site_modified=_stamp(site.modified) if site else '',
             stop_purpose=row.stop_purpose, cancelled=bool(row.get('cancellation_request')),
             pin=pin, pin_verified=cint(site.get('planner_pin_verified')) if site else 0,
-            **{f: str(row.get(f) or '') for f in ('planner_service_minutes', 'planner_window_start', 'planner_window_end')},
+            **{f: str(row.get(f) or '') for f in ('planner_service_minutes', 'planner_assisted_service_minutes', 'planner_window_start', 'planner_window_end')},
             planner_finish_by_close=cint(row.get('planner_finish_by_close'))))
     other = office._assignments([row.sales_order for row in doc.orders], doc.name, current=current)
     source_orders = {}; lines = []; seen = set()

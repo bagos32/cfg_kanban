@@ -34,7 +34,26 @@
   "google_preview_section",
   "google_preview_reviewed",
   "google_preview_enabled",
-  "google_preview_limit"
+  "google_preview_limit",
+  "google_road_section",
+  "google_road_preview_reviewed",
+  "google_road_review_reference",
+  "google_road_preview_enabled",
+  "google_road_traffic",
+  "google_road_costs_configured",
+  "google_road_cost_per_km",
+  "google_road_cost_per_hour",
+  "google_road_assistant_cost_confirmed",
+  "google_road_assistant_cost_per_hour",
+  "google_road_toll_allowance",
+  "google_road_avoid_tolls",
+  "google_road_avoid_highways",
+  "google_road_avoid_ferries",
+  "google_road_storage_section",
+  "google_road_storage_enabled",
+  "google_road_storage_reviewed",
+  "google_road_storage_review_reference",
+  "google_road_retention_days"
  ],
  "fields": [
   {
@@ -222,6 +241,128 @@
    "fieldtype": "Int",
    "default": "3",
    "description": "Counts every queued request, including failures and interrupted requests. Duplicate retries of the same token do not consume another attempt."
+  },
+  {
+   "fieldname": "google_road_section",
+   "label": "Detailed Google Road Planning",
+   "fieldtype": "Section Break",
+   "description": "Temporary road geometry, leg metrics, operating costs and traffic comparison on Google Maps. Existing preview-only review is insufficient. Operational Apply and retained Google results remain disabled."
+  },
+  {
+   "fieldname": "google_road_preview_reviewed",
+   "label": "Expanded Road Planning Handling Reviewed",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "google_road_review_reference",
+   "label": "Expanded Road Planning Review Reference",
+   "fieldtype": "Small Text",
+   "description": "Actual review of temporary geometry, metrics, traffic, Google Maps display and input provenance. This does not approve retained itineraries, navigation or Trip acceptance."
+  },
+  {
+   "fieldname": "google_road_preview_enabled",
+   "label": "Enable Road Geometry and Detailed Planning",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "google_road_traffic",
+   "label": "Use Traffic Estimates",
+   "fieldtype": "Check",
+   "default": "1",
+   "description": "Traffic estimates for the requested departure; no automatic live-trip refresh. Traffic warnings require office review."
+  },
+  {
+   "fieldname": "google_road_costs_configured",
+   "label": "Operating Cost Rates Confirmed",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Uses Company currency. Without confirmed rates, optimize distance and show operating costs as unknown."
+  },
+  {
+   "fieldname": "google_road_cost_per_km",
+   "label": "Vehicle Cost per Kilometre",
+   "fieldtype": "Float",
+   "precision": "6",
+   "description": "Fuel and other distance-related costs. Avoid double counting costs in the hourly rate."
+  },
+  {
+   "fieldname": "google_road_cost_per_hour",
+   "label": "Crew / Time Cost per Hour",
+   "fieldtype": "Float",
+   "precision": "6",
+   "description": "Charged across the full modeled trip, including service and waiting."
+  },
+  {
+   "fieldname": "google_road_assistant_cost_confirmed",
+   "label": "Additional Assistant Crew Cost Confirmed",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Required for monetary assisted comparison. This is a what-if scenario, not authorization to assign assistants."
+  },
+  {
+   "fieldname": "google_road_assistant_cost_per_hour",
+   "label": "Additional Assistant Crew Cost per Hour",
+   "fieldtype": "Float",
+   "precision": "6",
+   "description": "Total incremental hourly cost of all assistants in the compared crew. Applied to the entire modeled route, including travel, waiting and service."
+  },
+  {
+   "fieldname": "google_road_toll_allowance",
+   "label": "Manual Trip Toll Allowance",
+   "fieldtype": "Float",
+   "precision": "2",
+   "description": "Office estimate added to the report. Google toll prices are not fetched; this constant does not select toll roads or distinguish alternatives."
+  },
+  {
+   "fieldname": "google_road_avoid_tolls",
+   "label": "Prefer Avoiding Toll Roads",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "google_road_avoid_highways",
+   "label": "Prefer Avoiding Highways",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "google_road_avoid_ferries",
+   "label": "Prefer Avoiding Ferries",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "google_road_storage_section",
+   "label": "Private S3 Route Storage",
+   "fieldtype": "Section Break",
+   "description": "Reuses existing Private Media Storage bucket/region/workload credentials. Separate route-planning prefix; evidence MIME classes and retention are unchanged."
+  },
+  {
+   "fieldname": "google_road_storage_enabled",
+   "label": "Store Reviewed Route Results in Existing S3 Bucket",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "google_road_storage_reviewed",
+   "label": "Route Retention and Version Cleanup Reviewed",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "google_road_storage_review_reference",
+   "label": "Route Storage / Backup Review Reference",
+   "fieldtype": "Small Text",
+   "description": "Actual applicable agreement basis covering retained geometry, estimates, accepted order use, S3 versions, backups and deletion. Internal approval does not override Google terms. This does not enable Apply."
+  },
+  {
+   "fieldname": "google_road_retention_days",
+   "label": "Approved Route Retention (Whole Days)",
+   "fieldtype": "Int",
+   "default": "0",
+   "description": "Explicit reviewed duration, 1\u2013365 days when enabled. No assumed Google retention entitlement. All versions of expired route objects are deleted; metadata remains."
   }
  ],
  "permissions": [

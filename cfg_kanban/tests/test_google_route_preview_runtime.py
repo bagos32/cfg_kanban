@@ -56,6 +56,16 @@ class TestPreviewRuntime(unittest.TestCase):
         with patch.object(google,'GoogleRouteOptimizer') as client,self.assertRaises(google.RouteOptimizationError):
             helper.handle(dict(self.message,operation='accept'))
         client.assert_not_called()
+    def test_road_proposal_is_revalidated_at_the_actual_helper_pipe_boundary(self):
+        from cfg_kanban.tests.test_google_road_details import policy,response
+        self.source['road_options']=policy();self.proposal=google.parse_response(self.source,response(self.source))
+        with patch.object(runtime,'_exchange',return_value=self.response()):
+            result=runtime.preview(self.h.configuration,self.source)
+        self.assertEqual(len(result['proposal']['road']['legs']),3)
+        bad=self.response();bad['proposal']['road']['operating_cost']['estimated_total']=0
+        with patch.object(runtime,'_exchange',return_value=bad),self.assertRaises(google.RouteOptimizationError):
+            runtime.preview(self.h.configuration,self.source)
+
     @unittest.skipUnless(os.environ.get('CFG_GOOGLE_TEST_PYTHON'),'Set CFG_GOOGLE_TEST_PYTHON to the isolated SDK venv')
     def test_real_preview_child_runs_pinned_sdk_and_all_http_is_intercepted(self):
         root=Path(runtime.__file__).resolve().parents[2]
@@ -78,6 +88,31 @@ class TestPreviewRuntime(unittest.TestCase):
         self.assertEqual(result['requests_version'],runtime.REQUESTS_VERSION)
         self.assertNotEqual(result['helper_process_id'],os.getpid())
         self.assertNotIn('FAKE',json.dumps(result));self.assertNotIn('metrics',json.dumps(result))
+
+
+    @unittest.skipUnless(os.environ.get('CFG_GOOGLE_TEST_PYTHON'),'Set CFG_GOOGLE_TEST_PYTHON to the isolated SDK venv')
+    def test_real_road_child_uses_pinned_sdk_and_only_intercepted_http(self):
+        from cfg_kanban.tests.test_google_road_details import policy
+        self.source['road_options']=policy()
+        root=Path(runtime.__file__).resolve().parents[2]
+        self.h.script.write_text(f"import sys,json\nsys.path.insert(0,{str(root)!r})\n"
+            "import requests\nfrom cfg_kanban.tests.test_google_route_runtime import TestIMDSv2SDK\n"
+            "from cfg_kanban.tests.test_google_route_optimizer import payload\n"
+            "from cfg_kanban.tests.test_google_road_details import policy,response\n"
+            "from cfg_kanban.integrations import google_route_optimizer as google\n"
+            "from cfg_kanban.integrations.google_route_helper import main\n"
+            "case=TestIMDSv2SDK();case.setUp()\n"
+            "def send(session,request,**kwargs):\n"
+            " if request.url==google.ENDPOINT.format(project='cfg-route-test'):\n"
+            "  body=json.loads(request.body);assert body['populateTransitionPolylines'] and body['considerRoadTraffic']\n"
+            "  source=payload();source['road_options']=policy();result=requests.Response();result.status_code=200;result._content=json.dumps(response(source)).encode();result._content_consumed=True;return result\n"
+            " return case.send(request,**kwargs)\n"
+            "requests.sessions.Session.send=send\nmain()\n")
+        configuration=runtime.read_configuration(dict(self.h.conf,cfg_google_route_python=os.environ['CFG_GOOGLE_TEST_PYTHON']))
+        with patch.object(runtime,'HELPER',self.h.script):result=runtime.preview(configuration,self.source)
+        self.assertEqual(result['proposal']['road']['operating_cost']['estimated_total'],73)
+        self.assertEqual(len(result['proposal']['road']['legs']),3);self.assertTrue(result['imdsv2_verified'])
+        self.assertNotIn('FAKE',json.dumps(result))
 
 
 if __name__=='__main__':unittest.main()

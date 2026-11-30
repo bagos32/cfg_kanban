@@ -1,0 +1,227 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Route Artifact",
+ "module": "CFG Kanban",
+ "engine": "InnoDB",
+ "autoname": "RPA-.YYYY.-.#####",
+ "track_changes": 0,
+ "field_order": [
+  "delivery_trip",
+  "company",
+  "preview_request",
+  "status",
+  "created_by",
+  "created_on",
+  "expires_on",
+  "deleted_on",
+  "artifact_id",
+  "bucket",
+  "region",
+  "environment",
+  "object_key",
+  "version_id",
+  "content_sha256",
+  "size_bytes",
+  "uncompressed_size",
+  "policy_key",
+  "source_references_json",
+  "cleanup_authorized",
+  "review_reference",
+  "retention_days"
+ ],
+ "fields": [
+  {
+   "fieldname": "delivery_trip",
+   "label": "Delivery Trip",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Kanban Delivery Trip",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "preview_request",
+   "label": "Google Request",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Kanban Google Preview"
+  },
+  {
+   "fieldname": "status",
+   "label": "Storage Status",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Pending\nAvailable\nStorage Failed\nDeleting\nDeletion Failed\nExpired",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "Created By",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "ignore_user_permissions": 1
+  },
+  {
+   "fieldname": "created_on",
+   "label": "Created On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "expires_on",
+   "label": "Expires On",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "deleted_on",
+   "label": "Deleted On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "artifact_id",
+   "label": "Artifact Identity",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "length": 255
+  },
+  {
+   "fieldname": "bucket",
+   "label": "Private Bucket",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "length": 255,
+   "hidden": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "region",
+   "label": "AWS Region",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "length": 255,
+   "hidden": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "environment",
+   "label": "Environment",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "length": 255,
+   "hidden": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "object_key",
+   "label": "Private Object Key",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "length": 1000,
+   "hidden": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "version_id",
+   "label": "S3 Version",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "length": 1000,
+   "hidden": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "content_sha256",
+   "label": "Content Integrity",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "length": 255,
+   "hidden": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "size_bytes",
+   "label": "Compressed Bytes",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "uncompressed_size",
+   "label": "JSON Bytes",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "policy_key",
+   "label": "Storage Policy Identity",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "length": 255,
+   "hidden": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "source_references_json",
+   "label": "Original Business References",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "hidden": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "cleanup_authorized",
+   "label": "Version Cleanup Authorized",
+   "fieldtype": "Check",
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "review_reference",
+   "label": "Original Storage Review Reference",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "retention_days",
+   "label": "Original Approved Retention Days",
+   "fieldtype": "Int",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Stock Manager",
+   "read": 1
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1
+  },
+  {
+   "role": "CFG Kanban System Maintenance",
+   "read": 1
+  }
+ ],
+ "allow_rename": 0,
+ "quick_entry": 0,
+ "sort_field": "created_on",
+ "sort_order": "DESC"
+}

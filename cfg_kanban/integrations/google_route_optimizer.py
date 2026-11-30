@@ -12,6 +12,7 @@ import re
 import time
 
 from cfg_kanban.services import route_planner_model as model
+from cfg_kanban.integrations import google_road_details as road
 
 SCOPE = 'https://www.googleapis.com/auth/cloud-platform'
 ENDPOINT = 'https://routeoptimization.googleapis.com/v1/projects/{project}:optimizeTours'
@@ -101,7 +102,7 @@ def build_request(payload, mode='VALIDATE_ONLY'):
         raise ValueError('Use an explicit supported Google solving mode')
     required = {'vehicle_label', 'shipments', 'preserve_order', 'start_time', 'end_time',
         'start_location', 'end_location', 'capacity_grams'}
-    if not isinstance(payload, dict) or set(payload) != required or payload['vehicle_label'] != 'V0001':
+    if not isinstance(payload, dict) or set(payload) not in (required, required | {'road_options'}) or payload['vehicle_label'] != 'V0001':
         raise ValueError('Use the bounded single-vehicle planner model')
     if not isinstance(payload['preserve_order'], bool):
         raise ValueError('Specify the planned-order policy explicitly')
@@ -138,9 +139,15 @@ def build_request(payload, mode='VALIDATE_ONLY'):
     if payload['preserve_order']:
         result['precedenceRules'] = [dict(firstIndex=i, secondIndex=i + 1,
             firstIsDelivery=True, secondIsDelivery=True) for i in range(len(shipments) - 1)]
+    policy = road.options(payload['road_options']) if 'road_options' in payload else None
+    if policy and policy['costs_configured']:
+        vehicle['costPerKilometer'] = policy['cost_per_km']
+        vehicle['costPerHour'] = policy['cost_per_hour']
+    if policy:
+        vehicle['routeModifiers'] = dict(avoidTolls=policy['avoid_tolls'], avoidHighways=policy['avoid_highways'], avoidFerries=policy['avoid_ferries'])
     # A nonzero distance objective avoids Google warning 920. No optional penalty can skip an order.
     return dict(solvingMode=mode, timeout=f'{SOLVE_SECONDS}s', model=result,
-        considerRoadTraffic=False, populatePolylines=False, populateTransitionPolylines=False,
+        considerRoadTraffic=policy['traffic'] if policy else False, populatePolylines=bool(policy), populateTransitionPolylines=bool(policy),
         maxValidationErrors=10)
 
 
@@ -180,7 +187,14 @@ def parse_response(payload, response):
     departure = model.timestamp(route.get('vehicleStartTime'))
     if departure != model.timestamp(payload['start_time']) or departure > model.timestamp(normalized[0]['start_time']):
         raise ValueError('Google changed the fixed departure time')
+    if 'road_options' in payload:
+        output['road'] = road.extract(payload, route)
+        road.validate(payload, output)
     return output
+
+
+def validate_proposal(payload, proposal):
+    return road.validate(payload, proposal) if 'road_options' in payload else model.validate_proposal(payload, proposal)
 
 
 class _IMDSv2Transport:

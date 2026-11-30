@@ -5,14 +5,27 @@ frappe.ui.form.on('CFG Kanban Route Planner Settings', {
         ...(field === 'vehicle_warehouse' ? { cfg_is_vehicle_warehouse: 1 } : {}) } }));
     }
   },
-  refresh(frm) { return cfg_route_setup_options(frm); },
+  refresh(frm) {
+    if(frm.doc.company && (frappe.user_roles||[]).some(role=>['System Manager','CFG Kanban System Maintenance'].includes(role)) && frm.add_custom_button){
+      frm.add_custom_button(__('Check Existing Route Storage'),async()=>{
+        if(frm.is_dirty()){frappe.msgprint(__('Save the Company settings before checking route storage.'));return;}
+        const {message}=await frappe.call({method:'cfg_kanban.services.route_artifacts.inspect_storage',args:{company:frm.doc.company},freeze:true,freeze_message:__('Checking existing private bucket...')});
+        frappe.msgprint({title:__('Route Storage Check'),message:message.message,indicator:message.ready?'green':'orange'});
+      });
+    }
+    return cfg_route_setup_options(frm);
+  },
   async company(frm) {
     const company = frm.doc.company;
     frm._cfg_setup_ticket = (frm._cfg_setup_ticket || 0) + 1;
     await frm.set_value({ operating_country: null, planning_timezone: null,
       google_connection_profile: null, google_billing_country: null,
       google_agreement_type: 'Not Reviewed', google_terms_url: null,
-      google_privacy_url: null, google_review_reference: null });
+      google_privacy_url: null, google_review_reference: null, google_preview_enabled: 0, google_preview_reviewed: 0,
+      google_road_preview_enabled: 0, google_road_preview_reviewed: 0, google_road_review_reference: null,
+      google_road_storage_enabled: 0, google_road_storage_reviewed: 0, google_road_storage_review_reference: null,
+      google_road_retention_days: 0, google_road_costs_configured: 0, google_road_assistant_cost_confirmed: 0, google_road_assistant_cost_per_hour: null,
+      google_road_cost_per_km: null, google_road_cost_per_hour: null, google_road_toll_allowance: null });
     if (frm.doc.company === company) return cfg_route_setup_options(frm, true);
   },
 });

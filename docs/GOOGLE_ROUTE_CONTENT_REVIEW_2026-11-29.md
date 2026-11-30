@@ -134,3 +134,17 @@ the unresolved operational retention/map decision or the disabled live acceptanc
 
 See [preview guide](USER_GUIDE_GOOGLE_TRIP_PREVIEW.md) and
 [offline/native acceptance](TEST_GOOGLE_TRIP_PREVIEW.md).
+
+
+## Detailed road-planning extension — 30 November 2026
+
+The owner expanded the target to calculated road polylines, leg/route metrics, operating costs,
+traffic and supervisor comparison, and selected the existing private S3 evidence bucket for
+optional retained route artifacts. The original simple map-free preview remains unchanged by
+default. The richer mode has separate default-off review controls. Its S3 files have their own
+route-planning prefix, versioned references and explicit reviewed expiry; evidence storage and
+retention are unchanged. Neither existing preview approval nor internal storage settings grant
+Google retention or downstream-use rights. Operational Google Apply remains disabled.
+
+See [road-planner setup/storage and boundaries](USER_GUIDE_GOOGLE_ROAD_PLANNER.md) and
+[offline/native acceptance](TEST_GOOGLE_ROAD_PLANNER.md).

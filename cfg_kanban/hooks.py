@@ -15,10 +15,12 @@ app_include_js = [
 
 # Planner history inherits its Trip/source access; these hooks grant no new ERP rights.
 has_permission = {
+    "CFG Kanban Route Artifact": "cfg_kanban.services.route_artifacts.artifact_has_permission",
     "CFG Kanban Route Planning Run": "cfg_kanban.services.route_planner.run_has_permission",
     "CFG Kanban Google Preview": "cfg_kanban.services.google_route_preview.preview_has_permission",
 }
 permission_query_conditions = {
+    "CFG Kanban Route Artifact": "cfg_kanban.services.route_artifacts.artifact_query_conditions",
     "CFG Kanban Route Planning Run": "cfg_kanban.services.route_planner.run_query_conditions",
     "CFG Kanban Google Preview": "cfg_kanban.services.google_route_preview.preview_query_conditions",
 }
@@ -177,6 +179,7 @@ doc_events = {
 scheduler_events = {
     "hourly": [
         "cfg_kanban.services.standalone_tasks.generate_due_tasks",
+        "cfg_kanban.services.route_artifacts.cleanup_expired",
         "cfg_kanban.services.standalone_tasks.update_overdue_tasks",
         "cfg_kanban.services.inventory_threshold.evaluate_inventory_thresholds",
     ]

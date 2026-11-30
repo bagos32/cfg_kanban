@@ -7069,3 +7069,32 @@ page lists each missing field and shows the saved request cap while blocked, or 
 for an absent/invalid cap. A configured limit of 3 is not zero quota. Complete the actual notice
 URLs and review reference, then enable the reviewed Company preview through the normal form.
 The Mock fixture notice remains on the Mock planner; relevant Planned Order warnings still apply.
+
+
+## Detailed Google road planning and existing S3 storage — 30 November 2026
+
+Open a saved Delivery Trip through **Trip Tools → Google Road Planner** or the renamed
+**Route Planning** tab. Separately reviewed road mode adds calculated road polylines on Google
+Maps, per-leg distances/times, traffic availability/infeasibility warnings, Company-currency
+vehicle/crew operating rates and a clearly manual toll allowance. **Optimize Driver-only Route**, **Optimize Assisted Route** and their saved-office-order checks are separate explicit paid requests under the existing cap.
+A map displays the returned geometry without another Directions solve; status refresh preserves
+the existing map. Human changes use the normal Draft Trip/settings forms before recalculation.
+
+Optional reviewed storage reuses **Private Media Storage** bucket/region/encryption/workload
+identity, under a separate `route-planning/` prefix. Compressed JSON stays in S3; ERP stores only
+controlled metadata and exact source permission references. **Open Saved Road Snapshot** checks
+current access and approved expiry, then downloads directly from S3. Snapshot estimates remain
+historical. The hourly job deletes only expired route-key versions; it does not change evidence
+retention. Real agreement scope, copies/backups, IAM/KMS/versioning/CORS and native acceptance
+remain required. Google Apply, driver route-token navigation, continuous traffic ETA refresh and
+truck-specific restriction validation are not enabled by this package.
+
+See [complete setup and office/storage workflow](USER_GUIDE_GOOGLE_ROAD_PLANNER.md) and
+[test results and native checklist](TEST_GOOGLE_ROAD_PLANNER.md).
+
+Service-time planning distinguishes **Standard Service Duration** from **Optional Assisted Service
+Time** at the Customer Scan Point and Trip stop. Receiving opens/closes remain separate. Only
+customers with an assisted duration get a time change; a blank value uses standard time. The
+assisted cost adds the confirmed total assistant hourly rate across the entire trip. Compare
+minutes saved and added route cost before authorizing staffing; the scenario does not add drivers
+or alter current orders. A short window may block driver-only while assisted remains feasible.

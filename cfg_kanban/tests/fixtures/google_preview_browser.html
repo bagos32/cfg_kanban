@@ -6,6 +6,7 @@
 window.__=text=>text;
 class Wrapper {
  constructor(node){this.node=node;this.handlers=[];}
+ find(selector){return [...this.node.querySelectorAll(selector)];}
  html(value){this.node.innerHTML=value;return this;} empty(){this.node.innerHTML='';return this;}
  off(){for(const [type,fn] of this.handlers)this.node.removeEventListener(type,fn);this.handlers=[];return this;}
  on(event,selector,fn){const type=event.split('.')[0],handler=e=>{const target=e.target.closest(selector);if(target&&this.node.contains(target))fn({currentTarget:target});};this.node.addEventListener(type,handler);this.handlers.push([type,handler]);return this;}
@@ -20,11 +21,14 @@ window.runGooglePreviewTests=async()=>{
   ready:true,errors:[],warnings:[],history:[],attempts_used:0,attempts_limit:10,shipment_count:2,planning_timezone:'Asia/Kuala_Lumpur',
   terms_url:'https://example.test/terms',privacy_url:'https://example.test/privacy',
   original:[{stop_key:'A',site_name:'ABC Customer'},{stop_key:'B',site_name:'XYZ Customer'}]};
+ let artifactView=null;
  let route=['kanban-google-preview','KTRIP-DEMO'],paid=0,cancel=false,lose=false;
  window.frappe={session:{user:'office@example.test'},get_route:()=>route,confirm:(_message,yes,no)=>cancel?no():yes(),set_route:()=>{},
   router:{on:(_event,fn)=>routeEvents.add(fn),off:(_event,fn)=>routeEvents.delete(fn)},
   realtime:{socket:{connected:true},on:(name,fn)=>events.set(name,fn),off:name=>events.delete(name)},
   async call(request){calls.push(request);
+   if(request.method.endsWith('get_road_map_access'))return {message:{browser_key:'synthetic-only-map-key',company:data.company}};
+   if(request.method.endsWith('route_artifacts.get_view'))return {message:artifactView};
    if(request.method.endsWith('get_preview_panel'))return {message:structuredClone(data)};
    if(request.method.endsWith('request_preview')){let row=data.history.find(r=>r.request_token===request.args.request_token);
     if(!row){paid++;row={name:'GPR-DEMO-'+paid,status:'Queued',requested_by:frappe.session.user,requested_on:'2026-11-30 08:00:00',request_token:request.args.request_token};data.history.unshift(row);data.attempts_used++;}
@@ -66,6 +70,51 @@ window.runGooglePreviewTests=async()=>{
  check(!element.querySelector('img')&&element.textContent.includes('<img'),'Customer labels are HTML escaped');
  api.destroy();data.original[0].site_name='ABC Customer';api=cfg_google_route_preview.mount(wrapper,data.trip);
  await until(()=>element.querySelector('[data-google-preview="request"]'));await api.act('request');data.history[0].status='Preview Sent';await api.receive(content());
+
+ // Road viewer uses a synthetic Maps SDK. No real map, route request or S3 bucket is contacted.
+ data.road_planning={ready:true,errors:[],storage_enabled:true};await api.refresh();
+ check(element.textContent.includes('Optimize Driver-only Route'),'Reviewed road mode exposes its own explicit calculation');
+ let mapsCreated=0,geometryDraws=0,fitCalls=0,trafficOn=0;
+ class DemoGoogleMap {constructor(){mapsCreated++;}fitBounds(){fitCalls++;}}
+ class Polyline {constructor({path}){if(path.length!==3)throw new Error('Wrong calculated geometry');geometryDraws++;}addListener(){}setOptions(){}setMap(){}}
+ class Marker {setMap(){}}
+ class LatLngBounds {extend(){}isEmpty(){return false;}}
+ class TrafficLayer {setMap(value){trafficOn+=value?1:-1;}}
+ const originalLoader=cfg_google_road_preview.loadMaps;
+ cfg_google_road_preview.loadMaps=async()=>({Map:DemoGoogleMap,Polyline,Marker,LatLngBounds,TrafficLayer,event:{clearInstanceListeners(){}}});
+ const roadContent=(mode)=>({...content(),road:{mode,crew_mode:mode.includes('Assisted')?'Assisted':'Driver only',solve_kind:mode.includes('Office Order')?'Office Order':'Optimized',crew_comparison_key:'CREW-INPUT',comparison_key:mode.includes('Assisted')?'ASSISTED-INPUT':'ROAD-INPUT',traffic_requested:true,traffic_infeasible:false,timing_warning:false,
+  calculated_return:'2026-11-30T11:00:00+08:00',start_pin:{latitude:3.139,longitude:101.6869},end_pin:{latitude:3.139,longitude:101.6869},
+  stops:[{stop_key:'A',pin:{latitude:3.01,longitude:101.5}},{stop_key:'B',pin:{latitude:3.02,longitude:101.5}}],
+  summary:{distance_meters:mode==='Road Office Order'?40000:30000,drive_seconds:1800,service_seconds:1200,wait_seconds:0,delay_seconds:0,break_seconds:0,total_seconds:3000},
+  operating_cost:{currency:'MYR',distance_cost:45,crew_time_cost:20,toll_allowance:8,estimated_total:73},
+  legs:[['DEPOT_START','B'],['B','A'],['A','DEPOT_END']].map(([from_label,to_label],index)=>({index,from_label,to_label,start_time:'2026-11-30T08:00:00+08:00',distance_meters:10000,drive_seconds:600,wait_seconds:0,delay_seconds:0,break_seconds:0,total_seconds:600,polyline:'_p~iF~ps|U_ulLnnqC_mqNvxq`@'}))}});
+ await api.act('road-optimize');data.history[0].status='Preview Sent';await api.receive(roadContent('Road Optimized'));
+ check(element.textContent.includes('30 km')&&element.textContent.includes('MYR 73'),'Real component renders road metrics and configured costs');
+ await api.act('road-map');check(mapsCreated===1&&geometryDraws===3,'Map draws every returned leg without a Directions recalculation');
+ const originalMap=element.querySelector('[style*="height: 480px"]');await api.refresh(true);
+ check(mapsCreated===1&&element.contains(originalMap),'Status redraw preserves the same map instead of billing another map load');
+ element.querySelector('[data-road-leg="1"]').click();await pause(30);check(fitCalls>=2,'Selected road leg can be inspected');
+ await api.act('road-traffic');check(trafficOn===1,'Current traffic overlay can be requested explicitly');
+ await api.act('road-office');data.history[0].status='Preview Sent';await api.receive(roadContent('Road Office Order'));
+ check(element.textContent.includes('Office order minus optimized proposal: 10 km'),'Equivalent office/optimized road estimates compare');
+ await api.act('road-assisted-office');data.history[0].status='Preview Sent';
+ const assisted=roadContent('Road Assisted Office Order');assisted.road.summary.total_seconds=2400;assisted.road.operating_cost.estimated_total=80;await api.receive(assisted);
+ check(element.textContent.includes('Driver-only versus assisted route')&&element.textContent.includes('Additional assisted route cost: MYR 7'),'Whole-route crew comparison exposes time/cost tradeoff');
+ check(document.documentElement.scrollWidth<=innerWidth+5,'Road planner remains within the tablet page width');
+ const saved=roadContent('Road Assisted Office Order');data.history[0].route_artifact='RPA-DEMO';
+ const artifact={schema:1,request:data.history[0].name,trip:data.trip,company:data.company,original:data.original,content:saved};
+ const bytes=new TextEncoder().encode(JSON.stringify(artifact));
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
+ artifactView={artifact:'RPA-DEMO',trip:data.trip,company:data.company,request:artifact.request,sha256:hash,uncompressed_size:bytes.length,display_seconds:300,url:'https://demo-bucket.s3.ap-southeast-1.amazonaws.com/synthetic'};
+ const previousFetch=window.fetch;let downloads=0;
+ window.fetch=async(url,options)=>{if(url!==artifactView.url)throw new Error('Unexpected fixture download');downloads++;check(options.credentials==='omit'&&options.cache==='no-store','S3 download omits ERP cookies and browser cache');return new Response(bytes);};
+ const paidBefore=paid;await api.openArtifact('RPA-DEMO');await pause(30);
+ check(element.textContent.includes('Saved road snapshot')&&downloads===1&&paid===paidBefore,'Saved artifact reopens directly from S3 without a Google solve');
+ artifactView.sha256='wrong';await api.openArtifact('RPA-DEMO');await pause(20);
+ check(element.textContent.includes('Could not open the authorised saved route'),'Corrupted saved route fails its integrity check');
+ window.fetch=previousFetch;cfg_google_road_preview.loadMaps=originalLoader;
+ window.dispatchEvent(new Event('beforeprint'));check(!element.querySelector('[data-road-leg]'),'Printing clears saved provider geometry');
+ api.destroy();check(element.textContent===''&&trafficOn===0,'Road view clears map and traffic overlays on leave');
  document.querySelector('#results').textContent=checks.length+' checks passed';
  return {checks:checks.length,passed:checks,paid_fixture_requests:paid,browser:navigator.userAgent};
 };

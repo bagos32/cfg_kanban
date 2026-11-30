@@ -323,11 +323,15 @@ def _s3_client(config):
     except ImportError:
         frappe.throw("boto3 is required for private media storage")
     region = config["region"]
+    client_options = dict(signature_version="s3v4", s3={"addressing_style": "virtual"})
+    if config.get("route_artifact"):
+        client_options.update(connect_timeout=5, read_timeout=15,
+                              retries={"total_max_attempts": 1, "mode": "standard"})
     return boto3.client(
         "s3",
         region_name=region,
         endpoint_url=f"https://s3.{region}.amazonaws.com",
-        config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}),
+        config=Config(**client_options),
     )
 
 

@@ -477,8 +477,8 @@
    "default": "0",
    "description": "Generate one Customer Order Dispatch Plan for this Trip. Exact customer stops and Sales Order rows retain their own allocations and Delivery Notes. Select before generating dispatch work."
   },
- {"fieldname":"planner_tab","label":"Mock Route Planner","fieldtype":"Tab Break"},
- {"fieldname":"planner_enabled","label":"Enable Mock Route Planner","fieldtype":"Check","default":"0","description":"Office test pilot only. No Google calls, road optimization, stock reservation or posting."},
+ {"fieldname":"planner_tab","label":"Route Planning","fieldtype":"Tab Break"},
+ {"fieldname":"planner_enabled","label":"Enable Office Route Planning","fieldtype":"Check","default":"0","description":"Enable readiness inputs for the Mock pilot and separately reviewed Google road planner. Provider requests and acceptance remain explicit; this creates no stock reservations or postings."},
  {"fieldname":"planner_load_verified","label":"Packed load and lorry/site fit verified","fieldtype":"Check","default":"0","description":"Office confirms grams per stock UOM include packaging and that volume, stacking, segregation and local vehicle/site access are suitable. Weight is the only modelled capacity."},
  {"fieldname":"planner_panel","label":"Data Readiness / Proposal Review","fieldtype":"HTML"},
  {"fieldname":"planner_accepted_run","label":"Last Accepted Mock Proposal","fieldtype":"Link","options":"CFG Kanban Route Planning Run","read_only":1,"ignore_user_permissions":1},

@@ -235,9 +235,9 @@ def validate_proposal(model, response):
 def planning_metadata(doc):
     return dict(enabled=bool(doc.get('planner_enabled')), verified=bool(doc.get('planner_load_verified')),
         stops=sorted((row.stop_key, str(row.get('planner_service_minutes') or ''),
-            str(row.get('planner_window_start') or ''), str(row.get('planner_window_end') or ''),
+            str(row.get('planner_assisted_service_minutes') or ''), str(row.get('planner_window_start') or ''), str(row.get('planner_window_end') or ''),
             bool(row.get('planner_finish_by_close'))) for row in doc.stops
-            if any(row.get(f) for f in ('planner_service_minutes', 'planner_window_start', 'planner_window_end', 'planner_finish_by_close'))),
+            if any(row.get(f) for f in ('planner_service_minutes', 'planner_assisted_service_minutes', 'planner_window_start', 'planner_window_end', 'planner_finish_by_close'))),
         lines=sorted((row.sales_order, row.sales_order_item, str(row.get('planner_grams_per_stock_uom') or ''))
                      for row in doc.orders if row.get('planner_grams_per_stock_uom')))
 

@@ -71,7 +71,7 @@ def handle(message):
     else:
         try:
             proposal = client.solve(message['model'])
-            runtime.model.validate_proposal(message['model'], proposal)
+            google.validate_proposal(message['model'], proposal)
         except google.RouteOptimizationError:
             raise
         except (ValueError, TypeError, KeyError):

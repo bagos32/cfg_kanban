@@ -66,7 +66,7 @@ try{
  const call=(method,params={})=>new Promise((resolve,reject)=>{const id=++counter;pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}));});
  await call('Page.enable');await call('Emulation.setDeviceMetricsOverride',{width:900,height:1100,deviceScaleFactor:1,mobile:false});
  await call('Page.navigate',{url:`http://127.0.0.1:${port}/cfg_kanban/tests/fixtures/google_preview_browser.html`});
- for(let i=0;i<100;i++){const v=await call('Runtime.evaluate',{expression:'typeof window.runGooglePreviewTests'});if(v.result?.value==='function')break;await sleep(100);}
+ for(let i=0;i<100;i++){const v=await call('Runtime.evaluate',{expression:'typeof window.runGooglePreviewTests === "function" && typeof window.cfg_google_route_preview?.mount === "function" && typeof window.cfg_google_road_preview?.render === "function"'});if(v.result?.value===true)break;await sleep(100);}
  const result=await call('Runtime.evaluate',{expression:'window.runGooglePreviewTests()',awaitPromise:true,returnByValue:true,timeout:45000});
  if(result.exceptionDetails)throw new Error(result.exceptionDetails.exception?.description||result.exceptionDetails.text);
  console.log(JSON.stringify(result.result.value,null,2));

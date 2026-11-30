@@ -104,6 +104,16 @@ def validate_stops(doc, assign_keys=True):
                 frappe.throw('Customer Site must be active and belong to the trip Company')
             row.customer, row.customer_address = site.customer, site.customer_address
             row.site_name = site.site_name
+            before_reader = getattr(doc, 'get_doc_before_save', None)
+            before = before_reader() if callable(before_reader) else None
+            previous = next((r for r in (before.get('stops') or []) if r.stop_key == row.stop_key), None) if before else None
+            if (doc.state == 'Draft' and doc.get('driver_route_state') in (None, '', 'Not Started')
+                    and not doc.get('dispatch_generated_on') and not doc.get('dispatch_plans')
+                    and (not previous or previous.customer_scan_point != row.customer_scan_point)):
+                for target, source in (('planner_service_minutes', 'planner_standard_service_minutes'),
+                        ('planner_assisted_service_minutes', 'planner_assisted_service_minutes')):
+                    if not row.get(target) and site.get(source):
+                        row.set(target, site.get(source)) if callable(getattr(row, 'set', None)) else row.update({target: site.get(source)})
         elif row.stop_purpose == 'Delivery':
             frappe.throw('Select a Customer Site for each Delivery stop')
         elif not row.customer:

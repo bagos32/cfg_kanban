@@ -20,7 +20,7 @@ PROTOCOL = 1
 GOOGLE_AUTH_VERSION = '2.63.1'
 REQUESTS_VERSION = '2.34.2'
 MAX_INPUT = 65536
-MAX_OUTPUT = 16384
+MAX_OUTPUT = 262144
 PROCESS_SECONDS = 75
 HELPER = Path(__file__).with_name('google_route_helper.py').resolve()
 REQUIREMENTS = Path(__file__).with_name('google_route_requirements.txt').resolve()
@@ -55,7 +55,7 @@ def read_configuration(conf):
     executable, venv_config = _python(conf.get('cfg_google_route_python'))
     # Fence a queued check against connection, interpreter and application-code changes.
     sources = [Path(__file__).resolve(), HELPER, Path(google.__file__).resolve(),
-        Path(model.__file__).resolve(), REQUIREMENTS]
+        Path(model.__file__).resolve(), Path(google.road.__file__).resolve(), REQUIREMENTS]
     try:
         identity = dict(credentials=approved['fingerprint'], python=executable,
             venv=hashlib.sha256(venv_config).hexdigest(),
@@ -171,7 +171,7 @@ def _result(configuration, operation, message):
         if response['imdsv2_verified'] is not True:
             raise google.RouteOptimizationError('RUNTIME_PROTOCOL')
         try:
-            model.validate_proposal(message['model'], response['proposal'])
+            google.validate_proposal(message['model'], response['proposal'])
         except (ValueError, TypeError, KeyError):
             raise google.RouteOptimizationError('RESPONSE') from None
         return dict(runtime, imdsv2_verified=True, proposal=response['proposal'])

@@ -23,6 +23,11 @@ class CFGKanbanCustomerScanPoint(Document):
         self.opaque_token = self.opaque_token or str(uuid.uuid4())
 
     def validate(self):
+        from cfg_kanban.integrations.google_road_details import validate_service_times
+        try:
+            validate_service_times(self)
+        except ValueError as exc:
+            frappe.throw(str(exc))
         from cfg_kanban.services.customer_locations import delivery_pin, pin_geojson
         try:
             self.delivery_location = pin_geojson(delivery_pin(self.get("delivery_location")))

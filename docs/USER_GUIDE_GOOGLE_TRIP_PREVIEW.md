@@ -95,7 +95,7 @@ or bypass the checks through the console.
 1. Open an unused saved **CFG Kanban Delivery Trip**, with no generated dispatch work or existing
    lorry stock. Review its original stop/order assignments and packed-load checks as for the
    passing mock pilot. Preserve exact SO Item quantities. Standard Planned Order remains enforced.
-2. On its existing **Mock Route Planner** tab, choose **Google Preview / Comparison**. This opens
+2. On its **Route Planning** tab (formerly Mock Route Planner), choose **Google Preview / Comparison**. This opens
    the separate normal Desk page, not a popup. Check readiness messages, Company, timezone and
    request allowance. Realtime/socket connectivity is required before requesting.
 3. Choose **Generate Google Preview** and confirm one billable request. The existing short worker
@@ -124,3 +124,17 @@ See [preview acceptance record](TEST_GOOGLE_TRIP_PREVIEW.md),
 [content review](GOOGLE_ROUTE_CONTENT_REVIEW_2026-11-29.md).
 Offline tests do not establish native migration, database locking/rollback, realtime delivery,
 actual Google route feasibility or the applicable agreement. Live Trip acceptance stays disabled.
+
+
+## Detailed road-planning extension — 30 November 2026
+
+The owner expanded the target to calculated road polylines, leg/route metrics, operating costs,
+traffic and supervisor comparison, and selected the existing private S3 evidence bucket for
+optional retained route artifacts. The original simple map-free preview remains unchanged by
+default. The richer mode has separate default-off review controls. Its S3 files have their own
+route-planning prefix, versioned references and explicit reviewed expiry; evidence storage and
+retention are unchanged. Neither existing preview approval nor internal storage settings grant
+Google retention or downstream-use rights. Operational Google Apply remains disabled.
+
+See [road-planner setup/storage and boundaries](USER_GUIDE_GOOGLE_ROAD_PLANNER.md) and
+[offline/native acceptance](TEST_GOOGLE_ROAD_PLANNER.md).

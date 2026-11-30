@@ -39,6 +39,10 @@ frappe.ui.form.on('CFG Kanban Delivery Trip', {
     frm.set_df_property?.('vehicle_warehouse','read_only',['In Progress','Completed','Closed Incomplete'].includes(frm.doc.driver_route_state));
     frm.set_df_property?.('driver','read_only',['In Progress','Completed','Closed Incomplete'].includes(frm.doc.driver_route_state));
     if (!frm.is_new() && (frappe.user_roles||[]).some(role=>['Stock Manager','Manufacturing Manager','System Manager'].includes(role))) frm.add_custom_button(__('Supervisor Live Map'), () => frappe.set_route('kanban-trip-monitor', frm.doc.name),__('Trip Tools'));
+    if (!frm.is_new() && frm.perm?.[0]?.write && (frappe.user_roles||[]).some(role=>['Stock Manager','Sales Manager','System Manager','CFG Kanban System Maintenance'].includes(role))) frm.add_custom_button(__('Google Road Planner'), () => {
+      if(frm.is_dirty()){frappe.msgprint(__('Save the Trip before opening its Google road planner.'));return;}
+      frappe.set_route('kanban-google-preview',frm.doc.name);
+    },__('Trip Tools'));
     if (!frm.is_new()) frm.add_custom_button(__('Driver Route'), () => frappe.set_route('kanban-driver-route', frm.doc.name),__('Trip Tools'));
     if (!frm.is_new()) frm.add_custom_button(__('Trip Handover'), () => frappe.set_route('kanban-trip-handover', frm.doc.name),__('Trip Tools'));
     frm.fields_dict.planning_help.$wrapper.html(`<p class="text-muted">${__('Assign orders and extra route stock here. Enable Generate Dispatch on Mark Planned to create linked warehouse work automatically. Select Consolidated Customer Orders before generation for one shared Customer Order Plan with exact customer demand. Leave it clear for separate Plans. Extra goods create a shared Open Route Plan. For optional Visit Only sales using stock already on the lorry, select Allow Sales from Existing Lorry Stock; otherwise those visits remain informational. Load the last delivery stop first.')}</p>`);

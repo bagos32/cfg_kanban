@@ -16,6 +16,7 @@
   "interrupted_by",
   "source_modified",
   "source_revision",
+  "request_mode",
   "connection_profile",
   "project_id",
   "shipment_count",
@@ -24,7 +25,8 @@
   "request_key",
   "request_token",
   "input_key",
-  "configuration_key"
+  "configuration_key",
+  "route_artifact"
  ],
  "fields": [
   {
@@ -150,6 +152,21 @@
    "fieldname": "configuration_key",
    "label": "Connection Fingerprint",
    "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_mode",
+   "label": "Planning Mode",
+   "fieldtype": "Select",
+   "options": "Preview\nRoad Optimized\nRoad Office Order\nRoad Assisted\nRoad Assisted Office Order",
+   "default": "Preview",
+   "read_only": 1
+  },
+  {
+   "fieldname": "route_artifact",
+   "label": "Private Road Artifact",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Route Artifact",
    "read_only": 1
   }
  ],
