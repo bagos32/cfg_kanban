@@ -52,6 +52,23 @@ test('Google preview opens a separate map-free comparison and never offers apply
   assert.doesNotMatch(h.wrapper.value, /iframe|leaflet|Apply|Accept Proposal/);
   assert.equal(h.calls.length, 1); assert.equal(h.paid(), 0);
 });
+
+test('incomplete setup shows its configured cap, named settings shortcut and no empty notice separator', async t => {
+  const h=harness(t);h.data.ready=false;h.data.settings='RPS-00001';h.data.terms_url=null;h.data.privacy_url=null;
+  h.data.errors=['Company Planner Settings: enter Public Application Terms URL'];
+  const api=h.mount();await flush();
+  assert.match(h.wrapper.value,/Requests used: 0 \/ 3/);assert.match(h.wrapper.value,/Public Application Terms URL/);
+  assert.doesNotMatch(h.wrapper.value,/<p> · <\/p>/);assert.match(h.wrapper.value,/data-google-preview="request" disabled/);
+  await api.act('settings');assert.deepEqual(h.routes[0],['Form','CFG Kanban Route Planner Settings','RPS-00001']);
+  assert.equal(h.paid(),0);assert.equal(h.events.size,0);
+});
+
+test('absent or invalid limits show Not configured instead of zero quota', () => {
+  for (const limit of [undefined,null,0,-1,'3']) {
+    const html=ui.render({original:[],history:[],attempts_used:0,attempts_limit:limit},null,false,'',false);
+    assert.match(html,/Requests used: 0 \/ Not configured/);assert.doesNotMatch(html,/Requests used: 0 \/ 0/);
+  }
+});
 test('one explicit confirmation queues a nonce and realtime returns the original/proposed comparison', async t => {
   const h = harness(t), api = h.mount(); await flush(); await api.act('request');
   assert.equal(h.paid(), 1); assert.equal(h.calls.find(c => c.method.endsWith('request_preview')).args.expected_modified, h.data.source_modified);

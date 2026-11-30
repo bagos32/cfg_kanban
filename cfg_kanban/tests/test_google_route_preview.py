@@ -107,13 +107,44 @@ class TestGooglePreview(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'limit reached'):self.request('different-request-token-0003')
         self.assertEqual(self.runtime.preview.call_count,3);self.assertFalse(self.panel()['ready'])
     def test_default_off_review_and_connection_failures_block_before_queue(self):
-        for field in ('google_preview_enabled','google_preview_reviewed','google_review_reference','google_terms_url','google_privacy_url'):
+        for field,label in (('google_preview_enabled','Enable Google Trip Preview'),
+                ('google_preview_reviewed','Preview Data Handling Reviewed'),
+                ('google_review_reference','Agreement Review Reference'),
+                ('google_terms_url','Public Application Terms URL'),
+                ('google_privacy_url','Public Application Privacy URL')):
             old=self.h.settings.get(field);self.h.settings[field]=None
-            with self.assertRaisesRegex(ValueError,'reviewed Google'):self.request()
+            with self.assertRaisesRegex(ValueError,label):self.request()
             self.h.settings[field]=old
         self.frappe.conf.cfg_google_route_preview_enabled=0
         self.assertFalse(self.panel()['ready'])
         with self.assertRaisesRegex(ValueError,'explicitly enable'):self.request()
+        self.assertFalse(self.jobs);self.runtime.preview.assert_not_called()
+
+    def test_missing_company_setup_lists_all_fields_and_keeps_configured_limit_visible(self):
+        for field in ('google_preview_enabled','google_preview_reviewed','google_review_reference','google_terms_url','google_privacy_url'):
+            self.h.settings[field]=None
+        panel=self.panel()
+        self.assertFalse(panel['ready']);self.assertEqual(panel['attempts_used'],0);self.assertEqual(panel['attempts_limit'],3)
+        self.assertEqual(panel['settings'],'SETTINGS');self.assertIsNone(panel['terms_url']);self.assertIsNone(panel['privacy_url'])
+        text='\n'.join(panel['errors'])
+        for label in ('Enable Google Trip Preview','Preview Data Handling Reviewed','Agreement Review Reference',
+                'Public Application Terms URL','Public Application Privacy URL'):
+            self.assertIn(label,text)
+        self.assertNotIn(model.MOCK_NOTICE,panel['warnings']);self.assertFalse(self.jobs)
+        self.connection._read_configuration.assert_not_called();self.runtime.preview.assert_not_called()
+
+    def test_google_warning_projection_keeps_sequence_requirement_and_mock_notice_stays_in_mock(self):
+        trip=self.data[self.h.office.TRIP]['TRIP1'];trip.sequence_policy='Planned Order'
+        self.assertTrue(any('Planned Order is preserved' in warning for warning in self.panel()['warnings']))
+        self.assertNotIn(model.MOCK_NOTICE,self.panel()['warnings'])
+        _snapshot,readiness=self.planner._ready(self.planner._authorize('TRIP1'))
+        self.assertIn(model.MOCK_NOTICE,readiness['warnings'])
+
+    def test_no_settings_record_returns_setup_blocker_and_unconfigured_limit(self):
+        self.data[self.planner.SETTINGS].clear()
+        panel=self.panel()
+        self.assertFalse(panel['ready']);self.assertIsNone(panel['attempts_limit']);self.assertIsNone(panel['settings'])
+        self.assertTrue(any('Create Company Planner Settings' in error for error in panel['errors']))
         self.assertFalse(self.jobs);self.runtime.preview.assert_not_called()
     def test_changed_trip_or_protected_dispatch_blocks_before_network(self):
         self.request();self.data[self.h.office.TRIP]['TRIP1'].modified='2026-11-21 11:00:00'

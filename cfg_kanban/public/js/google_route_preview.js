@@ -21,13 +21,15 @@
     const button = (action, label, enabled = true) => `<button type="button" class="btn btn-default btn-sm mr-2 mb-2" data-google-preview="${action}"${busy || !enabled ? ' disabled' : ''}>${tr(label)}</button>`;
     const active = data.history?.some(row => ['Queued', 'Running'].includes(row.status));
     const labels = new Map((data.original || []).map(row => [row.stop_key, row]));
+    const limit = Number.isInteger(data.attempts_limit) && data.attempts_limit > 0 ? esc(data.attempts_limit) : tr('Not configured');
+    const notices = [notice(data.terms_url, 'Application Terms'), notice(data.privacy_url, 'Privacy Policy')].filter(Boolean);
     return `<style>@media print{.cfg-google-provider-result{display:none!important}}</style>
       <div class="alert alert-info">${tr('Google preview only. Your saved Trip, order assignments and LIFO remain unchanged. Google order and estimates are not saved. Closing, hiding or refreshing this page clears the preview.')}</div>
       <h4>${esc(data.trip)} · ${esc(data.company)}</h4>
-      ${button('back', 'Back to Delivery Trip')}${button('refresh', 'Refresh Status / Clear Preview')}
+      ${button('back', 'Back to Delivery Trip')}${button('settings', 'Company Planner Settings')}${button('refresh', 'Refresh Status / Clear Preview')}
       ${button('request', 'Generate Google Preview', data.ready && !active && !retry)}
       ${retry ? button('retry', 'Check / Retry Original Request') : ''}
-      <p>${tr('Requests used')}: ${esc(data.attempts_used)} / ${esc(data.attempts_limit)} · ${tr('Shipment units per request')}: ${esc(data.shipment_count)}</p>
+      <p>${tr('Requests used')}: ${esc(data.attempts_used)} / ${limit} · ${tr('Shipment units per request')}: ${esc(data.shipment_count)}</p>
       ${error ? `<div class="alert alert-warning" role="alert">${esc(error)}</div>` : ''}
       <ul>${[...(data.errors || []), ...(data.warnings || [])].map(value => `<li>${esc(value)}</li>`).join('')}</ul>
       <div class="table-responsive${preview ? ' cfg-google-provider-result' : ''}"><table class="table table-bordered">
@@ -39,7 +41,7 @@
       ${preview ? `<p>${tr('Google estimated depot return')}: ${esc(clock(preview.end_time, data.planning_timezone))}</p>
         <p>${tr('No live traffic is modelled. No equivalent road baseline or savings claim. This preview expires after five minutes.')}</p>
         <div style="font:500 16px Arial,sans-serif;color:#5e5e5e;white-space:nowrap;margin:10px 0" translate="no">Google Maps</div>` : ''}</div>
-      <p>${notice(data.terms_url, 'Application Terms')} · ${notice(data.privacy_url, 'Privacy Policy')}</p>
+      ${notices.length ? `<p>${notices.join(' · ')}</p>` : ''}
       <h5>${tr('Request audit — status only')}</h5>
       ${(data.history || []).map(row => `<div class="border rounded p-2 mb-2"><strong>${esc(row.name)} · ${esc(row.status)}${row.stale ? ' · ' + tr('Stale inputs') : ''}</strong><br>
         ${esc(row.requested_by)} · ${esc(row.requested_on)}<br>${esc(row.message)}
@@ -119,6 +121,13 @@
     async function act(action) {
       if (!valid() || busy) return;
       if (action === 'back') { destroy(); return root.frappe.set_route('Form', 'CFG Kanban Delivery Trip', trip); }
+      if (action === 'settings') {
+        const settings = data?.settings, company = data?.company;
+        if (!company) return;
+        destroy();
+        return settings ? root.frappe.set_route('Form', 'CFG Kanban Route Planner Settings', settings)
+          : root.frappe.new_doc('CFG Kanban Route Planner Settings', { company });
+      }
       if (action === 'refresh') { error = ''; polls = 0; return refresh(); }
       if (action === 'retry') return sendOriginal();
       if (action !== 'request' || !data?.ready || originalRequest) return;

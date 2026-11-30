@@ -66,6 +66,30 @@ The existing `cfg_google_route_probe_enabled` and isolated-runtime settings must
 configured. Turning the new site switch off blocks new/pending previews and discards an
 in-flight result at the final check. Neither enable switch permits Trip acceptance.
 
+### Incomplete Company setup
+
+Use **Company Planner Settings** on the preview page to open the exact Company record. Each
+missing prerequisite is listed by its field label. The configured request limit remains visible
+while setup is blocked; **Not configured** means the saved limit is absent/invalid. The generic
+Mock fixture warning is shown only in the Mock planner. Planned Order and other relevant safety
+warnings remain visible in the Google preview.
+
+For example, the owner reported **KTRIP-2026-00006 / RPS-00001** blocked with all five values unset:
+
+| Setting | Action |
+| --- | --- |
+| Public Application Terms URL | Enter the real published application terms page URL. |
+| Public Application Privacy URL | Enter the real published application privacy page URL. |
+| Agreement Review Reference | Record the actual completed preview-handling review reference. |
+| Preview Data Handling Reviewed | Check after completing that review. |
+| Enable Google Trip Preview | Check after the prerequisites are complete. |
+
+The owner's saved limit was **3**; the old `0 / 0` display occurred because the policy check failed
+before the limit was returned. Keep the saved limit. Save the normal Settings form and reopen
+the Google preview. No credential reinstall or new key is required. If application notices or
+the review are still pending, complete them before enabling real requests; do not fill placeholders
+or bypass the checks through the console.
+
 ## Office steps
 
 1. Open an unused saved **CFG Kanban Delivery Trip**, with no generated dispatch work or existing

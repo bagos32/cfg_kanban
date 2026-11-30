@@ -59,14 +59,36 @@ def _save(doc, insert=False):
     return doc.insert(ignore_permissions=True) if insert else doc.save(ignore_permissions=True)
 
 
-def _policy(trip, snapshot):
+def _settings(snapshot):
+    name = snapshot['settings'].get('name')
+    return planner.office._read(planner.SETTINGS, name) if name else None
+
+
+def _setup_errors(setup):
+    if setup is None:
+        return ['Create Company Planner Settings before enabling Google previews']
+    errors = []
+    if setup.get('google_preview_enabled') not in (1, '1', True):
+        errors.append('Company Planner Settings: enable Enable Google Trip Preview')
+    if setup.get('google_preview_reviewed') not in (1, '1', True):
+        errors.append('Company Planner Settings: complete the review, then select Preview Data Handling Reviewed')
+    for field, label in (('google_terms_url', 'Public Application Terms URL'),
+            ('google_privacy_url', 'Public Application Privacy URL'),
+            ('google_review_reference', 'Agreement Review Reference')):
+        if not setup.get(field):
+            errors.append('Company Planner Settings: enter ' + label)
+    if (setup.get('google_agreement_type') or 'Not Reviewed') == 'Not Reviewed':
+        errors.append('Company Planner Settings: select the applicable Google Agreement Type')
+    return errors
+
+
+def _policy(trip, snapshot, setup=None):
     if frappe.conf.get('cfg_google_route_preview_enabled') not in (1, '1', True):
         raise ValueError('The administrator must explicitly enable site Google Trip previews')
-    setup = planner.office._read(planner.SETTINGS, snapshot['settings'].get('name'))
-    if not (setup.get('google_preview_enabled') and setup.get('google_preview_reviewed')
-            and setup.get('google_review_reference') and setup.get('google_terms_url')
-            and setup.get('google_privacy_url') and setup.get('google_agreement_type') != 'Not Reviewed'):
-        raise ValueError('Enable reviewed Google previews and public application notices in Company Planner Settings')
+    setup = setup if setup is not None else _settings(snapshot)
+    errors = _setup_errors(setup)
+    if errors:
+        raise ValueError('\n'.join(errors))
     limit = int(model.number(setup.get('google_preview_limit'), 'Maximum Google previews per Trip', integer=True, maximum=20))
     # Reuse Company/settings access, explicit alias allowlist and isolated-runtime fencing.
     return connection._read_configuration(trip.company), limit, setup
@@ -96,11 +118,16 @@ def get_preview_panel(trip_name):
     trip = planner._authorize(trip_name)
     snapshot, ready = planner._ready(trip)
     errors = list(ready['errors'])
-    config, limit, setup = None, 0, None
+    config, limit, setup = None, None, _settings(snapshot)
+    if setup is not None:
+        try:
+            limit = int(model.number(setup.get('google_preview_limit'), 'Maximum Google previews per Trip', integer=True, maximum=20))
+        except ValueError:
+            pass  # Show an unset limit; policy still rejects an invalid limit before queueing.
     try:
-        config, limit, setup = _policy(trip, snapshot)
+        config, limit, setup = _policy(trip, snapshot, setup)
     except (google.RouteOptimizationError, ValueError) as exc:
-        errors.append(str(exc))
+        errors.extend(str(exc).splitlines())
     rows = planner._current_rows(DOC, {'delivery_trip': trip.name, 'company': trip.company}, ['name'])
     history = [_view(planner.office._read(DOC, row.name), model.fingerprint(snapshot),
         config['fingerprint'] if config else None) for row in rows]
@@ -111,8 +138,10 @@ def get_preview_panel(trip_name):
         source_revision=trip.planning_revision, input_key=model.fingerprint(snapshot),
         planning_timezone=snapshot['settings'].get('planning_timezone') or model.DEFAULT_TIMEZONE,
         original=[dict(stop_key=row['stop_key'], customer=row['customer'], site_name=row['site_name']) for row in snapshot['stops']],
-        history=history[:20], ready=not errors, errors=errors, warnings=ready['warnings'],
+        history=history[:20], ready=not errors, errors=errors,
+        warnings=[warning for warning in ready['warnings'] if warning != model.MOCK_NOTICE],
         shipment_count=len(snapshot['stops']), attempts_used=len(rows), attempts_limit=limit,
+        settings=setup.name if setup is not None else None,
         terms_url=setup.get('google_terms_url') if setup else None,
         privacy_url=setup.get('google_privacy_url') if setup else None, display_seconds=DISPLAY_SECONDS,
         live_trip_acceptance=False)

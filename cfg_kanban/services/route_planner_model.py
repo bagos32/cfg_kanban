@@ -9,6 +9,7 @@ PROVIDER = 'Mock (test only)'
 MYT = dt.timezone(dt.timedelta(hours=8))
 DEFAULT_TIMEZONE = 'Asia/Kuala_Lumpur'
 MAX_STOPS = 50
+MOCK_NOTICE = 'Mock fixture only: reversed flexible order and ten-minute legs; no road, traffic or savings estimate.'
 
 
 def encode(value):
@@ -84,7 +85,7 @@ def point(value, label):
 def readiness(snapshot):
     """Return every modelling blocker; do not change the input or any operational record."""
     errors = list(snapshot.get('errors') or [])
-    warnings = ['Mock fixture only: reversed flexible order and ten-minute legs; no road, traffic or savings estimate.']
+    warnings = [MOCK_NOTICE]
     trip, setup = snapshot['trip'], snapshot.get('settings') or {}
     timezone = setup.get('planning_timezone') or DEFAULT_TIMEZONE
     if not setup.get('enabled'):

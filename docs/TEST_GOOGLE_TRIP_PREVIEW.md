@@ -34,7 +34,7 @@ VALIDATE_ONLY pass does not verify this paid preview path.
 | Check | Required result | Result |
 | --- | --- | --- |
 | Migration/assets | Metadata DocType and Settings fields sync; new page loads its hashed bundle; existing forms still load. | Not run |
-| Default off/policy | Both site and Company opt-ins, administrator role, review/reference/notices required. Mock/manual flow still works with preview off. | Not run |
+| Default off/policy | Both site and Company opt-ins, administrator role, review/reference/notices required. Mock/manual flow still works with preview off. | Partial: owner-reported Company setup blocker below; other cases remain Not run. |
 | Company access | Denied Company, settings, Trip or source SO/Site rejected; other users cannot receive the private preview or bypass native audit access. | Not run |
 | Two-stop solve | Explicit confirmation queues once; isolated worker returns both exact stops/vehicle and local estimated clocks; no skipped visit. | Not run |
 | Planned Order | Required sequence is preserved; flexible route may return either feasible order. No road savings are claimed. | Not run |
@@ -51,3 +51,24 @@ performed by this implementation. Production recommendation remains outside this
 the separate Package L1 acceptance gate is still open.
 
 See [setup/operator guide](USER_GUIDE_GOOGLE_TRIP_PREVIEW.md).
+
+## Setup feedback correction — 30 November 2026, above 4176c1b
+
+Owner-reported native output for **KTRIP-2026-00006 / IJVALAI SDN. BHD.** showed two original
+stops, no request audit rows, the Company prerequisite blocker, misleading `Requests used: 0 / 0`
+and an inherited Mock fixture warning. A subsequent owner console read of **RPS-00001** confirmed
+`google_preview_enabled`, `google_preview_reviewed`, `google_terms_url`, `google_privacy_url` and
+`google_review_reference` were all false/empty; the saved `google_preview_limit` was **3**.
+The source policy blocks before queueing/API access in this state. A real Google preview and the
+remaining native permission/concurrency/realtime cases are still Not run.
+
+Correction: list missing prerequisite labels, retain the actual configured cap while blocked,
+show Not configured for an absent/invalid cap, expose the authorised exact Settings shortcut,
+and omit the Mock-only notice and empty notice-link separator. Preserve Planned Order warnings,
+Company/source permissions, review/notice/enablement gates, request caps and duplicate controls.
+No schema, credential, SDK or stock change is required.
+
+**183 targeted Python tests passed**, including three new setup regression cases, and **34 Node
+UI tests passed**, including two new display/navigation cases. Google HTTP remains intercepted;
+these are offline checks and do not verify the corrected development-site screen. The earlier
+526-test and compiled-browser results above describe the original preview package.

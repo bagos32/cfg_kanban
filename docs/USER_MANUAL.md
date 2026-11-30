@@ -7063,3 +7063,9 @@ There is no Google Apply/Accept action; exact SO assignments, LIFO, dispatch and
 unchanged. The existing Google connection check stays VALIDATE_ONLY. A passing Company probe is
 separate from native preview acceptance. See [setup and recovery](USER_GUIDE_GOOGLE_TRIP_PREVIEW.md)
 and [test results/native checklist](TEST_GOOGLE_TRIP_PREVIEW.md). Live Trip acceptance remains disabled.
+
+If setup is incomplete, **Company Planner Settings** opens the exact settings record. The Google
+page lists each missing field and shows the saved request cap while blocked, or **Not configured**
+for an absent/invalid cap. A configured limit of 3 is not zero quota. Complete the actual notice
+URLs and review reference, then enable the reviewed Company preview through the normal form.
+The Mock fixture notice remains on the Mock planner; relevant Planned Order warnings still apply.
