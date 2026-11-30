@@ -155,6 +155,25 @@ class TestRoutePlanner(unittest.TestCase):
         self.assertEqual(self.b.template,template);self.assertEqual(self.inventory(),inventory)
         self.assertEqual(trip.planner_accepted_run,run.name);self.events.assert_called_once()
 
+    def test_desk_roundtrip_can_save_assisted_duration_after_mock_acceptance(self):
+        run=self.ready();self.decide(run)
+        stored=self.get_doc(base.TRIP,'TRIP1');accepted_on=stored.planner_accepted_on
+        inventory=self.inventory();orders=copy.deepcopy(stored.orders);loading=copy.deepcopy(stored.loading_sequence)
+        payload={k:v for k,v in stored.as_dict().items() if not k.startswith('_')}
+        # Desk JSON changes a DB datetime into text before the next normal save.
+        doc=self.get_doc(json.loads(json.dumps(payload,default=str)))
+        self.assertIsInstance(doc.planner_accepted_on,str)
+        doc.stops[0].planner_assisted_service_minutes=5
+        doc.save()
+        reloaded=self.get_doc(base.TRIP,'TRIP1')
+        self.assertEqual(reloaded.stops[0].planner_assisted_service_minutes,5)
+        self.assertEqual(reloaded.planner_accepted_run,run.name)
+        self.assertEqual(reloaded.planner_accepted_by,stored.planner_accepted_by)
+        self.assertEqual(dt.datetime.fromisoformat(str(reloaded.planner_accepted_on)),accepted_on)
+        self.assertEqual(reloaded.orders,orders);self.assertEqual(reloaded.loading_sequence,loading)
+        self.assertEqual(self.inventory(),inventory);self.events.assert_called_once()
+        self.assertEqual(self.data[self.ns['RUN']][run.name].status,'Accepted')
+
     def test_accepted_customer_order_survives_native_child_index_reload(self):
         original_keys=[row['stop_key'] for row in self.original['stops']]
         original_names={row['stop_key']:row['name'] for row in self.original['stops']}

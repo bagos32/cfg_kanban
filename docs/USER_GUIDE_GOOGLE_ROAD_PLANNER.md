@@ -204,3 +204,18 @@ Primary technical references: [Google response fields](https://developers.google
 [request traffic option](https://developers.google.com/maps/documentation/route-optimization/reference/rest/v1/projects/optimizeTours),
 [vehicle costs/preferences](https://developers.google.com/maps/documentation/route-optimization/reference/rest/v1/ShipmentModel),
 [Google Maps script loading](https://developers.google.com/maps/documentation/javascript/load-maps-js-api).
+
+
+## Saving service-duration changes after Mock acceptance
+
+An existing unused Draft may retain its last accepted Mock proposal as history while the office
+edits Standard or Optional Assisted Service Duration. The browser sends the saved approval
+time as text; the database may return the same value as a datetime. These equivalent values
+are compared consistently, so that normal edit no longer raises “Route planner acceptance
+facts are controlled; use Accept Mock Proposal”. The approval fields are not cleared, rewritten
+or automatically re-approved. Actual changes to the accepted Run, actor or timestamp remain
+blocked. Planner inputs remain frozen after dispatch generation/departure or outside Draft.
+
+After updating the server, reload the existing unused Draft, change the assisted duration and
+save normally. No approval reset or schema migration is required for this correction. Existing
+Google comparisons become stale after input changes and must be recalculated explicitly.

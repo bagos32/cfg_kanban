@@ -242,11 +242,26 @@ def planning_metadata(doc):
                      for row in doc.orders if row.get('planner_grams_per_stock_uom')))
 
 
+def _acceptance_facts(doc):
+    """Compare protected facts across native DB datetimes and Desk JSON transport.
+
+    Link identities stay exact. Only the datetime representation is normalized;
+    precision and timezone information are never discarded or guessed.
+    """
+    values = [(doc.get(field) or None) if doc else None for field in
+              ('planner_accepted_run', 'planner_accepted_by', 'planner_accepted_on')]
+    if isinstance(values[2], str):
+        try:
+            values[2] = dt.datetime.fromisoformat(values[2])
+        except ValueError:
+            pass  # An invalid supplied timestamp still differs from its saved value.
+    return tuple(values)
+
+
 def protect_trip_metadata(doc, before):
     """Default-off fields do not change ordinary execution hashes or require a provider."""
     internal = bool((getattr(doc, 'flags', None) or {}).get('cfg_route_planner'))
-    controlled = ('planner_accepted_run', 'planner_accepted_by', 'planner_accepted_on')
-    if not internal and any((doc.get(f) or None) != (before.get(f) or None if before else None) for f in controlled):
+    if not internal and _acceptance_facts(doc) != _acceptance_facts(before):
         raise ValueError('Route planner acceptance facts are controlled; use Accept Mock Proposal')
     if before and planning_metadata(doc) != planning_metadata(before):
         if (before.state != 'Draft' or doc.state != 'Draft' or before.dispatch_plans

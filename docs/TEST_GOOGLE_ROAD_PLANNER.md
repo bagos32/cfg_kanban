@@ -97,3 +97,23 @@ Before a production/go-live recommendation, the separate **Package L1 same-Compa
 Kanban** gate remains partially tested and must be completed against
 [TEST_PACKAGE_L1_TRANSFER_KANBAN.md](TEST_PACKAGE_L1_TRANSFER_KANBAN.md), recording deployed revision,
 audit evidence and any explicitly accepted exceptions.
+
+
+## Draft assisted-duration save regression — 30 November 2026
+
+Prepared above `a7620f0`. Reproduced the reported acceptance-facts error with a saved approval
+datetime and the unchanged browser JSON string, while changing only assisted service duration.
+Two focused regression cases failed before the correction. The guard now normalizes only the
+protected timestamp representation; it retains exact Run/user identity checks, actual timestamp
+change rejection and the existing post-dispatch planner-input freeze. No schema change.
+
+**517 related Python tests passed** after the correction, including the original 513-test road/
+runtime/storage/dispatch suite plus four new regression methods. New cases cover fractional and
+zero-microsecond timestamp text, ISO transport, real approval edits, post-dispatch input rejection
+and Mock accept → browser JSON round trip → ordinary Draft save/reload. The latter keeps approval
+history, exact orders, LIFO/loading and stock unchanged, with no duplicate acceptance audit.
+These use application code with dependency doubles/intercepted HTTP. No live Trip was changed.
+
+Native reproduction remains **Not run**: update/restart, reload the affected unused Draft and
+save an Optional Assisted Service Duration edit; confirm unchanged approval history and no ERP
+movement. Do not clear protected approval fields or re-accept Mock merely to bypass the error.

@@ -104,6 +104,48 @@ class TestRoutePlannerModel(unittest.TestCase):
         doc.planner_accepted_run='FAKE'
         with self.assertRaisesRegex(ValueError,'controlled'):m.protect_trip_metadata(doc,before)
 
+    def test_equivalent_acceptance_timestamp_allows_draft_assisted_duration_edits(self):
+        saved=dt.datetime(2026,11,30,9,10,11,123456)
+        before=Doc(state='Draft',dispatch_plans=[],stops=[Doc(stop_key='STOP1',planner_service_minutes=20)],orders=[],
+            planner_accepted_run='RPR-FIXTURE',planner_accepted_by='planner@example.test',planner_accepted_on=saved)
+        for value in (str(saved),saved.isoformat(),saved):
+            with self.subTest(timestamp=value):
+                doc=copy.deepcopy(before);doc.flags=Doc();doc.planner_accepted_on=value
+                doc.stops[0].planner_assisted_service_minutes=10
+                m.protect_trip_metadata(doc,before)
+                self.assertEqual(before.planner_accepted_on,saved)
+                self.assertEqual(doc.planner_accepted_on,value)
+        before.planner_accepted_on=dt.datetime(2026,11,30,9,10,11)
+        doc=copy.deepcopy(before);doc.planner_accepted_on='2026-11-30 09:10:11.000000'
+        doc.stops[0].planner_assisted_service_minutes=10
+        m.protect_trip_metadata(doc,before)
+
+    def test_browser_timestamp_normalization_does_not_allow_forged_approval_facts(self):
+        before=Doc(state='Draft',dispatch_plans=[],stops=[],orders=[],planner_accepted_run='RPR-FIXTURE',
+            planner_accepted_by='planner@example.test',planner_accepted_on=dt.datetime(2026,11,30,9,10,11,123456))
+        for field,value in [('planner_accepted_run','OTHER'),('planner_accepted_by','other@example.test'),
+                ('planner_accepted_on','2026-11-30 09:10:11.123457'),('planner_accepted_on',None),
+                ('planner_accepted_on','invalid'),('planner_accepted_on','2026-11-30T09:10:11.123456+08:00')]:
+            with self.subTest(field=field,value=value):
+                doc=copy.deepcopy(before);doc.flags=Doc();doc.planner_accepted_on=str(before.planner_accepted_on)
+                doc[field]=value
+                with self.assertRaisesRegex(ValueError,'acceptance facts are controlled'):
+                    m.protect_trip_metadata(doc,before)
+
+    def test_equivalent_approval_timestamp_does_not_unfreeze_dispatched_service_inputs(self):
+        for state,extra in [('Planned',{}),('Draft',dict(dispatch_plans=[Doc(dispatch_plan='DPL-FIXTURE')])),
+                ('Draft',dict(open_route_plan='DPL-FIXTURE')),('Draft',dict(dispatch_generated_on='2026-11-30 10:00:00')),
+                ('Draft',dict(driver_route_state='In Progress'))]:
+            with self.subTest(state=state,extra=extra):
+                before=Doc(state=state,dispatch_plans=[],stops=[Doc(stop_key='STOP1',planner_service_minutes=20)],orders=[],
+                    planner_accepted_run='RPR-FIXTURE',planner_accepted_by='planner@example.test',
+                    planner_accepted_on=dt.datetime(2026,11,30,9,10,11))
+                before.update(extra)
+                doc=copy.deepcopy(before);doc.flags=Doc();doc.planner_accepted_on=str(before.planner_accepted_on)
+                doc.stops[0].planner_assisted_service_minutes=10
+                with self.assertRaisesRegex(ValueError,'before generating dispatch work'):
+                    m.protect_trip_metadata(doc,before)
+
     def test_planning_metadata_is_frozen_after_dispatch_generation(self):
         before=Doc(state='Draft',stops=[],orders=[],dispatch_plans=[Doc(dispatch_plan='PLAN')])
         doc=Doc(before);doc.flags=Doc();doc.planner_enabled=1
