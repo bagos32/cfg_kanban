@@ -244,6 +244,74 @@ def planning_metadata(doc):
                      for row in doc.orders if row.get('planner_grams_per_stock_uom')))
 
 
+def _planning_value(value, kind):
+    """Compare native DB and Desk field values without rounding or changing them."""
+    empty = value is None or value == ''
+    if kind in ('number', 'check'):
+        if empty:
+            return False if kind == 'check' else Decimal(0)
+        if kind == 'check' and isinstance(value, bool):
+            return value
+        if not isinstance(value, bool):
+            try:
+                number_value = Decimal(str(value))
+                if number_value.is_finite():
+                    if kind == 'number':
+                        return number_value
+                    if number_value in (0, 1):
+                        return bool(number_value)
+            except (InvalidOperation, ValueError, TypeError):
+                pass
+    elif kind == 'time':
+        if empty:
+            return None
+        if isinstance(value, dt.timedelta):
+            micros = (value.days * 86400 + value.seconds) * 1000000 + value.microseconds
+            if 0 <= micros < 86400 * 1000000:
+                return ('time', micros)
+        else:
+            try:
+                time_value = value
+                if isinstance(value, str):
+                    parts = value.split(':')
+                    if (len(parts) not in (2, 3) or len(parts[0]) not in (1, 2)
+                            or not parts[0].isdigit() or len(parts[1]) != 2 or not parts[1].isdigit()):
+                        raise ValueError()
+                    if len(parts) == 3:
+                        seconds = parts[2].split('.')
+                        if (len(seconds) > 2 or len(seconds[0]) != 2 or not seconds[0].isdigit()
+                                or len(seconds) == 2 and (not 1 <= len(seconds[1]) <= 6 or not seconds[1].isdigit())):
+                            raise ValueError()
+                    text = value if len(parts[0]) == 2 else '0' + value
+                    time_value = dt.time.fromisoformat(text)
+                if isinstance(time_value, dt.time) and time_value.tzinfo is None:
+                    return ('time', (time_value.hour * 3600 + time_value.minute * 60 + time_value.second) * 1000000 + time_value.microsecond)
+            except (ValueError, TypeError):
+                pass
+    # Invalid, timezone-bearing or over-precision inputs never equal a valid field.
+    return ('invalid', type(value).__name__, str(value))
+
+
+def _comparable_planning_metadata(doc):
+    """Guard-only view: keep planning_metadata's existing hashes and saved approvals intact."""
+    stops = []
+    for row in doc.stops:
+        values = tuple(_planning_value(row.get(f), kind) for f, kind in (
+            ('planner_service_minutes', 'number'), ('planner_assisted_service_minutes', 'number'),
+            ('planner_window_start', 'time'), ('planner_window_end', 'time'), ('planner_finish_by_close', 'check')))
+        if any(values):
+            stops.append((row.stop_key, *values))
+    lines = []
+    for row in doc.orders:
+        weight = _planning_value(row.get('planner_grams_per_stock_uom'), 'number')
+        if weight:
+            lines.append((row.sales_order, row.sales_order_item, weight))
+    return dict(enabled=_planning_value(doc.get('planner_enabled'), 'check'),
+        verified=_planning_value(doc.get('planner_load_verified'), 'check'),
+        stops=sorted(stops, key=lambda row: str(row[0] or '')),
+        lines=sorted(lines, key=lambda row: tuple(str(value or '') for value in row[:2])))
+
+
 def _acceptance_facts(doc):
     """Compare protected facts across native DB datetimes and Desk JSON transport.
 
@@ -276,7 +344,7 @@ def protect_trip_metadata(doc, before):
                 pass
     if not _GOOGLE_APPLICATION_WRITE.get() and google != previous:
         raise ValueError('Google application facts are controlled; use Apply Google Proposal')
-    if before and planning_metadata(doc) != planning_metadata(before):
+    if before and _comparable_planning_metadata(doc) != _comparable_planning_metadata(before):
         if (before.state != 'Draft' or doc.state != 'Draft' or before.dispatch_plans
                 or before.get('open_route_plan') or before.get('dispatch_generated_on')
                 or before.get('driver_route_state') not in (None, '', 'Not Started')):

@@ -7120,3 +7120,11 @@ This release does not supply exact-path turn-by-turn navigation or continuous tr
 See [setup, permissions, office and driver steps](USER_GUIDE_GOOGLE_APPLY_AND_DRIVER_ROAD.md) and
 [native acceptance checklist](TEST_GOOGLE_APPLY_AND_DRIVER_ROAD.md). Migration adds fields and
 controlled audit records; it does not enable Apply. Offline tests do not verify live ERPNext behavior.
+
+Mark Planned preserves existing Google/Mock approval facts and planner-input locks. The server
+compares equivalent browser/database number, time and checkbox representations by value, so a
+status-only save does not treat `10.0` versus `10`, or `8:00:00` versus `08:00:00`, as a planner edit.
+Real duration, receiving-window, weight or checkbox changes still require an editable Draft before
+dispatch. After deploying this comparison correction, reload the Trip and retry Mark Planned;
+existing applied approval references and snapshot fingerprints remain unchanged. See
+[the correction and native retest](TEST_GOOGLE_APPLY_AND_DRIVER_ROAD.md).

@@ -53,3 +53,37 @@ Use a new future two-customer test Trip with submitted SOs, an empty test lorry 
 | Retention and cleanup | Reopen until original expiry; after cleanup all exact route versions inaccessible; unrelated evidence untouched | Not run |
 
 Google map loading still has its own billing. Budget alerts/quota and RM500/month operational monitoring need site verification; this package does not enforce a MYR spend cap. Exact-path turn-by-turn navigation and continuous traffic replanning are not acceptance claims for this release.
+
+## Mark Planned transport comparison correction — 1 December 2026
+
+Reported on the new Apply flow: the owner reached the Driver Route panel, returned to the Trip,
+and clicked Mark Planned without editing planner inputs. The server rejected it with
+“Change planner inputs only on an editable Draft before generating dispatch work”. These reports
+identify the interrupted acceptance stage; no native dispatch/delivery completion is inferred.
+
+The guard compared raw string representations of Float/Time fields. A stored `10.0` versus browser
+`10`, or native `timedelta(hours=8)` versus `08:00:00`, looked like a real planner edit. Regression
+fixtures reproduced the exact error through the actual Trip controller after Google Apply, after
+Mock acceptance and during automatic dispatch generation.
+
+The correction uses an exact, guard-only comparison for numeric values, Time values and Check
+values. It does not round quantities/times, mutate stored fields, alter `planning_metadata` or
+change existing Google/Mock approval fingerprints. Midnight remains a configured time, distinct
+from an empty field. Invalid/nonfinite, timezone-bearing or over-precision replacements do not
+match valid saved values. Invalid duplicate child rows are rejected without a mixed-type sorting error. Genuine planner changes remain blocked when leaving Draft or after
+dispatch generation/start; approval-fact protection and native Company/SO/dispatch validation
+remain in force.
+
+New regression entry point: `python3 -B -m unittest cfg_kanban.tests.test_planner_mark_planned`.
+Eleven tests cover equivalent Desk representation changes, frozen real changes down to fractional
+weight, preserved values/hashes, Mock/Google Apply → Mark Planned, unchanged LIFO/receipt,
+automatic Dispatch Plan creation without stock posting, and existing applied driver-map access
+without another Google solve or S3 upload. The fixture models native Float/Time database reloads;
+it does not replace live MariaDB/Desk acceptance.
+
+Native retest after deploying the correction: reload the same eligible Trip without editing its
+planner inputs, Mark Planned, check its existing RGA reference/customer order/LIFO, then continue
+loading and Driver Route map/delivery testing. Do not clear approvals or disable the planner guard
+as a workaround. No schema migration or Google snapshot rewrite is introduced by this correction.
+Wider related regression: **579 Python tests passed**, no skips. Changed Python sources parsed.
+Native retest: **Not run**.
