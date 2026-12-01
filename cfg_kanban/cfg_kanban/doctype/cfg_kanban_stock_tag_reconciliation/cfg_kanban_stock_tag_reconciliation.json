@@ -7,6 +7,7 @@
   "company",
   "warehouse",
   "item_code",
+  "tag_to_add",
   "scan_value",
   "reason",
   "loaded_on",
@@ -54,6 +55,14 @@
    "label": "Optional Item Filter",
    "fieldtype": "Link",
    "options": "Item"
+  },
+  {
+   "fieldname": "tag_to_add",
+   "label": "Select Existing Stock Tag",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Handling Unit",
+   "no_copy": 1,
+   "description": "Choose a tag recorded in this Kanban warehouse. No physical scan is required."
   },
   {
    "fieldname": "scan_value",

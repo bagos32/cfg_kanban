@@ -106,13 +106,22 @@ def validate_document(doc):
         if any(doc.get(f) != before.get(f) for f in ('company', 'warehouse', 'item_code')):
             frappe.throw('Create a new reconciliation for a different Company, Warehouse or Item filter')
         old = {r.name: r for r in before.lines}
-        if set(old) != {r.name for r in doc.lines}:
-            frappe.throw('Use Load Warehouse Tags or Add Scanned Tag to change the tag list')
+        kept = {r.name for r in doc.lines}
+        if len(kept) != len(doc.lines) or not kept.issubset(old):
+            frappe.throw('Use Load Kanban Tags or Select Existing Stock Tag to add entries')
         for row in doc.lines:
             for field in ('handling_unit', 'tag_code', 'item_code', 'batch_no', 'stock_uom', 'before_qty',
                           'source_warehouse', 'snapshot_hash', 'process_certificate_set'):
                 if row.get(field) != old[row.name].get(field):
                     frappe.throw('Loaded tag snapshots cannot be edited')
+        if kept != set(old):
+            # Deleting a draft row excludes it from this document, never from stock.
+            scopes = {(r.item_code, r.batch_no or '') for r in doc.lines}
+            balances = json.loads(before.balance_json or '[]')
+            doc.balance_json = json.dumps([r for r in balances
+                if (r['item_code'], r.get('batch_no') or '') in scopes], default=str) if scopes else None
+            if not scopes:
+                doc.loaded_on = None
     elif doc.get('lines'):
         frappe.throw('Load tags using the reconciliation controls')
     if before and _inputs(doc) != _inputs(before):
@@ -148,11 +157,15 @@ def _append(doc, unit):
 
 
 @frappe.whitelist(methods=['POST'])
-def load_tags(name, operator_session_token, scan_value=None):
+def load_tags(name, operator_session_token, scan_value=None, tag_name=None):
     _auth(operator_session_token); doc = _document(name)
     if doc.state == 'Applied':
         frappe.throw('This reconciliation has already been applied')
-    if scan_value:
+    if scan_value and tag_name:
+        frappe.throw('Select one Stock Tag or scan one code at a time')
+    if tag_name:
+        units = [_read(HU, tag_name, 'write')]
+    elif scan_value:
         identity = resolve_logistics_scan(scan_value)
         if not identity or identity.get('identity_type') != 'Handling Unit':
             frappe.throw('Scan an existing Stock Tag')

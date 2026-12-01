@@ -4,15 +4,16 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const DT='CFG Kanban Stock Tag Reconciliation',LINE=DT+' Line';
 const source=fs.readFileSync(path.join(__dirname,'../public/js/stock_tag_reconciliation.js'),'utf8');
 function fixture({state='Draft',error=false,dirty=false,key='review-original',camera=true}={}) {
- const hooks={},buttons=new Map(),calls=[],properties=[],saved=[],choices=[],messages=[],cameras=[];let focused=0;
+ const hooks={},buttons=new Map(),calls=[],properties=[],saved=[],choices=[],messages=[],cameras=[],queries=[];let focused=0;
  const wrapper={html(value){this.value=value;}};
- const grid={update_docfield_property(...a){choices.push(a);}};
+ const grid={df:{},update_docfield_property(...a){choices.push(a);}};
  const input={trigger(name){if(name==='focus')focused++;}};
  const frm={doc:{name:'KSR-TEST',company:'TEST',state,warehouse:'STORE',item_code:'ITEM',lines:[],review_hash:key,review_json:null,balance_json:null},
-  fields_dict:{scan_value:{$input:input},review_display:{$wrapper:wrapper},lines:{grid}},
+  fields_dict:{scan_value:{$input:input},tag_to_add:{$input:input},review_display:{$wrapper:wrapper},lines:{grid}},
   is_new:()=>false,is_dirty:()=>dirty,async save(){saved.push(true);dirty=false;},
   async reload_doc(){if(!error){const action=calls.at(-1)?.method.split('.').at(-1);if(action==='review')this.doc.state='Reviewed';if(action==='apply')this.doc.state='Applied';}},
-  set_query(){},set_df_property(...p){properties.push(p);},add_custom_button(name,fn){buttons.set(name,fn);},
+  clear_table(name){this.doc[name]=[];},dirty(){dirty=true;},
+  set_query(...args){queries.push(args);},set_df_property(...p){properties.push(p);},add_custom_button(name,fn){buttons.set(name,fn);},
   async set_value(name,value){this.doc[name]=value;},refresh_field(){}};
  const f={utils:{escape_html:value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')},
   ui:{form:{on(name,handlers){hooks[name]=handlers;}},...(camera?{Scanner:class {constructor(options){this.options=options;cameras.push(this);}stop_scan(){}hide_dialog(){}}}:{})},
@@ -21,12 +22,12 @@ function fixture({state='Draft',error=false,dirty=false,key='review-original',ca
   async call(request){calls.push(structuredClone(request));if(error)throw Error('Response lost');return {message:request.method.endsWith('transfer_rows')?[{value:'SED1',label:'1. Item 6 Kg'}]:{}};}};
  let token='SESSION';vm.runInNewContext(source,{frappe:f,__:s=>s,localStorage:{getItem:()=>token},locals:{[LINE]:new Proxy({},{get:(_,name)=>frm.doc.lines.find(r=>r.name===name)})}});
  hooks[DT].setup(frm);hooks[DT].refresh(frm);
- return {frm,hooks,buttons,calls,properties,saved,choices,messages,cameras,wrapper,token:v=>token=v,focus:()=>focused};
+ return {frm,hooks,buttons,calls,properties,saved,choices,messages,cameras,wrapper,queries,token:v=>token=v,focus:()=>focused};
 }
 test('normal form loads only after saving and sends current Supervisor session',async()=>{
- const f=fixture({dirty:true});await f.buttons.get('Load / Reload Warehouse Tags')();
+ const f=fixture({dirty:true});await f.buttons.get('Load Kanban Tags (No Scan)')();
  assert.equal(f.saved.length,1);assert.match(f.calls[0].method,/load_tags$/);assert.equal(f.calls[0].args.operator_session_token,'SESSION');
- assert.equal(f.focus(),1);assert.equal(f.frm.fields_dict.lines.grid.cannot_add_rows,true);
+ assert.equal(f.focus(),1);assert.equal(f.frm.fields_dict.lines.grid.cannot_add_rows,true);assert.equal(f.frm.fields_dict.lines.grid.cannot_delete_rows,false);
 });
 test('Review is separate from Apply and Apply is exposed only after review',async()=>{
  const f=fixture();assert(!f.buttons.has('Apply Tag Reconciliation'));await f.buttons.get('Review Corrections')();
@@ -104,4 +105,36 @@ test('inventory report opens the normal reconciliation form with its selected wa
   assert.equal(buttons.has('Reconcile Stock Tags'),allowed);
   if (allowed){buttons.get('Reconcile Stock Tags')();assert.equal(opened[0][0],DT);assert.equal(opened[0][1].warehouse,'STORE');}
  }
+});
+test('existing tag is added by Link selection without a scanner',async()=>{
+ const f=fixture();f.frm.doc.tag_to_add='HUT-TEST-1';await f.hooks[DT].tag_to_add(f.frm);
+ assert.equal(f.calls[0].args.tag_name,'HUT-TEST-1');assert.equal(f.calls[0].args.scan_value,undefined);
+ assert.equal(f.frm.doc.tag_to_add,'');assert(f.focus()>0);
+ const query=f.queries.find(r=>r[0]==='tag_to_add')[1]();
+ assert.equal(query.filters.current_warehouse,'STORE');assert.equal(query.filters.inventory_company,'TEST');
+ assert.equal(query.filters.item_code,'ITEM');assert.equal(query.filters.identity_state,'Active');
+});
+test('native v15 draft row-delete flag is enabled while arbitrary row-add stays disabled',()=>{
+ const f=fixture();assert.equal(f.frm.fields_dict.lines.grid.df.cannot_delete_rows,false);
+ assert.equal(f.frm.fields_dict.lines.grid.cannot_add_rows,true);
+ const applied=fixture({state:'Applied'});assert.equal(applied.frm.fields_dict.lines.grid.df.cannot_delete_rows,true);
+});
+test('clear draft list saves the empty draft without calling a stock action',async()=>{
+ const f=fixture();f.frm.doc.lines=[{name:'ROW1',handling_unit:'HUT1'}];f.hooks[DT].refresh(f.frm);
+ await f.buttons.get('Clear Draft List')();assert.equal(f.frm.doc.lines.length,0);
+ assert.equal(f.saved.length,1);assert.equal(f.calls.length,0);assert(f.focus()>0);
+});
+test('Clear Draft List is absent from Applied documents and empty drafts',()=>{
+ assert(!fixture({state:'Applied'}).buttons.has('Clear Draft List'));
+ assert(!fixture().buttons.has('Clear Draft List'));
+});
+test('busy form cannot clear a list or select another tag during an unresolved action',async()=>{
+ const f=fixture();f.frm.doc.lines=[{name:'ROW1'}];f.hooks[DT].refresh(f.frm);
+ f.frm._stock_reconciliation_busy=true;f.frm.doc.tag_to_add='HUT2';
+ await f.buttons.get('Clear Draft List')();await f.hooks[DT].tag_to_add(f.frm);
+ assert.equal(f.frm.doc.lines.length,1);assert.equal(f.saved.length,0);assert.equal(f.calls.length,0);
+});
+test('no-scan list instructions distinguish exclusion from a verified zero count',()=>{
+ const f=fixture();assert(f.wrapper.value.includes('no physical scan is required'));
+ assert(f.wrapper.value.includes('zero if none remain'));assert(f.wrapper.value.includes('Removing a row does not correct or delete'));
 });

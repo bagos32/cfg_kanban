@@ -7178,3 +7178,14 @@ without a new controlled correction path. Ordinary unclaimed ERP documents are u
 See [setup, permissions and operator steps](USER_GUIDE_STOCK_TAG_RECONCILIATION.md) and the
 [test checklist](TEST_STOCK_TAG_RECONCILIATION.md). Migration adds two Kanban DocTypes; no ERPNext
 version or dependency change is needed. Offline tests do not verify live ERPNext operation.
+
+
+Stock reconciliation supports recorded tags without a physical scan: **Load Kanban Tags (No Scan)**
+reads the selected Kanban Warehouse and its ERP comparison even when those goods have left. Use
+**Select Existing Stock Tag** to add a recorded tag by printed code/name. On an unused Draft or
+Reviewed record, select table rows and **Delete**, or use **Clear Draft List** to exclude all entries.
+These actions change only the draft list. To correct a genuinely missing quantity, retain the row
+and explicitly verify its remaining quantity (zero if none remains); a relocation still needs the
+posted transfer evidence. Save, Review and Apply remain required for tag-balance changes. Excluded
+tags still count in the actual warehouse balance cap. List changes invalidate old reviews, and
+Applied records retain their immutable audit. See the [no-scan list guide](USER_GUIDE_STOCK_TAG_RECONCILIATION.md).

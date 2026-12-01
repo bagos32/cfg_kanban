@@ -23,7 +23,7 @@ ERP serial-controlled tags, internal virtual fills, Loose Tag packs and intermed
 ## Correct a quantity
 
 1. Create the reconciliation. Select **Company**, **Source Warehouse**, optionally **Item Filter**, and enter a reason describing the external ERP transaction and physical verification. Save.
-2. Choose **Load / Reload Warehouse Tags**, or scan an existing Stock Tag in **Scan Stock Tag**. Keyboard-wedge scanning/Tab or Enter and **Scan With Camera** are available. Loads are limited to 500 tags per document; use an Item filter or scan selected tags for a larger warehouse.
+2. Choose **Load Kanban Tags (No Scan)** to read the tags recorded in Kanban for this Warehouse, even when the goods/tags have physically left it. No Stock Tag scan is required. To add an individual recorded tag, choose it in **Select Existing Stock Tag**. Scanning in **Scan Stock Tag**, keyboard-wedge Tab/Enter and **Scan With Camera** remain optional alternatives. Loads are limited to 500 tags per document; use an Item filter or scan selected tags for a larger warehouse.
 3. Inspect **ERP comparison when tags were loaded**: ERP quantity, total active tagged quantity, tagged excess and untagged quantity by Item/Batch/certificate dimension. Excess is highlighted. The total includes all tags in the scope, including tags not selected for correction.
 4. Tick **Correct This Tag** only for affected tags and enter the physically verified quantity. Zero explicitly means no material remains under that tag. Leave its **Verified Warehouse** at the source for a consumption/count correction. Do not enter a transfer reference for a same-warehouse correction.
 5. Save, then choose **Review Corrections**. Review shows old/new tag quantities, warehouse changes, and the proposed tag/ERP/untagged totals. All affected scope totals must fit current ERP stock. It is acceptable to leave ERP stock untagged.
@@ -36,7 +36,7 @@ An upward correction needs ERP headroom, cannot exceed the greater of the tag's 
 ## Correct a warehouse after an ERP transfer
 
 1. Open the reconciliation for the tag's **currently recorded Kanban warehouse**, even if the physical goods have already moved.
-2. Load/select the tag and enter its verified quantity and actual **Verified Warehouse** in the same Company.
+2. Load the recorded tags without scanning, or choose the individual tag in **Select Existing Stock Tag**, and enter its verified quantity and actual **Verified Warehouse** in the same Company.
 3. Expand the row and select **Posted Material Transfer**, then choose **Transfer Item Row** from the available rows. Row labels identify Item, quantity, UOM and Batch/bundle. A partial quantity is permitted, and several tags can share a row only within its remaining evidence capacity.
 4. Save, Review and Apply. CFG verifies submitted `Material Transfer`, Company, exact source/destination Warehouse, Item, stock UOM, Batch/bundle and certificate dimension, plus ERP stock at the destination. Kanban-controlled movements must use their original recovery workflow.
 5. The existing tag retains its identity and metadata and gets an audited Location Transfer. Any verified quantity correction is recorded separately in the tag ledger. The ERP transfer is **not posted again**.
@@ -57,3 +57,15 @@ Evidence already used by applied tag reconciliations is deducted from that exact
 Deploy with the repository's normal CFG migration/build/cache/restart steps. Migration adds two Kanban DocTypes and exposes the form/shortcut. The Stock Entry cancellation guard affects only evidence already claimed by an Applied reconciliation. No dependency, Frappe/ERPNext version or existing stock document is changed.
 
 Complete [the test checklist](TEST_STOCK_TAG_RECONCILIATION.md) using isolated test stock before relying on this action. Offline tests do not establish native MariaDB locking, permissions, v15 bundle behavior, mobile camera behavior or production acceptance.
+
+## Manage the loaded draft list without scanning — 1 December 2026
+
+- **Load Kanban Tags (No Scan)** reads the saved Kanban location. ERP stock may be zero at that Warehouse; the stale tags are still listed, with their excess shown. Keep the source at the Warehouse currently recorded by Kanban, rather than the unrecorded physical destination.
+- **Select Existing Stock Tag** is a searchable Link showing the printed tag code. It adds one existing Active positive-balance tag from that Company/Warehouse/optional Item filter without a physical scan. Company, Tag write/read and Item restrictions remain enforced. Adding the same tag twice does not duplicate its row or discard its count.
+- To remove rows from a Draft or Reviewed list, use the table's far-left row-selector checkboxes and **Delete**. This is separate from the **Correct This Tag** checkbox used for a stock correction. Save the form. It removes only those draft entries, never the actual Stock Tags, certificates, history or ERP stock.
+- **Clear Draft List** confirms and saves removal of every draft entry. It clears the comparison/review facts and makes the empty draft scope editable again. No tag quantity/location, allocation or stock movement changes. Reloading the Warehouse or choosing an individual tag can add it back with a fresh snapshot.
+- List changes invalidate the previous Review. Review again before Apply. Applied lists remain immutable and expose no delete/clear/add controls.
+- Deleting a row does not repair its stale stock balance. If a tag's goods are gone, retain its row, tick **Correct This Tag**, enter the physically verified remaining quantity (zero when none remain), then Save → Review → Apply. For an existing posted warehouse transfer, retain the row and provide its exact transfer evidence.
+- Excluding another tag from the draft cannot hide an ERP shortage. The remaining Item/Batch/certificate scope still includes all active Kanban stock, including excluded tags, when comparing the proposed balances to ERP.
+
+This update adds one optional selector field and changes draft-list validation/UI. Run the normal migration/build/cache/restart sequence after deployment. Native permissions, Stock Tag immutability, transfer-evidence validation and posting rules are unchanged. Live UI/ERP verification remains required.

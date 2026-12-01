@@ -28,6 +28,18 @@
             frm._stock_reconciliation_busy = false; focus(frm);
         }
     }
+    async function clearDraftList(frm) {
+        if (frm._stock_reconciliation_busy || frm.doc.state === 'Applied') return;
+        frm._stock_reconciliation_busy = true;
+        try {
+            frm.clear_table('lines');
+            frm.dirty();
+            await frm.save();
+            await frm.reload_doc();
+        } finally {
+            frm._stock_reconciliation_busy = false; focus(frm);
+        }
+    }
     function display(frm) {
         let data;
         try { data = JSON.parse(frm.doc.review_json || 'null'); } catch (_) { data = null; }
@@ -35,7 +47,7 @@
         try { loaded = JSON.parse(frm.doc.balance_json || '[]'); } catch (_) { /* No saved comparison. */ }
         const initial = loaded.length ? `<h4>${__('ERP comparison when tags were loaded')}</h4><div class="table-responsive"><table class="table table-bordered"><thead><tr><th>${__('Item / Batch / Certificate')}</th><th>${__('ERP')}</th><th>${__('Tagged')}</th><th>${__('Tag Excess')}</th><th>${__('Untagged ERP')}</th></tr></thead><tbody>${loaded.map(r => `<tr class="${r.tagged_excess > 0 ? 'table-danger' : ''}"><td>${e(r.item_code)} / ${e(r.batch_no || __('No Batch'))}<br>${e(r.certificate_set)}</td><td>${e(r.erp_qty)}</td><td>${e(r.tagged_qty)}</td><td>${e(r.tagged_excess)}</td><td>${e(r.untagged_qty)}</td></tr>`).join('')}</tbody></table></div><p class="text-muted">${__('Review checks current ERP stock and all affected tag balances again.')}</p>` : '';
         if (!data) {
-            frm.fields_dict.review_display.$wrapper.html(initial + `<div class="alert alert-info">${__('Load or scan tags, select only affected tags, enter verified quantities and warehouses, then Save and Review. ERP stock is not posted by this action.')}</div>`);
+            frm.fields_dict.review_display.$wrapper.html(initial + `<div class="alert alert-info">${__('Load Kanban Tags reads the recorded warehouse; no physical scan is required. Add individual tags with Select Existing Stock Tag. Delete rows to exclude them from this draft only. For goods no longer present, select the affected tag and enter the verified quantity (zero if none remain), or record its posted transfer. Removing a row does not correct or delete the Stock Tag. Save and Review before applying.')}</div>`);
             return;
         }
         const counts = (data.adjustments || []).map(r => `<tr><td>${e(r.tag_code)}</td><td>${e(r.item)}</td><td>${e(r.before)}</td><td>${e(r.after)} ${e(r.uom)}</td><td>${e(r.source)} → ${e(r.destination)}</td></tr>`).join('');
@@ -57,19 +69,28 @@
             frm.set_query('warehouse', () => ({filters:{company:frm.doc.company,disabled:0,is_group:0}}));
             frm.set_query('destination_warehouse','lines', () => ({filters:{company:frm.doc.company,disabled:0,is_group:0}}));
             frm.set_query('transfer_stock_entry','lines', () => ({filters:{company:frm.doc.company,docstatus:1,purpose:'Material Transfer'}}));
+            frm.set_query('tag_to_add', () => ({filters:{inventory_company:frm.doc.company,
+                current_warehouse:frm.doc.warehouse,identity_state:'Active',
+                tag_kind:['!=','Reusable Container'],current_qty:['>',0.000001],
+                ...(frm.doc.item_code ? {item_code:frm.doc.item_code} : {})}}));
         },
         refresh(frm) {
             const applied = frm.doc.state === 'Applied';
             for (const field of ['company','warehouse','item_code']) frm.set_df_property(field,'read_only',applied || Boolean(frm.doc.lines?.length));
-            for (const field of ['lines','reason','scan_value']) frm.set_df_property(field,'read_only',applied);
+            for (const field of ['lines','reason','scan_value','tag_to_add']) frm.set_df_property(field,'read_only',applied);
             frm.fields_dict.lines.grid.cannot_add_rows = true;
-            frm.fields_dict.lines.grid.cannot_delete_rows = true;
+            frm.fields_dict.lines.grid.cannot_delete_rows = applied;
+            frm.fields_dict.lines.grid.df.cannot_delete_rows = applied;
+            frm.fields_dict.lines.grid.refresh_remove_rows_button?.();
             display(frm);
             if (!applied) {
-                frm.add_custom_button(__('Load / Reload Warehouse Tags'), () => {
+                frm.add_custom_button(__('Load Kanban Tags (No Scan)'), () => {
                     if (frm.doc.lines?.length) return frappe.confirm(__('Reloading resets the entered tag counts. Continue?'), () => run(frm,'load_tags'));
                     else return run(frm,'load_tags');
                 });
+                if (frm.doc.lines?.length) frm.add_custom_button(__('Clear Draft List'), () =>
+                    frappe.confirm(__('Remove all entries from this draft list? Stock Tags, ERP stock and their history will remain unchanged.'),
+                        () => clearDraftList(frm)));
                 frm.add_custom_button(__('Scan With Camera'), () => {
                     token();
                     if (!frappe.ui.Scanner) return frappe.msgprint(__('Camera scanning is unavailable; enter or scan the Stock Tag in the scan field.'));
@@ -98,6 +119,12 @@
             if (!code || frm._stock_reconciliation_busy) return;
             await run(frm,'load_tags',{scan_value:code});
             await frm.set_value('scan_value',''); focus(frm);
+        },
+        tag_to_add: async frm => {
+            const tag_name = frm.doc.tag_to_add;
+            if (!tag_name || frm._stock_reconciliation_busy) return;
+            await run(frm,'load_tags',{tag_name});
+            await frm.set_value('tag_to_add',''); focus(frm);
         },
     });
     frappe.ui.form.on(LINE, {

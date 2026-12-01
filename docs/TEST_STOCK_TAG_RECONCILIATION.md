@@ -49,3 +49,18 @@ Record deployed Git revision, test Company/Warehouses, reconciliation IDs, origi
 | ERP and Kanban reports after Apply | Exact Item/Batch/UOM/certificate balances agree, unrelated locations/stock unchanged |
 
 No live acceptance is claimed. Complete and record the pre-existing Package L1 Transfer Kanban acceptance separately before recommending production go-live.
+
+
+## No-scan loading and draft-list editing correction — 1 December 2026
+
+The owner could not physically scan tags for stock that had already left the Warehouse and requested loading recorded Kanban tags with ERP stock, plus adding/removing/deleting draft entries. The initial API already supported Warehouse loading without scanning, but its UI offered only scanning for individual additions and both the parent validator and form prevented draft-row deletion.
+
+The Warehouse action is now explicitly **Load Kanban Tags (No Scan)**. An optional **Select Existing Stock Tag** Link uses native tag permissions and Company/Warehouse/Item filters. The server independently validates its record name; it creates no new physical identity. Native draft row deletion permits only a subset of the saved snapshot rows. Forged additions, duplicate row identities and changed snapshots remain rejected. **Clear Draft List** is a normal native save; emptying it clears the old comparison/review metadata. Any list change invalidates the Review. Applied parent/child records remain immutable.
+
+Removal means exclusion from the draft, not zeroing or deleting stock. The reviewed stock cap still counts every active tag in the actual Item/Batch/certificate scope, including excluded rows. An absent tag can be loaded from its recorded location and explicitly verified at zero without any scan. Relocations still require submitted transfer evidence.
+
+The pinned [Frappe v15.69.2 Grid source](https://github.com/frappe/frappe/blob/v15.69.2/frappe/public/js/frappe/form/grid.js) was inspected: its delete-row controls read `grid.df.cannot_delete_rows`. The form now sets that native flag, alongside the existing grid property. Source inspection and synthetic form tests do not establish a real browser/ERP pass.
+
+Additional native tests (all **Not run**): load stale tags with ERP zero and no physical tag present; search/add one recorded tag; delete one row and save; clear/save/reload a draft; re-add a deleted tag; verify exclusions cannot hide an over-tagged scope; attempt to clear an Applied document; verify Supervisor, native Company/HU and transfer permissions still reject unauthorized use. Migration adds the optional Link field. No ERP version/dependency change, stock movement or real record edit was performed during development.
+
+Final offline run for list controls: **54 reconciliation backend tests passed**. Related Python regression: **338 tests run, 317 passed and 21 native permission-engine checks skipped**, no failures. Related JavaScript run: **45 tests passed**, including 21 form/report/schema checks. Python/JSON sources parsed, and changed-line whitespace passed. Native Frappe/ERP, SQL concurrency and tablet acceptance remain **Not run**.

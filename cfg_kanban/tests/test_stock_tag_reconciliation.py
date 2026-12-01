@@ -20,7 +20,7 @@ class TestStockTagReconciliation(unittest.TestCase):
         self.data=self.h.data;self.f=self.h.frappe
         self.data[DT]={};self.denied=set();self.references={};self.queries=[];self.dimension='cfg_process_certificate_set'
         self.erp={('TEST','STORE','PRODUCT','BATCH'):{'CERTSET':10}}
-        self.bundled={};self.whole=False;self.fail_audit=False
+        self.bundled={};self.whole=False;self.fail_audit=False;self.row_sequence=0
         self.data[HU]['S'].original_qty=10
         self.data['Company']={'TEST':Row(doctype='Company',name='TEST'),'OTHER':Row(doctype='Company',name='OTHER')}
         self.data['Warehouse']={name:Row(doctype='Warehouse',name=name,company='TEST',disabled=0,is_group=0) for name in ('STORE','DEST')}
@@ -59,7 +59,8 @@ class TestStockTagReconciliation(unittest.TestCase):
             def as_dict(doc):return copy.deepcopy(Row(doc))
             def set(doc,key,value):doc[key]=value
             def append(doc,key,value):
-                row=Row(copy.deepcopy(value));row.name=row.get('name') or 'ROW'+str(len(doc[key])+1)
+                row=Row(copy.deepcopy(value));outer.row_sequence+=1
+                row.name=row.get('name') or 'ROW'+str(outer.row_sequence)
                 doc[key].append(row);return row
             def get_doc_before_save(doc):return copy.deepcopy(outer.data.get(doc.doctype,{}).get(doc.name))
             def save(doc,**kwargs):
@@ -322,6 +323,95 @@ class TestStockTagReconciliation(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'audit evidence'):child(parent='REC1').on_trash()
         schema=json.loads((base.ROOT/'cfg_kanban/doctype/cfg_kanban_handling_unit/cfg_kanban_handling_unit.json').read_text())
         self.assertTrue(set(self.service.SNAPSHOT).issubset({r['fieldname'] for r in schema['fields']}))
+    def test_warehouse_load_and_link_selection_need_no_physical_scan(self):
+        resolver=Mock(side_effect=AssertionError('Physical scan must not be required'))
+        with patch.dict(self.service.load_tags.__globals__,{'resolve_logistics_scan':resolver}):
+            self.load();self.load(tag_name='S')
+        resolver.assert_not_called();self.assertEqual(len(self.data[DT]['REC1'].lines),1)
+        self.assertEqual(json.loads(self.data[DT]['REC1'].balance_json)[0]['erp_qty'],10)
+    def test_missing_physical_tag_can_be_loaded_by_record_and_zeroed(self):
+        self.erp[('TEST','STORE','PRODUCT','BATCH')]={'CERTSET':0}
+        self.load(tag_name='S');self.choose(0);self.review();self.apply()
+        self.assertEqual((self.data[HU]['S'].current_qty,self.data[HU]['S'].identity_state),(0,'Empty'))
+    def test_delete_draft_row_preserves_all_stock_and_clears_review(self):
+        self.h.stock('T',4,original_qty=4);self.erp[('TEST','STORE','PRODUCT','BATCH')]={'CERTSET':14};self.load()
+        self.choose(8);self.review();stock=copy.deepcopy(self.data[HU]);erp=self.stock_snapshot()
+        doc=self.doc(DT,'REC1');doc.lines=[r for r in doc.lines if r.handling_unit!='T'];doc.save()
+        self.assertEqual(self.data[HU],stock);self.assertEqual(self.stock_snapshot(),erp)
+        self.assertFalse(self.data[base.LEDGER]);self.assertFalse(self.data[base.EVENT])
+        self.assertEqual(self.data[DT]['REC1'].state,'Draft');self.assertFalse(self.data[DT]['REC1'].review_hash)
+    def test_remove_then_add_from_selector_keeps_other_entered_counts(self):
+        self.h.stock('T',4,original_qty=4);self.load();self.choose(6)
+        doc=self.doc(DT,'REC1');doc.lines=[r for r in doc.lines if r.handling_unit!='T'];doc.save()
+        self.load(tag_name='T');self.load(tag_name='T')
+        rows=self.data[DT]['REC1'].lines;self.assertEqual(len(rows),2)
+        self.assertEqual(next(r for r in rows if r.handling_unit=='S').verified_qty,6)
+        self.assertEqual(next(r for r in rows if r.handling_unit=='T').before_qty,4)
+    def test_clear_last_row_resets_loaded_facts_without_touching_tags(self):
+        self.choose(8);self.review();stock=copy.deepcopy(self.data[HU]);doc=self.doc(DT,'REC1')
+        doc.lines=[];doc.save();stored=self.data[DT]['REC1']
+        self.assertEqual(stored.state,'Draft');self.assertFalse(stored.loaded_on);self.assertFalse(stored.balance_json)
+        self.assertFalse(stored.review_hash);self.assertFalse(stored.review_json);self.assertEqual(self.data[HU],stock)
+        doc=self.doc(DT,'REC1');doc.warehouse='DEST';doc.save()
+        self.assertEqual(self.data[DT]['REC1'].warehouse,'DEST')
+    def test_removing_tag_does_not_hide_it_from_the_scope_balance(self):
+        self.h.stock('T',10,original_qty=10);self.erp[('TEST','STORE','PRODUCT','BATCH')]={'CERTSET':15};self.load()
+        self.choose(10);doc=self.doc(DT,'REC1');doc.lines=[r for r in doc.lines if r.handling_unit!='T'];doc.save()
+        self.assertEqual(json.loads(self.data[DT]['REC1'].balance_json)[0]['tagged_qty'],20)
+        with self.assertRaisesRegex(ValueError,'exceeds ERP'):self.review()
+        self.choose(5);self.review();self.apply();self.assertEqual(self.data[HU]['T'].current_qty,10)
+    def test_list_edits_cannot_forge_new_or_duplicate_rows_or_snapshots(self):
+        for change in ('new','duplicate','snapshot'):
+            with self.subTest(change=change):
+                doc=self.doc(DT,'REC1')
+                if change=='new':
+                    row=copy.deepcopy(doc.lines[0]);row.name='FORGED';doc.lines.append(row)
+                elif change=='duplicate':doc.lines.append(copy.deepcopy(doc.lines[0]))
+                else:doc.lines[0].snapshot_hash='FORGED'
+                with self.assertRaises(ValueError):doc.save()
+        self.assertFalse(self.data[base.LEDGER])
+    def test_applied_list_cannot_be_cleared_or_added_to(self):
+        self.choose(8);self.review();self.apply();before=copy.deepcopy(self.data)
+        doc=self.doc(DT,'REC1');doc.lines=[]
+        with self.assertRaisesRegex(ValueError,'immutable'):doc.save()
+        with self.assertRaisesRegex(ValueError,'already been applied'):self.load(tag_name='S')
+        self.assertEqual(self.data,before)
+    def test_manual_tag_selection_keeps_native_scope_permissions_and_item_filter(self):
+        self.h.stock('T',4);self.data[HU]['T'].current_warehouse='DEST'
+        with self.assertRaisesRegex(ValueError,'outside this Company / Warehouse'):self.load(tag_name='T')
+        self.denied.add((HU,'S','write'))
+        with self.assertRaises(PermissionError):self.load(tag_name='S')
+        self.denied.clear();self.h.stock('OTHER',4);self.data[HU]['OTHER'].item_code='OTHER-ITEM'
+        with self.assertRaisesRegex(ValueError,'Item filter'):self.load(tag_name='OTHER')
+    def test_tag_id_and_scan_cannot_select_different_tags_in_one_request(self):
+        with self.assertRaisesRegex(ValueError,'one Stock Tag'):self.load(tag_name='S',scan_value='S')
+    def test_clear_last_row_resets_comparison_review_and_unlocks_draft_scope(self):
+        self.choose(8);self.review();stock=copy.deepcopy(self.data[HU])
+        doc=self.doc(DT,'REC1');doc.lines=[];doc.save()
+        cleared=self.data[DT]['REC1'];self.assertEqual(cleared.state,'Draft')
+        self.assertFalse(cleared.review_hash);self.assertFalse(cleared.review_json)
+        self.assertFalse(cleared.balance_json);self.assertFalse(cleared.loaded_on)
+        self.assertEqual(self.data[HU],stock);self.assertFalse(self.data[base.LEDGER])
+        doc=self.doc(DT,'REC1');doc.warehouse='DEST';doc.save()
+        self.assertEqual(self.data[DT]['REC1'].warehouse,'DEST')
+    def test_absent_physical_tag_is_loaded_from_kanban_and_zeroed_without_a_scan(self):
+        self.erp[('TEST','STORE','PRODUCT','BATCH')]={'CERTSET':0}
+        resolver=Mock(side_effect=AssertionError('No physical tag is present to scan'))
+        with patch.dict(self.service.load_tags.__globals__,{'resolve_logistics_scan':resolver}):
+            self.load()
+            self.assertEqual(json.loads(self.data[DT]['REC1'].balance_json)[0]['tagged_excess'],10)
+            self.choose(0);self.review();self.apply()
+        resolver.assert_not_called();self.assertEqual(self.data[HU]['S'].current_qty,0)
+        self.assertEqual(self.data[HU]['S'].identity_state,'Empty')
+        self.assertEqual(self.erp[('TEST','STORE','PRODUCT','BATCH')]['CERTSET'],0)
+    def test_removed_tag_can_be_added_back_without_discarding_other_counts(self):
+        self.h.stock('T',4,original_qty=4);self.erp[('TEST','STORE','PRODUCT','BATCH')]={'CERTSET':14};self.load()
+        self.choose(2,tag='T');doc=self.doc(DT,'REC1');doc.lines=[r for r in doc.lines if r.handling_unit!='S'];doc.save()
+        kept=copy.deepcopy(self.data[DT]['REC1'].lines[0]);self.load(tag_name='S')
+        self.assertEqual(next(r for r in self.data[DT]['REC1'].lines if r.handling_unit=='T'),kept)
+        self.assertEqual(len({r.name for r in self.data[DT]['REC1'].lines}),2)
+        self.review();self.apply();self.assertEqual(self.data[HU]['S'].current_qty,10)
+        self.assertEqual(self.data[HU]['T'].current_qty,2)
     def test_transfer_choice_helper_returns_actual_posted_rows(self):
         self.transfer();result=self.service.transfer_rows('REC1','SE1','PRODUCT','DEST')
         self.assertEqual(result[0]['value'],'SED1')
