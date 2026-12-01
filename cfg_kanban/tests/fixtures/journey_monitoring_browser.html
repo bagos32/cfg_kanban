@@ -1,0 +1,48 @@
+<!doctype html><meta charset="utf-8"><title>Offline Journey Monitoring fixture</title>
+<style>body{font:16px system-ui;margin:20px}section{border:1px solid #ddd;padding:16px;margin:12px 0}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:6px}button{padding:8px;margin:4px}.text-danger{color:#b22222}</style>
+<h2>Offline Journey Monitoring</h2><p>Synthetic Trips/GPS/Google only. No live ERPNext, Google or stock.</p>
+<h3>Assigned driver</h3><div id="driver"></div><h3>Supervisor</h3><div id="supervisor"></div><pre id="result">Running…</pre>
+<script src="__CFG_GOOGLE_DRIVER_BUNDLE__"></script>
+<script>
+window.runGooglePreviewTests=async function(){
+ const api=window.cfg_journey_monitoring,checks=[],wait=()=>new Promise(r=>setTimeout(r,30));
+ const assert=(v,m)=>{if(!v)throw Error(m);checks.push(m);};
+ sessionStorage.clear();let id='employee-1:trip1',active=true,paid=0,arrived=null,departed=null,eta=null,requests=[],fresh=true;
+ const time=Date.now(),detail={trip:{name:'DEMO',driver_route_state:'In Progress',planning_revision:1},stops:[{stop_key:'S1',state:'Pending'},{stop_key:'S2',state:'Pending'}],next_stop_key:'S1'};
+ const calls=[],f={session:{user:'demo@example.test'},call:async({method,args})=>{
+  calls.push(method);
+  if(method.endsWith('journey_context'))return {message:{enabled:true,eta_ready:fresh,automatic:false,can_record:args.operator_session_token==='DRIVER',can_interrupt:false,
+   next_stop_key:'S1',timezone:'Asia/Kuala_Lumpur',limits:{journey_eta_interval:300,journey_eta_month_limit:100,journey_eta_unit_limit:1000,journey_eta_trip_limit:20},usage:{requests:paid,units:paid*2,trip_requests:paid},requests,eta,
+   stops:[{stop_key:'S1',customer:'ABC <img src=x onerror=alert(1)>',state:'Pending',arrived_at:arrived,departed_at:departed,service_seconds:departed?120:null},
+    {stop_key:'S2',customer:'Other customer',state:'Pending'}],message:fresh?'Fresh synthetic GPS; fixed order':'GPS stale; no ETA'}};
+  if(method.endsWith('record_stop_time')){if(args.action==='Arrived')arrived=new Date(time).toISOString();else departed=new Date(time+120000).toISOString();return {message:{recorded:true}};}
+  if(method.endsWith('request_eta')){if(!requests.length){paid++;requests=[{name:'ETA1',status:'Queued',requested_at:new Date().toISOString()}];return {message:{name:'ETA1',status:'Queued'}};}return {message:{name:'ALIAS',status:'Shared',shared_request:'ETA1'}};}
+  throw Error('Unexpected API');
+ }};
+ const driver=api.bind({frappe:f,host:document.querySelector('#driver'),active:()=>active,identity:()=>id,scope:()=>id,error:e=>e.message});
+ const supervisor=api.bind({frappe:f,host:document.querySelector('#supervisor'),active:()=>active,identity:()=>id+':supervisor',scope:()=>id+':supervisor',error:e=>e.message});
+ const driverState={active:true,stale:false,token:'DRIVER',operator:{employee:'EMP1'},detail};
+ driver.context(driverState);supervisor.context({...driverState,token:'SUPERVISOR',operator:{employee:'SUP'}});await wait();
+ assert(paid===0,'Opening both panels makes no paid call');
+ assert(!document.querySelector('#driver img'),'Customer markup is escaped');
+ document.querySelector('#driver [data-journey-action=arrive]').click();await wait();
+ assert(Boolean(arrived),'Optional Arrived button records first-party confirmation');
+ document.querySelector('#driver [data-journey-action=refresh]').click();await wait();
+ document.querySelector('#supervisor [data-journey-action=refresh]').click();await wait();
+ assert(paid===1,'Driver and Supervisor share one queued request');
+ requests[0].status='Ready';eta={visits:[{stop_key:'S1',start_time:new Date(time+300000).toISOString(),end_time:new Date(time+600000).toISOString(),late_seconds:900,late_alert:true}],
+ return_at:new Date(time+3600000).toISOString(),distance_meters:22000,drive_seconds:1800,calculated_ms:Date.now(),expires_ms:Date.now()+300000,origin_captured_ms:time,traffic_unavailable:false,traffic_infeasible:false};
+ await driver.controller.refresh();await supervisor.controller.refresh();
+ assert(document.querySelectorAll('.text-danger').length===2,'Both panels show the receiving-window risk');
+ assert(document.querySelector('#supervisor').textContent.includes('22.0 km'),'Shared remaining road metrics are displayed');
+ document.querySelector('#driver [data-journey-action=depart]').click();await wait();
+ assert(Boolean(departed),'Optional Departed button records actual service time');
+ assert(document.querySelector('#driver').textContent.includes('2.0 min'),'Actual confirmed service duration is visible');
+ fresh=false;eta=null;await driver.controller.refresh();
+ assert(document.querySelector('#driver [data-journey-action=refresh]').disabled,'Stale GPS disables paid refresh and clears estimates');
+ assert(!calls.some(m=>/complete_stop|create_delivery|stock_entry/.test(m)),'Monitoring never calls delivery completion or stock posting');
+ active=false;driver.clear();supervisor.clear();
+ assert(!document.querySelector('#driver').textContent&&!document.querySelector('#supervisor').textContent,'Leaving the page clears private content and polling');
+ const result={checks:checks.length,passed:checks,paid_synthetic_calls:paid,live_network_calls:0};document.querySelector('#result').textContent=JSON.stringify(result,null,2);return result;
+};
+</script>

@@ -14,6 +14,7 @@ import sys
 import time
 
 from cfg_kanban.integrations import google_route_optimizer as google
+from cfg_kanban.integrations import google_journey_eta as eta
 from cfg_kanban.services import route_planner_model as model
 
 PROTOCOL = 1
@@ -55,7 +56,9 @@ def read_configuration(conf):
     executable, venv_config = _python(conf.get('cfg_google_route_python'))
     # Fence a queued check against connection, interpreter and application-code changes.
     sources = [Path(__file__).resolve(), HELPER, Path(google.__file__).resolve(),
-        Path(model.__file__).resolve(), Path(google.road.__file__).resolve(), REQUIREMENTS]
+        Path(model.__file__).resolve(), Path(google.road.__file__).resolve(), Path(eta.__file__).resolve(),
+        Path(__file__).resolve().parents[1] / 'services' / 'journey_monitoring.py',
+        Path(__file__).with_name('journey_policy.py').resolve(), REQUIREMENTS]
     try:
         identity = dict(credentials=approved['fingerprint'], python=executable,
             venv=hashlib.sha256(venv_config).hexdigest(),
@@ -153,8 +156,8 @@ def _result(configuration, operation, message):
         code = response['code']
         raise google.RouteOptimizationError(code if isinstance(code, str) and code in google.MESSAGES else 'RUNTIME_PROTOCOL')
     required = {'protocol', 'ok', 'operation', 'runtime'}
-    if operation in ('validate', 'preview'):
-        required |= {'validated', 'imdsv2_verified'} if operation == 'validate' else {'proposal', 'imdsv2_verified'}
+    if operation in ('validate', 'preview', 'eta'):
+        required |= {'validated', 'imdsv2_verified'} if operation == 'validate' else ({'estimate', 'imdsv2_verified'} if operation == 'eta' else {'proposal', 'imdsv2_verified'})
     if (set(response) != required or response.get('ok') is not True
             or response.get('operation') != operation
             or (operation == 'validate' and (response['validated'] is not True or response['imdsv2_verified'] is not True))):
@@ -167,6 +170,14 @@ def _result(configuration, operation, message):
             or type(runtime.get('helper_process_id')) is not int or runtime['helper_process_id'] <= 0
             or runtime.get('isolated') is not True or runtime.get('system_site_packages') is not False):
         raise google.RouteOptimizationError('RUNTIME_PROTOCOL')
+    if operation == 'eta':
+        if response['imdsv2_verified'] is not True:
+            raise google.RouteOptimizationError('RUNTIME_PROTOCOL')
+        try:
+            eta.validate_result(message['model'], response['estimate'])
+        except (ValueError, TypeError, KeyError):
+            raise google.RouteOptimizationError('RESPONSE') from None
+        return dict(runtime, imdsv2_verified=True, estimate=response['estimate'])
     if operation == 'preview':
         if response['imdsv2_verified'] is not True:
             raise google.RouteOptimizationError('RUNTIME_PROTOCOL')
@@ -198,3 +209,11 @@ def preview(configuration, payload):
         credentials_file=configuration['credentials_file'],
         credential_fingerprint=configuration['credential_fingerprint'], model=payload)
     return _result(configuration, 'preview', message)
+
+
+def journey_eta(configuration, payload):
+    """One paid fixed-order traffic estimate; caller enforces a bounded transient TTL."""
+    eta.build_request(payload)
+    return _result(configuration, 'eta', dict(protocol=PROTOCOL, operation='eta',
+        project=configuration['project'], credentials_file=configuration['credentials_file'],
+        credential_fingerprint=configuration['credential_fingerprint'], model=payload))

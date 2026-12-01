@@ -1,0 +1,173 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Journey ETA",
+ "module": "CFG Kanban",
+ "autoname": "format:JETA-{YYYY}-{#####}",
+ "track_changes": 0,
+ "allow_rename": 0,
+ "field_order": [
+  "delivery_trip",
+  "company",
+  "status",
+  "request_key",
+  "shared_request",
+  "counts_budget",
+  "period",
+  "shipment_count",
+  "requested_by",
+  "employee",
+  "operator_session",
+  "requested_at",
+  "started_at",
+  "finished_at",
+  "epoch_key",
+  "configuration_key",
+  "outcome_code"
+ ],
+ "fields": [
+  {
+   "fieldname": "delivery_trip",
+   "label": "Delivery Trip",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Delivery Trip",
+   "reqd": 1,
+   "in_list_view": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "in_list_view": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "Status",
+   "fieldtype": "Select",
+   "options": "Queued\nRunning\nReady\nFailed\nShared",
+   "reqd": 1,
+   "in_list_view": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "Request Identity",
+   "fieldtype": "Data",
+   "unique": 1,
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "shared_request",
+   "label": "Shared Request",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Journey ETA",
+   "read_only": 1
+  },
+  {
+   "fieldname": "counts_budget",
+   "label": "Counts against Usage",
+   "fieldtype": "Check",
+   "read_only": 1
+  },
+  {
+   "fieldname": "period",
+   "label": "Budget Month (UTC)",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "shipment_count",
+   "label": "Shipment Units",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "requested_by",
+   "label": "Requested By",
+   "fieldtype": "Link",
+   "options": "User",
+   "ignore_user_permissions": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "employee",
+   "label": "Operator",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "ignore_user_permissions": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "operator_session",
+   "label": "Operator Session",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Operator Session",
+   "ignore_user_permissions": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "requested_at",
+   "label": "Requested (UTC ISO)",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "started_at",
+   "label": "Started (UTC ISO)",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "finished_at",
+   "label": "Finished (UTC ISO)",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "epoch_key",
+   "label": "Operational Input Fingerprint",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "configuration_key",
+   "label": "Connection Fingerprint",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "outcome_code",
+   "label": "Outcome Code",
+   "fieldtype": "Data",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Stock Manager",
+   "read": 1
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1
+  },
+  {
+   "role": "CFG Kanban System Maintenance",
+   "read": 1
+  }
+ ]
+}

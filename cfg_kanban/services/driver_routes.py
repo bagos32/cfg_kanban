@@ -402,7 +402,17 @@ def _route_order(doc, stops, plans, cache, warnings):
 @frappe.whitelist()
 def get_driver_trip(trip_name, operator_session_token, interactive=0):
     operator, _session = _access(operator_session_token, interactive)
-    doc = _trip(trip_name, operator); cache = {}; warnings = []
+    return _project_driver_trip(_trip(trip_name, operator), operator)
+
+
+def _project_driver_trip(doc, operator):
+    """Internal projection for an already authenticated worker operator; never whitelisted."""
+    doc.check_permission('read')
+    _read('Company',doc.company)
+    if not (_all(operator) or assigned(doc,operator)):
+        frappe.throw('This Delivery Trip is not assigned to this driver',frappe.PermissionError)
+    _delivery()._require_customer_delivery(operator)
+    cache = {}; warnings = []
     _warehouse(cache, doc.vehicle_warehouse, doc.company)
     stops = {}
     for row in doc.stops:

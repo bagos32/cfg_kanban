@@ -219,8 +219,8 @@
       <button class="btn btn-primary cfg-driver-confirm">${tr('Open / Sign in')}</button><button class="btn btn-default cfg-driver-camera">${tr('Scan with Camera')}</button>
       <button class="btn btn-default cfg-driver-current-customer">${tr('Current Customer')}</button><button class="btn btn-default cfg-driver-change">${tr('Change Operator')}</button><button class="btn btn-default cfg-driver-refresh">${tr('Refresh')}</button></div>
       <label class="mt-2"><input type="checkbox" class="cfg-driver-closed"> ${tr('Show closed trips')}</label><div class="cfg-driver-notice" role="status" aria-live="polite"></div></section>
-      <div class="cfg-driver-gps-host"></div><div class="cfg-driver-layout"><aside class="cfg-driver-list"></aside><main><div class="cfg-driver-detail"></div><div class="cfg-driver-print-launch mt-3"></div><div class="cfg-driver-action-host"></div></main></div>`);
-    const input = $root.find('.cfg-driver-scan'); let camera = null, cameraEpoch = 0, timer = null, action = null, routeMap = null, gps = null, pendingDocuments = null, panelSwitch = null;
+      <div class="cfg-driver-gps-host"></div><div class="cfg-driver-journey-host"></div><div class="cfg-driver-layout"><aside class="cfg-driver-list"></aside><main><div class="cfg-driver-detail"></div><div class="cfg-driver-print-launch mt-3"></div><div class="cfg-driver-action-host"></div></main></div>`);
+    const input = $root.find('.cfg-driver-scan'); let journey = null, camera = null, cameraEpoch = 0, timer = null, action = null, routeMap = null, gps = null, pendingDocuments = null, panelSwitch = null;
     const notice = text => $root.find('.cfg-driver-notice').text(text || '');
     const app = controller({ storage: localStorage,
       call: async (method, args) => (await frappe.call({ method, args })).message,
@@ -233,6 +233,7 @@
         const source=gps?.controller.state;
         if(state.detail&&source?.binding?.trip===state.detail.trip.name&&source.gps)state.detail.vehicle_locations=[{trip:state.detail.trip,gps:source.gps}];
         gps?.context(state);
+        journey?.context(state);
         routeMap?.detach();
         $root.find('.cfg-driver-print-launch').html(state.detail&&state.operator&&!state.stale?'<button class="btn btn-default cfg-driver-print-documents">Documents / Print / Invoice</button><button class="btn btn-default cfg-driver-handover">Trip Handover</button>':'');
         $root.find('.cfg-driver-list').html(tripList(state)); $root.find('.cfg-driver-detail').html(detailView(state));
@@ -251,6 +252,11 @@
       supervisor:()=>app.state.can_view_all&&app.state.operator?.can_override,
       position:(trip,location)=>{if(app.state.detail?.trip.name===trip){app.state.detail.vehicle_locations=[{trip:app.state.detail.trip,gps:window.cfg_delivery_maps.observeGPS(location)}];routeMap?.update(app.state,$root.find('.cfg-driver-map-slot')[0]);}},
     });
+    journey=window.cfg_journey_monitoring?.bind({frappe,host:$root.find('.cfg-driver-journey-host'),
+      active:()=>app.state.active&&frappe.get_route()?.[0]==='kanban-driver-route',
+      identity:()=>{let token;try{token=localStorage.getItem(SESSION);}catch(_){return null;}return app.state.active&&token===app.state.token&&app.state.operator?.employee?`${frappe.session.user}:${token}:${app.state.operator.employee}:${app.state.selected}`:null;},
+      scope:()=>`${frappe.session.user}:${app.state.operator?.employee}:${app.state.selected}`,
+      error:message,recorded:()=>app.refresh(app.state.selected,false)});
     app.hide(); // A late asset load must not activate an already hidden Desk page.
     const focus = () => action ? action.focus() : input.trigger('focus');
     function currentCustomer(){
@@ -358,7 +364,7 @@
     document.addEventListener?.('visibilitychange',()=>{if(document.hidden)gps?.hide();else if(app.state.active){gps?.show();tick();}});
     const lifecycle = {
       async show(name) { if (!timer) timer = setInterval(tick, 15000); await app.show(name); if(!document.hidden)await gps?.show(); focus(); },
-      hide() { window.cfg_driver_mobile_print?.forget?.(); gps?.hide(); action?.close(); stopCamera(); routeMap?.clear(); app.hide(); if (timer) clearInterval(timer); timer = null; }, app,
+      hide() { window.cfg_driver_mobile_print?.forget?.(); gps?.hide(); journey?.clear(); action?.close(); stopCamera(); routeMap?.clear(); app.hide(); if (timer) clearInterval(timer); timer = null; }, app,
     };
     frappe.router?.on?.('change', () => { if (!route()) lifecycle.hide(); });
     return lifecycle;

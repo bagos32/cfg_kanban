@@ -83,9 +83,9 @@
  }
  function mount(wrapper){
   const f=root.frappe,page=f.ui.make_app_page({parent:wrapper,title:tr('Supervisor Live Map'),single_column:true}),host=$('<div class="cfg-trip-monitor"></div>').appendTo(page.main);
-  host.html(`<section class="frappe-card p-3"><strong class="cfg-monitor-identity"></strong><div class="cfg-monitor-controls"><input class="form-control cfg-monitor-credential" autocomplete="off" placeholder="Supervisor credential"><input class="form-control cfg-monitor-pin" type="password" placeholder="PIN if required"><button class="btn btn-primary cfg-monitor-login">Sign in</button><button class="btn btn-default cfg-monitor-camera">Scan with Camera</button><button class="btn btn-default cfg-monitor-change">Change Operator</button><button class="btn btn-default cfg-monitor-refresh">Refresh</button><button class="btn btn-default cfg-monitor-fleet">Fleet Overview</button></div><p>Supervisor + View All Responsibilities and Customer Delivery are required. Native Company permissions apply. Release also requires Override.</p><div class="cfg-monitor-company"></div><label><input type="checkbox" class="cfg-monitor-closed"> Include completed Trips / last known locations</label><p class="cfg-monitor-notice" role="status"></p></section><div class="cfg-monitor-layout"><aside><div class="cfg-monitor-list"></div><button class="btn btn-default cfg-monitor-prev">Previous</button> <button class="btn btn-default cfg-monitor-next">Next</button></aside><main><div class="cfg-monitor-map-slot"></div><div class="cfg-monitor-detail"></div><div class="cfg-monitor-release-host"></div></main></div>`);
+  host.html(`<section class="frappe-card p-3"><strong class="cfg-monitor-identity"></strong><div class="cfg-monitor-controls"><input class="form-control cfg-monitor-credential" autocomplete="off" placeholder="Supervisor credential"><input class="form-control cfg-monitor-pin" type="password" placeholder="PIN if required"><button class="btn btn-primary cfg-monitor-login">Sign in</button><button class="btn btn-default cfg-monitor-camera">Scan with Camera</button><button class="btn btn-default cfg-monitor-change">Change Operator</button><button class="btn btn-default cfg-monitor-refresh">Refresh</button><button class="btn btn-default cfg-monitor-fleet">Fleet Overview</button></div><p>Supervisor + View All Responsibilities and Customer Delivery are required. Native Company permissions apply. Release also requires Override.</p><div class="cfg-monitor-company"></div><label><input type="checkbox" class="cfg-monitor-closed"> Include completed Trips / last known locations</label><p class="cfg-monitor-notice" role="status"></p></section><div class="cfg-monitor-layout"><aside><div class="cfg-monitor-list"></div><button class="btn btn-default cfg-monitor-prev">Previous</button> <button class="btn btn-default cfg-monitor-next">Next</button></aside><main><div class="cfg-monitor-map-slot"></div><div class="cfg-monitor-detail"></div><div class="cfg-monitor-journey-host"></div><div class="cfg-monitor-release-host"></div></main></div>`);
   const rpc=async(method,args)=>(await f.call({method,args})).message,error=e=>root.cfg_driver_route.message(e),storage=root.localStorage;
-  let routeMap=null,timer=null,release=null,releaseTrip=null,releaseToken=null,camera=null,cameraEpoch=0;
+  let journey=null,routeMap=null,timer=null,release=null,releaseTrip=null,releaseToken=null,camera=null,cameraEpoch=0;
   const active=()=>app.state.active&&f.get_route()?.[0]==='kanban-trip-monitor';
   const notice=text=>host.find('.cfg-monitor-notice').text(text||'');
   function stopCamera(){cameraEpoch++;camera?.stop_scan?.();camera?.dialog?.hide?.();camera=null;}
@@ -95,9 +95,14 @@
    host.find('.cfg-monitor-identity').text(s.operator?`${s.operator.employee} · ${s.operator.kanban_role}`:'Identify a Supervisor to view the fleet.');
    host.find('.cfg-monitor-list').html(fleetHTML(s));host.find('.cfg-monitor-detail').html(detailHTML(s));
    host.find('.cfg-monitor-prev').prop('disabled',s.busy||Boolean(release)||s.start===0);host.find('.cfg-monitor-next').prop('disabled',s.busy||Boolean(release)||!s.has_more);
+   journey?.context({...s,detail:s.detail});
    notice(s.error||(s.busy?'Refreshing…':''));routeMap?.update(mapState(s),s.token&&s.operator?host.find('.cfg-monitor-map-slot')[0]:null);
   }});
   routeMap=maps().createRouteMap({frappe:f,identity:()=>active()&&storage.getItem(SESSION)===app.state.token&&app.state.operator?`${app.state.token}:${app.state.operator.employee}`:null,pick:key=>{if(!release)app.viewStop(key);},pickTrip:name=>{if(!release)app.select(name);}});
+  journey=root.cfg_journey_monitoring?.bind({frappe:f,host:host.find('.cfg-monitor-journey-host'),active,
+   identity:()=>active()&&storage.getItem(SESSION)===app.state.token&&app.state.operator?`${f.session.user}:${app.state.token}:${app.state.operator.employee}:${app.state.selected}`:null,
+   scope:()=>`${f.session.user}:${app.state.operator?.employee}:${app.state.selected}`,
+   error,recorded:()=>app.refresh(app.state.selected,false)});
   let company;company=f.ui.form.make_control({parent:host.find('.cfg-monitor-company'),df:{fieldname:'company',fieldtype:'Link',options:'Company',label:tr('Company filter'),change:()=>{if(!company)return;closeRelease();app.settings(company.get_value(),host.find('.cfg-monitor-closed').prop('checked'));}},render_input:true});
   async function login(value){stopCamera();closeRelease();await app.identify(value??host.find('.cfg-monitor-credential').val(),host.find('.cfg-monitor-pin').val());host.find('.cfg-monitor-credential,.cfg-monitor-pin').val('');}
   host.on('click.cfg_monitor','.cfg-monitor-login',()=>login()).on('keydown.cfg_monitor','.cfg-monitor-credential',event=>{if(['Enter','Tab'].includes(event.key)&&!event.shiftKey&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.isComposing&&host.find('.cfg-monitor-credential').val()){event.preventDefault();event.stopPropagation();login();}})
@@ -124,7 +129,7 @@
   function tick(){if(!active()||root.document.hidden)return;if(release)app.paint();else if(!app.state.busy)app.refresh(app.state.selected,false);}
   root.addEventListener('storage',event=>{if(event.key===SESSION&&active()){stopCamera();closeRelease();app.refresh(null,false);}});
   root.document.addEventListener('visibilitychange',()=>{if(!root.document.hidden)tick();});
-  const lifecycle={async show(name){if(!timer)timer=root.setInterval(tick,15000);await app.show(name);},hide(){closeRelease();stopCamera();routeMap.clear();app.hide();if(timer)root.clearInterval(timer);timer=null;},app};
+  const lifecycle={async show(name){if(!timer)timer=root.setInterval(tick,15000);await app.show(name);},hide(){closeRelease();stopCamera();routeMap.clear();journey?.clear();app.hide();if(timer)root.clearInterval(timer);timer=null;},app};
   f.router?.on?.('change',()=>{if(f.get_route()?.[0]!=='kanban-trip-monitor')lifecycle.hide();});
   return lifecycle;
  }

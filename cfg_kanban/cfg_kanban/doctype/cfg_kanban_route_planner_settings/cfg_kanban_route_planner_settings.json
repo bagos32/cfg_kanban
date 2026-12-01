@@ -58,7 +58,18 @@
   "google_operational_reviewed",
   "google_operational_review_reference",
   "google_apply_enabled",
-  "google_driver_map_enabled"
+  "google_driver_map_enabled",
+  "journey_section",
+  "journey_enabled",
+  "journey_eta_enabled",
+  "journey_eta_reviewed",
+  "journey_eta_review_reference",
+  "journey_eta_auto",
+  "journey_eta_interval",
+  "journey_eta_trip_limit",
+  "journey_eta_month_limit",
+  "journey_eta_unit_limit",
+  "journey_late_minutes"
  ],
  "fields": [
   {
@@ -397,6 +408,74 @@
    "label": "Enable Driver Google Road Map",
    "fieldtype": "Check",
    "default": "0"
+  },
+  {
+   "fieldname": "journey_section",
+   "label": "Live Journey Monitoring",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "journey_enabled",
+   "label": "Enable Journey Monitoring",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Optional driver-confirmed Arrived / Departed and Supervisor visibility. No delivery or stock requirement."
+  },
+  {
+   "fieldname": "journey_eta_enabled",
+   "label": "Enable Traffic-aware ETA",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "journey_eta_reviewed",
+   "label": "Live GPS and Traffic ETA Handling Reviewed",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "journey_eta_review_reference",
+   "label": "Journey ETA Review Reference",
+   "fieldtype": "Small Text",
+   "description": "Cover current driver GPS and remaining stop pins sent to Google; a shared private Redis cache for at most 5 minutes; no ETA result archive."
+  },
+  {
+   "fieldname": "journey_eta_auto",
+   "label": "Automatic Foreground ETA Refresh",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Assigned drivers/assistants only, with fresh GPS; shared per Trip. Pauses on error, hidden page or expired session."
+  },
+  {
+   "fieldname": "journey_eta_interval",
+   "label": "Automatic ETA Interval (Seconds)",
+   "fieldtype": "Int",
+   "default": "300"
+  },
+  {
+   "fieldname": "journey_eta_trip_limit",
+   "label": "Maximum ETA Requests per Trip",
+   "fieldtype": "Int",
+   "default": "20"
+  },
+  {
+   "fieldname": "journey_eta_month_limit",
+   "label": "Maximum ETA Requests per Company Month",
+   "fieldtype": "Int",
+   "default": "100"
+  },
+  {
+   "fieldname": "journey_eta_unit_limit",
+   "label": "Maximum ETA Shipment Units per Company Month",
+   "fieldtype": "Int",
+   "default": "1000",
+   "description": "Each remaining stop is one shipment unit per call. Failed/ambiguous paid attempts count. Calendar months use UTC; this is not a monetary billing cap."
+  },
+  {
+   "fieldname": "journey_late_minutes",
+   "label": "Receiving-window Alert Threshold (Minutes)",
+   "fieldtype": "Int",
+   "default": "10"
   }
  ],
  "permissions": [

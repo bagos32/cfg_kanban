@@ -260,7 +260,10 @@ class GoogleRouteOptimizer:
         validate_credentials(configuration['project'], configuration['credentials'])
 
     def _post(self, payload, mode):
-        body = build_request(payload, mode)
+        return self._post_body(build_request(payload, mode))
+
+    def _post_body(self, body):
+        # Shared bounded OAuth/IMDSv2 transport; callers validate their operation schema.
         try:
             from google.auth import aws
             from google.auth.transport.requests import AuthorizedSession, Request

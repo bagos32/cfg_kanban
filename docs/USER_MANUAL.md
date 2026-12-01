@@ -7189,3 +7189,16 @@ and explicitly verify its remaining quantity (zero if none remains); a relocatio
 posted transfer evidence. Save, Review and Apply remain required for tag-balance changes. Excluded
 tags still count in the actual warehouse balance cap. List changes invalidate old reviews, and
 Applied records retain their immutable audit. See the [no-scan list guide](USER_GUIDE_STOCK_TAG_RECONCILIATION.md).
+
+## Live Journey Monitoring and Traffic-aware ETA
+
+The Driver Route and Supervisor Live Map can show optional driver-confirmed Arrived /
+Departed times and short-lived traffic ETA for the remaining stop order. Enable this
+per Company in the normal **CFG Kanban Route Planner Settings** form. Monitoring and
+paid Google requests default off; normal deliveries do not require these optional
+buttons. Google ETA uses fresh GPS and a separately reviewed, limited connection;
+refreshes do not change the approved route, LIFO or stock documents.
+
+See [setup, permissions, driver steps and recovery](USER_GUIDE_LIVE_JOURNEY.md) and
+[the live acceptance checklist](TEST_LIVE_JOURNEY.md). No live acceptance is implied by
+the offline tests.

@@ -18,6 +18,7 @@ if __name__ == '__main__':
 
 from cfg_kanban.integrations import google_route_optimizer as google
 from cfg_kanban.integrations import google_route_runtime as runtime
+from cfg_kanban.integrations import google_journey_eta as eta
 
 
 def _runtime_info():
@@ -55,10 +56,13 @@ def handle(message):
     operation = message.get('operation')
     if operation == 'inspect' and set(message) == {'protocol', 'operation'}:
         return dict(protocol=runtime.PROTOCOL, ok=True, operation=operation, runtime=_runtime_info())
-    if operation not in ('validate', 'preview') or set(message) != {'protocol', 'operation', 'project',
+    if operation not in ('validate', 'preview', 'eta') or set(message) != {'protocol', 'operation', 'project',
             'credentials_file', 'credential_fingerprint', 'model'}:
         raise google.RouteOptimizationError('RUNTIME_PROTOCOL')
-    google.build_request(message['model'], 'VALIDATE_ONLY' if operation == 'validate' else 'DEFAULT_SOLVE')
+    if operation == 'eta':
+        eta.build_request(message['model'])
+    else:
+        google.build_request(message['model'], 'VALIDATE_ONLY' if operation == 'validate' else 'DEFAULT_SOLVE')
     configuration = google.read_configuration(dict(cfg_google_route_probe_enabled=1,
         cfg_google_route_project_id=message['project'], cfg_google_route_credentials_file=message['credentials_file']))
     if configuration['fingerprint'] != message['credential_fingerprint']:
@@ -68,6 +72,14 @@ def handle(message):
     if operation == 'validate':
         client.validate(message['model'])
         content = dict(validated=True)
+    elif operation == 'eta':
+        try:
+            estimate = eta.parse_response(message['model'], client._post_body(eta.build_request(message['model'])))
+        except google.RouteOptimizationError:
+            raise
+        except (ValueError, TypeError, KeyError):
+            raise google.RouteOptimizationError('RESPONSE') from None
+        content = dict(estimate=estimate)
     else:
         try:
             proposal = client.solve(message['model'])

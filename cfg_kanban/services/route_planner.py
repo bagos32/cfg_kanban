@@ -103,6 +103,16 @@ def verify_site_pin(doc, before):
 
 
 def validate_settings(doc):
+    from cfg_kanban.integrations import journey_policy
+    try:
+        journey_policy.validate(doc)
+    except ValueError as exc:
+        frappe.throw(str(exc))
+    before_journey = None if doc.is_new() else doc.get_doc_before_save()
+    if ((before_journey and any(doc.get(f) != before_journey.get(f) for f in journey_policy.FIELDS))
+            or (not before_journey and any(journey_policy.enabled(doc.get(f)) for f in
+                ('journey_enabled','journey_eta_enabled','journey_eta_auto','journey_eta_reviewed')))):
+        frappe.only_for(('System Manager', 'CFG Kanban System Maintenance'))
     frappe.only_for(('Stock Manager', 'System Manager', 'CFG Kanban System Maintenance'))
     office._company(doc.company)
     if doc.provider != model.PROVIDER:
