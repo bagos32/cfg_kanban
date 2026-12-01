@@ -25,7 +25,7 @@ Changing planner settings modifies the calculation fingerprint. **Calculate a fr
 
 For an uncertain response, **Check / Retry Original Apply** sends the same retained decision. Do not change it or prepare another decision until resolved. A recorded application is returned without rewriting a subsequently edited/started Trip or duplicating audit. An explicit server rejection rolls back the transaction; fix its stated cause and reopen the review. The browser stores only your decision/reason and retry identity in session storage, never Google geometry/estimates or signed URLs.
 
-Later Draft edits are allowed through existing controls but can invalidate the approved road basis. Recalculate/review/apply a fresh snapshot while the Trip is still eligible. A started or loaded Trip cannot silently accept a different Google route. Existing flexible resequencing/cancellation still works through its own controls; if it changes the approved sequence the road view stops and requests office review.
+Selecting automatic dispatch, Dispatch Profiles, customer-Plan grouping or an Open Route Plan does not by itself change the approved road route. Extra route goods, actual warehouses, customers, order quantities and planner inputs remain part of the comparison. Later Draft edits are allowed through existing controls but can invalidate the approved road basis. Recalculate/review/apply a fresh snapshot while the Trip is still eligible. A started or loaded Trip cannot silently accept a different Google route. Existing flexible resequencing/cancellation still works through its own controls; if it changes the approved sequence the road view stops and requests office review.
 
 ## Driver and Supervisor workflow
 
@@ -44,3 +44,23 @@ The viewer rechecks authority roughly every 30 seconds while visible. It clears 
 Run the normal CFG-only migration/build/cache/restart sequence after deploying this code. Migration adds default-off Company fields, three read-only Trip references and the immutable Google Application DocType; it performs no Google request, stock movement or automatic enablement. No existing snapshot is auto-applied.
 
 Complete [the new native checklist](TEST_GOOGLE_APPLY_AND_DRIVER_ROAD.md) on a test Trip before relying on Apply in production. A deployment is not proof of live behavior. Package L1 same-Company Transfer Kanban also remains partially tested; complete and record [its acceptance gate](TEST_PACKAGE_L1_TRANSFER_KANBAN.md) before recommending production go-live.
+
+## Existing approval blocked after dispatch setup — 1 December 2026
+
+A previously approved Trip can retain its road snapshot when the office subsequently enables
+**Auto Generate Dispatch** or selects the Customer/Open Route Dispatch Profiles, then marks the
+Trip Planned. These settings choose the warehouse workflow; they do not themselves change the
+saved customer sequence, loads or roads. Normal dispatch, native permissions and actual stop-order
+validation still apply.
+
+For older approvals, CFG reads this Trip's post-Apply Version history and reconstructs only those
+dispatch-workflow fields on a temporary copy. The original complete approval fingerprint must
+match exactly, including the current route inputs and pins. CFG never rewrites the Trip, approval,
+change history or S3 snapshot to make it match. Missing, inconsistent or excessive history leaves
+the map blocked for office review. No new optimization request or stock movement occurs.
+
+After deploying this correction, reload the affected Trip, open **Trip Tools → Driver Route**,
+then **Open Approved Road Map**. Keep the same approval and snapshot. If still blocked, retain the
+error and ask the office to inspect the actual input/audit difference; do not clear the approval,
+edit its hash or run another paid solve just to bypass the check. Original snapshot expiry remains
+in force. This code correction adds no schema fields or dependency changes; live retest is required.

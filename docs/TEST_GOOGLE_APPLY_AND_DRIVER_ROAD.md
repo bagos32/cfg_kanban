@@ -126,3 +126,42 @@ Final offline run for the approved-map correction: **590 Python tests passed**, 
 including **11 new road-basis tests**. Changed Python sources parsed. Native Frappe field
 serialization was checked against the pinned [v15.69.2 BaseDocument source](https://github.com/frappe/frappe/blob/v15.69.2/frappe/model/base_document.py);
 the synthetic fixtures and source review do not verify the live records or browser.
+
+
+## Dispatch setup after Apply: actual audit diagnosis — 1 December 2026
+
+The owner supplied read-only console results for `KTRIP-2026-00006` / `RGA-2026-20683`.
+The RGA applied at revision 8. Trip Version `dtlr6g6oqa` changed revision 8→9 together with
+`auto_generate_dispatch: 0→1`, `dispatch_profile: empty→KNOWN-CUSTOMER` and
+`open_route_profile: empty→OPEN ROUTE`. Subsequent Versions recorded generated dispatch facts
+and revision 9→10, then Mark Planned and revision 10→11. The supplied row-change lists were
+empty; added/removed rows shown were derived dispatch/load rows. The earlier Float/Time
+compatibility fix alone did not resolve this live legacy approval: the original basis also
+included dispatch workflow fields. These observations are owner-provided diagnostics, not an
+independent native site test.
+
+The regression first reproduced the exact map rejection with the same dispatch setup sequence.
+New `v3:` fingerprints exclude only explicit dispatch workflow selectors and generated Plan links;
+they retain extra route stock and all existing actual route inputs. Conditional absence of an
+empty route-stock list is normalized. Original unversioned and `v2:` receipts remain immutable.
+For a mismatch, the driver endpoint may read at most 64 Version records (and process at most
+1 MiB) scoped to this Trip from the application time. It reverses only the six explicit workflow
+fields on an in-memory copy, requires each recorded new value to match the reconstruction,
+and then requires the old complete fingerprint to match. Route/quantity/planner/child-row changes
+are never reversed. Unknown fingerprints, missing/inconsistent/malformed/bounded-out history,
+changed actual inputs or pins all fail closed. Normal current driver projection, policy,
+Company/source permissions, artifact identity and expiry checks remain in place.
+
+Regression entry point: `python3 -B -m unittest cfg_kanban.tests.test_google_route_dispatch_basis`.
+Tests cover legacy/v2 exact proof, new approvals without history reads, native Float/Time formats,
+multiple workflow edits in reverse order, missing/wrong/truncated history, actual route/load/pin
+changes, unrelated application rejection, repeated reads without audit or stock mutation, source
+permissions, policy revocation and expiry. Synthetic records only: no live Trip, paid Google request,
+S3 object or ERP stock was changed. **606 related Python tests passed**, with no skips, including **16 new dispatch-basis tests**. The first wider run failed because its isolated test copy lacked `pyproject.toml`; after copying that unchanged repository file, the same suite passed. This was test-fixture setup, not a product dependency change.
+
+Native retest remains **Not run**. After deploying, reload this Trip and open **Trip Tools → Driver
+Route → Open Approved Road Map** with the same RGA/snapshot. Check whole route and selected legs,
+record the deployed Git revision, and confirm the RGA and snapshot identities are unchanged.
+If the original retention has expired, the expiry guard must still reject the map. Do not clear the
+approval, edit `basis_hash` or extend retention to bypass rejection. No schema migration, new
+permission grant, dependency update or historical approval rewrite is required by this correction.

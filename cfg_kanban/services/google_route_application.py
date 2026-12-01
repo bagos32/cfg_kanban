@@ -26,6 +26,10 @@ from cfg_kanban.services.events import record
 DOC = 'CFG Kanban Google Application'
 POLICY_FIELDS = ('google_operational_reviewed', 'google_operational_review_reference',
                  'google_apply_enabled', 'google_driver_map_enabled')
+DISPATCH_WORKFLOW_FIELDS = ('auto_generate_dispatch', 'dispatch_profile', 'open_route_profile',
+                           'open_route_plan', 'consolidated_customer_orders', 'allow_existing_lorry_sales')
+WORKFLOW_CHECKS = ('auto_generate_dispatch', 'consolidated_customer_orders', 'allow_existing_lorry_sales')
+MAX_BASIS_VERSIONS = 64
 
 
 def validate_settings(doc):
@@ -96,7 +100,17 @@ def _canonical_basis(values, doc):
 
 def basis(doc):
     """Versioned value-based fingerprint for new applications; never rewrite old receipts."""
-    return _canonical_basis(_basis_values(doc), doc)
+    return _road_basis(_basis_values(doc), doc)
+
+
+def _road_basis(values, doc):
+    """Dispatch workflow settings do not change roads. Extra goods still change the load."""
+    values = copy.deepcopy(values)
+    for field in DISPATCH_WORKFLOW_FIELDS:
+        values['business'].pop(field, None)
+    # _business only includes route_stock when some dispatch option is configured.
+    values['business'].setdefault('route_stock', [])
+    return 'v3:' + _canonical_basis(values, doc)[3:]
 
 
 def _legacy_number(text, style):
@@ -135,15 +149,16 @@ def _legacy_time(text, style):
     return f'{hour}:{minutes:02d}:{seconds:02d}' + (f'.{micros:06d}' if micros else '')
 
 
-def _matches_basis(recorded, doc):
+def _matches_recorded_basis(recorded, values, doc):
     """Legacy compatibility proves an exact hash of equivalent field representations.
 
     No fuzzy quantities, unchecked field removal, S3 download or approval repair. A
     real route-input change cannot be transformed away. Unknown hashes fail closed.
     """
-    values = _basis_values(doc)
     if not isinstance(recorded, str):
         return False
+    if recorded.startswith('v3:'):
+        return recorded == _road_basis(values, doc)
     if recorded.startswith('v2:'):
         return recorded == _canonical_basis(values, doc)
     if not re.fullmatch('[a-f0-9]{64}', recorded):
@@ -169,6 +184,81 @@ def _matches_basis(recorded, doc):
                     return True
     return False
 
+
+def _workflow_value(field, value):
+    if field in WORKFLOW_CHECKS:
+        if value not in (None, '', 0, 1, '0', '1'):
+            raise ValueError('Invalid workflow Check value')
+        return int(value or 0)
+    if value is not None and (not isinstance(value, str) or len(value) > 140):
+        raise ValueError('Invalid workflow Link value')
+    return value or ''
+
+
+def _matches_dispatch_history(recorded, values, doc, application):
+    """Prove a legacy receipt against post-Apply Version facts, without changing records.
+
+    Only workflow fields are reconstructed on a private copy. Current route inputs,
+    pins and quantities are never reversed. The original complete hash must match;
+    missing, inconsistent or excessive history leaves access blocked.
+    """
+    if (application is None or application.name != doc.get('google_route_application')
+            or application.delivery_trip != doc.name or application.company != doc.company
+            or application.basis_hash != recorded or not application.applied_on
+            or cint(application.resulting_revision) < 1):
+        return False
+    rows = frappe.get_all('Version', filters=dict(ref_doctype=doc.doctype, docname=doc.name,
+        creation=['>=', application.applied_on]), fields=['name', 'data'],
+        order_by='creation desc, name desc', limit_page_length=MAX_BASIS_VERSIONS + 1)
+    if len(rows) > MAX_BASIS_VERSIONS:
+        return False
+    size = 0
+    candidate = copy.deepcopy(doc)
+    for row in rows:
+        if not isinstance(row, dict):
+            return False
+        data = row.get('data')
+        if not isinstance(data, str):
+            return False
+        size += len(data.encode('utf-8'))
+        if size > 1024 * 1024:
+            return False
+        try:
+            version = json.loads(data)
+            if not isinstance(version, dict) or not isinstance(version.get('changed', []), list):
+                return False
+            changed = False
+            for change in version.get('changed', []):
+                if (not isinstance(change, list) or len(change) != 3
+                        or not isinstance(change[0], str)):
+                    return False
+                field, before, after = change
+                if field not in DISPATCH_WORKFLOW_FIELDS:
+                    continue
+                if _workflow_value(field, candidate.get(field)) != _workflow_value(field, after):
+                    return False
+                _workflow_value(field, before)
+                setattr(candidate, field, before)
+                changed = True
+        except (ValueError, TypeError, RecursionError):
+            return False
+        if changed:
+            previous = dict(values, business=planner.office._business(candidate))
+            previous['business'].pop('plans', None)
+            if _road_basis(previous, candidate) != _road_basis(values, doc):
+                return False
+            if _matches_recorded_basis(recorded, previous, candidate):
+                return True
+    return False
+
+
+def _matches_basis(recorded, doc, application=None):
+    values = _basis_values(doc)
+    if _matches_recorded_basis(recorded, values, doc):
+        return True
+    if not isinstance(recorded, str) or not re.fullmatch(r'(?:v2:)?[a-f0-9]{64}', recorded):
+        return False
+    return _matches_dispatch_history(recorded, values, doc, application)
 
 
 def _stamp(value):
@@ -419,7 +509,7 @@ def driver_road_view(trip_name, operator_session_token):
     setup = _setup(trip.company, driver=True)
     if app.policy_key != _policy(setup, True):
         frappe.throw('The operational Google policy changed; ask the office to review this Trip')
-    if not _matches_basis(app.basis_hash, trip):
+    if not _matches_basis(app.basis_hash, trip, app):
         frappe.throw('The Trip order, quantities, dates, staffing or customer pins changed; the stored road route needs office review')
     expected = [r.stop_key for r in trip.stops]
     actual = [r['stop_key'] for r in detail['stops']]

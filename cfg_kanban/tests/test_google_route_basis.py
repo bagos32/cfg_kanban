@@ -82,7 +82,7 @@ class TestGoogleRoadBasis(unittest.TestCase):
         site.delivery_location=pin_geojson(dict(latitude=4,longitude=102))
         with self.assertRaises(ValueError):self.view()
     def test_unknown_fingerprint_version_and_malformed_hash_never_unlock_geometry(self):
-        for value in ('v99:'+'a'*64,'v2:bad','a'*64,'a'*63,'',None):
+        for value in ('v99:'+'a'*64,'v3:bad','v2:bad','a'*64,'a'*63,'',None):
             with self.subTest(value=value):
                 self.app.basis_hash=value
                 with self.assertRaisesRegex(ValueError,'changed'):self.view()
@@ -109,7 +109,7 @@ class TestGoogleRoadBasis(unittest.TestCase):
         self.h.events.assert_called_once();self.assertEqual(self.h.h.runtime.preview.call_count,1)
     def test_new_fingerprint_is_versioned_and_semantically_stable_without_changing_legacy_metadata(self):
         before=copy.deepcopy(self.trip);raw=model.planning_metadata(before)
-        self.assertTrue(self.app.basis_hash.startswith('v2:'));self.assertLess(len(self.app.basis_hash),140)
+        self.assertTrue(self.app.basis_hash.startswith('v3:'));self.assertLess(len(self.app.basis_hash),140)
         self.equivalent_db_save()
         self.assertEqual(self.h.ns['basis'](self.trip),self.app.basis_hash)
         self.assertEqual(model.planning_metadata(before),raw)

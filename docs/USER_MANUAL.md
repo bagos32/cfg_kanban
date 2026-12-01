@@ -7137,3 +7137,14 @@ the old geometry. After deploying this correction, reload the same Trip and reop
 map; do not reset the RGA, edit its hash or recalculate solely to bypass a format mismatch. Policy,
 permissions, snapshot expiry and actual stop sequence are still checked. See the approved-road-map
 retest in [the acceptance record](TEST_GOOGLE_APPLY_AND_DRIVER_ROAD.md).
+
+
+Selecting automatic dispatch or Customer/Open Route Dispatch Profiles after Google Apply does not
+by itself invalidate the approved road map. New approvals compare road/load inputs separately from
+dispatch workflow settings. For existing approvals, CFG must prove the original full fingerprint
+using the Trip's post-Apply change history; it reconstructs only dispatch-workflow fields on a
+read-only copy. Real changes to customers, quantities, extra route goods, warehouses, dates, driver,
+receiving windows, service durations or customer pins still block the old geometry. Permission,
+Company, active-sequence, policy and snapshot-expiry checks remain required. No approval or
+snapshot is rewritten, and reopening creates no stock movement or new Google calculation. See
+[the dispatch-setup correction and live retest](TEST_GOOGLE_APPLY_AND_DRIVER_ROAD.md).
