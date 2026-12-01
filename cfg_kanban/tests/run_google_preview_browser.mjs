@@ -11,18 +11,18 @@ const mode=process.env.CFG_BROWSER||'chrome';
 const firefox=process.env.CFG_FIREFOX||'/Applications/Firefox.app/Contents/MacOS/firefox';
 let finishFirefox;const firefoxResult=new Promise(resolve=>finishFirefox=resolve);
 const esbuild=process.env.CFG_ESBUILD||path.resolve(repo,'../frappe/node_modules/.bin/esbuild');
-let bundleURL,bundle;
-const files=['cfg_kanban/tests/fixtures/google_preview_browser.html'];
+let bundleURL,bundle,driverURL;const bundles=new Map();
+const files=['cfg_kanban/tests/fixtures/google_preview_browser.html','cfg_kanban/public/js/delivery_maps.js'];
 const server=http.createServer(async(req,res)=>{
  const rel=new URL(req.url,'http://localhost').pathname.slice(1);
- if('/'+rel===bundleURL){res.setHeader('Content-Type','text/javascript');res.end(bundle);return;}
+ if(bundles.has('/'+rel)){res.setHeader('Content-Type','text/javascript');res.end(bundles.get('/'+rel));return;}
  if(mode==='firefox'&&rel==='cfg-fixture-result'&&req.method==='POST'){
   let body='';for await(const chunk of req){body+=chunk;if(body.length>200000){res.writeHead(413);res.end();finishFirefox({error:'Fixture result too large'});return;}}
   res.end('ok');try{finishFirefox(JSON.parse(body));}catch(_){finishFirefox({error:'Invalid Firefox fixture result'});}return;
  }
  if(!files.includes(rel)){res.writeHead(404);res.end();return;}
  try{let source=await fs.readFile(path.join(repo,rel));
-  if(rel.endsWith('.html'))source=source.toString().replace('__CFG_GOOGLE_PREVIEW_BUNDLE__',bundleURL);
+  if(rel.endsWith('.html'))source=source.toString().replace('__CFG_GOOGLE_PREVIEW_BUNDLE__',bundleURL).replace('__CFG_GOOGLE_DRIVER_BUNDLE__',driverURL);
   if(mode==='firefox'&&rel.endsWith('.html'))source=source.toString()+`<script>runGooglePreviewTests().then(result=>fetch('/cfg-fixture-result',{method:'POST',body:JSON.stringify(result)})).catch(error=>fetch('/cfg-fixture-result',{method:'POST',body:JSON.stringify({error:String(error.message||error),stack:error.stack})}));</script>`;
   res.setHeader('Content-Type',rel.endsWith('.html')?'text/html; charset=utf-8':rel.endsWith('.css')?'text/css':'text/javascript');res.end(source);}
  catch(_){res.writeHead(500);res.end();}
@@ -36,12 +36,15 @@ try{
  if(mode==='chrome'&&typeof WebSocket==='undefined')throw new Error('Node 22+ with WebSocket is required for this standalone browser test.');
  await fs.access(mode==='firefox'?firefox:chrome);profile=await fs.mkdtemp(path.join(os.tmpdir(),'cfg-google-preview-browser-'));
  const meta=path.join(profile,'assets.json');
- const compiled=spawnSync(esbuild,[path.join(repo,'cfg_kanban/public/cfg_google_preview.bundle.js'),'--bundle','--minify','--target=es2017','--entry-names=[name].[hash]','--outdir='+path.join(profile,'assets'),'--metafile='+meta],{encoding:'utf8'});
+ const compiled=spawnSync(esbuild,[path.join(repo,'cfg_kanban/public/cfg_google_preview.bundle.js'),path.join(repo,'cfg_kanban/public/cfg_google_driver.bundle.js'),'--bundle','--minify','--target=es2017','--entry-names=[name].[hash]','--outdir='+path.join(profile,'assets'),'--metafile='+meta],{encoding:'utf8'});
  if(compiled.error||compiled.status!==0)throw new Error(compiled.error?.message||compiled.stderr);
  const outputs=JSON.parse(await fs.readFile(meta,'utf8')).outputs;
- const entry=Object.keys(outputs).find(file=>outputs[file].entryPoint);
+ const entry=Object.keys(outputs).find(file=>outputs[file].entryPoint?.endsWith('cfg_google_preview.bundle.js'));
+ const driverEntry=Object.keys(outputs).find(file=>outputs[file].entryPoint?.endsWith('cfg_google_driver.bundle.js'));
+ if(!driverEntry)throw new Error('Missing hashed Google driver bundle');
+ driverURL='/assets/cfg_kanban/dist/js/'+path.basename(driverEntry);bundles.set(driverURL,await fs.readFile(driverEntry));
  if(!entry||path.basename(outputs[entry].entryPoint)!=='cfg_google_preview.bundle.js')throw new Error('Unexpected native bundle key');
- bundle=await fs.readFile(entry);bundleURL='/assets/cfg_kanban/dist/js/'+path.basename(entry);
+ bundle=await fs.readFile(entry);bundleURL='/assets/cfg_kanban/dist/js/'+path.basename(entry);bundles.set(bundleURL,bundle);
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const port=server.address().port;
  if(mode==='firefox'){
@@ -66,7 +69,7 @@ try{
  const call=(method,params={})=>new Promise((resolve,reject)=>{const id=++counter;pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}));});
  await call('Page.enable');await call('Emulation.setDeviceMetricsOverride',{width:900,height:1100,deviceScaleFactor:1,mobile:false});
  await call('Page.navigate',{url:`http://127.0.0.1:${port}/cfg_kanban/tests/fixtures/google_preview_browser.html`});
- for(let i=0;i<100;i++){const v=await call('Runtime.evaluate',{expression:'typeof window.runGooglePreviewTests === "function" && typeof window.cfg_google_route_preview?.mount === "function" && typeof window.cfg_google_road_preview?.render === "function"'});if(v.result?.value===true)break;await sleep(100);}
+ for(let i=0;i<100;i++){const v=await call('Runtime.evaluate',{expression:'typeof window.runGooglePreviewTests === "function" && typeof window.cfg_google_route_preview?.mount === "function" && typeof window.cfg_google_road_preview?.render === "function" && typeof window.cfg_google_driver_route?.createRouteMap === "function"'});if(v.result?.value===true)break;await sleep(100);}
  const result=await call('Runtime.evaluate',{expression:'window.runGooglePreviewTests()',awaitPromise:true,returnByValue:true,timeout:45000});
  if(result.exceptionDetails)throw new Error(result.exceptionDetails.exception?.description||result.exceptionDetails.text);
  console.log(JSON.stringify(result.result.value,null,2));

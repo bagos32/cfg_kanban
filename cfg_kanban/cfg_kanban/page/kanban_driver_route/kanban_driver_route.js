@@ -1,5 +1,6 @@
 frappe.pages['kanban-driver-route'].on_page_load = function (wrapper) {
   const ready = frappe.require([
+    'cfg_google_driver.bundle.js',
     'cfg_kanban.bundle.css',
     'cfg_kanban_field_ui.bundle.js',
     '/assets/cfg_kanban/js/map_defaults.js',

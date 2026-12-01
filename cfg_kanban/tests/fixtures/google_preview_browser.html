@@ -21,12 +21,14 @@ window.runGooglePreviewTests=async()=>{
   ready:true,errors:[],warnings:[],history:[],attempts_used:0,attempts_limit:10,shipment_count:2,planning_timezone:'Asia/Kuala_Lumpur',
   terms_url:'https://example.test/terms',privacy_url:'https://example.test/privacy',
   original:[{stop_key:'A',site_name:'ABC Customer'},{stop_key:'B',site_name:'XYZ Customer'}]};
- let artifactView=null;
+ let artifactView=null,applyCount=0,applyReceipt=null,loseApply=false,applyArgs=[];
  let route=['kanban-google-preview','KTRIP-DEMO'],paid=0,cancel=false,lose=false;
  window.frappe={session:{user:'office@example.test'},get_route:()=>route,confirm:(_message,yes,no)=>cancel?no():yes(),set_route:()=>{},
   router:{on:(_event,fn)=>routeEvents.add(fn),off:(_event,fn)=>routeEvents.delete(fn)},
   realtime:{socket:{connected:true},on:(name,fn)=>events.set(name,fn),off:name=>events.delete(name)},
   async call(request){calls.push(request);
+   if(request.method.endsWith('get_apply_context'))return {message:applyReceipt?{recorded:applyReceipt}:{ready:true,trip:data.trip,artifact:'RPA-DEMO',mode:'Road Assisted Office Order',assisted_crew_required:true,expected_modified:data.source_modified}};
+   if(request.method.endsWith('apply_proposal')){applyArgs.push(structuredClone(request.args));if(!applyReceipt){applyCount++;applyReceipt={applied:true,application:'RGA-DEMO',trip:data.trip,applied_by:frappe.session.user,applied_on:'2026-12-01 10:00:00'};}if(loseApply)throw new Error('Lost Apply response');return {message:applyReceipt};}
    if(request.method.endsWith('get_road_map_access'))return {message:{browser_key:'synthetic-only-map-key',company:data.company}};
    if(request.method.endsWith('route_artifacts.get_view'))return {message:artifactView};
    if(request.method.endsWith('get_preview_panel'))return {message:structuredClone(data)};
@@ -112,11 +114,60 @@ window.runGooglePreviewTests=async()=>{
  check(element.textContent.includes('Saved road snapshot')&&downloads===1&&paid===paidBefore,'Saved artifact reopens directly from S3 without a Google solve');
  artifactView.sha256='wrong';await api.openArtifact('RPA-DEMO');await pause(20);
  check(element.textContent.includes('Could not open the authorised saved route'),'Corrupted saved route fails its integrity check');
+ artifactView.sha256=hash;
+ // Office uses one retained decision across a lost reply; Apply never submits provider content.
+ await api.refresh(true);element.querySelector('[data-google-apply-artifact]').click();await until(()=>element.querySelector('[data-google-apply-reason]'));
+ element.querySelector('[data-google-apply-reason]').value='Synthetic supervisor decision';element.querySelector('[data-google-apply-crew]').checked=true;
+ loseApply=true;element.querySelector('[data-google-apply-submit]').click();await until(()=>element.textContent.includes('outcome is unconfirmed'));
+ check(applyCount===1&&JSON.stringify(applyArgs).includes('Synthetic supervisor decision'),'One Apply stores only the own decision envelope');
+ check(!JSON.stringify(applyArgs).includes('polyline'),'Apply sends no Google geometry back into ERP');
+ loseApply=false;element.querySelector('[data-google-apply-submit]').click();await until(()=>element.textContent.includes('Google proposal applied'));
+ check(applyCount===1&&JSON.stringify(applyArgs[0])===JSON.stringify(applyArgs[1]),'Lost Apply reply retries the exact original decision once');
  window.fetch=previousFetch;cfg_google_road_preview.loadMaps=originalLoader;
  window.dispatchEvent(new Event('beforeprint'));check(!element.querySelector('[data-road-leg]'),'Printing clears saved provider geometry');
  api.destroy();check(element.textContent===''&&trafficOn===0,'Road view clears map and traffic overlays on leave');
+
+ // Actual driver map delegation, synthetic S3 and Maps SDK. No Leaflet/Google API calls.
+ const driverHost=document.createElement('div');element.appendChild(driverHost);
+ const driverState={active:true,stale:false,busy:false,token:'synthetic-session',stop:'A',detail:{trip:{name:data.trip,company:data.company,google_route_applied:true,google_route_application:'RGA-DEMO'},next_stop_key:'B',current_stop_key:null,stops:[{stop_key:'B',state:'Ready',site_name:'XYZ Customer'},{stop_key:'A',state:'Ready',site_name:'ABC Customer'}],vehicle_locations:[]}};
+ let identity='driver-1',driverReads=0,leafletLoads=0,denyDriver=false;
+ cfg_google_road_preview.loadMaps=async()=>({Map:DemoGoogleMap,Polyline,Marker,LatLngBounds,TrafficLayer,event:{clearInstanceListeners(){}}});
+ const driverMeta={...artifactView,application:'RGA-DEMO',mode:'Road Assisted Office Order',browser_key:'synthetic-only',sha256:hash};
+ const driverFetch=async(_url,options)=>{check(options.credentials==='omit'&&options.cache==='no-store','Driver S3 read omits cookies/cache');return new Response(bytes);};
+ const driverRPC=async()=>{driverReads++;if(denyDriver)throw new Error('Synthetic permission denial');return driverMeta;};
+ const beforeMaps=mapsCreated,beforeGeometry=geometryDraws;
+ const mapController=cfg_delivery_maps.createRouteMap({frappe,document,identity:()=>identity,rpc:driverRPC,fetch:driverFetch,load:()=>{leafletLoads++;throw new Error('Google route cannot use Leaflet');}});
+ mapController.update(driverState,driverHost);
+ check(driverReads===0&&leafletLoads===0&&driverHost.textContent.includes('Approved Google Road Route'),'Applied Trip waits for explicit Google map open and never loads Leaflet');
+ driverHost.querySelector('[data-google-open]').click();await until(()=>driverHost.querySelector('[data-google-leg]'));
+ check(mapsCreated===beforeMaps+1&&geometryDraws===beforeGeometry+3,'Driver draws all exact approved Google road leg polylines');
+ const driverCanvas=driverHost.querySelector('[style*=\"height\"]');mapController.detach();mapController.update(driverState,driverHost);
+ check(mapsCreated===beforeMaps+1&&driverHost.contains(driverCanvas),'Routine driver refresh preserves map instance and viewport');
+ const oldFit=fitCalls;driverHost.querySelector('[data-google-focus=\"selected\"]').click();driverHost.querySelector('[data-google-leg=\"2\"]').click();
+ check(fitCalls>=oldFit+2,'Driver fits selected customer and individual return leg');
+ driverState.detail.stops[0].state='Completed';mapController.update(driverState,driverHost);
+ check(driverHost.textContent.includes('Completed'),'Driver leg table updates delivery outcome without recalculating route');
+ Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));
+ check(!driverHost.querySelector('[data-google-leg]'),'Hidden driver tab clears road content and map');
+ Object.defineProperty(document,'hidden',{configurable:true,value:false});mapController.update(driverState,driverHost);
+ denyDriver=true;driverHost.querySelector('[data-google-open]').click();await until(()=>driverHost.textContent.includes('Could not open'));
+ check(!driverHost.querySelector('[data-google-leg]')&&leafletLoads===0,'Permission failure clears geometry without a Leaflet fallback');
+ denyDriver=false;driverHost.querySelector('[data-google-open]').click();await until(()=>driverHost.querySelector('[data-google-leg]'));
+ identity=null;mapController.update(driverState,driverHost);check(driverHost.textContent==='','Operator logout removes the approved road route');
+ check(paid===paidBefore&&applyCount===1,'Driver opening and leg inspection create no new Google solve or Apply');
+ mapController.clear();identity='driver-2';
+ const direct=cfg_google_driver_route.createRouteMap({frappe,document,identity:()=>identity,rpc:driverRPC,fetch:driverFetch});direct.update(driverState,driverHost);await direct.open();
+ denyDriver=true;await direct.recheck();check(!driverHost.querySelector('[data-google-leg]'),'Periodic permission recheck clears saved geometry');
+ denyDriver=false;driverMeta.display_seconds=.02;await direct.open();await pause(40);
+ check(!driverHost.querySelector('[data-google-leg]')&&driverHost.textContent.includes('Road view expired'),'Driver display expiry clears geometry without deleting the Trip');
+ driverMeta.display_seconds=300;await direct.open();driverState.detail.stops.reverse();direct.update(driverState,driverHost);
+ check(!driverHost.querySelector('[data-google-leg]')&&driverHost.textContent.includes('Customer order changed'),'Changed live stop order clears approved geometry immediately');
+ direct.clear();cfg_google_road_preview.loadMaps=originalLoader;delete document.hidden;
  document.querySelector('#results').textContent=checks.length+' checks passed';
  return {checks:checks.length,passed:checks,paid_fixture_requests:paid,browser:navigator.userAgent};
 };
 </script>
 <script src="__CFG_GOOGLE_PREVIEW_BUNDLE__" data-google-preview-bundle></script>
+
+<script src="/cfg_kanban/public/js/delivery_maps.js"></script>
+<script src="__CFG_GOOGLE_DRIVER_BUNDLE__"></script>

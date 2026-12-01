@@ -7059,8 +7059,8 @@ request metadata and fixed outcomes only. Retry the original request identity af
 enqueue; a lost published result needs an explicit new paid request. A stuck request can be
 marked interrupted after two minutes, retaining its audit and conservative attempt count.
 
-There is no Google Apply/Accept action; exact SO assignments, LIFO, dispatch and stock remain
-unchanged. The existing Google connection check stays VALIDATE_ONLY. A passing Company probe is
+The simple transient preview has no Apply action; exact SO assignments, LIFO, dispatch and stock remain
+unchanged. Separately reviewed saved road snapshots can use the default-off Apply extension described below. The existing Google connection check stays VALIDATE_ONLY. A passing Company probe is
 separate from native preview acceptance. See [setup and recovery](USER_GUIDE_GOOGLE_TRIP_PREVIEW.md)
 and [test results/native checklist](TEST_GOOGLE_TRIP_PREVIEW.md). Live Trip acceptance remains disabled.
 
@@ -7098,3 +7098,25 @@ customers with an assisted duration get a time change; a blank value uses standa
 assisted cost adds the confirmed total assistant hourly rate across the entire trip. Compare
 minutes saved and added route cost before authorizing staffing; the scenario does not add drivers
 or alter current orders. A short window may block driver-only while assisted remains feasible.
+
+
+## Apply Google Proposal and driver road legs — 1 December 2026
+
+After a separate completed operational review, an administrator can enable **Apply Google Proposal**
+and **Assigned Driver Google Road View** for a Company, plus the independent site Apply switch.
+Both are off by default. Use a fresh saved road proposal for an unused Draft Trip;
+**Review / Apply Google Proposal** requires a reason, rechecks current SOs/stock/pins/settings,
+and atomically saves customer order, child indexes, LIFO and an immutable application receipt.
+An assisted scenario requires confirmation that staffing is arranged. It creates no stock document.
+
+The assigned driver/assistant or authorized Supervisor can open **Approved Google Road Route**,
+inspect the exact saved Google polylines and per-leg distances/driving times, fit a current or selected
+customer leg and see current delivery status/real lorry GPS. Routine refresh retains the map;
+access/identity loss, hiding, expiry or changed planning inputs clears the geometry. Opening the
+approved S3 snapshot makes no new optimization request. Ordinary Trip maps remain unchanged.
+Google Maps navigation may choose another path; Waze is suppressed on applied Google Trips.
+This release does not supply exact-path turn-by-turn navigation or continuous traffic ETA updates.
+
+See [setup, permissions, office and driver steps](USER_GUIDE_GOOGLE_APPLY_AND_DRIVER_ROAD.md) and
+[native acceptance checklist](TEST_GOOGLE_APPLY_AND_DRIVER_ROAD.md). Migration adds fields and
+controlled audit records; it does not enable Apply. Offline tests do not verify live ERPNext behavior.

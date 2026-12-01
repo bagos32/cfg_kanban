@@ -665,3 +665,15 @@ Handover Plan colours distinguish Reconciled (green), pending settlement (amber)
 and Cancelled (grey). A completed delivery or Review alone remains amber until Plan settlement.
 See [the setup and permission details](USER_MANUAL.md#driver-field-workflow-and-customer-product-checks--27-november-2026)
 and [acceptance checklist](TEST_DRIVER_FIELD_WORKFLOW.md).
+
+
+## Approved Google road paths
+
+When the office has applied a reviewed Google snapshot and enabled driver road views for this Company,
+**Open Approved Road Map** shows its exact road legs in Google Maps. Fit the whole route,
+current/next leg or selected customer leg, or choose a leg in the table. Current delivery status
+and existing genuine GPS remain visible. This read-only display makes no optimization request.
+It clears on identity/access loss, hiding or expiry; reopen the approved snapshot if still allowed.
+Changed stop order or pins require office review. Ordinary Trips retain their existing maps.
+Destination navigation can choose another path; it is separate from this saved planned geometry.
+See [complete setup and limits](USER_GUIDE_GOOGLE_APPLY_AND_DRIVER_ROAD.md).

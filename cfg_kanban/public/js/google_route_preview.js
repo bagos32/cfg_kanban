@@ -47,10 +47,10 @@
       ${root.cfg_google_road_preview?.render(data,preview,other) || ''}
       ${data.road_planning?.modes ? `<details><summary>${tr('Crew scenario readiness')}</summary>${Object.entries(data.road_planning.modes).map(([name,row])=>`<p><strong>${esc(name)}</strong>: ${row.ready?tr('Ready'):esc((row.errors||[]).join('; '))}</p>`).join('')}</details>`:''}
       ${data.road_planning && !data.road_planning.ready ? `<details><summary>${tr('Detailed road planner setup')}</summary><ul>${(data.road_planning.errors||[]).map(v=>`<li>${esc(v)}</li>`).join('')}</ul></details>`:''}
-      <h5>${tr('Request audit — status only')}</h5>
+      <div data-google-apply-host></div><h5>${tr('Request audit — status only')}</h5>
       ${(data.history || []).map(row => `<div class="border rounded p-2 mb-2"><strong>${esc(row.name)} · ${esc(row.status)}${row.stale ? ' · ' + tr('Stale inputs') : ''}</strong><br>
         ${esc(row.requested_by)} · ${esc(row.requested_on)}<br>${esc(row.message)}
-        ${row.route_artifact ? `<button type="button" class="btn btn-default btn-sm" data-road-artifact="${esc(row.route_artifact)}">${tr('Open Saved Road Snapshot')}</button>`:''}
+        ${row.route_artifact ? `<button type="button" class="btn btn-default btn-sm" data-road-artifact="${esc(row.route_artifact)}">${tr('Open Saved Road Snapshot')}</button> <button type="button" class="btn btn-default btn-sm" data-google-apply-artifact="${esc(row.route_artifact)}">${tr('Review / Apply Google Proposal')}</button>`:''}
         ${['Queued', 'Running'].includes(row.status) ? `<button type="button" class="btn btn-default btn-sm ml-2" data-google-interrupt="${esc(row.name)}">${tr('Mark Interrupted (after two minutes)')}</button>` : ''}</div>`).join('')}
       <p class="text-muted">${tr(data.history?.some(row=>row.route_artifact) ? 'Saved road snapshots can be reopened until their approved expiry. Unsaved previews cannot be recovered from history. Manual planning remains available.' : 'A sent preview cannot be reopened from history. A lost result needs an explicit new paid request. Manual planning and the separate Mock pilot remain available.')}</p>`;
   }
@@ -58,13 +58,14 @@
   function mount(wrapper, trip) {
     const owner = root.frappe.session.user;
     let data, preview = null, activeToken = null, originalRequest = null, busy = false, error = '';
+    let applyPanel = null;
     let other = null, mapView = null, roadEpoch = 0, artifactOriginal = null;
     let destroyed = false, epoch = 0, eventEpoch = 0, timer, expiry, polls = 0;
     const visible = () => !root.document?.hidden;
     const valid = () => !destroyed && visible() && root.frappe.session.user === owner
       && (!root.frappe.get_route || (root.frappe.get_route()[0] === PAGE && root.frappe.get_route()[1] === trip));
     const clear = () => { roadEpoch++; mapView?.destroy(); mapView=null; other=null; artifactOriginal=null; preview = null; eventEpoch++; root.clearTimeout(expiry); };
-    const draw = () => { if (!destroyed && data) { const mapElement=mapView?.element; mapElement?.remove(); wrapper.html(render(artifactOriginal?{...data,original:artifactOriginal}:data, preview, busy, error, Boolean(originalRequest), other)); if(mapElement)wrapper.find('[data-road-map-host]')[0]?.replaceWith(mapElement); } };
+    const draw = () => { if (!destroyed && data) { const mapElement=mapView?.element; mapElement?.remove(); applyPanel?.detach(); wrapper.html(render(artifactOriginal?{...data,original:artifactOriginal}:data, preview, busy, error, Boolean(originalRequest), other)); if(mapElement)wrapper.find('[data-road-map-host]')[0]?.replaceWith(mapElement); applyPanel?.draw(); } };
     async function refresh(keepPreview = false) {
       root.clearTimeout(timer);
       if (!valid()) { clear(); return; }
@@ -215,13 +216,15 @@
     const routeChanged = () => { if (!valid()) destroy(); };
     function destroy() {
       if (destroyed) return;
-      clear(); destroyed = true; epoch++; originalRequest = null; activeToken = null;
+      clear(); applyPanel?.destroy(); destroyed = true; epoch++; originalRequest = null; activeToken = null;
       root.clearTimeout(timer); root.frappe.realtime.off(EVENT, receive);
       root.document?.removeEventListener('visibilitychange', hidden);
       root.removeEventListener?.('beforeprint', beforePrint); root.removeEventListener?.('pagehide', destroy);
       root.frappe.router?.off?.('change', routeChanged); wrapper.off('.cfg_google_preview').empty(); data = null;
     }
+    applyPanel = root.cfg_google_route_apply?.mount({trip, valid, host:()=>wrapper.find('[data-google-apply-host]')[0], applied:()=>{clear();error=tr('Google proposal applied. Open the Delivery Trip to review the saved order and LIFO.');draw();}});
     wrapper.off('.cfg_google_preview').on('click.cfg_google_preview', '[data-google-preview]', event => act(root.$(event.currentTarget).attr('data-google-preview')))
+      .on('click.cfg_google_preview', '[data-google-apply-artifact]', event => applyPanel?.open(root.$(event.currentTarget).attr('data-google-apply-artifact')))
       .on('click.cfg_google_preview', '[data-road-artifact]', event => openArtifact(root.$(event.currentTarget).attr('data-road-artifact')))
       .on('click.cfg_google_preview', '[data-road-leg]', event => mapAction('road-map', Number(root.$(event.currentTarget).attr('data-road-leg'))))
       .on('click.cfg_google_preview', '[data-google-interrupt]', event => interrupt(root.$(event.currentTarget).attr('data-google-interrupt')));

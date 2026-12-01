@@ -24,6 +24,7 @@ frappe.ui.form.on('CFG Kanban Route Planner Settings', {
       google_privacy_url: null, google_review_reference: null, google_preview_enabled: 0, google_preview_reviewed: 0,
       google_road_preview_enabled: 0, google_road_preview_reviewed: 0, google_road_review_reference: null,
       google_road_storage_enabled: 0, google_road_storage_reviewed: 0, google_road_storage_review_reference: null,
+      google_apply_enabled: 0, google_driver_map_enabled: 0, google_operational_reviewed: 0, google_operational_review_reference: null,
       google_road_retention_days: 0, google_road_costs_configured: 0, google_road_assistant_cost_confirmed: 0, google_road_assistant_cost_per_hour: null,
       google_road_cost_per_km: null, google_road_cost_per_hour: null, google_road_toll_allowance: null });
     if (frm.doc.company === company) return cfg_route_setup_options(frm, true);

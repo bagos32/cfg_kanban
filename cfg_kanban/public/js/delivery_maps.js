@@ -65,7 +65,7 @@
   const title=data.current_stop_key?tr('Directions to current stop'):tr('Directions to next stop');
   const message=links?.kind==='pin'?tr('Saved customer delivery pin'):next.delivery_pin_status==='Invalid'?tr('Delivery pin needs correction. Check the address search result before navigation.'):tr('No saved delivery pin. Check the address search result before navigation.');
   const button=(label,url)=>disabled?`<button class="btn btn-default" disabled>${tr(label)}</button>`:`<a class="btn btn-primary cfg-driver-directions" href="${escape(url)}" target="_blank" rel="noopener noreferrer">${tr(label)}</a>`;
-  return `<div class="cfg-driver-navigation"><strong>${title}: ${escape(next.site_name||next.customer_name)}</strong><p>${escape(links?message:tr('Set a Delivery Pin or delivery address on the Customer Site before opening directions.'))}</p>${links?button(links.kind==='pin'?'Google Maps':'Google Maps — Address',links.google)+button(links.kind==='pin'?'Waze':'Waze — Search Address',links.waze):''}${disabled?`<small>${tr('Refresh the route before opening directions.')}</small>`:''}</div>`;
+  return `<div class="cfg-driver-navigation"><strong>${title}: ${escape(next.site_name||next.customer_name)}</strong><p>${escape(links?message:tr('Set a Delivery Pin or delivery address on the Customer Site before opening directions.'))}</p>${links?button(links.kind==='pin'?'Google Maps':'Google Maps — Address',links.google)+(data.trip.google_route_applied?'':button(links.kind==='pin'?'Waze':'Waze — Search Address',links.waze)):''}${data.trip.google_route_applied?`<p>${tr('Google Maps navigation calculates its own directions. Use the Approved Google Road Route below to inspect the office-approved path.')}</p>`:''}${disabled?`<small>${tr('Refresh the route before opening directions.')}</small>`:''}</div>`;
  }
  function observeGPS(gps,now=Date.now()){return gps?{...gps,observed_ms:now}:null;}
  function gpsDisplay(gps,now=Date.now()){
@@ -114,13 +114,16 @@
  }
  function createRouteMap(options){
   const f=options.frappe,doc=options.document||root.document;
+  let approved=null;
+  function clear(){approved?.clear();clearNative();}
   let node=null,map=null,markers=null,latest=null,ticket=0,owner=null,trip=null,signature=null,failed=false,tileError=false,locations=null,follow=false,hadPositions=false,hadVehicles=false,selectedFit=false;
   const valid=()=>latest&&owner&&owner===options.identity();
-  function detach(){if(node?.parentNode)node.parentNode.removeChild(node);}
-  function clear(){ticket++;try{map?.remove();}catch(_){}map=null;markers=null;detach();node=null;latest=null;owner=null;trip=null;signature=null;locations=null;failed=false;tileError=false;follow=false;hadPositions=false;hadVehicles=false;selectedFit=false;}
+  function detach(){approved?.detach();if(node?.parentNode)node.parentNode.removeChild(node);}
+  function clearNative(){ticket++;try{map?.remove();}catch(_){}map=null;markers=null;detach();node=null;latest=null;owner=null;trip=null;signature=null;locations=null;failed=false;tileError=false;follow=false;hadPositions=false;hadVehicles=false;selectedFit=false;}
   function fit(){if(map&&markers&&(markers._cfgCount||0))map.fitBounds(markers.getBounds(),{padding:[28,28],maxZoom:16});else if(map){const d=defaults(f);map.setView(d.center,d.zoom);}}
   function selectedStop(){return latest?.detail?.stops?.find(row=>row.stop_key===(latest.stop||latest.detail.current_stop_key||latest.detail.next_stop_key));}
   function fitSelected(){
+   if(approved)return approved.fitSelected();
    if(!valid()||latest.stale||latest.busy)return;
    const selected=selectedStop(),point=pin(selected?.delivery_pin);
    if(!map||!point){message(tr('Select a customer with a saved delivery pin first.'));return;}
@@ -149,6 +152,13 @@
    message(latest?.stale?tr('View not refreshed. Location may be stale; refresh before acting.'):failed?tr('Map unavailable. Delivery controls remain available; retry the map.'):tileError?tr('Map tiles unavailable. Delivery controls remain available.'):!spec.located&&!spec.vehicles.length?tr('No saved locations. Map opens at Kuala Lumpur; office can add customer pins. No lorry position is assumed.'):'',failed);
   }
   function update(state,slot){
+   if(state.detail?.trip.google_route_applied){
+    clearNative();
+    if(root.cfg_google_driver_route){approved??=root.cfg_google_driver_route.createRouteMap(options);approved.update(state,slot);}
+    else if(slot){slot.textContent=tr('Approved Google road map assets are unavailable. Reload the page; delivery controls remain available.');}
+    return;
+   }
+   approved?.clear();approved=null;
    const identity=options.identity();
    if(!slot||!state.detail||!state.active||!identity){clear();return;}
    if(owner!==identity||trip!==state.detail.trip.name){clear();owner=identity;trip=state.detail.trip.name;}

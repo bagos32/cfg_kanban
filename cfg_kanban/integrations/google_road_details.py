@@ -184,11 +184,11 @@ SETTING_FIELDS = ('google_road_preview_enabled', 'google_road_preview_reviewed',
     'google_road_traffic', 'google_road_costs_configured', 'google_road_cost_per_km',
     'google_road_cost_per_hour', 'google_road_toll_allowance', 'google_road_avoid_tolls',
     'google_road_avoid_highways', 'google_road_avoid_ferries', 'google_road_assistant_cost_confirmed', 'google_road_assistant_cost_per_hour', 'google_road_storage_enabled',
-    'google_road_storage_reviewed', 'google_road_storage_review_reference', 'google_road_retention_days')
+    'google_road_storage_reviewed', 'google_road_storage_review_reference', 'google_road_retention_days', 'google_operational_reviewed', 'google_operational_review_reference', 'google_apply_enabled', 'google_driver_map_enabled')
 
 def validate_settings(doc):
     on = lambda key: doc.get(key) in (1, '1', True)
-    for key in ('google_road_review_reference','google_road_storage_review_reference'):
+    for key in ('google_road_review_reference','google_road_storage_review_reference','google_operational_review_reference'):
         if len(str(doc.get(key) or ''))>2000:
             raise ValueError('Keep route review references within 2000 characters')
     if on('google_road_preview_enabled'):
@@ -211,6 +211,13 @@ def validate_settings(doc):
         if value < 1 or value != int(value):
             raise ValueError('Enter the reviewed whole-day retention (1 to 365); this is not a Google licence allowance')
 
+    if on('google_apply_enabled') or on('google_driver_map_enabled'):
+        if (not on('google_road_storage_enabled') or not on('google_operational_reviewed')
+                or not str(doc.get('google_operational_review_reference') or '').strip()):
+            raise ValueError('Complete the Google operational order, driver-map and downstream-use review before enabling Apply or driver road views')
+        if on('google_driver_map_enabled') and not on('google_apply_enabled'):
+            raise ValueError('Enable reviewed Google Apply before enabling driver road views')
+
 
 def validate_service_times(source):
     for field in ('planner_standard_service_minutes', 'planner_assisted_service_minutes'):
@@ -224,4 +231,5 @@ def validate_service_times(source):
 
 
 POLICY_FIELDS = ('google_road_preview_enabled','google_road_preview_reviewed','google_road_review_reference',
-    'google_road_storage_enabled','google_road_storage_reviewed','google_road_storage_review_reference','google_road_retention_days')
+    'google_road_storage_enabled','google_road_storage_reviewed','google_road_storage_review_reference','google_road_retention_days',
+    'google_operational_reviewed','google_operational_review_reference','google_apply_enabled','google_driver_map_enabled')

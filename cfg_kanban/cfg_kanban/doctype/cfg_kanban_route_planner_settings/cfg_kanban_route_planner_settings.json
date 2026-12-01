@@ -53,7 +53,12 @@
   "google_road_storage_enabled",
   "google_road_storage_reviewed",
   "google_road_storage_review_reference",
-  "google_road_retention_days"
+  "google_road_retention_days",
+  "google_operational_section",
+  "google_operational_reviewed",
+  "google_operational_review_reference",
+  "google_apply_enabled",
+  "google_driver_map_enabled"
  ],
  "fields": [
   {
@@ -363,6 +368,35 @@
    "fieldtype": "Int",
    "default": "0",
    "description": "Explicit reviewed duration, 1\u2013365 days when enabled. No assumed Google retention entitlement. All versions of expired route objects are deleted; metadata remains."
+  },
+  {
+   "fieldname": "google_operational_section",
+   "label": "Reviewed Google Operational Use",
+   "fieldtype": "Section Break",
+   "description": "Default off. Actual review must cover persistent accepted Trip order and backups, authorised driver Google Maps display, and existing downstream printed stop/order use. This does not approve non-Google maps or planned-path navigation."
+  },
+  {
+   "fieldname": "google_operational_reviewed",
+   "label": "Google Operational Use Reviewed",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "google_operational_review_reference",
+   "label": "Google Operational Review Reference",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "google_apply_enabled",
+   "label": "Enable Apply Google Proposal",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "google_driver_map_enabled",
+   "label": "Enable Driver Google Road Map",
+   "fieldtype": "Check",
+   "default": "0"
   }
  ],
  "permissions": [

@@ -122,7 +122,10 @@ def validate_settings(doc):
     preview_fields = ('google_preview_enabled', 'google_preview_reviewed', 'google_preview_limit',
         'google_review_reference', 'google_terms_url', 'google_privacy_url', 'google_connection_profile',
         'google_billing_country', 'google_agreement_type') + road_details.POLICY_FIELDS
-    if (doc.get('google_preview_enabled') or doc.get('google_road_preview_enabled') or (before and (before.get('google_preview_enabled') or before.get('google_road_preview_enabled')))):
+    if (doc.get('google_preview_enabled') or doc.get('google_road_preview_enabled')
+            or doc.get('google_apply_enabled') or doc.get('google_driver_map_enabled')
+            or (before and (before.get('google_preview_enabled') or before.get('google_road_preview_enabled')
+                or before.get('google_apply_enabled') or before.get('google_driver_map_enabled')))):
         if not before or any(doc.get(field) != before.get(field) for field in preview_fields):
             frappe.only_for(('System Manager', 'CFG Kanban System Maintenance'))
     if before and before.company != doc.company and (frappe.db.exists(RUN, {'company': before.company})

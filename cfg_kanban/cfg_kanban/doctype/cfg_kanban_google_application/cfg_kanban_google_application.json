@@ -1,0 +1,154 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Google Application",
+ "module": "CFG Kanban",
+ "autoname": "format:RGA-{YYYY}-{#####}",
+ "track_changes": 0,
+ "allow_rename": 0,
+ "field_order": [
+  "delivery_trip",
+  "company",
+  "route_artifact",
+  "preview_request",
+  "mode",
+  "reason",
+  "assisted_crew_confirmed",
+  "applied_by",
+  "applied_on",
+  "resulting_revision",
+  "request_key",
+  "payload_hash",
+  "basis_hash",
+  "policy_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "delivery_trip",
+   "label": "Delivery Trip",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Kanban Delivery Trip",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "route_artifact",
+   "label": "Source Road Snapshot",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Kanban Route Artifact",
+   "reqd": 1,
+   "unique": 1,
+   "ignore_user_permissions": 1
+  },
+  {
+   "fieldname": "preview_request",
+   "label": "Google Request",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Kanban Google Preview",
+   "ignore_user_permissions": 1
+  },
+  {
+   "fieldname": "mode",
+   "label": "Selected Crew / Route Scenario",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Road Optimized\nRoad Office Order\nRoad Assisted\nRoad Assisted Office Order",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "Supervisor Decision",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "assisted_crew_confirmed",
+   "label": "Assisted Staffing Arranged",
+   "fieldtype": "Check",
+   "read_only": 1
+  },
+  {
+   "fieldname": "applied_by",
+   "label": "Applied By",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "ignore_user_permissions": 1
+  },
+  {
+   "fieldname": "applied_on",
+   "label": "Applied On",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "resulting_revision",
+   "label": "Resulting Planning Revision",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "Request Identity",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "payload_hash",
+   "label": "Decision Fingerprint",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "unique": 0
+  },
+  {
+   "fieldname": "basis_hash",
+   "label": "Applied Planning Input Fingerprint",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "unique": 0
+  },
+  {
+   "fieldname": "policy_key",
+   "label": "Operational Review Fingerprint",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "unique": 0
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Stock Manager",
+   "read": 1
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1
+  },
+  {
+   "role": "CFG Kanban System Maintenance",
+   "read": 1
+  }
+ ]
+}

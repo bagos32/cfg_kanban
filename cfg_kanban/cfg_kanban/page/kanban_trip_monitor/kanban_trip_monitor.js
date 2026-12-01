@@ -1,5 +1,6 @@
 frappe.pages['kanban-trip-monitor'].on_page_load = function(wrapper) {
   const ready=frappe.require([
+    'cfg_google_driver.bundle.js',
     '/assets/cfg_kanban/js/map_defaults.js',
     '/assets/cfg_kanban/css/delivery_maps.css',
     '/assets/cfg_kanban/js/delivery_maps.js',

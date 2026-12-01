@@ -69,27 +69,28 @@
       ${road.legs.map((leg,i)=>`<tr><td>${i+1}. ${esc(labels.get(leg.from_label))} → ${esc(labels.get(leg.to_label))}</td><td>${quantity(leg.distance_meters/1000)}</td><td>${duration(leg.drive_seconds)}</td><td>${duration(leg.wait_seconds+leg.delay_seconds+leg.break_seconds)}</td><td><button type="button" class="btn btn-default btn-xs" data-road-leg="${i}">${tr('Inspect leg')}</button></td></tr>`).join('')}
       </tbody></table></div><p class="text-muted">${tr('Change verified pins, receiving windows, service times or the office sequence on the Draft Trip; then explicitly recalculate. This preview does not save a route or change LIFO.')}</p></section>`;
   }
-  let mapsPromise, mapsKey;
+  // Office and driver bundles share one SDK/project fence on the same Desk page.
+  const sdk = root.__cfgGoogleRoadSDK ||= {promise:null,key:null};
   function loadMaps(key) {
-    if(mapsKey && mapsKey!==key) return Promise.reject(new Error('Reload this page before changing Google Maps projects'));
-    if(root.google?.maps?.Map) { mapsKey=key; return Promise.resolve(root.google.maps); }
-    if(mapsPromise) return mapsPromise;
-    mapsKey=key;
-    mapsPromise=new Promise((resolve,reject)=>{
+    if(sdk.key && sdk.key!==key) return Promise.reject(new Error('Reload this page before changing Google Maps projects'));
+    if(root.google?.maps?.Map) { sdk.key=key; return Promise.resolve(root.google.maps); }
+    if(sdk.promise) return sdk.promise;
+    sdk.key=key;
+    sdk.promise=new Promise((resolve,reject)=>{
       const script=root.document.createElement('script');
       let finished=false;
       const timer=root.setTimeout(()=>done(new Error('Google Maps did not load')),20000);
-      function done(error) { if(finished)return;finished=true;root.clearTimeout(timer);delete root.cfgRoadMapsLoaded;if(error){mapsPromise=null;script.remove();reject(error);}else resolve(root.google.maps); }
+      function done(error) { if(finished)return;finished=true;root.clearTimeout(timer);delete root.cfgRoadMapsLoaded;if(error){sdk.promise=null;script.remove();reject(error);}else resolve(root.google.maps); }
       root.cfgRoadMapsLoaded=()=>done();
       script.src='https://maps.googleapis.com/maps/api/js?'+new URLSearchParams({key,v:'quarterly',loading:'async',callback:'cfgRoadMapsLoaded'});
       script.async=true;script.onerror=()=>done(new Error('Google Maps could not load'));
       root.document.head.appendChild(script);
     });
-    return mapsPromise;
+    return sdk.promise;
   }
   function createMap(element, maps, road, data) {
     const map=new maps.Map(element,{center:{lat:3.139,lng:101.6869},zoom:11,mapTypeControl:true,streetViewControl:true,fullscreenControl:true});
-    const lines=[],markers=[];let disposed=false,traffic=null;
+    const lines=[],markers=[],stopMarkers=new Map();let disposed=false,traffic=null,vehicle=null;
     const labels=new Map(data.original.map(row=>[row.stop_key,row.site_name||row.customer]));
     road.legs.forEach((leg,index)=>{
       const path=decode(leg.polyline);if(!path.length)return;
@@ -99,14 +100,29 @@
     const pins=new Map(road.stops.map(row=>[row.stop_key,row.pin]));
     previewStops(road).forEach((key,index)=>{
       const pin=pins.get(key);if(!pin)return;
-      markers.push(new maps.Marker({map,position:{lat:pin.latitude,lng:pin.longitude},label:String(index+1),title:labels.get(key)||key}));
+      const marker=new maps.Marker({map,position:{lat:pin.latitude,lng:pin.longitude},label:String(index+1),title:labels.get(key)||key});markers.push(marker);stopMarkers.set(key,marker);
     });
     for(const [pin,label] of [[road.start_pin,'D'],[road.end_pin,'R']])markers.push(new maps.Marker({map,position:{lat:pin.latitude,lng:pin.longitude},label,title:label==='D'?tr('Depot departure'):tr('Depot return')}));
     function fit(paths) { const bounds=new maps.LatLngBounds();for(const p of paths)for(const point of p)bounds.extend(point);if(!bounds.isEmpty())map.fitBounds(bounds,48); }
     function focus(index=null) { if(disposed)return;for(const row of lines)row.line.setOptions({strokeColor:index===null||row.index===index?'#1967d2':'#bdbdbd',strokeWeight:row.index===index?7:5});fit(lines.filter(row=>index===null||row.index===index).map(row=>row.path)); }
     function toggleTraffic(){if(disposed)return;if(traffic){traffic.setMap(null);traffic=null;}else {traffic=new maps.TrafficLayer();traffic.setMap(map);} }
-    function destroy(){disposed=true;traffic?.setMap(null);for(const row of lines){maps.event?.clearInstanceListeners(row.line);row.line.setMap(null);}for(const marker of markers)marker.setMap(null);maps.event?.clearInstanceListeners(map);element.remove();}
-    focus();return {element,focus,toggleTraffic,destroy};
+    function focusStop(key){const index=road.legs.findIndex(leg=>leg.to_label===key);if(index>=0)focus(index);}
+    function progress(detail){
+      if(disposed)return;
+      for(const stop of detail.stops||[]){
+        const kind=root.cfg_delivery_maps?.stopKind(stop,detail)||'pending';
+        const colors={completed:'#188038',danger:'#c5221f',attention:'#b06000',current:'#1967d2',next:'#1967d2',cancelled:'#777',pending:'#666'};
+        stopMarkers.get(stop.stop_key)?.setIcon?.({path:maps.SymbolPath?.CIRCLE||0,scale:14,fillColor:colors[kind],fillOpacity:1,strokeColor:'#fff',strokeWeight:2});
+      }
+      const gps=detail.vehicle_locations?.[0]?.gps, position=root.cfg_delivery_maps?.gpsDisplay(gps);
+      if(position?.position){
+        const options={map,position:{lat:position.position.latitude,lng:position.position.longitude},label:'L',title:root.cfg_delivery_maps.gpsText(gps)};
+        if(!vehicle)vehicle=new maps.Marker(options);else {vehicle.setPosition?.(options.position);vehicle.setTitle?.(options.title);}
+        vehicle.setIcon?.({path:maps.SymbolPath?.CIRCLE||0,scale:12,fillColor:position.live?'#6f42c1':'#777',fillOpacity:1,strokeColor:'#fff',strokeWeight:2});
+      }else {vehicle?.setMap(null);vehicle=null;}
+    }
+    function destroy(){disposed=true;vehicle?.setMap(null);traffic?.setMap(null);for(const row of lines){maps.event?.clearInstanceListeners(row.line);row.line.setMap(null);}for(const marker of markers)marker.setMap(null);maps.event?.clearInstanceListeners(map);element.remove();}
+    focus();return {element,focus,focusStop,progress,toggleTraffic,destroy};
   }
   function previewStops(road){return road.legs.map(row=>row.to_label).filter(key=>key!=='DEPOT_END');}
   return {render,decode,comparison,crewComparison,loadMaps,createMap};

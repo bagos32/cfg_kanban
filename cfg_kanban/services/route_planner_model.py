@@ -1,4 +1,5 @@
 """Pure, bounded single-day planning contract. The mock never calls a routing service."""
+from contextvars import ContextVar
 import datetime as dt
 from decimal import Decimal, InvalidOperation, ROUND_CEILING
 import hashlib
@@ -6,6 +7,7 @@ import json
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 PROVIDER = 'Mock (test only)'
+_GOOGLE_APPLICATION_WRITE = ContextVar('cfg_google_application_write', default=False)
 MYT = dt.timezone(dt.timedelta(hours=8))
 DEFAULT_TIMEZONE = 'Asia/Kuala_Lumpur'
 MAX_STOPS = 50
@@ -263,6 +265,17 @@ def protect_trip_metadata(doc, before):
     internal = bool((getattr(doc, 'flags', None) or {}).get('cfg_route_planner'))
     if not internal and _acceptance_facts(doc) != _acceptance_facts(before):
         raise ValueError('Route planner acceptance facts are controlled; use Accept Mock Proposal')
+    fields = ('google_route_application', 'google_route_applied_by', 'google_route_applied_on')
+    google = [(doc.get(f) or None) if doc else None for f in fields]
+    previous = [(before.get(f) or None) if before else None for f in fields]
+    for values in (google, previous):
+        if isinstance(values[2], str):
+            try:
+                values[2] = dt.datetime.fromisoformat(values[2])
+            except ValueError:
+                pass
+    if not _GOOGLE_APPLICATION_WRITE.get() and google != previous:
+        raise ValueError('Google application facts are controlled; use Apply Google Proposal')
     if before and planning_metadata(doc) != planning_metadata(before):
         if (before.state != 'Draft' or doc.state != 'Draft' or before.dispatch_plans
                 or before.get('open_route_plan') or before.get('dispatch_generated_on')

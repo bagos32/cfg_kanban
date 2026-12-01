@@ -54,7 +54,7 @@ def _trip(name, operator):
 
 
 def _header(doc):
-    return dict(name=doc.name, follow_on_of=doc.get('follow_on_of'),follow_on_trip=doc.get('follow_on_trip'),return_only=bool(doc.get('follow_on_of') and not doc.stops),trip_title=doc.trip_title or doc.name, company=doc.company,
+    return dict(name=doc.name, google_route_application=doc.get('google_route_application'), google_route_applied=bool(doc.get('google_route_application')), follow_on_of=doc.get('follow_on_of'),follow_on_trip=doc.get('follow_on_trip'),return_only=bool(doc.get('follow_on_of') and not doc.stops),trip_title=doc.trip_title or doc.name, company=doc.company,
                 route_template=doc.route_template, trip_date=doc.trip_date,
                 expected_return_date=doc.expected_return_date, driver=doc.driver,driver_display=trip_driver_display(doc),
                 gps_auto_start=bool(cint(doc.get('gps_auto_start'))),gps_publish_interval_seconds=doc.get('gps_publish_interval_seconds') or 15,

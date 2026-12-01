@@ -1,0 +1,55 @@
+# Google Apply and assigned-driver road acceptance
+
+1 December 2026, prepared above `9e736f9`. Synthetic fixtures only. No real Google, S3 or ERP records changed. Actual operational review reference/scope is pending; no site or Company switch was enabled. The owner previously reported native road preview and S3 save/reopen success; new Apply/driver acceptance remains **Not run**.
+
+## Offline checks
+
+The new Python suite exercises the real Apply service, normal Trip controller, SO/LIFO validation and source permissions, using the existing synthetic DB/queue/provider and versioned S3 boundary. Deliberate failures restore the synthetic transaction to model Frappe POST rollback; MariaDB transaction/concurrency and native permissions still require the tests below.
+
+Coverage: reversed two-customer application with exact child indexes and unchanged SO quantities; atomic receipt/event; no stock/document posting; duplicate/lost-reply receipt; subsequent Trip edit never re-applied by retry; payload mismatch; audit failure/context reset; default-off policy; planned/stale Trip; changed source during S3 read; corrupted content/namespace; semantic duplicate stops/traffic warning despite matching hash; retention covering return; explicit assisted staffing; native driver/assistant access and original source permissions; stale planning basis and expired driver access; protected metadata and normal Desk datetime roundtrip.
+
+Node checks exercise bounded/hash-checked private downloads, allowed origin, identity/mode, escaping, per-leg metrics, preserved ordinary maps, Google-only applied Trip navigation and default page bundle wiring. Compiled Chrome/Firefox fixture checks office Apply lost-response identity, assigned map delegation, exact returned road geometry, whole/selected leg focus, retained map instance, updated delivery state, hidden/logout/permission clear and no extra solve.
+
+Reproducible entry points:
+
+- `python3 -B -m unittest cfg_kanban.tests.test_google_route_application`.
+- `node --test cfg_kanban/tests/test_google_route_application_ui.cjs`, alongside existing Google/road/planner/Trip/driver/maps/GPS/monitor suites.
+- `CFG_ESBUILD=<existing-local-esbuild> node cfg_kanban/tests/run_google_preview_browser.mjs`; repeat with `CFG_BROWSER=firefox`. Real content-hashed office and driver bundles, synthetic Maps SDK/S3 only.
+- Wider Python regression repeats the Google adapter/runtime/profile/connection, road/artifact, planner/model, office Trip, media, customer pin, driver/action, route sheet/sequence, dispatch/consolidation/closure and GPS modules listed in the existing road-planner test document, plus this new suite. Isolated Google SDK child checks use the existing test-only `CFG_GOOGLE_TEST_PYTHON` and `PYTHONPATH`, without changing Bench dependencies.
+
+Final run: **568 Python tests passed**, no skips; **254 Node checks passed**; **57 compiled-browser checks passed in each Chrome 158 and Firefox 153**. Python sources parsed and all three changed/new DocType schemas passed field order/uniqueness and hidden+mandatory compatibility checks. These checks do not replace native migrate. The loaded-dispatch/started-Trip fixture also proves normal new Dispatch Plan links do not invalidate the approved road basis.
+
+## Changed files
+
+- Apply/audit: `services/google_route_application.py`, new `cfg_kanban/doctype/cfg_kanban_google_application/` (JSON/controller/init), `hooks.py`.
+- Company/Trip controls: `cfg_kanban/doctype/cfg_kanban_delivery_trip/cfg_kanban_delivery_trip.json`, Planner Settings JSON/JS, `services/route_planner.py`, `services/route_planner_model.py`, `integrations/google_road_details.py`.
+- Office/driver UI: `public/js/google_route_apply.js`, `google_driver_route.js`, `google_route_preview.js`, `google_road_preview.js`, `delivery_maps.js`; `public/cfg_google_preview.bundle.js`, new `cfg_google_driver.bundle.js`; Driver Route and Trip Monitor page loaders; `services/driver_routes.py`.
+- Tests: `tests/test_google_route_application.py`, `tests/test_google_route_application_ui.cjs`, existing `tests/run_google_preview_browser.mjs` and its `tests/fixtures/google_preview_browser.html`.
+- Guides: this test document, `USER_GUIDE_GOOGLE_APPLY_AND_DRIVER_ROAD.md`, `USER_GUIDE_GOOGLE_ROAD_PLANNER.md`, `USER_GUIDE_DRIVER_ROUTE.md`, `USER_MANUAL.md`.
+
+Code paths above are relative to `cfg_kanban/`; guide paths are relative to `docs/`. Existing uncommitted preview/Mock acceptance documents, handover notes, versioned manual and outputs are preserved and excluded.
+
+## Required native test data and results
+
+Use a new future two-customer test Trip with submitted SOs, an empty test lorry and valid reviewed settings. Use a sufficiently long **permitted** snapshot lifetime, not an arbitrary increase. Record deployed Git revision, roles, Application/Trip/GPR/artifact identifiers and metadata-only outcomes. Do not paste provider geometry/metrics into unrestricted audit logs.
+
+| Test | Expected | Result |
+|---|---|---|
+| Migration with all new switches off | Existing Trip/preview/dispatch still works; no posting or paid call | Not run |
+| Review and Company/site gates | Missing review or either disabled enablement blocks Apply; ordinary manual flow works | Not run |
+| Fresh detailed proposal → Apply | Stops, child indexes, SO rows and LIFO reload in one consistent order | Not run |
+| Existing Planned Order | Mandatory customer sequence cannot be changed | Not run |
+| Assisted Apply | Arranged-staffing confirmation required; no automatic assistant assignment | Not run |
+| Lost response / rapid double-click / concurrent tabs | One application/event, no duplicate Trip changes | Not run |
+| Source qty/pin/warehouse/config change during S3 read | Recheck rejects; Trip/application unchanged | Not run |
+| Deliberate transaction/audit failure | Trip and application/event rollback together | Not run |
+| Existing generated dispatch / started Trip | Apply rejected, no posting changes | Not run |
+| Assigned driver and assistant on Android/macOS | Open Approved Road Map loads exact saved paths/leg metrics and current status | Not run |
+| Supervisor selected Trip / ordinary fleet | Applied Trip uses Google; own-GPS fleet and ordinary Trip maps still work | Not run |
+| Map refresh / selected customer / depot return | Same map instance, correct leg fit, no solve | Not run |
+| Wrong operator/Company, revoked SO read, switched session | Access denied; no cached geometry or Leaflet fallback | Not run |
+| Hidden/expired tab, changed order or customer pin | Geometry clears; delivery controls remain; office review explains stale basis | Not run |
+| DN/proof/printing/refusal/closure regression | Existing posting controls and feedback unchanged | Not run |
+| Retention and cleanup | Reopen until original expiry; after cleanup all exact route versions inaccessible; unrelated evidence untouched | Not run |
+
+Google map loading still has its own billing. Budget alerts/quota and RM500/month operational monitoring need site verification; this package does not enforce a MYR spend cap. Exact-path turn-by-turn navigation and continuous traffic replanning are not acceptance claims for this release.

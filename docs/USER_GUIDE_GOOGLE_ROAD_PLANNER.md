@@ -1,8 +1,7 @@
 # Google road planner: geometry, traffic, costs and existing S3 storage
 
 Prepared 30 November 2026 above `2f29ab2`. Development implementation, not live acceptance.
-The existing simple Google preview and Mock acceptance remain available. Google operational
-Apply remains disabled: a completed retention/map/downstream review has not been supplied.
+The existing simple Google preview and Mock acceptance remain available. The 1 December extension implements separately gated Apply and driver road views; enablement remains off pending the actual operational review reference. See [Apply and assigned-driver road setup](USER_GUIDE_GOOGLE_APPLY_AND_DRIVER_ROAD.md).
 
 ## What this package does
 
@@ -181,10 +180,10 @@ and the file remains tracked until cleanup. Review a storage failure before a fu
    This is the available human-intervention path; free dragging of road geometry is not implemented.
 6. If reviewed S3 storage is enabled, **Open Saved Road Snapshot** reopens the report without another
    optimization call. A historical snapshot is not current traffic or an executable plan.
-7. Continue existing manual/Mock planning and normal dispatch controls. No Google Apply button is
-   enabled or implemented by this package. Future Apply must validate exact current inputs and SO
-   balances, retain the reviewed decision and rebuild LIFO atomically, with downstream map/print/
-   navigation controls established before it can become operational.
+7. Manual/Mock planning and normal dispatch controls remain available. The separately reviewed
+   **Review / Apply Google Proposal** action can apply an eligible stored snapshot to an unused Draft
+   Trip and rebuild LIFO atomically. It remains disabled until its additional operational scope and
+   site/Company gates are completed. Follow [the Apply/driver guide](USER_GUIDE_GOOGLE_APPLY_AND_DRIVER_ROAD.md).
 
 ## Live traffic and navigation follow-ons
 

@@ -79,7 +79,10 @@
  "planner_panel",
  "planner_accepted_run",
  "planner_accepted_by",
- "planner_accepted_on"
+ "planner_accepted_on",
+ "google_route_application",
+ "google_route_applied_by",
+ "google_route_applied_on"
  ],
  "fields": [
   {
@@ -483,7 +486,10 @@
  {"fieldname":"planner_panel","label":"Data Readiness / Proposal Review","fieldtype":"HTML"},
  {"fieldname":"planner_accepted_run","label":"Last Accepted Mock Proposal","fieldtype":"Link","options":"CFG Kanban Route Planning Run","read_only":1,"ignore_user_permissions":1},
  {"fieldname":"planner_accepted_by","label":"Planner Acceptance By","fieldtype":"Link","options":"User","read_only":1,"ignore_user_permissions":1},
- {"fieldname":"planner_accepted_on","label":"Planner Acceptance On","fieldtype":"Datetime","read_only":1}
+ {"fieldname":"planner_accepted_on","label":"Planner Acceptance On","fieldtype":"Datetime","read_only":1},
+ {"fieldname":"google_route_application","label":"Applied Google Proposal","fieldtype":"Link","options":"CFG Kanban Google Application","read_only":1,"no_copy":1,"ignore_user_permissions":1},
+ {"fieldname":"google_route_applied_by","label":"Google Proposal Applied By","fieldtype":"Link","options":"User","read_only":1,"no_copy":1,"ignore_user_permissions":1},
+ {"fieldname":"google_route_applied_on","label":"Google Proposal Applied On","fieldtype":"Datetime","read_only":1,"no_copy":1}
  ],
  "autoname": "KTRIP-.YYYY.-.#####",
  "title_field": "trip_title",
