@@ -22,6 +22,14 @@ frappe.query_reports["Kanban Operational Inventory Balance"] = {
 		{ fieldname: "include_zero_balance", label: __("Include Empty / Zero Balance"), fieldtype: "Check", default: 0 },
 	],
 	onload(report) {
+        if ((frappe.boot?.user?.can_create || []).includes("CFG Kanban Stock Tag Reconciliation")) {
+            report.page.add_inner_button(__("Reconcile Stock Tags"), () => frappe.new_doc(
+                "CFG Kanban Stock Tag Reconciliation", {
+                    company: report.get_filter_value("company"),
+                    warehouse: report.get_filter_value("warehouse"),
+                    item_code: report.get_filter_value("item_code"),
+                }));
+        }
 		report.page.add_inner_button(__("Summary View"), () => {
 			report.set_filter_value("display_mode", "Summary");
 			report.refresh();

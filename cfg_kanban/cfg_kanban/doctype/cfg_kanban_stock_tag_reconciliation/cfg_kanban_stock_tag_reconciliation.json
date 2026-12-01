@@ -1,0 +1,171 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Stock Tag Reconciliation",
+ "module": "CFG Kanban",
+ "field_order": [
+  "state",
+  "company",
+  "warehouse",
+  "item_code",
+  "scan_value",
+  "reason",
+  "loaded_on",
+  "lines",
+  "review_display",
+  "review_hash",
+  "review_json",
+  "reviewed_on",
+  "applied_on",
+  "applied_by",
+  "applied_operator",
+  "balance_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "state",
+   "label": "State",
+   "fieldtype": "Select",
+   "options": "Draft\nReviewed\nApplied",
+   "default": "Draft",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "warehouse",
+   "label": "Source Warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "item_code",
+   "label": "Optional Item Filter",
+   "fieldtype": "Link",
+   "options": "Item"
+  },
+  {
+   "fieldname": "scan_value",
+   "label": "Scan Stock Tag",
+   "fieldtype": "Data",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "Reconciliation Reason",
+   "fieldtype": "Small Text",
+   "reqd": 1
+  },
+  {
+   "fieldname": "loaded_on",
+   "label": "Tags Loaded On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "lines",
+   "label": "Verified Tag Counts",
+   "fieldtype": "Table",
+   "options": "CFG Kanban Stock Tag Reconciliation Line"
+  },
+  {
+   "fieldname": "review_display",
+   "label": "Review",
+   "fieldtype": "HTML"
+  },
+  {
+   "fieldname": "review_hash",
+   "label": "Review Identity",
+   "fieldtype": "Data",
+   "no_copy": 1,
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_json",
+   "label": "Review Audit",
+   "fieldtype": "Long Text",
+   "no_copy": 1,
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewed_on",
+   "label": "Reviewed On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "applied_on",
+   "label": "Applied On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "applied_by",
+   "label": "Applied By",
+   "fieldtype": "Link",
+   "options": "User",
+   "ignore_user_permissions": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "applied_operator",
+   "label": "Supervisor",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "ignore_user_permissions": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "balance_json",
+   "label": "Loaded Warehouse Comparison",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "read_only": 1
+  }
+ ],
+ "autoname": "KSR-.YYYY.-.#####",
+ "title_field": "warehouse",
+ "track_changes": 1,
+ "permissions": [
+  {
+   "role": "Stock Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "print": 1,
+   "report": 1,
+   "delete": 1
+  },
+  {
+   "role": "Manufacturing Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "print": 1,
+   "report": 1,
+   "delete": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "print": 1,
+   "report": 1,
+   "delete": 1
+  }
+ ]
+}

@@ -1,0 +1,107 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const DT='CFG Kanban Stock Tag Reconciliation',LINE=DT+' Line';
+const source=fs.readFileSync(path.join(__dirname,'../public/js/stock_tag_reconciliation.js'),'utf8');
+function fixture({state='Draft',error=false,dirty=false,key='review-original',camera=true}={}) {
+ const hooks={},buttons=new Map(),calls=[],properties=[],saved=[],choices=[],messages=[],cameras=[];let focused=0;
+ const wrapper={html(value){this.value=value;}};
+ const grid={update_docfield_property(...a){choices.push(a);}};
+ const input={trigger(name){if(name==='focus')focused++;}};
+ const frm={doc:{name:'KSR-TEST',company:'TEST',state,warehouse:'STORE',item_code:'ITEM',lines:[],review_hash:key,review_json:null,balance_json:null},
+  fields_dict:{scan_value:{$input:input},review_display:{$wrapper:wrapper},lines:{grid}},
+  is_new:()=>false,is_dirty:()=>dirty,async save(){saved.push(true);dirty=false;},
+  async reload_doc(){if(!error){const action=calls.at(-1)?.method.split('.').at(-1);if(action==='review')this.doc.state='Reviewed';if(action==='apply')this.doc.state='Applied';}},
+  set_query(){},set_df_property(...p){properties.push(p);},add_custom_button(name,fn){buttons.set(name,fn);},
+  async set_value(name,value){this.doc[name]=value;},refresh_field(){}};
+ const f={utils:{escape_html:value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')},
+  ui:{form:{on(name,handlers){hooks[name]=handlers;}},...(camera?{Scanner:class {constructor(options){this.options=options;cameras.push(this);}stop_scan(){}hide_dialog(){}}}:{})},
+  model:{async set_value(cdt,cdn,field,value){Object.assign(frm.doc.lines.find(r=>r.name===cdn),typeof field==='object'?field:{[field]:value});}},
+  confirm:(_msg,fn)=>fn(),msgprint:msg=>messages.push(msg),throw(msg){throw Error(msg);},
+  async call(request){calls.push(structuredClone(request));if(error)throw Error('Response lost');return {message:request.method.endsWith('transfer_rows')?[{value:'SED1',label:'1. Item 6 Kg'}]:{}};}};
+ let token='SESSION';vm.runInNewContext(source,{frappe:f,__:s=>s,localStorage:{getItem:()=>token},locals:{[LINE]:new Proxy({},{get:(_,name)=>frm.doc.lines.find(r=>r.name===name)})}});
+ hooks[DT].setup(frm);hooks[DT].refresh(frm);
+ return {frm,hooks,buttons,calls,properties,saved,choices,messages,cameras,wrapper,token:v=>token=v,focus:()=>focused};
+}
+test('normal form loads only after saving and sends current Supervisor session',async()=>{
+ const f=fixture({dirty:true});await f.buttons.get('Load / Reload Warehouse Tags')();
+ assert.equal(f.saved.length,1);assert.match(f.calls[0].method,/load_tags$/);assert.equal(f.calls[0].args.operator_session_token,'SESSION');
+ assert.equal(f.focus(),1);assert.equal(f.frm.fields_dict.lines.grid.cannot_add_rows,true);
+});
+test('Review is separate from Apply and Apply is exposed only after review',async()=>{
+ const f=fixture();assert(!f.buttons.has('Apply Tag Reconciliation'));await f.buttons.get('Review Corrections')();
+ assert.equal(f.calls[0].method.split('.').at(-1),'review');f.hooks[DT].refresh(f.frm);
+ await f.buttons.get('Apply Tag Reconciliation')();assert.equal(f.calls[1].args.expected_review_hash,'review-original');
+ assert.equal(f.frm.doc.state,'Applied');
+});
+test('unsaved edits cannot apply an older review',async()=>{
+ const f=fixture({state:'Reviewed',dirty:true});await f.buttons.get('Apply Tag Reconciliation')();
+ assert.equal(f.calls.length,0);assert.match(f.messages[0],/Save and review/);
+});
+test('lost response retries the same record and review identity',async()=>{
+ const f=fixture({state:'Reviewed',error:true});
+ await assert.rejects(f.buttons.get('Apply Tag Reconciliation')(),/Response lost/);
+ await assert.rejects(f.buttons.get('Apply Tag Reconciliation')(),/Response lost/);
+ assert.deepEqual(f.calls[0].args,f.calls[1].args);assert.equal(f.focus(),2);assert.equal(f.frm._stock_reconciliation_busy,false);
+});
+test('rapid repeated confirmation dispatches only one request',async()=>{
+ const f=fixture({state:'Reviewed'});await Promise.all([f.buttons.get('Apply Tag Reconciliation')(),f.buttons.get('Apply Tag Reconciliation')()]);
+ assert.equal(f.calls.length,1);
+});
+test('missing Supervisor session does not save or send a request and restores focus',async()=>{
+ const f=fixture({dirty:true});f.token(null);await assert.rejects(f.buttons.get('Review Corrections')(),/Supervisor QR/);
+ assert.equal(f.calls.length,0);assert.equal(f.saved.length,0);assert.equal(f.focus(),1);
+});
+test('keyboard scan adds a tag and clears the scan field after success',async()=>{
+ const f=fixture();f.frm.doc.scan_value=' P001 ';await f.hooks[DT].scan_value(f.frm);
+ assert.equal(f.calls[0].args.scan_value,'P001');assert.equal(f.frm.doc.scan_value,'');assert(f.focus()>0);
+});
+test('camera offers one scan with duplicate decode suppression',async()=>{
+ const f=fixture();f.buttons.get('Scan With Camera')();const camera=f.cameras[0];
+ camera.options.on_scan({decodedText:'P001'});camera.options.on_scan({decodedText:'P001'});
+ await new Promise(setImmediate);assert.equal(f.calls.length,1);assert.equal(f.calls[0].args.scan_value,'P001');
+});
+test('missing camera leaves the ordinary tag input available',()=>{
+ const f=fixture({camera:false});f.buttons.get('Scan With Camera')();assert.match(f.messages[0],/Camera scanning is unavailable/);assert.equal(f.calls.length,0);
+});
+test('warehouse change clears the prior transfer reference',async()=>{
+ const f=fixture();f.frm.doc.lines=[{name:'ROW1',transfer_stock_entry:'OLD',transfer_detail:'OLDR'}];
+ await f.hooks[LINE].destination_warehouse(f.frm,LINE,'ROW1');assert.equal(f.frm.doc.lines[0].transfer_stock_entry,'');assert.equal(f.frm.doc.lines[0].transfer_detail,'');
+});
+test('transfer rows are selected on the existing form',async()=>{
+ const f=fixture();f.frm.doc.lines=[{name:'ROW1',item_code:'ITEM',destination_warehouse:'DEST',transfer_stock_entry:'SE1',transfer_detail:''}];
+ await f.hooks[LINE].transfer_stock_entry(f.frm,LINE,'ROW1');
+ assert.equal(f.calls[0].args.stock_entry,'SE1');assert.equal(f.calls[0].args.destination_warehouse,'DEST');
+ assert(f.choices.some(x=>x[0]==='transfer_detail'&&x[2].some(r=>r.value==='SED1')));
+});
+test('loaded ERP mismatch and reviewed counts are escaped and visibly distinct',()=>{
+ const f=fixture();f.frm.doc.balance_json=JSON.stringify([{warehouse:'STORE',item_code:'<img>',batch_no:'B',tagged_qty:10,erp_qty:5,tagged_excess:5,untagged_qty:0}]);
+ f.frm.doc.review_json=JSON.stringify({adjustments:[{tag_code:'<script>',item:'I',before:10,after:5,uom:'Kg',source:'STORE',destination:'STORE'}],balances:[]});
+ f.hooks[DT].refresh(f.frm);assert(f.wrapper.value.includes('table-danger'));assert(!f.wrapper.value.includes('<script>'));assert(f.wrapper.value.includes('&lt;script&gt;'));
+});
+test('Applied record has no execution controls',()=>{
+ const f=fixture({state:'Applied'});assert.equal(f.buttons.size,0);assert(f.properties.some(x=>x[0]==='lines'&&x[2]===true));
+});
+test('schemas and hooks expose a controlled ordinary DocType with safe attribution fields',()=>{
+ const root=path.join(__dirname,'../cfg_kanban/doctype');
+ const parent=JSON.parse(fs.readFileSync(path.join(root,'cfg_kanban_stock_tag_reconciliation/cfg_kanban_stock_tag_reconciliation.json')));
+ const child=JSON.parse(fs.readFileSync(path.join(root,'cfg_kanban_stock_tag_reconciliation_line/cfg_kanban_stock_tag_reconciliation_line.json')));
+ assert.equal(parent.quick_entry||0,0);assert.equal(child.istable,1);
+ for(const d of [parent,child]){assert.equal(new Set(d.field_order).size,d.field_order.length);for(const f of d.fields){assert(d.field_order.includes(f.fieldname));assert(!(f.hidden&&f.reqd&&!f.default));}}
+ for(const name of ['applied_by','applied_operator'])assert.equal(parent.fields.find(f=>f.fieldname===name).ignore_user_permissions,1);
+ const hooks=fs.readFileSync(path.join(__dirname,'../hooks.py'),'utf8');assert(hooks.includes('services.stock_tag_reconciliation.protect_transfer_cancellation'));assert(hooks.includes('public/js/stock_tag_reconciliation.js'));
+ const workspace=JSON.parse(fs.readFileSync(path.join(__dirname,'../cfg_kanban/workspace/cfg_dispatch_control/cfg_dispatch_control.json')));
+ assert(workspace.shortcuts.some(r=>r.link_to===DT));assert(JSON.parse(workspace.content).some(r=>r.data?.shortcut_name==='Stock Tag Reconciliation'));
+});
+test('inventory report opens the normal reconciliation form with its selected warehouse',()=>{
+ const file=fs.readFileSync(path.join(__dirname,'../cfg_kanban/report/kanban_operational_inventory_balance/kanban_operational_inventory_balance.js'),'utf8');
+ for (const allowed of [false,true]) {
+  const buttons=new Map(),opened=[];
+  const wrapper={off(){return this;},on(){return this;}};
+  const f={query_reports:{},boot:{user:{can_create:allowed?[DT]:[]}},new_doc:(...args)=>opened.push(args)};
+  const report={page:{wrapper,add_inner_button:(name,fn)=>buttons.set(name,fn)},get_filter_value:k=>({company:'TEST',warehouse:'STORE',item_code:'ITEM'})[k]};
+  vm.runInNewContext(file,{frappe:f,__:s=>s});f.query_reports['Kanban Operational Inventory Balance'].onload(report);
+  assert.equal(buttons.has('Reconcile Stock Tags'),allowed);
+  if (allowed){buttons.get('Reconcile Stock Tags')();assert.equal(opened[0][0],DT);assert.equal(opened[0][1].warehouse,'STORE');}
+ }
+});

@@ -1,0 +1,59 @@
+# Stock Tag reconciliation after external ERP transactions
+
+1 December 2026. This is an implemented correction workflow with offline tests. Native ERPNext acceptance is still required.
+
+## Purpose and limits
+
+Use this when a submitted ERPNext movement or consumption occurred outside Kanban and the physical Stock Tags no longer agree with ERP stock. **ERPNext remains the stock authority.** The action changes only the existing tags' operational quantities/warehouses and writes immutable Kanban quantity-ledger/audit entries. It creates no Stock Entry, Stock Reconciliation, Delivery Note, Purchase Receipt or Stock Ledger Entry and changes no ERP valuation.
+
+The Supervisor verifies each affected tag's actual remaining quantity. CFG never selects tags to write down by FIFO/FEFO, distributes a shortage proportionally, or assumes that all ERP stock must have tags. A positive balance not assigned to tags remains visibly untagged.
+
+Current eligibility is physical, Active ERP Stock Tags with positive starting quantity. Both batched and unbatched Items are supported. The exact Stock UOM is used; whole-number UOMs reject fractional counts. ERP v15 direct ledger Batch fields and Serial and Batch Bundles are both read, without double counting. The configured Process Certificate Set inventory dimension is included when active, supporting both native v15 target fieldnames.
+
+ERP serial-controlled tags, internal virtual fills, Loose Tag packs and intermediate production WIP/hoppers retain their existing specialized recovery workflows. This page must not turn unposted WIP or customer-return custody into stock. Stock Tags inside reusable containers must first be released through **Release Stock Tag**; a complete physical tag can retain its identity and that release does not move ERP stock. For an ERP-posted internal quantity-bin fill, the existing Release Stock Tag action can create a physical tag using an unused preprinted Main Tag, retaining its certificate lineage; then reconcile that physical tag. Intermediate hopper WIP is not ERP-posted stock and must stay on its WIP recovery path. No automatic container-emptying or reservation release is performed here.
+
+## Where to open it and permissions
+
+- **CFG Dispatch Control → Stock Tag Reconciliation**, or search for **CFG Kanban Stock Tag Reconciliation** in Desk. It is a normal DocType page.
+- From **Kanban Operational Inventory Balance**, authorized users can select **Reconcile Stock Tags**; Company, Warehouse and Item filters are copied to the new form. The full Warehouse scope is checked, even when a report quality/certificate filter previously hid other tags.
+- The Desk user needs native create/write/read permissions on the new reconciliation DocType (Stock Manager, Manufacturing Manager or System Manager), and write access to the affected Handling Units. Native Company, Warehouse, Item, Batch and source-document read restrictions remain in force.
+- Log in to **Kanban Logistics** with an active, unrestricted **Supervisor** profile, enable **Override**, and assign **Logistics Reconciliation** (an authorized view-all Supervisor is also accepted). Return to the Desk form using the same logged-in browser user. A restricted operation/workstation Supervisor cannot make warehouse-wide corrections. The same Supervisor session is checked for Load, Review and Apply.
+- The reconciliation's User/Employee attribution Links ignore only attribution-related User Permission filtering; the business Company/Warehouse fields retain native restrictions.
+
+## Correct a quantity
+
+1. Create the reconciliation. Select **Company**, **Source Warehouse**, optionally **Item Filter**, and enter a reason describing the external ERP transaction and physical verification. Save.
+2. Choose **Load / Reload Warehouse Tags**, or scan an existing Stock Tag in **Scan Stock Tag**. Keyboard-wedge scanning/Tab or Enter and **Scan With Camera** are available. Loads are limited to 500 tags per document; use an Item filter or scan selected tags for a larger warehouse.
+3. Inspect **ERP comparison when tags were loaded**: ERP quantity, total active tagged quantity, tagged excess and untagged quantity by Item/Batch/certificate dimension. Excess is highlighted. The total includes all tags in the scope, including tags not selected for correction.
+4. Tick **Correct This Tag** only for affected tags and enter the physically verified quantity. Zero explicitly means no material remains under that tag. Leave its **Verified Warehouse** at the source for a consumption/count correction. Do not enter a transfer reference for a same-warehouse correction.
+5. Save, then choose **Review Corrections**. Review shows old/new tag quantities, warehouse changes, and the proposed tag/ERP/untagged totals. All affected scope totals must fit current ERP stock. It is acceptable to leave ERP stock untagged.
+6. Choose **Apply Tag Reconciliation** and confirm. The tag ledger receives Reconcile Increase/Decrease entries as needed. Zeroed tags become Empty; their printed identities and history are retained and are not made reusable. Expiry, certificates, Batch, quality and lineage are preserved.
+
+Example: ERP has 15 Kg, while Tag A and Tag B each show 10 Kg. Physical verification finds 5 Kg on A and 10 Kg on B. Select A and enter 5; B remains unchanged. There is one 5 Kg Kanban decrease and no new ERP issue.
+
+An upward correction needs ERP headroom, cannot exceed the greater of the tag's original trace quantity and its current quantity, and must fit the tag's intact issued certificate coverage. It does not create or extend certificates, expiry, quality release or original quantity. Use controlled receipt/retagging if new stock needs a new identity.
+
+## Correct a warehouse after an ERP transfer
+
+1. Open the reconciliation for the tag's **currently recorded Kanban warehouse**, even if the physical goods have already moved.
+2. Load/select the tag and enter its verified quantity and actual **Verified Warehouse** in the same Company.
+3. Expand the row and select **Posted Material Transfer**, then choose **Transfer Item Row** from the available rows. Row labels identify Item, quantity, UOM and Batch/bundle. A partial quantity is permitted, and several tags can share a row only within its remaining evidence capacity.
+4. Save, Review and Apply. CFG verifies submitted `Material Transfer`, Company, exact source/destination Warehouse, Item, stock UOM, Batch/bundle and certificate dimension, plus ERP stock at the destination. Kanban-controlled movements must use their original recovery workflow.
+5. The existing tag retains its identity and metadata and gets an audited Location Transfer. Any verified quantity correction is recorded separately in the tag ledger. The ERP transfer is **not posted again**.
+
+Evidence already used by applied tag reconciliations is deducted from that exact row/Batch capacity. Evidence cancellation is blocked after use; correct it through a new reviewed ERP correction and tag reconciliation. Do not cancel/edit applied reconciliation records or rewrite submitted ERP history.
+
+## Blockers, retries and correction
+
+- Resolve the exact open Manifest, active Dispatch Plan, Delivery Session, Material Run, Cycle allocation or tag reservation first. Release container membership before using this page. Existing recovery tools retain ownership of those transactions.
+- Review detects changed tag snapshots. Reloading resets entered counts and captures fresh snapshots, so verify the affected quantities again.
+- If ERP stock, another tag balance or transfer evidence changes after Review, Apply rejects the stale review without changing any tag. Review again if the loaded tag itself is unchanged; otherwise reload/recount first.
+- A lost reply can be retried on the **same reconciliation and review**. A successful retry returns Applied without creating another ledger/event or moving stock twice. Reload the form to see the recorded outcome; do not create another document while the first result is uncertain.
+- Applied records are immutable. For an incorrect non-empty tag count, use a new physically verified reconciliation. This general workflow does not reactivate Empty/Delivered/retired tags or recover ERP serials/WIP; retain their audit and use the applicable controlled recovery/retagging path.
+- Saving, loading, reviewing and deleting an unused Draft/Reviewed record change no tag balance. Apply is the only balance-changing action. It is one normal Frappe transaction: failure rolls back the entire reconciliation, ledger and event.
+
+## Migration and live verification
+
+Deploy with the repository's normal CFG migration/build/cache/restart steps. Migration adds two Kanban DocTypes and exposes the form/shortcut. The Stock Entry cancellation guard affects only evidence already claimed by an Applied reconciliation. No dependency, Frappe/ERPNext version or existing stock document is changed.
+
+Complete [the test checklist](TEST_STOCK_TAG_RECONCILIATION.md) using isolated test stock before relying on this action. Offline tests do not establish native MariaDB locking, permissions, v15 bundle behavior, mobile camera behavior or production acceptance.

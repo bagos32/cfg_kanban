@@ -1,0 +1,123 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Stock Tag Reconciliation Line",
+ "module": "CFG Kanban",
+ "field_order": [
+  "selected",
+  "handling_unit",
+  "tag_code",
+  "item_code",
+  "batch_no",
+  "stock_uom",
+  "process_certificate_set",
+  "before_qty",
+  "verified_qty",
+  "source_warehouse",
+  "destination_warehouse",
+  "transfer_stock_entry",
+  "transfer_detail",
+  "snapshot_hash"
+ ],
+ "fields": [
+  {
+   "fieldname": "selected",
+   "label": "Correct This Tag",
+   "fieldtype": "Check",
+   "default": "0",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "handling_unit",
+   "label": "Stock Identity",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Handling Unit",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "tag_code",
+   "label": "Stock Tag",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "item_code",
+   "label": "Item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "batch_no",
+   "label": "Batch",
+   "fieldtype": "Link",
+   "options": "Batch",
+   "read_only": 1
+  },
+  {
+   "fieldname": "stock_uom",
+   "label": "Stock UOM",
+   "fieldtype": "Link",
+   "options": "UOM",
+   "read_only": 1
+  },
+  {
+   "fieldname": "process_certificate_set",
+   "label": "Certificate Set",
+   "fieldtype": "Link",
+   "options": "CFG Process Certificate Set",
+   "read_only": 1
+  },
+  {
+   "fieldname": "before_qty",
+   "label": "Tag Quantity Before",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "verified_qty",
+   "label": "Verified Quantity",
+   "fieldtype": "Float",
+   "reqd": 0,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "source_warehouse",
+   "label": "Warehouse Before",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "read_only": 1
+  },
+  {
+   "fieldname": "destination_warehouse",
+   "label": "Verified Warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "transfer_stock_entry",
+   "label": "Posted Material Transfer",
+   "fieldtype": "Link",
+   "options": "Stock Entry"
+  },
+  {
+   "fieldname": "transfer_detail",
+   "label": "Transfer Item Row",
+   "fieldtype": "Select",
+   "options": ""
+  },
+  {
+   "fieldname": "snapshot_hash",
+   "label": "Loaded Tag Identity",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "read_only": 1
+  }
+ ],
+ "istable": 1,
+ "editable_grid": 1
+}

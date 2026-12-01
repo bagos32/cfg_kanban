@@ -42,6 +42,7 @@ doctype_js = {
     "CFG Process Certificate Recovery": "public/js/cfg_process_certificate_recovery.js",
     "CFG Kanban Handling Unit": "public/js/cfg_kanban_handling_unit.js",
     "CFG Kanban Stock Adoption": "public/js/cfg_kanban_stock_adoption.js",
+    "CFG Kanban Stock Tag Reconciliation": "public/js/stock_tag_reconciliation.js",
     "CFG Kanban Tag Range Registry": "public/js/cfg_kanban_tag_range_registry.js",
     "CFG Kanban Logistics Route": "public/js/cfg_kanban_logistics_route.js",
     "CFG Kanban Customer Scan Point": "public/js/cfg_kanban_customer_scan_point.js",
@@ -129,7 +130,8 @@ doc_events = {
         "on_cancel": "cfg_kanban.integrations.erp_feedback.on_job_card_cancel",
     },
     "Stock Entry": {
-        "before_cancel": ["cfg_kanban.services.hopper_carry_in.protect_source_cancellation",
+        "before_cancel": ["cfg_kanban.services.stock_tag_reconciliation.protect_transfer_cancellation",
+                          "cfg_kanban.services.hopper_carry_in.protect_source_cancellation",
                           "cfg_kanban.services.container_repacking.protect_receipt_cancellation",
                           "cfg_kanban.services.dispatch_reconciliation.protect_review_movement_cancellation",
                           "cfg_kanban.services.return_disposition.protect_owned_issue_cancel"],

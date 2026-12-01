@@ -7148,3 +7148,33 @@ receiving windows, service durations or customer pins still block the old geomet
 Company, active-sequence, policy and snapshot-expiry checks remain required. No approval or
 snapshot is rewritten, and reopening creates no stock movement or new Google calculation. See
 [the dispatch-setup correction and live retest](TEST_GOOGLE_APPLY_AND_DRIVER_ROAD.md).
+
+## Stock Tag reconciliation after external ERP transactions — 1 December 2026
+
+Use **CFG Dispatch Control → Stock Tag Reconciliation** (a normal Desk form), or **Kanban
+Operational Inventory Balance → Reconcile Stock Tags**, when ERPNext consumption/transfer took
+place outside Kanban. Select Company/Warehouse and an optional Item filter, load or scan tags,
+inspect the initial ERP/tag comparison, then select affected tags and enter each verified quantity.
+Leave its verified Warehouse unchanged for a count correction; for relocation select the actual
+same-company Warehouse and the already-submitted Material Transfer's exact item row. Save,
+Review Corrections, inspect before/after and untagged totals, then Apply Tag Reconciliation.
+
+The Desk user retains native Company/Warehouse/Item/Handling Unit/source-document permissions.
+Load/Review/Apply also require an unrestricted active Supervisor, Override and Logistics
+Reconciliation responsibility. No automatic FIFO/FEFO tag reduction occurs. Current ERP stock
+and all active tagged quantities in each affected Item/Batch/certificate scope are rechecked under
+locks; leftover ERP stock may remain untagged. Transfer evidence cannot be claimed beyond its
+posted row/Batch quantity. Tag counts/location change through Kanban ledger/audit only; no ERP
+stock movement or valuation posting is created. Expiry, certificates, quality and lineage remain.
+
+Reservations, active Plans/Manifests/delivery/Material Runs and Cycle allocations must be resolved
+first; contained tags must be released through the existing container action. ERP serials,
+virtual bin fills, Loose Tags, Empty/Delivered identities and intermediate WIP retain specialized
+recovery. Upward counts require ERP headroom, the original trace bound and intact issued coverage.
+Applied records cannot be edited/deleted. Retry an uncertain Apply on the same record/review;
+repeated requests cannot duplicate the ledger or event. A claimed ERP transfer cannot be cancelled
+without a new controlled correction path. Ordinary unclaimed ERP documents are unaffected.
+
+See [setup, permissions and operator steps](USER_GUIDE_STOCK_TAG_RECONCILIATION.md) and the
+[test checklist](TEST_STOCK_TAG_RECONCILIATION.md). Migration adds two Kanban DocTypes; no ERPNext
+version or dependency change is needed. Offline tests do not verify live ERPNext operation.

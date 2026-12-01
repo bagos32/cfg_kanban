@@ -1,0 +1,329 @@
+"""Real reconciliation and quantity-ledger control flow; synthetic ERP/SQL boundary only."""
+import copy
+import datetime as dt
+import json
+import math
+import types
+import unittest
+from contextvars import ContextVar
+from unittest.mock import Mock, patch
+from cfg_kanban.tests import test_container_repacking as base
+
+HU=base.HU
+DT='CFG Kanban Stock Tag Reconciliation'
+Row=base.Row
+
+
+class TestStockTagReconciliation(unittest.TestCase):
+    def setUp(self):
+        self.h=base.RepackHarness();self.h.setUp();self.addCleanup(self.h.doCleanups)
+        self.data=self.h.data;self.f=self.h.frappe
+        self.data[DT]={};self.denied=set();self.references={};self.queries=[];self.dimension='cfg_process_certificate_set'
+        self.erp={('TEST','STORE','PRODUCT','BATCH'):{'CERTSET':10}}
+        self.bundled={};self.whole=False;self.fail_audit=False
+        self.data[HU]['S'].original_qty=10
+        self.data['Company']={'TEST':Row(doctype='Company',name='TEST'),'OTHER':Row(doctype='Company',name='OTHER')}
+        self.data['Warehouse']={name:Row(doctype='Warehouse',name=name,company='TEST',disabled=0,is_group=0) for name in ('STORE','DEST')}
+        self.data['Warehouse']['FOREIGN']=Row(doctype='Warehouse',name='FOREIGN',company='OTHER',disabled=0,is_group=0)
+        self.data['Item']={'PRODUCT':Row(doctype='Item',name='PRODUCT',is_stock_item=1,stock_uom='Kg',has_serial_no=0)}
+        self.data['Batch']={'BATCH':Row(doctype='Batch',name='BATCH',item='PRODUCT')}
+        self.data['Stock Entry']={};self.data['Serial and Batch Bundle']={}
+        self.profile=Row(employee='EMP',kanban_role='Supervisor',allowed_operations=[],allowed_workstations=[],responsibilities=[Row(responsibility='Logistics Reconciliation')],view_all_responsibilities=0)
+        self.session=Row(name='SESSION',terminal_user='terminal')
+        self.auth=Mock(return_value=(self.profile,self.session));self.certificates=types.SimpleNamespace(
+            _certificate_sources=Mock(return_value=[Row(certificate_type='Expiry',certified_qty=10)]),
+            _available_certificate_qty=Mock(side_effect=lambda p:p.certified_qty))
+        self.old_sql=self.f.db.sql;self.f.db.sql=self.sql
+        self.f.db.get_value=self.value;self.f.db.exists=self.exists;self.f.db.table_exists=lambda d:True
+        self.f.get_doc=self.doc;self.f.get_list=self.get_list
+        self.f.get_meta=lambda dt:Row(has_field=lambda field:field in ('batch_no','is_cancelled','serial_and_batch_bundle',self.dimension))
+        self.f.PermissionError=PermissionError;self.f.session=Row(user='terminal')
+        def throw(message,exc=ValueError):raise exc(message)
+        self.f.throw=throw
+        self.service=base.functions('services/stock_tag_reconciliation.py',None,dict(frappe=self.f,math=math,json=json,
+            hashlib=__import__('hashlib'),ContextVar=ContextVar,cint=lambda v:int(v or 0),flt=lambda v:float(v or 0),
+            now_datetime=lambda:dt.datetime(2026,12,1,12),canonical_key=lambda *v:__import__('hashlib').sha256(json.dumps(v,default=str).encode()).hexdigest(),
+            require_operator=self.auth,resolve_logistics_scan=self.h.resolve,post_quantity_event=self.h.service.post_quantity_event,
+            certificates=self.certificates,record=self.record))
+        # The real current Manifest/Delivery guard reads through the same SQL fixture.
+        self.patch=patch.dict(__import__('sys').modules,{'cfg_kanban.services.container_repacking':self.h.service})
+        self.patch.start();self.addCleanup(self.patch.stop)
+        self.data[DT]['REC1']=Row(doctype=DT,name='REC1',state='Draft',company='TEST',warehouse='STORE',item_code='PRODUCT',
+            reason='Verified external ERP use',lines=[],scan_value=None)
+        self.load()
+    def doc(self,doctype,name=None,**kw):
+        values=copy.deepcopy(doctype if isinstance(doctype,dict) else self.data[doctype][name]);outer=self
+        class Doc(Row):
+            def check_permission(doc,permission):
+                if (doc.doctype,doc.name,permission) in outer.denied:raise PermissionError('Native permission denied')
+            def as_dict(doc):return copy.deepcopy(Row(doc))
+            def set(doc,key,value):doc[key]=value
+            def append(doc,key,value):
+                row=Row(copy.deepcopy(value));row.name=row.get('name') or 'ROW'+str(len(doc[key])+1)
+                doc[key].append(row);return row
+            def get_doc_before_save(doc):return copy.deepcopy(outer.data.get(doc.doctype,{}).get(doc.name))
+            def save(doc,**kwargs):
+                if doc.doctype==DT:outer.service.validate_document(doc)
+                outer.data[doc.doctype][doc.name]=Row(copy.deepcopy(dict(doc)));return doc
+            def insert(doc,**kwargs):
+                doc.name=doc.get('name') or str(len(outer.data.setdefault(doc.doctype,{}))+1)
+                outer.data[doc.doctype][doc.name]=Row(copy.deepcopy(dict(doc)));return doc
+        return Doc(values)
+    def matches(self,row,filters):
+        for key,value in (filters or {}).items():
+            if isinstance(value,list):
+                op,test=value;actual=row.get(key)
+                if op=='in' and actual not in test:return False
+                if op=='!=' and actual==test:return False
+                if op=='>' and not actual>test:return False
+            elif row.get(key)!=value:return False
+        return True
+    def get_list(self,doctype,filters=None,pluck=None,**kwargs):
+        rows=[r for r in self.data.get(doctype,{}).values() if self.matches(r,filters)]
+        rows=sorted(rows,key=lambda r:r.name)[:kwargs.get('limit_page_length',500)]
+        return [r[pluck] for r in rows] if pluck else copy.deepcopy(rows)
+    def exists(self,doctype,filters):
+        if (doctype,str(filters)) in self.references:return True
+        return any(self.matches(r,filters) for r in self.data.get(doctype,{}).values())
+    def value(self,doctype,filters,field,**kwargs):
+        if doctype=='Inventory Dimension':return Row(source_fieldname='process_certificate_set',target_fieldname=self.dimension,disabled=0) if self.dimension else None
+        if doctype=='UOM':return self.whole
+        row=self.data.get(doctype,{}).get(filters) if isinstance(filters,str) else next((r for r in self.data.get(doctype,{}).values() if self.matches(r,filters)),None)
+        if isinstance(field,list):return Row({k:row.get(k) for k in field}) if row else None
+        return row.get(field) if row else None
+    def sql(self,query,args=None,as_dict=False):
+        self.queries.append((query,args));args=args or ()
+        if 'from `tabBin`' in query:return [('BIN',)]
+        if 'join `tabCFG Kanban Dispatch Plan` plan' in query:return [('ACTIVE',)] if 'CFG Kanban Dispatch Allocation' in self.references else []
+        if 'from `tabStock Ledger Entry`' in query:
+            data=self.bundled if 'join `tabSerial and Batch Entry`' in query else self.erp
+            result=data.get(tuple(args),{})
+            return [Row(certificate=(k if self.dimension else ''),qty=v) for k,v in result.items()]
+        if 'from `tabCFG Kanban Handling Unit`' in query and 'inventory_company=' in query:
+            company,warehouse,item,batch=args
+            return [Row(copy.deepcopy(r)) for r in self.data[HU].values() if r.get('inventory_company')==company and r.get('current_warehouse')==warehouse and r.get('item_code')==item and (r.get('batch_no') or '')==batch and r.identity_state=='Active' and r.tag_kind!='Reusable Container']
+        if 'from `tabCFG Kanban Dispatch Allocation` allocation' in query:
+            return [('BLOCKED',)] if 'CFG Kanban Dispatch Allocation' in self.references else []
+        if 'parent.state=\'Applied\'' in query:
+            if 'limit 1' in query:
+                return [(p.name,) for p in self.data[DT].values() if p.state=='Applied' for r in p.lines if r.selected and r.transfer_stock_entry==args][:1]
+            entry,detail,batch=args
+            return [Row(name=r.name,verified_qty=r.verified_qty) for p in self.data[DT].values() if p.state=='Applied' for r in p.lines if r.selected and r.transfer_stock_entry==entry and r.transfer_detail==detail and (r.batch_no or '')==batch]
+        for doctype in ('CFG Kanban Container Content','CFG Kanban Dispatch Allocation','CFG Kanban Delivery Allocation','CFG Kanban Operation Material Draw','CFG Kanban Stock Adoption'):
+            if query.startswith('select name from `tab'+doctype+'`'):
+                return [('BLOCKED',)] if doctype in self.references else []
+        return self.old_sql(query,args,as_dict=as_dict)
+    def record(self,*a,**kw):
+        if self.fail_audit:raise ValueError('Audit unavailable')
+        return self.h.record(*a,**kw)
+    def call(self,method,*args,**kwargs):
+        before=copy.deepcopy(self.data)
+        try:return self.service[method](*args,**kwargs)
+        except BaseException:
+            self.data.clear();self.data.update(before);raise
+    def load(self,**kw):return self.call('load_tags','REC1','TOKEN',**kw)
+    def choose(self,qty,tag='S',destination='STORE',entry=None,detail=None):
+        row=next(r for r in self.data[DT]['REC1'].lines if r.handling_unit==tag)
+        row.update(selected=1,verified_qty=qty,destination_warehouse=destination,transfer_stock_entry=entry,transfer_detail=detail)
+        return row
+    def review(self):return self.call('review','REC1','TOKEN')
+    def apply(self,key=None):return self.call('apply','REC1',key or self.data[DT]['REC1'].review_hash,'TOKEN')
+    def stock_snapshot(self):return {d:copy.deepcopy(self.data.get(d,{})) for d in ('Stock Entry','Delivery Note','Purchase Receipt','Stock Ledger Entry','Bin')}
+    def transfer(self,qty=10,tag_qty=None):
+        self.data['Stock Entry']['SE1']=Row(doctype='Stock Entry',name='SE1',docstatus=1,purpose='Material Transfer',company='TEST',modified='2026-12-01 10:00:00',items=[Row(name='SED1',idx=1,item_code='PRODUCT',stock_uom='Kg',s_warehouse='STORE',t_warehouse='DEST',process_certificate_set='CERTSET',transfer_qty=qty,batch_no='BATCH')])
+        self.erp[('TEST','STORE','PRODUCT','BATCH')]={'CERTSET':0};self.erp[('TEST','DEST','PRODUCT','BATCH')]={'CERTSET':qty}
+        self.choose(qty if tag_qty is None else tag_qty,destination='DEST',entry='SE1',detail='SED1')
+    def test_decrease_one_of_two_tags_preserves_other_tag_metadata_and_erp(self):
+        self.h.stock('T',10,original_qty=10);self.erp[('TEST','STORE','PRODUCT','BATCH')]={'CERTSET':15};self.load();self.choose(5)
+        stock=self.stock_snapshot();unchanged=copy.deepcopy(self.data[HU]['T']);meta={k:self.data[HU]['S'].get(k) for k in ('expiry_date','process_certificate_set','batch_no','quality_state')}
+        panel=self.review();self.assertEqual(panel.state,'Reviewed');self.assertFalse(self.data[base.LEDGER])
+        result=self.apply();self.assertFalse(result['already_applied']);self.assertEqual(self.data[HU]['S'].current_qty,5)
+        self.assertEqual(self.data[HU]['T'],unchanged);self.assertEqual(self.stock_snapshot(),stock)
+        self.assertEqual({k:self.data[HU]['S'].get(k) for k in meta},meta)
+        self.assertEqual(len(self.data[base.LEDGER]),1)
+    def test_full_external_consumption_sets_empty_without_reusing_label(self):
+        self.erp[('TEST','STORE','PRODUCT','BATCH')]={'CERTSET':0};self.choose(0);self.review();self.apply()
+        self.assertEqual(self.data[HU]['S'].identity_state,'Empty');self.assertEqual(self.data[HU]['S'].current_qty,0)
+        self.assertEqual(self.data[HU]['S'].handling_unit_id,'S')
+    def test_remaining_erp_stock_stays_untagged(self):
+        self.choose(6);r=json.loads(self.review().review_json)['balances'][0]
+        self.assertEqual((r['erp_qty'],r['tagged_after'],r['untagged_after']),(10,6,4))
+    def test_relocates_existing_tag_using_posted_transfer_only_once(self):
+        self.transfer();before=self.stock_snapshot();self.review();self.apply();self.assertEqual(self.data[HU]['S'].current_warehouse,'DEST')
+        count=len(self.data[base.LEDGER]);self.assertTrue(self.apply()['already_applied']);self.assertEqual(len(self.data[base.LEDGER]),count)
+        self.assertEqual(self.stock_snapshot(),before);self.assertEqual(len(self.data[base.EVENT]),1)
+    def test_combined_external_consumption_and_transfer(self):
+        self.transfer(qty=6);self.review();self.apply()
+        self.assertEqual((self.data[HU]['S'].current_qty,self.data[HU]['S'].current_warehouse),(6,'DEST'))
+        self.assertEqual(len(self.data[base.LEDGER]),2)
+    def test_erp_balance_change_after_review_rejects_without_partial_updates(self):
+        self.choose(8);self.review();self.erp[('TEST','STORE','PRODUCT','BATCH')]={'CERTSET':9};before=copy.deepcopy(self.data)
+        with self.assertRaisesRegex(ValueError,'changed'):self.apply()
+        self.assertEqual(self.data,before)
+    def test_changed_tag_after_review_is_blocked(self):
+        self.choose(8);self.review();self.data[HU]['S'].current_qty=9;self.data[HU]['S'].available_qty=9
+        with self.assertRaisesRegex(ValueError,'tag changed'):self.apply()
+        self.assertFalse(self.data[base.LEDGER])
+    def test_excess_cannot_be_hidden_in_another_batch_or_certificate_group(self):
+        self.choose(8);self.erp[('TEST','STORE','PRODUCT','BATCH')]={'OTHER-CERT':10}
+        with self.assertRaisesRegex(ValueError,'exceeds ERP'):self.review()
+    def test_missing_transfer_wrong_row_wrong_warehouse_and_unsubmitted_evidence_block(self):
+        for field,value in [('docstatus',0),('company','OTHER'),('purpose','Material Issue')]:
+            self.transfer();self.data['Stock Entry']['SE1'][field]=value
+            with self.assertRaises(ValueError):self.review()
+        self.transfer();self.data[DT]['REC1'].lines[0].transfer_detail='BAD'
+        with self.assertRaisesRegex(ValueError,'exact Stock Entry Detail'):self.review()
+        self.transfer();self.data['Stock Entry']['SE1']['items'][0].s_warehouse='OTHER'
+        with self.assertRaisesRegex(ValueError,'does not match'):self.review()
+    def test_capacity_is_shared_between_tags_in_one_request(self):
+        self.h.stock('T',6,original_qty=6);self.load();self.transfer(qty=10,tag_qty=6)
+        self.choose(6,tag='T',destination='DEST',entry='SE1',detail='SED1')
+        with self.assertRaisesRegex(ValueError,'insufficient'):self.review()
+    def test_previously_applied_transfer_claim_cannot_be_reused(self):
+        self.transfer(qty=6);self.review();self.apply()
+        self.h.stock('T',6,original_qty=6)
+        self.data[DT]['REC1']=Row(doctype=DT,name='REC1',state='Draft',company='TEST',warehouse='STORE',item_code='PRODUCT',reason='Other count',lines=[])
+        # Keep the first immutable audit under its own record name.
+        prior=Row(doctype=DT,name='PRIOR',state='Applied',lines=[Row(name='OLD',selected=1,verified_qty=6,transfer_stock_entry='SE1',transfer_detail='SED1',batch_no='BATCH')]);self.data[DT]['PRIOR']=prior
+        self.load();self.choose(6,tag='T',destination='DEST',entry='SE1',detail='SED1')
+        with self.assertRaisesRegex(ValueError,'already used'):self.review()
+    def test_native_company_and_tag_permissions_and_supervisor_authority(self):
+        self.choose(8);self.denied.add((HU,'S','write'))
+        with self.assertRaises(PermissionError):self.review()
+        self.denied.clear();self.profile.kanban_role='Operator'
+        with self.assertRaises(PermissionError):self.review()
+        self.profile.kanban_role='Supervisor';self.profile.allowed_operations=['Packing']
+        with self.assertRaises(PermissionError):self.review()
+    def test_every_active_commitment_blocks_correction(self):
+        self.choose(8)
+        for doctype in ('CFG Kanban Container Content','CFG Kanban Dispatch Allocation','CFG Kanban Delivery Allocation','CFG Kanban Operation Material Draw','CFG Kanban Stock Adoption'):
+            self.references={doctype:True}
+            with self.subTest(doctype=doctype),self.assertRaises(ValueError):self.review()
+        self.assertFalse(self.data[base.LEDGER])
+    def test_reserved_and_serial_or_virtual_tags_are_not_silently_adjusted(self):
+        for field,value in [('reserved_qty',1),('serial_count',2),('virtual_content',1),('loose_tag','LOOSE')]:
+            with self.subTest(field=field):
+                self.data[HU]['S'][field]=value
+                self.data[HU]['S'].available_qty=10-float(self.data[HU]['S'].reserved_qty)
+                self.load();self.choose(8)
+                with self.assertRaises(ValueError):self.review()
+                self.data[HU]['S'][field]=0 if field!='loose_tag' else None
+    def test_upward_count_requires_erp_trace_and_certificate_coverage(self):
+        self.data[HU]['S'].current_qty=5;self.data[HU]['S'].available_qty=5;self.load();self.choose(8);self.review();self.apply()
+        self.assertEqual(self.data[HU]['S'].current_qty,8)
+    def test_upward_count_cannot_exceed_original_trace(self):
+        self.choose(11)
+        with self.assertRaisesRegex(ValueError,'original trace'):self.review()
+    def test_upward_count_cannot_mint_certificate_coverage(self):
+        self.data[HU]['S'].current_qty=5;self.data[HU]['S'].available_qty=5;self.load();self.choose(8)
+        self.certificates._available_certificate_qty.return_value=6;self.certificates._available_certificate_qty.side_effect=None
+        with self.assertRaisesRegex(ValueError,'coverage'):self.review()
+    def test_nonfinite_negative_and_fractional_whole_uom_counts_reject(self):
+        for qty in (-1,'nan','inf'):
+            self.choose(qty)
+            with self.assertRaises(ValueError):self.review()
+        self.whole=True;self.choose(2.5)
+        with self.assertRaisesRegex(ValueError,'whole'):self.review()
+    def test_audit_failure_rolls_back_all_tag_and_ledger_changes(self):
+        self.transfer(qty=6);self.review();before=copy.deepcopy(self.data);self.fail_audit=True
+        with self.assertRaisesRegex(ValueError,'Audit unavailable'):self.apply()
+        self.assertEqual(self.data,before);self.assertFalse(self.service._WRITE.get())
+    def test_native_saves_cannot_forge_applied_state_or_snapshots(self):
+        doc=self.doc(DT,'REC1');doc.state='Applied'
+        with self.assertRaisesRegex(ValueError,'controlled'):doc.save()
+        doc=self.doc(DT,'REC1');doc.lines[0].before_qty=900
+        with self.assertRaisesRegex(ValueError,'snapshots'):doc.save()
+    def test_edit_after_review_clears_review_and_applied_records_are_immutable(self):
+        self.choose(8);self.review();doc=self.doc(DT,'REC1');doc.lines[0].verified_qty=7;doc.save()
+        self.assertEqual(self.data[DT]['REC1'].state,'Draft');self.assertFalse(self.data[DT]['REC1'].review_hash)
+        self.review();self.apply();doc=self.doc(DT,'REC1');doc.reason='Edit'
+        with self.assertRaisesRegex(ValueError,'immutable'):doc.save()
+    def test_native_float_roundtrip_keeps_review_and_apply_stable(self):
+        self.choose(8);self.review();self.data[DT]['REC1'].lines[0].verified_qty=8.0;self.apply()
+        self.assertEqual(self.data[HU]['S'].current_qty,8)
+    def test_reload_replaces_stale_snapshots_and_clears_old_review(self):
+        self.choose(8);self.review();self.data[HU]['S'].current_qty=9;self.data[HU]['S'].available_qty=9;self.load()
+        self.assertEqual(self.data[DT]['REC1'].state,'Draft');self.assertEqual(self.data[DT]['REC1'].lines[0].before_qty,9)
+        self.assertFalse(self.data[DT]['REC1'].lines[0].selected)
+    def test_zero_count_on_relocation_cannot_consume_transfer_capacity(self):
+        self.transfer();self.choose(0,destination='DEST',entry='SE1',detail='SED1')
+        with self.assertRaisesRegex(ValueError,'positive quantity'):self.review()
+    def test_cancellation_of_claimed_transfer_is_protected(self):
+        self.transfer();entry=self.doc('Stock Entry','SE1');self.service.protect_transfer_cancellation(entry)
+        self.review();self.apply()
+        with self.assertRaisesRegex(ValueError,'supports tag relocation'):self.service.protect_transfer_cancellation(entry)
+    def test_bundle_stock_is_counted_without_double_counting_direct_ledger(self):
+        self.erp[('TEST','STORE','PRODUCT','BATCH')]={};self.bundled[('TEST','STORE','PRODUCT','BATCH')]={'CERTSET':10};self.choose(8)
+        self.assertEqual(json.loads(self.review().review_json)['balances'][0]['erp_qty'],10)
+    def test_bundle_transfer_capacity_is_for_exact_batch(self):
+        self.transfer();self.data['Stock Entry']['SE1']['items'][0].serial_and_batch_bundle='BUNDLE'
+        self.data['Serial and Batch Bundle']['BUNDLE']=Row(doctype='Serial and Batch Bundle',name='BUNDLE',item_code='PRODUCT',entries=[Row(batch_no='BATCH',qty=-6,serial_no=None),Row(batch_no='OTHER',qty=-4,serial_no=None)])
+        with self.assertRaisesRegex(ValueError,'insufficient'):self.review()
+    def test_foreign_or_disabled_destination_cannot_be_used(self):
+        self.choose(8,destination='FOREIGN')
+        with self.assertRaisesRegex(ValueError,'Company'):self.review()
+        self.choose(8,destination='DEST');self.data['Warehouse']['DEST'].disabled=1
+        with self.assertRaisesRegex(ValueError,'active'):self.review()
+    def test_new_scan_can_add_one_existing_tag_without_duplicate_rows(self):
+        self.load(scan_value='S');self.assertEqual(len(self.data[DT]['REC1'].lines),1)
+    def test_noop_count_is_audited_without_quantity_movement(self):
+        self.choose(10);self.review();self.apply();self.assertFalse(self.data[base.LEDGER]);self.assertEqual(len(self.data[base.EVENT]),1)
+    def test_initial_load_exposes_tagged_excess_before_any_count_is_entered(self):
+        self.erp[('TEST','STORE','PRODUCT','BATCH')]={'CERTSET':6};self.load()
+        balance=json.loads(self.data[DT]['REC1'].balance_json)[0]
+        self.assertEqual((balance['erp_qty'],balance['tagged_qty'],balance['tagged_excess']),(6,10,4))
+    def test_nonstock_item_and_corrupted_other_tag_cannot_mask_a_shortage(self):
+        self.choose(8);self.data['Item']['PRODUCT'].is_stock_item=0
+        with self.assertRaisesRegex(ValueError,'physical ERP Stock'):self.review()
+        self.data['Item']['PRODUCT'].is_stock_item=1;self.h.stock('T',-10)
+        with self.assertRaises(ValueError):self.review()
+    def test_kanban_controlled_transfer_is_rejected(self):
+        self.transfer();self.data['Stock Entry']['SE1'].cfg_movement_manifest='MAN1'
+        with self.assertRaisesRegex(ValueError,'outside a Kanban'):self.review()
+    def test_missing_read_permission_on_posted_transfer_is_not_bypassed(self):
+        self.transfer();self.denied.add(('Stock Entry','SE1','read'))
+        with self.assertRaises(PermissionError):self.review()
+    def test_unselected_prior_line_does_not_claim_evidence(self):
+        self.transfer();self.data[DT]['PRIOR']=Row(doctype=DT,name='PRIOR',state='Applied',lines=[Row(name='IGNORED',selected=0,verified_qty=10,transfer_stock_entry='SE1',transfer_detail='SED1',batch_no='BATCH')])
+        self.review();self.apply();self.assertEqual(self.data[HU]['S'].current_warehouse,'DEST')
+    def test_erp_queries_keep_company_batch_and_bundle_boundaries(self):
+        self.choose(8);self.review()
+        queries=[(q,a) for q,a in self.queries if 'from `tabStock Ledger Entry`' in q]
+        self.assertTrue(queries)
+        for query,args in queries:
+            self.assertIn('sle.company=%s',query);self.assertIn('sle.warehouse=%s',query)
+            self.assertIn('sle.item_code=%s',query);self.assertIn('is_cancelled',query);self.assertIn('for update',query)
+            self.assertEqual(args,('TEST','STORE','PRODUCT','BATCH'))
+        direct=[q for q,a in queries if 'join `tabSerial and Batch Entry`' not in q]
+        self.assertTrue(all("ifnull(sle.serial_and_batch_bundle, '')=''" in q for q in direct))
+    def test_no_batch_and_disabled_certificate_dimension_use_the_same_erp_scope(self):
+        self.dimension=None;self.data[HU]['S'].batch_no=None
+        self.erp={('TEST','STORE','PRODUCT',''):{'':10}}
+        self.load();self.choose(7);self.review();self.apply()
+        self.assertEqual(self.data[HU]['S'].current_qty,7);self.assertIsNone(self.data[HU]['S'].batch_no)
+    def test_reason_and_explicit_tag_selection_are_required(self):
+        with self.assertRaisesRegex(ValueError,'Select affected'):self.review()
+        self.choose(8);self.data[DT]['REC1'].reason=' '
+        with self.assertRaisesRegex(ValueError,'reason'):self.review()
+    def test_stale_transfer_after_review_blocks_before_any_tag_ledger(self):
+        self.transfer();self.review();self.data['Stock Entry']['SE1'].docstatus=2
+        with self.assertRaises(ValueError):self.apply()
+        self.assertFalse(self.data[base.LEDGER])
+    def test_actual_parent_and_child_controllers_preserve_applied_audit(self):
+        from cfg_kanban.tests.test_vehicle_overview import load
+        self.f.flags=Row(in_uninstall=False)
+        parent=load('cfg_kanban/doctype/cfg_kanban_stock_tag_reconciliation/cfg_kanban_stock_tag_reconciliation.py',dict(Document=Row))['CFGKanbanStockTagReconciliation']
+        child=load('cfg_kanban/doctype/cfg_kanban_stock_tag_reconciliation_line/cfg_kanban_stock_tag_reconciliation_line.py',dict(Document=Row,frappe=self.f))['CFGKanbanStockTagReconciliationLine']
+        self.data[DT]['REC1'].state='Applied'
+        import sys
+        with patch.dict(sys.modules,{'frappe':self.f,'cfg_kanban.services.stock_tag_reconciliation':self.service}):
+            with self.assertRaisesRegex(ValueError,'cannot be deleted'):parent(state='Applied').on_trash()
+            with self.assertRaisesRegex(ValueError,'immutable'):child(parent='REC1').validate()
+            with self.assertRaisesRegex(ValueError,'audit evidence'):child(parent='REC1').on_trash()
+        schema=json.loads((base.ROOT/'cfg_kanban/doctype/cfg_kanban_handling_unit/cfg_kanban_handling_unit.json').read_text())
+        self.assertTrue(set(self.service.SNAPSHOT).issubset({r['fieldname'] for r in schema['fields']}))
+    def test_transfer_choice_helper_returns_actual_posted_rows(self):
+        self.transfer();result=self.service.transfer_rows('REC1','SE1','PRODUCT','DEST')
+        self.assertEqual(result[0]['value'],'SED1')
+
+if __name__=='__main__':unittest.main()

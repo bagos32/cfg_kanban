@@ -1,0 +1,51 @@
+# Stock Tag reconciliation acceptance
+
+Prepared 1 December 2026 above `e102bd5`. Test data only. Native ERP site and physical scanning were not accessed. No real stock/document or ERP version was changed.
+
+## Required behavior
+
+The owner approved Supervisor-entered verified quantities per tag, and relocation of selected existing tags using an already-submitted ERP transfer as evidence. There is no automatic FIFO/FEFO write-down. ERP remains stock/valuation authority; only Kanban quantity/location ledger and audit facts change.
+
+Implemented: a normal Desk reconciliation form, Warehouse/Item filtering, selected-tag scanning/camera, initial ERP/tag/certificate comparison, per-tag corrections, reviewed balances, Supervisor Apply, exact source transfer row/Batch capacity claims and immutable applied audit. Read/Company/warehouse permissions and Supervisor Override are independently checked. Active reservations, Material Runs, Plans, delivery, Manifests and container membership retain their controlled owners. Existing ERP serial, virtual bin, Loose Tag and WIP workflows are not replaced.
+
+## Offline verification
+
+- `python3 -B -m unittest cfg_kanban.tests.test_stock_tag_reconciliation -v` exercises the actual service orchestration and existing `post_quantity_event` / balance math with synthetic SQL/ERP boundaries. It models POST rollback explicitly; it is not a database/concurrency test.
+- `node --test cfg_kanban/tests/test_stock_tag_reconciliation_ui.cjs` exercises real form handlers with synthetic Frappe RPC, storage, scanner and grid controls. It covers save/review/apply separation, dirty-form rejection, same-review retries, double click, authority absence, scan/camera, focus restoration, safe display and the normal report/workspace entry points.
+- Wider related tests cover stock identity/certificates, container repack/release, post-adoption return evidence, dispatch review/closure, Material Run report balances, audit permission contracts and all DocType schema contracts. UI regressions cover the existing QC monitor, repack and logistics printing entry points.
+- Native permission-engine tests are explicitly skipped without Frappe. The older standalone `test_logistics_foundation` module cannot import its framework-dependent container module here; it remains a Bench-side check. Its pure quantity math is also exercised by the real quantity-ledger calls in the new behavior tests. Do not report the missing native runtime as a live pass.
+
+Final prepared-copy results: **41 new backend tests passed**. Wider Python run: **325 tests, 304 passed and 21 native permission-engine tests skipped**, no failures. Related JavaScript run: **39 Node tests passed**, including **15 new form/report/schema tests**. The older standalone foundation module was not run successfully outside Bench because its container module imports Frappe; no framework installation or dependency changes were made to bypass that limitation. Python/JSON sources and changed-line whitespace passed validation.
+
+These are offline results, not native ERPNext acceptance. The final copied-file hashes and focused actual-checkout run are verified before handover.
+
+## Native checklist — all Not run
+
+Record deployed Git revision, test Company/Warehouses, reconciliation IDs, original ERP document/row references, user/Operator roles and before/after stock and tag ledger evidence. Use new isolated test transactions, not customer production records.
+
+| Test | Expected |
+|---|---|
+| Migrate/install with existing app | Two DocTypes synchronize; no hidden mandatory field error; existing ERP versions unchanged |
+| Authorized form/report/workspace | Normal Desk form opens; loaded comparison uses correct Company/Warehouse/Item scope |
+| Native ERP consume, two tags same Item/Batch | Only physically verified selected tag is reduced; other tag stays unchanged |
+| Complete external consumption | Verified zero marks tag Empty without freeing its printed identifier for reuse |
+| Untagged ERP remainder | Visible remainder is allowed; no automatic tag creation or forced equality |
+| Upward count | Exact ERP headroom, original trace bound and issued coverage required; no certificate expansion |
+| Already-submitted direct Material Transfer | Correct tag moves to verified Warehouse; no additional Stock Entry/SLE |
+| Combined consume and transfer | Quantity delta and location change recorded separately in Kanban; ERP unchanged |
+| v15 bundled Batch transfer | Exact Batch capacity is used; no duplicate direct/bundle quantity |
+| Two tags / two reconciliation records use one transfer row | Combined claims cannot exceed the original row/Batch quantity |
+| Wrong or cancelled/draft/foreign evidence | Rejected with no tag, event or stock mutation |
+| Native Company/HU/source-document denial | No permission bypass; foreign warehouses rejected |
+| Reserved tag, active Plan/Manifest/Delivery/Material Run | Exact controlled owner blocks correction; nothing auto-released |
+| Container tag / serial / virtual WIP | Clear controlled recovery guidance; no silent balance rewrite |
+| ERP or another tag changes after Review | Apply rejects stale result; no partial corrections |
+| Selected tag changes since Load | Reload/recount required |
+| Duplicate click, lost reply, two browsers | One applied parent/ledger/event; same receipt safely returned |
+| Deliberate failure on later line or event | Native transaction rolls back every earlier tag adjustment |
+| Direct API tampering with parent/child snapshots or Applied state | Rejected; applied records and audit cannot be edited/deleted |
+| Cancel claimed ERP transfer | Blocked by the specific reconciliation evidence guard; unrelated transfers unaffected |
+| Scanner / camera / tablet | Tag load works, quantity entry remains usable, focus returns after rejection/retry |
+| ERP and Kanban reports after Apply | Exact Item/Batch/UOM/certificate balances agree, unrelated locations/stock unchanged |
+
+No live acceptance is claimed. Complete and record the pre-existing Package L1 Transfer Kanban acceptance separately before recommending production go-live.
