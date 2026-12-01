@@ -7128,3 +7128,12 @@ Real duration, receiving-window, weight or checkbox changes still require an edi
 dispatch. After deploying this comparison correction, reload the Trip and retry Mark Planned;
 existing applied approval references and snapshot fingerprints remain unchanged. See
 [the correction and native retest](TEST_GOOGLE_APPLY_AND_DRIVER_ROAD.md).
+
+Approved Google road maps use versioned value-based fingerprints so equivalent database/browser
+formats of planner numbers, times and optional empty fields do not invalidate an unchanged route
+after Mark Planned. Existing approvals retain their recorded hash; strict compatibility requires
+an exact match under equivalent native field representations. Genuine input changes still block
+the old geometry. After deploying this correction, reload the same Trip and reopen its approved
+map; do not reset the RGA, edit its hash or recalculate solely to bypass a format mismatch. Policy,
+permissions, snapshot expiry and actual stop sequence are still checked. See the approved-road-map
+retest in [the acceptance record](TEST_GOOGLE_APPLY_AND_DRIVER_ROAD.md).

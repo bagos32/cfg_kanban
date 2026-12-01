@@ -312,6 +312,26 @@ def _comparable_planning_metadata(doc):
         lines=sorted(lines, key=lambda row: tuple(str(value or '') for value in row[:2])))
 
 
+def canonical_planning_metadata(doc):
+    """Stable JSON-ready values for new fingerprints; legacy metadata stays unchanged."""
+    def encode_value(value):
+        if isinstance(value, Decimal):
+            if not value:
+                return ('number', 0, (0,), 0)
+            sign, digits, exponent = value.as_tuple()
+            digits = list(digits)
+            while digits[-1] == 0:
+                digits.pop()
+                exponent += 1
+            return ('number', sign, tuple(digits), exponent)
+        if isinstance(value, dict):
+            return {key: encode_value(item) for key, item in value.items()}
+        if isinstance(value, (tuple, list)):
+            return [encode_value(item) for item in value]
+        return value
+    return encode_value(_comparable_planning_metadata(doc))
+
+
 def _acceptance_facts(doc):
     """Compare protected facts across native DB datetimes and Desk JSON transport.
 

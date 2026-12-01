@@ -65,18 +65,110 @@ def _policy(setup, driver=False):
         review=setup.google_operational_review_reference))
 
 
-def basis(doc):
-    """Own planning inputs only. Routine delivery/proof/GPS updates do not stale geometry."""
+def _basis_values(doc):
+    """Own route inputs. Never include status, posting evidence, proof or GPS updates."""
     pins = []
     for row in doc.stops:
         site = planner.office._read('CFG Kanban Customer Scan Point', row.customer_scan_point)
         pins.append((row.stop_key, delivery_pin(site.get('delivery_location')),
                      bool(row.get('cancellation_request'))))
     business = planner.office._business(doc)
-    # Normal preparation adds Dispatch Plan links after Draft Apply. They are posting
-    # evidence, not a changed road model; the driver projection validates them separately.
-    business.pop('plans', None)
-    return model.fingerprint(dict(business=business, planning=model.planning_metadata(doc), pins=pins))
+    business.pop('plans', None)  # Native driver projection checks generated links separately.
+    return dict(business=business, planning=model.planning_metadata(doc), pins=pins)
+
+
+def _blank_business(business, value):
+    """Empty optional fields have the same meaning across Desk and database saves."""
+    for field in ('region', 'direction', 'driver', 'vehicle_warehouse', 'source_warehouse',
+                  'dispatch_profile', 'open_route_profile', 'open_route_plan'):
+        if field in business and business[field] in (None, ''):
+            business[field] = value
+    business['stops'] = [tuple(value if index in (4, 5) and item in (None, '') else item
+        for index, item in enumerate(row)) for row in business['stops']]
+
+
+def _canonical_basis(values, doc):
+    values = copy.deepcopy(values)
+    _blank_business(values['business'], '')
+    values['planning'] = model.canonical_planning_metadata(doc)
+    return 'v2:' + model.fingerprint(values)
+
+
+def basis(doc):
+    """Versioned value-based fingerprint for new applications; never rewrite old receipts."""
+    return _canonical_basis(_basis_values(doc), doc)
+
+
+def _legacy_number(text, style):
+    if style == 'raw':
+        return text
+    value = model._planning_value(text, 'number')
+    if not isinstance(value, model.Decimal):
+        return text
+    if not value:
+        return ''  # Legacy metadata encoded a native zero/empty Float as empty text.
+    if style == 'float':
+        try:
+            converted = float(value)
+            if model._planning_value(converted, 'number') == value:
+                return str(converted)
+        except (OverflowError, ValueError):
+            pass
+    elif len(value.as_tuple().digits) + abs(value.as_tuple().exponent) <= 256:
+        converted = format(value, 'f')
+        return converted.rstrip('0').rstrip('.') if '.' in converted else converted
+    return text
+
+
+def _legacy_time(text, style):
+    if style == 'raw':
+        return text
+    value = model._planning_value(text, 'time')
+    if not isinstance(value, tuple) or value[0] != 'time':
+        return text
+    hours, remaining = divmod(value[1], 3600 * 1000000)
+    minutes, remaining = divmod(remaining, 60 * 1000000)
+    seconds, micros = divmod(remaining, 1000000)
+    if style == 'minutes' and not seconds and not micros:
+        return f'{hours:02d}:{minutes:02d}'
+    hour = str(hours) if style == 'native' else f'{hours:02d}'
+    return f'{hour}:{minutes:02d}:{seconds:02d}' + (f'.{micros:06d}' if micros else '')
+
+
+def _matches_basis(recorded, doc):
+    """Legacy compatibility proves an exact hash of equivalent field representations.
+
+    No fuzzy quantities, unchecked field removal, S3 download or approval repair. A
+    real route-input change cannot be transformed away. Unknown hashes fail closed.
+    """
+    values = _basis_values(doc)
+    if not isinstance(recorded, str):
+        return False
+    if recorded.startswith('v2:'):
+        return recorded == _canonical_basis(values, doc)
+    if not re.fullmatch('[a-f0-9]{64}', recorded):
+        return False
+    if recorded == model.fingerprint(values):
+        return True
+    # A bounded set of native Float and Time serialization profiles, not combinations
+    # that alter per-line business values or try to reconstruct a different route.
+    for number_style in ('raw', 'float', 'compact'):
+        for time_style in ('raw', 'native', 'padded', 'minutes'):
+            for blank_style in ('raw', 'empty', 'null'):
+                candidate = copy.deepcopy(values)
+                if blank_style != 'raw':
+                    _blank_business(candidate['business'], '' if blank_style == 'empty' else None)
+                metadata = candidate['planning']
+                metadata['stops'] = [(key, _legacy_number(standard, number_style),
+                    _legacy_number(assisted, number_style), _legacy_time(opens, time_style),
+                    _legacy_time(closes, time_style), finish)
+                    for key, standard, assisted, opens, closes, finish in metadata['stops']]
+                metadata['lines'] = [(order, row, _legacy_number(weight, number_style))
+                    for order, row, weight in metadata['lines']]
+                if model.fingerprint(candidate) == recorded:
+                    return True
+    return False
+
 
 
 def _stamp(value):
@@ -327,7 +419,7 @@ def driver_road_view(trip_name, operator_session_token):
     setup = _setup(trip.company, driver=True)
     if app.policy_key != _policy(setup, True):
         frappe.throw('The operational Google policy changed; ask the office to review this Trip')
-    if app.basis_hash != basis(trip):
+    if not _matches_basis(app.basis_hash, trip):
         frappe.throw('The Trip order, quantities, dates, staffing or customer pins changed; the stored road route needs office review')
     expected = [r.stop_key for r in trip.stops]
     actual = [r['stop_key'] for r in detail['stops']]

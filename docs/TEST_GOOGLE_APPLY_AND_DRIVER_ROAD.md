@@ -87,3 +87,42 @@ loading and Driver Route map/delivery testing. Do not clear approvals or disable
 as a workaround. No schema migration or Google snapshot rewrite is introduced by this correction.
 Wider related regression: **579 Python tests passed**, no skips. Changed Python sources parsed.
 Native retest: **Not run**.
+
+## Approved road map after Mark Planned — 1 December 2026
+
+The owner reports `KTRIP-2026-00006` was applied, marked Planned without business edits, then
+**Open Approved Road Map** rejected it with “The Trip order, quantities, dates, staffing or
+customer pins changed; the stored road route needs office review”. This is a reported acceptance
+blocker, not a completed native test or independently inspected database diagnosis.
+
+The separate map fingerprint still used raw planner Float/Time strings after the Mark Planned
+save guard was corrected. The offline harness reproduces this exact message after equivalent
+number/time representations change during a normal save.
+
+New applications now use a versioned value-based fingerprint: exact decimal values, time-of-day
+microseconds, Check values and equivalent empty optional fields are stable across Desk/database
+transport. Dates, quantities, warehouses, staffing, instructions, stop order, pins and real planner
+changes remain protected. Existing unversioned approval hashes are not rewritten. A bounded
+compatibility check accepts an old hash only when it exactly equals a fingerprint generated from
+equivalent native Float/Time/blank-field representations of the current route. It never rounds
+away a quantity difference, ignores a changed business input, resets approval or signs a different
+snapshot. Unknown versions and unprovable mismatches fail closed.
+
+Regression entry point: `python3 -B -m unittest cfg_kanban.tests.test_google_route_basis`.
+The synthetic tests cover legacy and new approvals, an actual Trip-controller Mark Planned save,
+DB/Desk formats, real-input rejection, exact fractional weights, source permissions, snapshot
+expiry, preserved audit/stock and no new Google solve or S3 upload. Fingerprint comparison itself
+performs no S3 download. Existing driver/Supervisor projection, operational policy, approved
+retention, exact artifact version and active stop-order checks remain unchanged.
+
+Native retest after deployment: reload `KTRIP-2026-00006`, open Driver Route, then **Open Approved
+Road Map** using the same applied RGA/snapshot. Inspect whole route and selected legs. Do not edit
+`basis_hash`, clear the approval or generate another paid proposal to bypass this error. If the
+compatibility proof still fails, retain the guard and inspect the exact source change with the
+office. No schema migration, retrospective approval rewrite or automatic enablement is introduced.
+Native retest remains **Not run**; actual server revision and RGA reference still need recording.
+
+Final offline run for the approved-map correction: **590 Python tests passed**, no skips,
+including **11 new road-basis tests**. Changed Python sources parsed. Native Frappe field
+serialization was checked against the pinned [v15.69.2 BaseDocument source](https://github.com/frappe/frappe/blob/v15.69.2/frappe/model/base_document.py);
+the synthetic fixtures and source review do not verify the live records or browser.
