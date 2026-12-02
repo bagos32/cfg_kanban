@@ -21,7 +21,22 @@
   "allowed_networks",
   "reload_revision",
   "notes",
-  "display_theme"
+  "display_theme",
+  "health_section",
+  "last_connected",
+  "last_successful_refresh",
+  "last_snapshot_on",
+  "last_delivery_on",
+  "connection_status",
+  "health_checked_on",
+  "health_interval_seconds",
+  "last_error_code",
+  "last_error_on",
+  "active_error",
+  "client_state",
+  "client_state_on",
+  "render_basis",
+  "last_diagnostic_logged_on"
  ],
  "fields": [
   {
@@ -117,6 +132,96 @@
    "fieldtype": "Select",
    "options": "Dark\nLight",
    "default": "Dark"
+  },
+  {
+   "fieldname": "health_section",
+   "fieldtype": "Section Break",
+   "label": "Display Health",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_connected",
+   "fieldtype": "Datetime",
+   "label": "Last Authenticated Contact",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_successful_refresh",
+   "fieldtype": "Datetime",
+   "label": "Last Browser-Reported Screen Update",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_snapshot_on",
+   "fieldtype": "Datetime",
+   "label": "Last Acknowledged Snapshot",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_delivery_on",
+   "fieldtype": "Datetime",
+   "label": "Last Data Delivery",
+   "read_only": 1
+  },
+  {
+   "fieldname": "connection_status",
+   "fieldtype": "Data",
+   "label": "Last Observed Connection State",
+   "read_only": 1
+  },
+  {
+   "fieldname": "health_checked_on",
+   "fieldtype": "Datetime",
+   "label": "Last Health Persistence",
+   "read_only": 1
+  },
+  {
+   "fieldname": "health_interval_seconds",
+   "fieldtype": "Int",
+   "label": "Last Reported Refresh Interval",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_error_code",
+   "fieldtype": "Data",
+   "label": "Last Diagnostic Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_error_on",
+   "fieldtype": "Datetime",
+   "label": "Last Diagnostic Time",
+   "read_only": 1
+  },
+  {
+   "fieldname": "active_error",
+   "fieldtype": "Data",
+   "label": "Current Diagnostic Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "client_state",
+   "fieldtype": "Data",
+   "label": "Last Browser State",
+   "read_only": 1
+  },
+  {
+   "fieldname": "client_state_on",
+   "fieldtype": "Datetime",
+   "label": "Last Browser State Time",
+   "read_only": 1
+  },
+  {
+   "fieldname": "render_basis",
+   "fieldtype": "Data",
+   "label": "Acknowledged Settings Fingerprint",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_diagnostic_logged_on",
+   "fieldtype": "Datetime",
+   "label": "Last Diagnostic History Event",
+   "read_only": 1
   }
  ],
  "permissions": [

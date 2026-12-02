@@ -2,7 +2,15 @@
 
 Date: 2 December 2026. Basic paired display visibility and refresh: **PASS, user-reported**. Full actual-site and Smart TV acceptance remains **pending**.
 
-## Offline results
+## Current milestone 2 offline results
+
+- **148 relevant Python tests passed**, including device-bound render receipts, health classification, worker persistence/history, native v15 cache behavior and existing schema/production queue/vehicle regressions.
+- **11 office-manager UI behavior tests passed**: explicit registration/replacement controls, colours, filter request ordering, no overlapping polls, edit preservation, visibility pause and permission clearing.
+- **13 browser checks each passed in Chrome and Firefox**, using the native PostCSS/Sass compiled display stylesheet. These add initial/steady render acknowledgements, render-error recovery and hidden-page reports.
+- Full HD, 4K and portrait Chrome layouts remain unclipped in the synthetic fixture.
+- These tests use fixtures, extracted version-pinned native methods and local browser servers, not a live ERP database/Redis/TV. No live fleet-monitoring acceptance is claimed.
+
+## Earlier milestone 1 offline results
 
 - 21 display security/projection tests passed.
 - Relevant combined suite: **113 passed** (display, DocType schema, production queue readiness, vehicle/dashboard regression).
@@ -175,3 +183,59 @@ before completing acceptance. Correct quantities, Company/permission isolation,
 simultaneous multi-TV ownership, revocation, offline clearing, native database
 concurrency, load and the 24–48 hour hardware run remain pending. The additional
 multi-TV safeguards were still uncommitted when this result was recorded.
+
+
+## Fleet monitoring acceptance (milestone 2) — Not run on live site
+
+Deploy with migration/build/cache clear/restart. Confirm the minute job
+`cfg_kanban.services.display_health.monitor_displays` is registered and the existing
+scheduler/workers are running. Record the deployed commit, Company, Profile,
+Display IDs, browser/TV models and evidence for each test. Keep prior pairing and
+production smoke results separate.
+
+1. Reload the manager and two independently paired TV pages. Check Online is green,
+   server contact and browser screen-update times advance, and Snapshot age reflects
+   actual aggregation rather than resetting on a cached response. A pre-upgrade TV
+   page without acknowledgements must be Stale, with useful reload guidance.
+2. Filter Company/Profile/Location/Status, page through records and inspect counts.
+   Test a native Company-limited manager: other Companies must not appear in counts,
+   detail reads or history. Removing selected-record access must clear its form/history.
+   While a list refresh runs, switch filters quickly; an old response must not replace
+   the new scope. Type an unfinished pairing code/name; polling must preserve it.
+3. Leave the office page/tab; confirm its polling stops. Return and confirm one refresh
+   loop resumes. Drop its network temporarily: outdated readings clear, edits remain,
+   retries back off. Return network and verify recovery.
+4. Hide the TV tab, simulate a fixture render error, or stop successful acknowledgements:
+   contact alone must not qualify as Online. Offline/stale TV data still clears at its
+   deadline. Reconnect/unhide and confirm a fresh acknowledgement recovers Online.
+   Do not change real production records to manufacture an error.
+5. Disconnect one TV. After its configured contact deadline the office shows Offline;
+   the other TV stays Online. Reconnect. Within the minute sampling interval, history
+   should record observed Offline/Online with actor/time. Brief flaps between samples
+   may not be recorded. Wait over five minutes with steady health; check saved summary
+   fields advance without duplicate transition events or per-poll SQL heartbeats.
+6. Configure an assignment/profile change, Disable/Enable, Reload, Revoke and explicit
+   re-pair using test devices and reasons. Require Re-pair must show Revoked, never
+   Online from an old saved acknowledgement. Verify current permissions on warm data
+   and report endpoints, using no Guest grants. The wrong device, expired receipt,
+   replay or a pre-Hidden receipt cannot make a new valid screen-update time.
+7. Use test credentials near expiry and already expired; check warning colour and
+   explicit renewal flow. Inspect last-IP expiry after ten minutes, and confirm IPs,
+   raw errors, receipts and credentials are absent from persisted health/history.
+8. Repeat simultaneous 1/10/25/50-client measurements with the monitor enabled.
+   Record real SQL writes/queries, Redis usage, queue timings, p95 latency and CPU.
+   Ensure sampled writes remain app metadata only. Native SQL/Redis concurrency,
+   scheduler failures and full 24–48 hour TV operation remain acceptance work.
+
+Repeat the combined suite with `CFG_FRAPPE_SOURCE` pointing to installed Frappe v15
+sources (or the version-pinned compatibility-source folder):
+
+```bash
+python3 -B -m unittest cfg_kanban.tests.test_network_display cfg_kanban.tests.test_network_display_page cfg_kanban.tests.test_network_display_pairing cfg_kanban.tests.test_display_read_access cfg_kanban.tests.test_display_health cfg_kanban.tests.test_display_cache_v15 cfg_kanban.tests.test_doctype_schema cfg_kanban.tests.test_vehicle_overview cfg_kanban.tests.test_production_queue_readiness
+node --test cfg_kanban/tests/test_display_manager_ui.cjs
+```
+
+The native cache regression uses Frappe v15 `RedisWrapper` methods to demonstrate
+that an ordinary missed read retains `None` in the request-local cache. Expiring
+snapshot reads now let a waiting request reuse another request's published snapshot.
+It verifies this behavior without connecting to Redis; live native load remains pending.

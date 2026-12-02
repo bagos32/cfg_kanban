@@ -13,6 +13,9 @@ window.runNetworkDisplayTests = async function () {
     assert(!document.querySelector('.job'),'pending browser has no business data');tests.push('unauthorized browser shows pairing only');
     assert(!document.cookie.includes('fixture_pending'),'pending cookie is HttpOnly');
     await control({approved:true});app.poll();await wait(()=>!app.busy);app.poll();await wait(()=>document.querySelector('.job'));
+    await wait(()=>app.reportedLive && !app.healthBusy);
+    let health=await(await fetch('/fixture-health')).json();
+    assert(health.acks===1,'first screen acknowledges after render');
     assert(document.getElementById('display-state').textContent==='Live','approved state');
     assert(document.querySelector('.job').textContent.includes('Rice'),'production rows rendered');
     assert(document.getElementById('display-updated').textContent.includes('Floor TV'),'assigned display name identifies this TV');
@@ -29,6 +32,13 @@ window.runNetworkDisplayTests = async function () {
     assert(app.page===1,'automatic page rotation');tests.push('queue pagination and rotation');
     await control({good:6});app.poll();await wait(()=>!app.busy);
     assert(document.querySelector('.job').textContent.includes('Good 6'),'updated quantity');tests.push('live production refresh');
+    await wait(()=>!!app.pendingAck);
+    const reportsBefore=(await(await fetch('/fixture-health')).json()).reports;
+    app.poll();await wait(()=>!app.busy);
+    health=await(await fetch('/fixture-health')).json();
+    assert(health.piggybacks>0,'steady refresh piggybacks previous screen receipt');
+    assert(health.reports===reportsBefore,'steady refresh does not double TV request rate');
+    tests.push('device render acknowledgement and steady piggyback');
     await control({offline:true});app.poll();await wait(()=>!app.busy);
     assert(document.getElementById('display-state').textContent.includes('Stale'),'network errors never label cached data Live');
     now+=91000;app.tick();assert(!document.querySelector('.job'),'stale data cleared');tests.push('offline maximum stale lifetime clears business data');
@@ -57,6 +67,20 @@ window.runNetworkDisplayTests = async function () {
     // Model the new page after reload, keeping only its HttpOnly device cookie.
     await control({csrf:false});const fresh=new CFGNetworkDisplay.Display({now:()=>now});fresh.schedule=()=>{};
     fresh.poll();await wait(()=>document.querySelector('.job'));
+    await wait(()=>fresh.reportedLive && !fresh.healthBusy);
+    const originalRender=fresh.render;fresh.render=()=>{throw new Error('synthetic rendering error');};
+    fresh.poll();await wait(()=>!fresh.busy && !fresh.healthBusy);
+    assert(!document.querySelector('.job'),'render failure removes business data');
+    health=await(await fetch('/fixture-health')).json();assert(health.last_state==='Render Error','render failure reports static state');
+    fresh.render=originalRender;fresh.poll();await wait(()=>fresh.reportedLive && !fresh.healthBusy);
+    tests.push('render error is reported and recovery acknowledges a fresh snapshot');
+    fresh.start();await wait(()=>!fresh.busy);
+    window.dispatchEvent(new Event('pagehide'));await wait(()=>!fresh.healthBusy);
+    assert(!document.querySelector('.job'),'hiding page clears production DOM');
+    health=await(await fetch('/fixture-health')).json();assert(health.last_state==='Hidden','page hide reports state');
+    clearInterval(fresh.interval);
+    fresh.poll();await wait(()=>document.querySelector('.job'));
+    tests.push('page hide clears data and reports hidden state');
     window.fixtureDisplay=fresh;
     return {passed:tests.length,tests};
 };

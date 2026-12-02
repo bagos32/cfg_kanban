@@ -185,6 +185,7 @@ doc_events = {
 }
 
 scheduler_events = {
+    "cron": {"* * * * *": ["cfg_kanban.services.display_health.monitor_displays"]},
     "hourly": [
         "cfg_kanban.services.standalone_tasks.generate_due_tasks",
         "cfg_kanban.services.route_artifacts.cleanup_expired",

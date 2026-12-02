@@ -7203,8 +7203,10 @@ See [setup, permissions, driver steps and recovery](USER_GUIDE_LIVE_JOURNEY.md) 
 [the live acceptance checklist](TEST_LIVE_JOURNEY.md). No live acceptance is implied by
 the offline tests.
 
-## Network Display — paired production browser (development milestone)
+## Network Display — paired production browser and fleet monitoring
 
 A compatible TV/browser can open `/kanban-display` without an ERP or Employee login. An office System Manager or Manufacturing Manager approves its five-minute code in **CFG Kanban Display Manager**, assigning Company, physical Location and an existing production Dashboard Profile. The browser then refreshes a strictly read-only production view. Profile filters and queue/layout settings are reused; device theme, scale, rotation and stale-data age are managed centrally.
+
+The manager now shows coloured Online/Offline/Stale and authorization states, Company/Profile/Location/Status filters, 15-second refresh, expiry warnings and sampled history. Server contact and browser-reported screen updates are separate; a connection alone does not prove the TV rendered current data. Migration adds controlled health fields and the minute monitor; reload each TV after building the updated assets.
 
 See [Network Display setup and administration](NETWORK_DISPLAY_MILESTONE.md) for the site switch, permissions, pairing, remote changes, revocation and credential renewal. Use [Network Display verification](TEST_NETWORK_DISPLAY.md) for the development-site and TV checks. This milestone has offline browser coverage; live ERPNext/Smart TV acceptance is still required. It grants no stock, production or operator write authority.

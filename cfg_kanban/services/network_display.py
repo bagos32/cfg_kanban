@@ -337,9 +337,18 @@ def configure_display(device_name, action, reason, settings=None):
     return {'device': device.name, 'state': device.state}
 
 
+def _health():
+    from cfg_kanban.services import display_health
+    return display_health
+
+
 def _auth_failure(device, state):
     # At most one sanitized event of each kind per device per five minutes.
     # No token, IP, browser key, document contents or exception locals are logged.
+    code = {'Read Scope Rejected': 'READ_ACCESS', 'Authority Disabled': 'AUTHORITY_DISABLED',
+            'Network Restricted': 'NETWORK_RESTRICTED'}.get(state)
+    if code:
+        _health().problem(device, code)
     key = frappe.cache.make_key('cfg-display-denied:' + device.name + ':' + state)
     if int(frappe.cache.eval(_RATE, 1, key, 300)) == 1:
         _event(device, 'Authorization Rejected', outcome=state)
@@ -373,39 +382,138 @@ def _authenticate():
 
 
 @frappe.whitelist(allow_guest=True, methods=['POST'])
-def display_data():
+def display_data(render_receipt=None):
     _request()
     device, state = _authenticate()
     if not device:
         return {'state': state}
     _rate('data', device.name, 12, 60)
     from cfg_kanban.services.display_production import snapshot
+    health = _health()
+    health.contact(device, _client_ip())
+    acknowledged = False
     try:
         profile = profile_scope(device.dashboard_profile, device.company, device.authorized_by)
+        if render_receipt:
+            acknowledged = health.acknowledge(device, profile, render_receipt)
         result = snapshot(device, profile)
     except frappe.PermissionError:
         _auth_failure(device, 'Read Scope Rejected')
         return {'state': 'Authorization Required'}
-    # Heartbeat is ephemeral and coalesced in Redis; a TV poll writes no SQL record.
-    frappe.cache.set_value('cfg-display-seen:' + device.name,
-        {'last_connected': str(now_datetime()), 'ip': _client_ip()}, expires_in_sec=600)
-    return dict(state='Active', device=dict(name=device.device_name, location=device.location,
+    except Exception:
+        health.problem(device, 'DATA_UNAVAILABLE')
+        raise
+    # Telemetry and device-bound receipts stay in Redis; no SQL poll heartbeat.
+    receipt = health.issue(device, profile, result)
+    return dict(state='Active', render_receipt=receipt, acknowledged=acknowledged, device=dict(name=device.device_name, location=device.location,
         display_scale=device.display_scale, display_theme=device.display_theme, page_seconds=device.page_seconds,
         stale_seconds=device.stale_seconds, reload_revision=device.reload_revision), **result)
 
 
+@frappe.whitelist(allow_guest=True, methods=['POST'])
+def report_display(render_receipt=None, client_state=None):
+    _request()
+    device, state = _authenticate()
+    if not device:
+        return {'state': state, 'acknowledged': False}
+    _rate('health-report', device.name, 12, 60)
+    try:
+        profile = profile_scope(device.dashboard_profile, device.company, device.authorized_by)
+    except frappe.PermissionError:
+        _auth_failure(device, 'Read Scope Rejected')
+        return {'state': 'Authorization Required', 'acknowledged': False}
+    health = _health()
+    health.contact(device, _client_ip())
+    if client_state in ('Hidden', 'Render Error', 'Stale'):
+        health.client_report(device, client_state)
+        return {'state': 'Active', 'acknowledged': False}
+    if client_state not in (None, '', 'Live'):
+        frappe.throw('Unsupported display health report')
+    return {'state': 'Active', 'acknowledged': health.acknowledge(device, profile, render_receipt)}
+
+
+def _page(value, default, low, high):
+    try:
+        value = int(default if value in (None, '') else value)
+    except (ValueError, TypeError):
+        frappe.throw('Use a valid display page number/size')
+    return max(low, min(high, value))
+
+
 @frappe.whitelist()
-def manager_state():
+def manager_state(company=None, profile=None, location=None, status=None, start=0, page_length=50, selected_device=None):
     _manager()
-    # Native Company User Permissions apply, including on a warm browser/Redis cache.
-    rows = frappe.get_list(DEVICE, fields=['name', 'device_name', 'company', 'location', 'dashboard_profile',
-        'state', 'credential_expiry', 'authorized_by', 'authorized_on', 'display_scale', 'page_seconds',
-        'stale_seconds', 'allowed_networks', 'notes', 'display_theme'], limit_page_length=500, order_by='creation desc')
+    health = _health()
+    _rate('manager-read', frappe.session.user, 60, 60)
+    filters = {}
+    if company:
+        _readable('Company', company)
+        filters['company'] = company
+    if profile:
+        _readable('CFG Kanban Dashboard Profile', profile)
+        filters['dashboard_profile'] = profile
+    if location:
+        if not isinstance(location, str) or len(location) > 100:
+            frappe.throw('Location filter must be at most 100 characters')
+        filters['location'] = ['like', '%' + location.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%']
+    if status and status not in health.STATES:
+        frappe.throw('Choose a valid display status')
+    fields = ['name', 'device_name', 'company', 'location', 'dashboard_profile', 'state', 'credential_expiry',
+        'authorized_by', 'authorized_on', 'display_scale', 'page_seconds', 'stale_seconds', 'display_theme',
+        'allowed_networks', 'notes', 'reload_revision', *health.RUNTIME_FIELDS]
+    fields = list(dict.fromkeys(fields))
+    rows = frappe.get_list(DEVICE, filters=filters, fields=fields, limit_page_length=health.MAX_DEVICES + 1,
+                           order_by='device_name asc, name asc')
+    limited = len(rows) > health.MAX_DEVICES
+    rows = rows[:health.MAX_DEVICES]
+    metadata = health.bulk(rows)
+    profiles = health.profiles(rows)
+    summary = dict(registered=len(rows), authorized=0, expiring_soon=0, **{s: 0 for s in health.STATES})
     for row in rows:
-        seen = frappe.cache.get_value('cfg-display-seen:' + row.name) or {}
-        row.update(seen)
-        age = (now_datetime() - get_datetime(seen['last_connected'])).total_seconds() if seen else 99999
-        row['connection'] = 'Online' if age < 90 else 'Offline'
-        if get_datetime(row.credential_expiry) <= now_datetime():
-            row['connection'] = 'Expired'
-    return {'devices': rows, 'pairing_seconds': PAIR_SECONDS, 'enabled': frappe.conf.get('cfg_network_display_enabled') in (True, 1, '1')}
+        row.update(health.describe(row, metadata.get(row.name) or {}, profiles.get(row.dashboard_profile) or {}))
+        summary[row.connection] += 1
+        summary['authorized'] += row.state == 'Active' and get_datetime(row.credential_expiry) > now_datetime()
+        summary['expiring_soon'] += bool(row.expiry_warning)
+    visible = [row for row in rows if not status or row.connection == status]
+    start = _page(start, 0, 0, health.MAX_DEVICES)
+    length = _page(page_length, 50, 1, 100)
+    selected_accessible = True
+    if selected_device and selected_device not in {r.name for r in rows}:
+        selected_accessible = bool(frappe.get_list(DEVICE, filters={'name': selected_device}, fields=['name'], limit_page_length=1))
+    unassigned = None
+    if not company and not profile and not location and set(frappe.get_roles()).intersection({'System Manager', 'Administrator'}):
+        # Unassigned browser requests have no Company yet. Only site administrators
+        # see this site-wide count; no codes, secrets, names or IPs are exposed.
+        unassigned = frappe.db.count(PAIR, {'state': 'Pending', 'expires_on': ['>', now_datetime()]})
+    return {'devices': visible[start:start + length], 'summary': summary, 'total_matching': len(visible),
+        'start': start, 'page_length': length, 'has_more': start + length < len(visible), 'limited': limited,
+        'pending_unassigned': unassigned, 'selected_accessible': selected_accessible, 'refresh_seconds': 15,
+        'updated_on': str(now_datetime()), 'pairing_seconds': PAIR_SECONDS,
+        'enabled': frappe.conf.get('cfg_network_display_enabled') in (True, 1, '1')}
+
+
+@frappe.whitelist()
+def display_history(device_name, start=0):
+    _manager()
+    _rate('history-read', frappe.session.user, 60, 60)
+    _readable(DEVICE, device_name)
+    device = frappe.get_doc(DEVICE, device_name)
+    start = _page(start, 0, 0, 100000)
+    rows = frappe.get_list(EVENT, filters={'display_device': device.name, 'company': device.company},
+        fields=['name', 'event_type', 'actor', 'occurred_on', 'reason', 'details'],
+        order_by='occurred_on desc, creation desc, name desc', limit_start=start, limit_page_length=26)
+    events = []
+    allowed = {'from_state', 'to_state', 'diagnostic_code', 'profile', 'location', 'fields', 'outcome'}
+    for row in rows[:25]:
+        try:
+            details = json.loads(row.details or '{}')
+            details = {k: v for k, v in details.items() if k in allowed} if isinstance(details, dict) else {}
+        except (ValueError, TypeError):
+            details = {}
+        if details.get('outcome') not in ('Revoked', 'Disabled', 'Expired', 'Network Restricted', 'Authority Disabled', 'Read Scope Rejected'):
+            details.pop('outcome', None)
+        code = details.get('diagnostic_code')
+        events.append({'name': row.name, 'event_type': row.event_type, 'actor': row.actor,
+            'occurred_on': row.occurred_on, 'reason': row.reason, 'details': details,
+            'diagnostic': _health().CODES.get(code, '')})
+    return {'events': events, 'has_more': len(rows) > 25, 'next_start': start + 25}

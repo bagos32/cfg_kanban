@@ -99,10 +99,10 @@ def snapshot(device, profile):
              'profile': profile.as_dict(), 'version': 1}
     encoded = json.dumps(basis, sort_keys=True, default=str)
     key = 'cfg-display-snapshot:' + hashlib.sha256(encoded.encode()).hexdigest()
-    cached = frappe.cache.get_value(key)
+    cached = frappe.cache.get_value(key, expires=True)
     if not cached:
         with frappe.cache.lock(key + ':build', timeout=15, blocking_timeout=2):
-            cached = frappe.cache.get_value(key)
+            cached = frappe.cache.get_value(key, expires=True)
             if not cached:
                 cached = _build(device, profile, stations)
                 frappe.cache.set_value(key, cached, expires_in_sec=min(30, max(10, int(profile.refresh_interval_seconds or 30))))

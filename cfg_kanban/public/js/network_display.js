@@ -9,7 +9,7 @@
         if (cls) { el.className = cls; }
         return el;
     }
-    function request(method, done) {
+    function request(method, done, payload) {
         var xhr = new XMLHttpRequest();
         xhr.open('POST', API + method, true);
         xhr.timeout = 12000;
@@ -24,7 +24,7 @@
             else { done({csrf: payload.exc_type === 'CSRFTokenError', denied: xhr.status === 401 || xhr.status === 403 || payload.exc_type === 'PermissionError'}); }
         };
         xhr.onerror = xhr.ontimeout = function () { done({network: true}); };
-        xhr.send('{}');
+        xhr.send(JSON.stringify(payload || {}));
         return xhr;
     }
     function chunks(data, width, height) {
@@ -62,6 +62,10 @@
         this.page = 0;
         this.pairing = false;
         this.reloadRevision = null;
+        this.pendingAck = null;
+        this.reportedLive = false;
+        this.healthBusy = false;
+        this.queuedReport = null;
     }
     Display.prototype.label = function (text, warning) {
         this.status.textContent = text;
@@ -69,6 +73,8 @@
     };
     Display.prototype.clear = function (message) {
         this.data = null;
+        this.pendingAck = null;
+        this.reportedLive = false;
         this.countdown = null;
         while (this.main.firstChild) { this.main.removeChild(this.main.firstChild); }
         var section = node('section', null, 'pairing');
@@ -101,7 +107,7 @@
             this.failures += 1;
             if (error.denied) {
                 this.clear('Authorization Required'); this.label('Authorization Required', true);
-            } else { this.label(this.data ? 'Reconnecting · Data Stale' : 'Server Unavailable', true); }
+            } else { this.reportedLive = false; this.label(this.data ? 'Reconnecting · Data Stale' : 'Server Unavailable', true); }
             this.schedule(Math.min(60, 5 * Math.pow(2, Math.min(this.failures, 4))));
             return;
         }
@@ -115,7 +121,12 @@
                 this.clear('Reloading display'); root.location.reload(); return;
             }
             this.reloadRevision = data.device.reload_revision;
-            this.render();
+            try {
+                this.render();
+                this.didRender(data);
+            } catch (_) {
+                this.renderFailure();
+            }
             this.schedule(data.profile.refresh_seconds || 30);
         } else if (data.state === 'Active') {
             this.pairing = false; this.schedule(0.1);
@@ -156,13 +167,53 @@
         var self = this, epoch = ++this.epoch;
         this.transport('begin_pairing', function (e, d) { if (epoch === self.epoch) { self.receive(e, d); } });
     };
+    Display.prototype.renderFailure = function () {
+        this.clear('Display rendering failed. Retrying the production view.');
+        this.label('Display Error', true); this.report('Render Error');
+    };
+    Display.prototype.report = function (state, receipt) {
+        this.queuedReport = {client_state: state, render_receipt: receipt || null};
+        this.drainReport();
+    };
+    Display.prototype.drainReport = function () {
+        if (this.healthBusy || !this.queuedReport || this.needsReload) { return; }
+        var self = this, payload = this.queuedReport, epoch = this.epoch;
+        this.queuedReport = null; this.healthBusy = true;
+        this.transport('report_display', function (error, result) {
+            self.healthBusy = false;
+            if (epoch === self.epoch && !document.hidden) {
+                if ((error && (error.csrf || error.denied)) || (!error && result.state !== 'Active')) {
+                    ++self.epoch; self.busy = false;
+                    self.receive(error, result);
+                } else if (!error && result.acknowledged) {
+                    self.reportedLive = true;
+                    if (self.pendingAck === payload.render_receipt) { self.pendingAck = null; }
+                }
+            }
+            self.drainReport();
+        }, payload);
+    };
+    Display.prototype.didRender = function (data) {
+        if (!data.render_receipt) { return; } // Older server remains usable during rollout.
+        var self = this, epoch = this.epoch;
+        var ready = root.requestAnimationFrame || function (fn) { return setTimeout(fn, 0); };
+        ready(function () {
+            if (epoch !== self.epoch || document.hidden || self.data !== data ||
+                self.now() - self.received >= Number(data.device.stale_seconds) * 1000) { return; }
+            self.pendingAck = data.render_receipt;
+            if (!self.reportedLive) { self.report('Live', data.render_receipt); }
+        });
+    };
     Display.prototype.poll = function () {
         if (this.busy || this.needsReload || document.hidden) { return; }
         this.busy = true;
-        var self = this, epoch = ++this.epoch;
+        var self = this, epoch = ++this.epoch, sent = this.pendingAck;
         this.transport(this.pairing ? 'pairing_status' : 'display_data', function (e, d) {
-            if (epoch === self.epoch) { self.receive(e, d); }
-        });
+            if (epoch !== self.epoch) { return; }
+            if (!e && d.acknowledged && self.pendingAck === sent) { self.pendingAck = null; }
+            if (!e && sent && !d.acknowledged) { self.reportedLive = false; }
+            self.receive(e, d);
+        }, this.pairing || !sent ? {} : {render_receipt: sent});
     };
     Display.prototype.tick = function () {
         if (this.pairing && this.countdown) {
@@ -172,11 +223,13 @@
         }
         if (!this.data) { return; }
         if (this.now() - this.received >= Number(this.data.device.stale_seconds) * 1000) {
+            this.report('Stale');
             this.clear('Data Stale · reconnecting. Production information has been cleared.');
             this.label('Data Stale', true); return;
         }
         if (this.now() - this.turned >= Number(this.data.device.page_seconds) * 1000) {
-            this.page += 1; this.turned = this.now(); this.render();
+            this.page += 1; this.turned = this.now();
+            try { this.render(); } catch (_) { this.renderFailure(); }
         }
     };
     Display.prototype.render = function () {
@@ -226,9 +279,11 @@
         var self = this;
         this.poll();
         this.interval = setInterval(function () { self.tick(); }, 1000);
-        root.addEventListener('resize', function () { self.render(); });
+        root.addEventListener('resize', function () { try { self.render(); } catch (_) { self.renderFailure(); } });
         function hide() {
+            var hadData = !!self.data;
             ++self.epoch; self.busy = false;
+            if (hadData) { self.report('Hidden'); }
             if (!self.needsReload) { self.clear('Display hidden'); }
             clearTimeout(self.timer);
         }

@@ -10,6 +10,7 @@ import datetime as dt
 import hashlib
 import ipaddress
 import json
+import math
 from pathlib import Path
 import secrets
 import sys
@@ -30,6 +31,8 @@ class Row(dict):
         self[key] = value
     def as_dict(self):
         return dict(self)
+    def set(self,key,value):
+        self[key]=value
 
 
 def load(path, namespace):
@@ -43,14 +46,22 @@ def load(path, namespace):
 
 
 class Cache:
-    def __init__(self):
+    def __init__(self,clock=None):
+        self.now=clock or time.time
+        self.raw={}
         self.values = {}; self.counts = {}; self.guard = threading.RLock(); self.build_lock = threading.RLock()
-    def get_value(self, key):
+    def get_value(self, key, **kwargs):
         with self.guard:
             v = self.values.get(key)
-            return copy.deepcopy(v[0]) if v and v[1] > time.time() else None
+            return copy.deepcopy(v[0]) if v and v[1] > self.now() else None
     def set_value(self, key, value, expires_in_sec):
-        with self.guard: self.values[key] = (copy.deepcopy(value), time.time() + expires_in_sec)
+        with self.guard: self.values[key] = (copy.deepcopy(value), self.now() + expires_in_sec)
+    def setex(self,key,seconds,value):
+        self.raw[key]=(value,self.now()+seconds)
+    def get(self,key):
+        v=self.raw.get(key)
+        return v[0] if v and v[1]>self.now() else None
+    def mget(self,keys):return [self.get(key) for key in keys]
     def make_key(self, key): return key
     def eval(self, script, count, key, seconds):
         with self.guard:
@@ -63,7 +74,7 @@ class Env:
     def __init__(self):
         self.data = {}; self.hidden = set(); self.denied_fields = set(); self.writes = []
         self.queries = []; self.scopes = {'OFFICE': 'A', 'OTHER': 'B'}; self.cookies = {}; self.tick = dt.datetime(2026,12,2,10)
-        self.cache = Cache(); self.sql_lock = threading.RLock(); self.lock_reads = []
+        self.cache = Cache(clock=lambda:self.tick.timestamp()); self.sql_lock = threading.RLock(); self.lock_reads = []
         self.local = Row(site='test.local', request=Row(cookies={}, headers={'Origin':'https://test.local'}, remote_addr='10.0.0.10', path='/kanban-display'))
         self.frappe = Row(local=self.local, conf={'cfg_network_display_enabled':True}, cache=self.cache,
             session=Row(user='OFFICE'), PermissionError=PermissionError, RateLimitExceededError=ValueError,
@@ -71,17 +82,21 @@ class Env:
             get_roles=lambda user=None:['Manufacturing Manager'] if (user or self.frappe.session.user)!='Guest' else [],
             only_for=self.only_for, _dict=Row, parse_json=json.loads)
         self.frappe.utils = Row(get_url=lambda:'https://test.local', now_datetime=lambda:self.tick)
-        self.frappe.db = Row(get_value=self.get_value, exists=lambda d,f:self.get_value(d,f,'name'),sql=lambda *a:None)
+        self.frappe.db = Row(get_value=self.get_value, exists=lambda d,f:self.get_value(d,f,'name'),sql=lambda *a:None,
+            count=lambda d,f:len(self.get_all(d,filters=f,limit_page_length=10000)))
         self.local.cookie_manager = Row(set_cookie=self.set_cookie)
         common=dict(frappe=self.frappe,dt=dt,contextlib=contextlib,contextvars=contextvars,hashlib=hashlib,
             ipaddress=ipaddress,json=json,secrets=secrets,urlsplit=urlsplit,get_datetime=self.datetime,now_datetime=lambda:self.tick,
-            flt=lambda v:float(v or 0),time=time,get_permitted_fields=self.permitted_fields,readable_rows=self.get_list)
+            flt=lambda v:float(v or 0),time=time,math=math,get_permitted_fields=self.permitted_fields,readable_rows=self.get_list)
         self.net=load('services/network_display.py',dict(common))
         self.dash=Row(**load('api/dashboard.py',dict(common)))
         dispatch=load('services/dispatch.py',dict(common))
         self.prod=load('services/display_production.py',dict(common,dashboard=self.dash,overlay_entries=dispatch['overlay_entries']))
-        mod=types.ModuleType('cfg_kanban.services.display_production');mod.__dict__.update(self.prod)
-        self.module_patch=patch.dict(sys.modules,{mod.__name__:mod});self.module_patch.start()
+        self.health=load('services/display_health.py',dict(common))
+        modules={}
+        for name,ns in [('display_production',self.prod),('network_display',self.net),('display_health',self.health)]:
+            mod=types.ModuleType('cfg_kanban.services.'+name);mod.__dict__.update(ns);modules[mod.__name__]=mod
+        self.module_patch=patch.dict(sys.modules,modules);self.module_patch.start()
         self.add('User','OFFICE',enabled=1);self.add('User','OTHER',enabled=1)
         for company in ('A','B'): self.add('Company',company)
         self.add('Workstation','RINSE');self.add('Workstation','PACK')
@@ -115,11 +130,17 @@ class Env:
                 op,expected=v
                 if op=='in' and actual not in expected:return False
                 if op=='is' and expected=='not set' and actual:return False
+                if op=='>' and not actual>expected:return False
+                if op=='like':
+                    # Literal escaped contains pattern used by the fleet Location filter.
+                    wanted=expected.strip('%').replace('\\%', '%').replace('\\_', '_').replace('\\\\','\\')
+                    if wanted not in (actual or ''):return False
             elif actual!=v:return False
         return True
     def get_all(self,doctype,filters=None,fields=None,pluck=None,limit_page_length=1000,**kwargs):
         rows=[r for r in self.data.get(doctype,{}).values() if self.match(r,filters or {})]
-        return [r.get(pluck) for r in rows] if pluck else [Row({k:r.get(k) for k in (fields or ['name'])}) for r in rows[:limit_page_length]]
+        start=int(kwargs.get('limit_start',0));rows=rows[start:start+limit_page_length]
+        return [r.get(pluck) for r in rows] if pluck else [Row(dict(r) if fields==['*'] else {k:r.get(k) for k in (fields or ['name'])}) for r in rows[:limit_page_length]]
     def get_list(self,doctype,filters=None,fields=None,user=None,**kwargs):
         self.queries.append((doctype,user,tuple(fields or [])))
         user=user or self.frappe.session.user

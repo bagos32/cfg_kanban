@@ -1,6 +1,6 @@
-# Network Display — first development milestone
+# Network Display — paired production browser and fleet monitoring
 
-Implemented 2 December 2026. This is a browser demonstration, **not production or Smart TV acceptance**. No operational records or stock are changed by displaying production data.
+Milestones 1–2 implemented 2 December 2026. Basic paired rendering/refresh is user-reported working. Fleet monitoring is a development implementation, **not full production or Smart TV acceptance**. No operational records or stock are changed by displaying production data.
 
 ## What this milestone includes
 
@@ -10,7 +10,7 @@ Production profiles supported here: **Station Display**, **Plant Queue**, and th
 
 Device settings provide Dark/Light theme, 75–150% text scale, page rotation (5–60 seconds), maximum stale-data age (30–300 seconds, default 90), and optional IP/CIDR restrictions. Screen shape automatically selects portrait/landscape layout. Upcoming work is limited by the profile queue depth; visible work is paginated, including multiple active operations. There is no document navigation, production command, editable quantity or private media on the TV.
 
-The office page supports registration, profile/layout reassignment, disable/enable, revocation, re-pairing/credential rotation and an allowlisted reload. It shows assignment and recent connection/IP information. Full fleet summaries, durable connection history, richer monitoring categories and hardware acceptance remain later milestones.
+The office page supports registration, profile/layout reassignment, disable/enable, revocation, re-pairing/credential rotation and an allowlisted reload. It also provides Company-scoped fleet summaries, connection colours, automatic refresh, credential warnings and sampled connection history. Hardware acceptance remains pending.
 
 ## Before the first live demonstration
 
@@ -51,11 +51,40 @@ Select a row or Existing Display, change its saved settings, enter a reason and 
 - **Revoke / Require Re-pair:** immediately invalidates the credential on subsequent protected requests. An offline browser clears its last data by its stale-data deadline.
 - **Reload:** requests a normal page reload at the next authenticated refresh. No arbitrary code or remote-control command is supported.
 - **Rotate / renew:** request a new code on the same browser, select the existing Display in the office, enter the new code and a reason, then check **I intend to replace this existing Display browser** and click **Re-pair Existing Display**. Old credential hashes are revoked and the audit retained. Credentials last 30 days; seamless renewal is deliberately not implemented in this milestone.
-- **Refresh Displays:** updates the office connection list. Online is derived from recent server contact (90 seconds), not a manually editable status or proof that the physical panel is powered on. Heartbeats/IP diagnostics expire from Redis after ten minutes. No successful-render acknowledgement is claimed.
+- **Refresh Displays:** updates the office fleet immediately. It also refreshes every 15 seconds while the manager page is visible, with backoff after failures. Refreshing preserves unsaved setup fields and pairing codes. See the status definitions below; server contact alone no longer qualifies as Online.
 
 If a paired display shows **Authorization Required**, keep the existing pairing. The office should review the assigned Profile, Company and approving user’s native read access. Do not grant ERP roles to Guest or keep issuing new pairing codes to resolve a read-access problem.
 
 Once registered, return to the same URL after browser restart. Persistent cookies must be enabled. Clearing cookies, incognito session closure, another browser/profile or a factory-reset TV requires pairing again. A browser credential identifies a browser installation, not physical hardware. Do not copy browser profiles between displays.
+
+## Fleet monitoring and connection history (milestone 2)
+
+After this update, run the normal CFG-only **migrate, build, cache clear and restart**. Migration adds read-only health fields to the existing Display Device, an index for per-device history, and the minute monitoring job. No dependency, Frappe/ERPNext version, production-document or stock changes are required. Keep the existing site switch, approved profiles and paired cookies. Reload Display Manager **and each TV page** to load the new code; older TV code can display data but cannot send screen acknowledgements and will show Stale / waiting for acknowledgement.
+
+Open **CFG Kanban Display Manager**. The top pills count registered Displays, each connection state and credentials expiring within seven days. Filter by **Company**, **Profile**, **Location contains** or **Connection Status**. Summary counts use the Company/Profile/Location scope; the Status filter narrows table rows without hiding the other status counts. All counts, rows, history and configuration remain limited by the current office user's native permissions. Only System Managers see the count of unassigned, unexpired browser codes, and only with no Company/Profile/Location filter; codes and browser identities are not listed.
+
+The list has 50 rows per page, with Previous/Next controls. A structural scope is capped at 2,000 Displays with a visible warning to narrow the filters. This milestone's background monitor supports at most 2,000 registered Displays per site. Page/tab hiding pauses manager refresh. A failed poll clears potentially outdated readings; normal connectivity failures preserve unfinished form edits. A confirmed permission rejection clears the selected setup/history too.
+
+| Colour / status | Meaning and next action |
+|---|---|
+| Green · Online | Recent authenticated contact and a fresh snapshot acknowledged by the browser after rendering, under its current assignment. |
+| Red · Offline | No recent authenticated contact. Check network, browser, standby and server reachability; this does not prove the physical TV is off. |
+| Orange · Stale | Contact continues but current data has not been acknowledged, is too old, the page is hidden, rendering failed, or settings changed. Read the row's diagnostic. |
+| Blue · Pending | Newly approved browser has not connected yet (five-minute grace), or an older record is explicitly awaiting pairing. |
+| Gray · Disabled | Display paused by office, or the site's display switch is off. |
+| Red · Revoked | Browser authorization deliberately revoked. Use explicit re-pairing for a replacement. |
+| Red · Expired | The credential expired. Use explicit re-pairing to renew. |
+| Orange · Authorization Required | Review approving user, profile/Company access, or allowed network. Keep the pairing while correcting access. |
+
+**Last Server Contact** is the time the server handled an authenticated display request. **Browser Screen Update** is the server time a device-bound render acknowledgement was accepted. **Snapshot** is the aggregation time of the data it acknowledged. These are different measurements; receiving an HTTP response is not proof of a rendered screen or visible physical panel. Browser-supplied clock timestamps are not used. The Offline deadline is at least 90 seconds, otherwise three times the last delivered refresh interval, capped at two hours. The separate stale-data deadline still clears TV production details after its configured 30–300 seconds.
+
+Select a Display to inspect its connection and administration history below the setup form. History has 25 rows per page, actor, server time, outcome and sanitized diagnostic. Use the existing Configure / Disable / Enable / Reload / Revoke / Require Re-pair controls with a reason. The expiry pill warns seven days before the existing 30-day credential expires; renewal still uses explicit re-pairing. No automatic approval or silent credential renewal is introduced.
+
+The existing scheduler and workers must run for **Connection State Observed**, **Display Diagnostic** and saved health fields to update. The minute job samples Redis, records observed changes and saves a summary at most every five minutes for unchanged devices. Brief interruptions between samples may not appear in history. The manager's live readings use Redis even between samples; the standard Display Device form shows the last persisted summary. No scheduled job means no durable connection history, even if live refresh is working.
+
+Steady successful refreshes piggyback the previous screen's acknowledgement on the next data poll. First rendering and recovery send one immediate acknowledgement. Hidden/stale/render-error reports are small metadata calls. None creates operational records. Device-bound receipts are short-lived, cannot retrieve data, cannot be reused to extend freshness, and are rejected after authorization/configuration changes. Runtime persistence alone does not invalidate receipts.
+
+Health metadata expires from Redis after 24 hours and falls back to the last persisted summary. The last client IP is diagnostic only, expires after ten minutes and is never saved by this monitor to SQL. A Redis outage/restart may temporarily require fresh acknowledgements. Sanitized observed events stay in the existing immutable Display Event history; this milestone introduces no automatic history deletion. Raw exception text, browser credentials, response snapshots and IPs are not written to that history. Existing server error logging remains separate.
 
 ## Security and data behavior
 
@@ -69,7 +98,7 @@ Production aggregation reuses the existing dashboard calculations and **pure** d
 
 Snapshot timestamps refer to actual aggregation, not each poll. Shared snapshots live for 10–30 seconds. Browser data exists only in memory. Failed refreshes show reconnecting/stale; the maximum stale deadline removes production details, including during disconnection. Hiding/leaving the page also clears the DOM. Responses are no-store and the page has a restrictive content policy. Revocation takes effect on the next authorization check; offline revocation cannot signal a disconnected TV before its local deadline.
 
-Audits retain registration, authorization, claim, rotation, configuration, disable/enable, revocation and reload with actor/time/reason. Known-device authorization rejections are coalesced to one sanitized event per failure kind per five minutes. Normal polls create no SQL audit/business writes. Unknown credentials return no device identity; their attempts are rate-limited rather than creating a database event each time.
+Audits retain registration, authorization, claim, rotation, configuration, disable/enable, revocation and reload with actor/time/reason. Known-device authorization rejections are coalesced to one sanitized event per failure kind per five minutes. Normal polls create no SQL heartbeat/audit/business writes. The minute monitor writes only app-owned Display metadata and sanitized observed events, as described above. Unknown credentials return no device identity; their attempts are rate-limited rather than creating a database event each time.
 
 ## Acceptance boundary
 
