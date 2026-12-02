@@ -16,7 +16,7 @@ const firefox='/Applications/Firefox.app/Contents/MacOS/firefox';
 let browser,socket,shutdown=false;let finish;
 const outcome=new Promise(resolve=>finish=resolve);
 const state={approved:false,good:3,offline:false,csrf:false,state:'Active'};
-function data(){return {state:state.state,device:{location:'Rinse floor',display_scale:100,page_seconds:15,stale_seconds:90,reload_revision:0,display_theme:'Dark'},
+function data(){return {state:state.state,device:{name:'Floor TV',location:'Rinse floor',display_scale:100,page_seconds:15,stale_seconds:90,reload_revision:0,display_theme:'Dark'},
  profile:{title:'Production A',columns:2,show_alerts:true,show_statistics:true,refresh_seconds:30},statistics:{running:2,ready:2},
  updated_at:'2026-12-02 10:00:00',data_age_seconds:0,stations:['RINSE','PACK','HOPPER'].map((workstation,i)=>({workstation,total_queued:3,rows:[{name:'EXEC'+i,operation:'Rinse <script class="injected">bad</script>',status:i?'Ready':'In Progress',item_code:'RAW',item_name:'Rice',target_qty:10,good_qty:state.good,reject_qty:0,progress_percent:state.good*10,work_order:'WO-TEST',job_card:'JC-TEST',readiness:'Ready',input_available_qty:5,effective_priority:'High'}]}))};}
 const server=http.createServer(async(req,res)=>{

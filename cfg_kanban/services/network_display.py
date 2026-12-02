@@ -183,6 +183,19 @@ def _settings(values):
     return result
 
 
+def _pairing_ip_limit():
+    # Factory TVs commonly share one NAT/proxy address. Keep a bounded aggregate
+    # burst without treating that address as browser identity or authorization.
+    raw = frappe.conf.get('cfg_display_pairing_ip_limit')
+    try:
+        value = int(60 if raw is None else raw)
+    except (ValueError, TypeError):
+        frappe.throw('cfg_display_pairing_ip_limit must be an integer between 3 and 120')
+    if not 3 <= value <= 120:
+        frappe.throw('cfg_display_pairing_ip_limit must be between 3 and 120')
+    return value
+
+
 @frappe.whitelist(allow_guest=True, methods=['POST'])
 def begin_pairing():
     _request()
@@ -195,7 +208,7 @@ def begin_pairing():
                 state = _pair_state(pair, pending)
                 if state['state'] != 'Revoked':
                     return state
-    _rate('pair-new', _client_ip(), 3, PAIR_SECONDS)
+    _rate('pair-new', _client_ip(), _pairing_ip_limit(), PAIR_SECONDS)
     pending = secrets.token_urlsafe(48)
     for _ in range(10):
         code = f'{secrets.randbelow(1000000):06d}'
@@ -246,7 +259,7 @@ def pairing_status():
 
 @frappe.whitelist(methods=['POST'])
 def register_display(pairing_code, device_name, company, location, dashboard_profile,
-                     settings=None, replace_device=None, reason=''):
+                     settings=None, replace_device=None, reason='', replace_confirmed=0):
     _manager()
     _rate('approve', frappe.session.user, 10, 300)
     code = str(pairing_code).strip()
@@ -268,6 +281,8 @@ def register_display(pairing_code, device_name, company, location, dashboard_pro
                   dashboard_profile=dashboard_profile, authorized_by=frappe.session.user,
                   authorized_on=now_datetime(), state='Active', credential_expiry=now_datetime() + dt.timedelta(days=30))
     if replace_device:
+        if replace_confirmed not in (True, 1, '1'):
+            frappe.throw('Confirm replacement of the existing Display browser; use Register New Display for another TV')
         device = _lock(DEVICE, replace_device)
         _readable(DEVICE, device.name)
         if device.company != company or not str(reason).strip():

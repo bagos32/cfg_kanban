@@ -15,6 +15,7 @@ window.runNetworkDisplayTests = async function () {
     await control({approved:true});app.poll();await wait(()=>!app.busy);app.poll();await wait(()=>document.querySelector('.job'));
     assert(document.getElementById('display-state').textContent==='Live','approved state');
     assert(document.querySelector('.job').textContent.includes('Rice'),'production rows rendered');
+    assert(document.getElementById('display-updated').textContent.includes('Floor TV'),'assigned display name identifies this TV');
     assert(!document.cookie.includes('fixture_device'),'device cookie is HttpOnly');
     assert(!localStorage.length&&!sessionStorage.length,'no business data in permanent browser storage');tests.push('approved browser loads production through one URL');
     assert(getComputedStyle(document.querySelector('.station-grid')).display==='grid','native compiled CSS loaded');

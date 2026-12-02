@@ -1,6 +1,6 @@
 # Network Display — development verification
 
-Date: 2 December 2026. Test data only. Actual-site and Smart TV acceptance: **not run**.
+Date: 2 December 2026. Basic paired display visibility and refresh: **PASS, user-reported**. Full actual-site and Smart TV acceptance remains **pending**.
 
 ## Offline results
 
@@ -44,7 +44,7 @@ Follow [NETWORK_DISPLAY_MILESTONE.md](NETWORK_DISPLAY_MILESTONE.md) for migratio
 9. **Load:** run 1, 10, 25, 50 actual paired clients on matching and different profiles/Companies. Measure actual aggregation builds, native query counts, latency percentiles, CPU, cache and bandwidth. Confirm permission checks run on cache hits and normal polls do not create SQL heartbeats/audits.
 10. **TV:** test actual hardware at distance for 24–48 hours: Full HD/4K/portrait where supported, readable fonts, scaling, full screen via the device's own controls, browser restart, standby/wake, cookie retention, certificate trust, network drop and automatic reconnect. Record unsupported models rather than assuming compatibility.
 
-All live steps: **Not run**. Release remains a development demonstration until recorded acceptance.
+Full live checklist: **pending**. Only the limited user-reported smoke result below is recorded as passed. Release remains a development demonstration until recorded acceptance.
 
 
 ## Display stylesheet build correction
@@ -133,3 +133,45 @@ and confirm its assigned production profile loads. If native Read access is trul
 missing, correct it through normal office permissions; do not broaden Guest access.
 
 Delegated-read correction results: **123 relevant Python tests passed**, including the native v15 initial-permission-check regression; **10 checks each passed in Chrome and Firefox**. Live assigned-display verification remains pending after deployment.
+
+
+## Multiple-TV pairing and explicit replacement
+
+Independent-cookie regression cases interleave three TVs on one source IP, approve
+them in a different order, confirm each browser claims only its own approval, and
+verify different assigned profiles. Duplicate approval does not activate another
+waiting TV. A replacement request without explicit confirmation changes no device
+or credential. An explicitly confirmed replacement revokes only that selected
+old browser and leaves other TVs active. Sixty independent pending requests on one
+IP are supported by the default bounded burst; the next new request is limited.
+Reloading an unexpired request keeps its original code and consumes no new slot.
+
+Office-page behavior tests verify that New Display clears identity/replacement
+intent; Register New Display cannot replace a selected existing record; Re-pair
+requires a checked confirmation and reason; selecting a different display clears
+the previous code/confirmation; and duplicate clicks or edits during an in-flight
+registration do not switch the submitted target. The display footer now includes
+its assigned Device Name as well as Location for physical verification.
+
+Native database concurrency and physical-TV proof remain **Not run**. During live
+acceptance, open at least three independent TVs together, approve B then A then C,
+and verify each assigned name/profile while the other codes/displays remain
+unchanged. Then deliberately replace only A and confirm B/C remain active. Inspect
+Device, Pairing, Credential and Event records without copying secret cookies.
+No production or stock movement is involved.
+
+Multiple-TV correction results: **129 relevant Python tests passed**, including six independent-cookie pairing regressions; **5 office-manager UI behavior tests passed**. These are offline results, not proof of physical TV or MariaDB concurrency acceptance.
+
+
+## User-reported live smoke result — 2 December 2026
+
+The user confirms the paired display is now visible and updates. Record **PASS**
+for basic live rendering and refresh only. This report is separate from offline
+tests; it is not an independently observed agent verification.
+
+The deployed server Git revision, specific Display/Profile, TV/browser model and
+number of working displays were not supplied with this confirmation. Record those
+before completing acceptance. Correct quantities, Company/permission isolation,
+simultaneous multi-TV ownership, revocation, offline clearing, native database
+concurrency, load and the 24–48 hour hardware run remain pending. The additional
+multi-TV safeguards were still uncommitted when this result was recorded.

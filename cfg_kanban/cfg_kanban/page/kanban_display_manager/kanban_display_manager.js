@@ -7,7 +7,8 @@ frappe.pages['kanban-display-manager'].on_page_load = function (wrapper) {
     const formHost = $('<div></div>').appendTo(host);
     let devices = [], busy = false;
     const fields = [
-        {fieldname:'selected_device', fieldtype:'Link', options:'CFG Kanban Display Device', label:__('Existing Display (leave empty to register)'), change:select},
+        {fieldname:'selected_device', fieldtype:'Link', options:'CFG Kanban Display Device', label:__('Existing Display (configure or replace only)'), change:select},
+        {fieldname:'replace_confirmed', fieldtype:'Check', label:__('I intend to replace this existing Display browser'), default:0, description:__('Re-pairing revokes its previous browser. Leave unchecked for a new TV.')},
         {fieldname:'pairing_code', fieldtype:'Data', label:__('Six-digit Browser Code')},
         {fieldname:'device_name', fieldtype:'Data', label:__('Device Name'), reqd:1},
         {fieldname:'company', fieldtype:'Link', options:'Company', label:__('Company'), reqd:1},
@@ -31,6 +32,14 @@ frappe.pages['kanban-display-manager'].on_page_load = function (wrapper) {
         if (!row) return;
         fields.forEach(f=>{if (row[f.fieldname]!==undefined) form.set_value(f.fieldname,row[f.fieldname]);});
         form.set_value('pairing_code','');
+        form.set_value('replace_confirmed',0);
+    }
+    function newDisplay() {
+        // Keep Company/Profile/layout defaults useful for a group of TVs, but
+        // clear the identity, code and replacement intent of the previous TV.
+        for (const field of ['selected_device','pairing_code','device_name','location','reason']) form.set_value(field,'');
+        form.set_value('replace_confirmed',0);
+        status.text(__('New Display: enter this TV’s own code, name and location. Existing displays stay paired.'));
     }
     async function refresh() {
         const result = await frappe.call('cfg_kanban.services.network_display.manager_state');
@@ -48,27 +57,46 @@ frappe.pages['kanban-display-manager'].on_page_load = function (wrapper) {
     const actions = $('<div class="d-flex flex-wrap my-3" style="gap:8px"></div>').appendTo(host);
     async function execute(action) {
         if (busy) return;
+        if (action === 'New Display') {newDisplay();return;}
         const values = form.get_values();
         if (!values) return;
+        const registration = action === 'Register New Display';
+        const replacement = action === 'Re-pair Existing Display';
+        if (registration && values.selected_device) {
+            frappe.throw(__('Choose New Display before registering another TV. Use Re-pair Existing Display only to replace that browser.'));
+        }
+        if ((registration || replacement) && !/^\d{6}$/.test(String(values.pairing_code || '').trim())) {
+            frappe.throw(__('Enter the six-digit code currently shown on this TV.'));
+        }
+        if (replacement && (!values.selected_device || !values.replace_confirmed || !String(values.reason || '').trim())) {
+            frappe.throw(__('Select the existing Display, check the replacement confirmation and enter a reason. Its previous browser will lose access.'));
+        }
         busy = true;
         actions.find('button').prop('disabled', true);
         try {
-            if (action === 'Register / Re-pair') {
-                await frappe.call({method:'cfg_kanban.services.network_display.register_display', args:{
+            if (registration || replacement) {
+                const result = await frappe.call({method:'cfg_kanban.services.network_display.register_display', args:{
                     pairing_code:values.pairing_code, device_name:values.device_name, company:values.company,
                     location:values.location, dashboard_profile:values.dashboard_profile,
-                    settings:values, replace_device:values.selected_device || null, reason:values.reason || ''}});
-                form.set_value('pairing_code', '');
+                    settings:values, replace_device:replacement ? values.selected_device : null,
+                    replace_confirmed:replacement ? 1 : 0, reason:values.reason || ''}});
+                await refresh();
+                form.set_value('selected_device',result.message.device);
+                select();
+                form.set_value('reason','');
+                status.text(registration
+                    ? __('Registered this TV. Choose New Display to register the next TV.')
+                    : __('Existing Display re-paired. Its previous browser access was revoked.'));
             } else {
                 if (!values.selected_device) frappe.throw(__('Select an existing Display first'));
                 await frappe.call({method:'cfg_kanban.services.network_display.configure_display', args:{
                     device_name:values.selected_device, action, settings:values, reason:values.reason || ''}});
+                await refresh();
+                status.text(__('Display action recorded. The browser updates on its next refresh.'));
             }
-            await refresh();
-            status.text(__('Display action recorded. The browser updates on its next refresh.'));
         } finally { busy = false; actions.find('button').prop('disabled', false); }
     }
-    ['Register / Re-pair','Configure','Disable','Enable','Revoke','Require Re-pair','Reload'].forEach(action=>{
+    ['New Display','Register New Display','Re-pair Existing Display','Configure','Disable','Enable','Revoke','Require Re-pair','Reload'].forEach(action=>{
         $('<button type="button" class="btn btn-default btn-sm"></button>').text(__(action)).appendTo(actions).on('click',()=>execute(action).catch(()=>{}));
     });
     page.add_inner_button(__('Refresh Displays'),()=>refresh());

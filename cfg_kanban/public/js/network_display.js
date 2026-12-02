@@ -219,7 +219,7 @@
             grid.appendChild(panel);
         });
         this.main.appendChild(grid);
-        this.footer.textContent = data.updated_at + ' · ' + data.device.location + ' · Page ' + (this.page + 1) + '/' + layout.pages.length;
+        this.footer.textContent = data.updated_at + ' · ' + (data.device.name || 'Display') + ' · ' + data.device.location + ' · Page ' + (this.page + 1) + '/' + layout.pages.length;
         this.label(this.failures ? 'Reconnecting · Data Stale' : 'Live', !!this.failures);
     };
     Display.prototype.start = function () {

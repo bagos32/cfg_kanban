@@ -186,6 +186,7 @@ class NetworkDisplayTests(unittest.TestCase):
             self.e.net['register_display'](pair['pairing_code'],'TV2','A','Other','PROD')
         self.assertEqual(len(self.e.data[self.e.net['DEVICE']]),1)
     def test_pair_expiry_and_rate_limit(self):
+        self.e.frappe.conf['cfg_display_pairing_ip_limit']=3
         pair=self.e.pairing();self.e.tick+=dt.timedelta(seconds=301)
         self.e.frappe.session.user='OFFICE'
         with self.assertRaisesRegex(ValueError,'expired'):self.e.net['register_display'](pair['pairing_code'],'TV','A','room','PROD')
@@ -268,7 +269,7 @@ class NetworkDisplayTests(unittest.TestCase):
         self.assertTrue(any(t==self.e.net['PAIR'] for t,n in self.e.lock_reads))
         self.e.local.request.cookies.pop(self.e.net['PENDING_COOKIE'],None)
         pair=self.e.pairing();self.e.frappe.session.user='OFFICE'
-        self.e.net['register_display'](pair['pairing_code'],'TV','A','Rinse room','PROD',replace_device=device.name,reason='Rotate device secret')
+        self.e.net['register_display'](pair['pairing_code'],'TV','A','Rinse room','PROD',replace_device=device.name,reason='Rotate device secret',replace_confirmed=1)
         self.e.local.request.cookies[self.e.net['DEVICE_COOKIE']]=old_cookie
         self.assertEqual(self.e.net['display_data']()['state'],'Revoked')
         self.e.net['pairing_status']()
