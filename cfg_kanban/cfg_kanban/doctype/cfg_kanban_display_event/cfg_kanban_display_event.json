@@ -1,0 +1,74 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Display Event",
+ "module": "CFG Kanban",
+ "autoname": "hash",
+ "track_changes": 0,
+ "engine": "InnoDB",
+ "allow_rename": 0,
+ "field_order": [
+  "display_device",
+  "company",
+  "event_type",
+  "actor",
+  "occurred_on",
+  "reason",
+  "details"
+ ],
+ "fields": [
+  {
+   "fieldname": "display_device",
+   "label": "Display Device",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Display Device",
+   "reqd": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "event_type",
+   "label": "Event Type",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "Actor",
+   "fieldtype": "Link",
+   "options": "User",
+   "ignore_user_permissions": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "occurred_on",
+   "label": "Occurred On",
+   "fieldtype": "Datetime",
+   "reqd": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "Reason",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "details",
+   "label": "Details",
+   "fieldtype": "Small Text"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  },
+  {
+   "role": "Manufacturing Manager",
+   "read": 1
+  }
+ ]
+}

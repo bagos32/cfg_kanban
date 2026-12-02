@@ -1,0 +1,47 @@
+# Network Display — development verification
+
+Date: 2 December 2026. Test data only. Actual-site and Smart TV acceptance: **not run**.
+
+## Offline results
+
+- 21 display security/projection tests passed.
+- Relevant combined suite: **113 passed** (display, DocType schema, production queue readiness, vehicle/dashboard regression).
+- Built-asset Chrome and Firefox fixtures: **8 checks each passed**: unauthorised pairing-only display, approved production view, escaped/read-only content, pagination, quantity refresh, stale timeout, reconnect and revocation.
+- Chrome layout checks: **1920×1080**, **3840×2160** and **1080×1920**; no page/card clipping in the fixture.
+- Wide regression run: 2,457 Python tests, 62 skipped, two existing errors; JavaScript 483 passed, 3 skipped, two existing failures. All four were reproduced in the original unchanged checkout: certificate test harness missing `tag_rotation_exclusions`; logistics foundation needs Frappe; direct-return UI harness missing `active_loose_tag`; hopper recovery UI assertion targets an older button structure. These are not silently marked passed or changed here.
+
+Concurrent shared-projection model, single Company/profile/authority, one execution. These are **in-memory model measurements**, not live SQL query counts or server-capacity evidence:
+
+| Clients | Snapshot builds | Model read calls | Wall ms | Model CPU ms | Response bytes |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 14 | 0.60 | 0.47 | 826 |
+| 10 | 1 | 77 | 1.62 | 1.83 | 826 |
+| 25 | 1 | 182 | 6.97 | 4.84 | 825 |
+| 50 | 1 | 357 | 14.16 | 9.35 | 825 |
+
+Warm clients still perform authorization checks. No claim is made that native Frappe issues exactly this many SQL statements, or that production CPU/bandwidth will match these numbers. Measure actual request percentiles, SQL, Redis cache hits, process CPU and network traffic on the test site at the same client counts, including larger profiles, before acceptance.
+
+Repeat targeted checks from the repository with the project's Python/Node runtimes:
+
+```bash
+python3 -B -m unittest cfg_kanban.tests.test_network_display cfg_kanban.tests.test_doctype_schema cfg_kanban.tests.test_vehicle_overview cfg_kanban.tests.test_production_queue_readiness
+```
+
+Browser runner: `node cfg_kanban/tests/run_network_display_browser.mjs`, with `CFG_ESBUILD` pointing to the installed esbuild executable. Set `CFG_BROWSER=firefox` for Firefox. These fixtures are local synthetic servers; they never contact ERPNext. Generated screenshots/profiles stay outside the repository.
+
+## Development-site demonstration checklist
+
+Follow [NETWORK_DISPLAY_MILESTONE.md](NETWORK_DISPLAY_MILESTONE.md) for migration, configuration, permissions and pairing. Record site, deployed Git revision, authorizer, browser version, Company, Profile, evidence and result for each step.
+
+1. **Unpaired:** open `/kanban-display` in a separate browser without ERP login. Only branding, code, countdown and connection state appear. Reload resumes the same unexpired request. Wait five minutes; old approval fails and a new code is offered.
+2. **Binding:** another browser with only the six-digit code cannot obtain data. Authorize the originating browser. It loads production automatically. Simultaneously approve the same code from two office sessions: one succeeds, only one Device/Credential authorization results. Repeated claim creates no second claim event. Inspect native DB/audit evidence; this locking behavior is not proven by the offline model.
+3. **Cookies/API:** use browser DevTools to confirm host-only Secure, HttpOnly, SameSite=Strict and persistence. No credential is in URL, local/session storage, page markup or JSON response. Remove the cookie: direct data RPC returns no production. A valid display cookie cannot use ERP generic document CRUD or operator commands. Check no-store/CSP headers on success and denied responses.
+4. **Production:** with real test Cycles/Job Cards at two selected stations, compare visible quantities, status and ordering with the existing floor. Report good/rejected quantities through the existing authorised operator flow; confirm refresh. Test Waiting Input, Blocked, Paused, Completed visibility, missing queue fallback, empty station, multiple active jobs, queue depth and pagination. Polling must create no operational records or stock movement.
+5. **Scope:** try Company B / profile B as Company A authorizer. Reject mismatches. Remove Company, Job Card or sensitive field read permission while a snapshot is cached; the next check must clear the screen. Disable the authorizer/Profile. No cached data may bypass rejection. Restore through office controls.
+6. **Management:** change assigned profile, columns, theme and scale; verify remote update, pagination and portrait layout. Disable/enable, then revoke, require re-pair, rotate and request reload. Capture actor/time/reason events. Revoked/old credentials must fail; disabled credentials may be enabled while valid; expired credentials require re-pairing.
+7. **Recovery:** disconnect network with data visible. It must say reconnecting/stale, then remove details by its configured maximum age. Wait several polling intervals and reconnect. Restart browser and test server restart/temporary failures. Revoke while offline; it clears locally at the deadline and cannot reload protected data. Test page-hide/back-forward restoration and long uptime without stored snapshots.
+8. **Network/abuse:** test allowed/disallowed CIDRs, trusted proxy resolution and forged forwarded headers from an untrusted source. Check rate limits without exhausting real devices. Shared NAT setup limits must be understood. Do not trust an entire client subnet as a proxy.
+9. **Load:** run 1, 10, 25, 50 actual paired clients on matching and different profiles/Companies. Measure actual aggregation builds, native query counts, latency percentiles, CPU, cache and bandwidth. Confirm permission checks run on cache hits and normal polls do not create SQL heartbeats/audits.
+10. **TV:** test actual hardware at distance for 24–48 hours: Full HD/4K/portrait where supported, readable fonts, scaling, full screen via the device's own controls, browser restart, standby/wake, cookie retention, certificate trust, network drop and automatic reconnect. Record unsupported models rather than assuming compatibility.
+
+All live steps: **Not run**. Release remains a development demonstration until recorded acceptance.

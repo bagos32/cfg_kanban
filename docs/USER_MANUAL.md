@@ -7202,3 +7202,9 @@ refreshes do not change the approved route, LIFO or stock documents.
 See [setup, permissions, driver steps and recovery](USER_GUIDE_LIVE_JOURNEY.md) and
 [the live acceptance checklist](TEST_LIVE_JOURNEY.md). No live acceptance is implied by
 the offline tests.
+
+## Network Display — paired production browser (development milestone)
+
+A compatible TV/browser can open `/kanban-display` without an ERP or Employee login. An office System Manager or Manufacturing Manager approves its five-minute code in **CFG Kanban Display Manager**, assigning Company, physical Location and an existing production Dashboard Profile. The browser then refreshes a strictly read-only production view. Profile filters and queue/layout settings are reused; device theme, scale, rotation and stale-data age are managed centrally.
+
+See [Network Display setup and administration](NETWORK_DISPLAY_MILESTONE.md) for the site switch, permissions, pairing, remote changes, revocation and credential renewal. Use [Network Display verification](TEST_NETWORK_DISPLAY.md) for the development-site and TV checks. This milestone has offline browser coverage; live ERPNext/Smart TV acceptance is still required. It grants no stock, production or operator write authority.

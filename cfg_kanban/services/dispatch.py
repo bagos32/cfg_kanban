@@ -77,7 +77,11 @@ def ensure_queue_entry(execution):
 
 
 def overlay_dispatch(executions):
-    entries = ensure_queue_entries(executions)
+    return overlay_entries(executions, ensure_queue_entries(executions))
+
+
+def overlay_entries(executions, entries):
+    """Pure queue projection; callers choose whether queue maintenance is allowed."""
     for row in executions:
         entry = entries.get(row.name)
         if not entry:

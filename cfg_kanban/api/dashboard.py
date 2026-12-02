@@ -98,14 +98,15 @@ def get_dashboard(profile_name):
     }
 
 
-def _execution_rows(profile, workstation_names):
+def _execution_rows(profile, workstation_names, reader=None):
+    reader = reader or frappe.get_all
     statuses = list(ACTIVE_EXECUTION_STATUSES)
     if profile.show_completed:
         statuses.append("Completed")
     filters = {"status": ["in", statuses]}
     if workstation_names:
         filters["workstation"] = ["in", workstation_names]
-    rows = frappe.get_all(
+    rows = reader(
         "CFG Kanban Process Execution",
         filters=filters,
         fields=["name", "kanban_cycle", "kanban_master", "operation", "sequence", "lane_sequence", "job_card",
@@ -115,31 +116,31 @@ def _execution_rows(profile, workstation_names):
         limit_page_length=1000,
     )
     cycle_names = list({row.kanban_cycle for row in rows if row.kanban_cycle})
-    cycles = {row.name: row for row in frappe.get_all(
+    cycles = {row.name: row for row in reader(
         "CFG Kanban Cycle", filters={"name": ["in", cycle_names or ["__none__"]]},
         fields=["name", "item_code", "planned_qty", "priority", "status", "work_order",
                 "kanban_card", "sales_order", "production_policy", "source_warehouse",
                 "destination_warehouse"], limit_page_length=1000,
     )}
     master_names = list({row.kanban_master for row in rows if row.kanban_master})
-    masters = {row.name: row for row in frappe.get_all(
+    masters = {row.name: row for row in reader(
         "CFG Kanban Master", filters={"name": ["in", master_names or ["__none__"]]},
         fields=["name", "company"], limit_page_length=1000,
     )}
     job_names = list({row.job_card for row in rows if row.job_card})
-    jobs = {row.name: row for row in frappe.get_all(
+    jobs = {row.name: row for row in reader(
         "Job Card", filters={"name": ["in", job_names or ["__none__"]]},
         fields=["name", "status", "docstatus", "for_quantity", "total_completed_qty"],
         limit_page_length=1000,
     )}
     item_codes = list({cycle.item_code for cycle in cycles.values() if cycle.item_code})
-    items = {row.name: row for row in frappe.get_all(
+    items = {row.name: row for row in reader(
         "Item", filters={"name": ["in", item_codes or ["__none__"]]},
         fields=["name", "item_name", "item_group"], limit_page_length=1000,
     )}
     sales_order_names = list({cycle.get("sales_order") for cycle in cycles.values()
                               if cycle.get("sales_order")})
-    sales_orders = {row.name: row for row in frappe.get_all(
+    sales_orders = {row.name: row for row in reader(
         "Sales Order", filters={"name": ["in", sales_order_names or ["__none__"]]},
         fields=["name", "customer", "cfg_production_line"], limit_page_length=1000,
     )}

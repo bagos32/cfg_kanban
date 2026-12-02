@@ -1,0 +1,8 @@
+{
+ "doctype": "Page",
+ "name": "kanban-display-manager",
+ "module": "CFG Kanban",
+ "title": "CFG Kanban Display Manager",
+ "standard": "Yes",
+ "roles": [{"role": "System Manager"}, {"role": "Manufacturing Manager"}]
+}

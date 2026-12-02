@@ -196,3 +196,6 @@ scheduler_events = {
 before_install = "cfg_kanban.install.before_install"
 after_install = "cfg_kanban.install.after_install"
 after_migrate = "cfg_kanban.install.after_migrate"
+
+# Dedicated browser displays: headers apply to success and error responses.
+after_request = ["cfg_kanban.services.network_display.after_request"]

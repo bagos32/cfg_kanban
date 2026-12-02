@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf-token" content="{{ csrf_token | e }}">
+<title>CFG Kanban Display</title>
+{{ include_style('cfg_network_display.bundle.css') }}
+{{ include_script('cfg_network_display.bundle.js') }}
+</head><body>
+<header><strong>CFG Kanban</strong><span id="display-state" role="status">Connecting</span><span id="display-clock">Network Display</span></header>
+<main id="display-content"><section class="pairing">Connecting securely…</section></main>
+<footer><span id="display-updated">No operational data displayed</span><span>Read only</span></footer>
+<noscript>Enable JavaScript to use the Network Display.</noscript>
+</body></html>

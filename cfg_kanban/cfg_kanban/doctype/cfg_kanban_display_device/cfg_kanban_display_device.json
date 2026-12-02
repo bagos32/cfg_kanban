@@ -1,0 +1,135 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Display Device",
+ "module": "CFG Kanban",
+ "autoname": "hash",
+ "track_changes": 0,
+ "engine": "InnoDB",
+ "allow_rename": 0,
+ "field_order": [
+  "device_name",
+  "company",
+  "location",
+  "dashboard_profile",
+  "state",
+  "authorized_by",
+  "authorized_on",
+  "credential_expiry",
+  "display_scale",
+  "stale_seconds",
+  "page_seconds",
+  "allowed_networks",
+  "reload_revision",
+  "notes",
+  "display_theme"
+ ],
+ "fields": [
+  {
+   "fieldname": "device_name",
+   "label": "Device Name",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "location",
+   "label": "Location",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "dashboard_profile",
+   "label": "Dashboard Profile",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Dashboard Profile",
+   "reqd": 1
+  },
+  {
+   "fieldname": "state",
+   "label": "State",
+   "fieldtype": "Select",
+   "options": "Active\nDisabled\nRevoked\nAwaiting Pairing",
+   "read_only": 1
+  },
+  {
+   "fieldname": "authorized_by",
+   "label": "Authorized By",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1,
+   "ignore_user_permissions": 1
+  },
+  {
+   "fieldname": "authorized_on",
+   "label": "Authorized On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "credential_expiry",
+   "label": "Credential Expiry",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "display_scale",
+   "label": "Display Scale",
+   "fieldtype": "Int",
+   "default": "100"
+  },
+  {
+   "fieldname": "stale_seconds",
+   "label": "Stale Seconds",
+   "fieldtype": "Int",
+   "default": "90"
+  },
+  {
+   "fieldname": "page_seconds",
+   "label": "Page Seconds",
+   "fieldtype": "Int",
+   "default": "15"
+  },
+  {
+   "fieldname": "allowed_networks",
+   "label": "Allowed Networks",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "reload_revision",
+   "label": "Reload Revision",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "notes",
+   "label": "Notes",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "display_theme",
+   "label": "Display Theme",
+   "fieldtype": "Select",
+   "options": "Dark\nLight",
+   "default": "Dark"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  },
+  {
+   "role": "Manufacturing Manager",
+   "read": 1
+  }
+ ],
+ "title_field": "device_name",
+ "search_fields": "device_name,location",
+ "show_title_field_in_link": 1
+}
