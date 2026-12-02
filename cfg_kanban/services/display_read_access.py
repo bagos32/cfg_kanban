@@ -1,11 +1,21 @@
 """Native read queries for an approved display's delegated office scope.
 
 Frappe v15 execute(user=...) checks DocType access before assigning that user.
-Set the identity in the constructor, and require Read (never select-only access).
+Set the identity in the constructor and field checks; require Read (never select-only access).
 The HTTP request stays Guest; no user switch or ignore-permissions query is used.
 """
 import frappe
+from frappe.model import get_permitted_fields
 from frappe.model.db_query import DatabaseQuery
+
+
+def _plain_fields(fields):
+    # This reader is intentionally restricted to explicit columns of one DocType.
+    # No joins, aliases, wildcards or SQL expressions can bypass field validation.
+    if not isinstance(fields, (list, tuple)) or not fields or any(
+            not isinstance(field, str) or not field.isascii() or not field.isidentifier() for field in fields):
+        frappe.throw('Display reads require explicit plain field names', frappe.PermissionError)
+    return list(dict.fromkeys(fields))
 
 
 class _DisplayReadQuery(DatabaseQuery):
@@ -17,10 +27,23 @@ class _DisplayReadQuery(DatabaseQuery):
         self.permission_map[doctype] = 'read'
 
 
+    def apply_fieldlevel_read_permissions(self):
+        # v15's native method omits user= when asking get_permitted_fields,
+        # so it strips links/quantities using the current Guest session. Keep
+        # native field rights but evaluate them under this query's authority.
+        # All other native row/Company/permission-query conditions still run.
+        fields = _plain_fields(self.fields)
+        allowed = set(get_permitted_fields(self.doctype, parenttype=self.parent_doctype,
+            user=self.user, permission_type='read', ignore_virtual=True))
+        if self.flags.ignore_permissions or not set(fields).issubset(allowed):
+            frappe.throw('The display authorizing user cannot read all required production fields', frappe.PermissionError)
+        self.fields = fields
+
+
 def readable_rows(doctype, *, user, fields, filters, limit_page_length):
     if not user or user == 'Guest':
         frappe.throw('Display reads require their approving office user', frappe.PermissionError)
     return _DisplayReadQuery(doctype, user=user).execute(
-        fields=fields, filters=filters, user=user, limit_page_length=limit_page_length,
+        fields=_plain_fields(fields), filters=filters, user=user, limit_page_length=limit_page_length,
         ignore_permissions=False,
     )

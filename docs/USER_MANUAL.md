@@ -7209,4 +7209,6 @@ A compatible TV/browser can open `/kanban-display` without an ERP or Employee lo
 
 The manager now shows coloured Online/Offline/Stale and authorization states, Company/Profile/Location/Status filters, 15-second refresh, expiry warnings and sampled history. Server contact and browser-reported screen updates are separate; a connection alone does not prove the TV rendered current data. Migration adds controlled health fields and the minute monitor; reload each TV after building the updated assets.
 
+If the office floor has jobs but the paired TV shows zero work, deploy the Guest field-permission correction and refresh the TV. Its reader now checks required fields under the approving user's native Read rights; the existing pairing stays valid. Keep Company and record restrictions in place. See the setup guide's troubleshooting section.
+
 See [Network Display setup and administration](NETWORK_DISPLAY_MILESTONE.md) for the site switch, permissions, pairing, remote changes, revocation and credential renewal. Use [Network Display verification](TEST_NETWORK_DISPLAY.md) for the development-site and TV checks. This milestone has offline browser coverage; live ERPNext/Smart TV acceptance is still required. It grants no stock, production or operator write authority.

@@ -24,10 +24,11 @@ class Row(dict):
         self[key] = value
 
 
-def load_helper(base, frappe):
+def load_helper(base, frappe, field_reader=None):
     source = ast.parse((ROOT / 'services/display_read_access.py').read_text())
     source.body = [n for n in source.body if not isinstance(n, (ast.Import, ast.ImportFrom))]
-    namespace = {'frappe': frappe, 'DatabaseQuery': base}
+    namespace = {'frappe': frappe, 'DatabaseQuery': base,
+                 'get_permitted_fields': field_reader or (lambda *a, **k: ['name', 'company'])}
     exec(compile(source, 'display_read_access.py', 'exec'), namespace)
     return namespace
 
@@ -50,6 +51,36 @@ class DisplayReadContractTests(unittest.TestCase):
         for user in (None, '', 'Guest'):
             with self.assertRaises(PermissionError):
                 reader('Company', user=user, fields=['name'], filters={}, limit_page_length=1)
+
+
+class DisplayFieldContractTests(unittest.TestCase):
+    def setUp(self):
+        self.calls=[];self.allowed=['name','company','good_qty']
+        self.frappe=Row(session=Row(user='Guest'),PermissionError=PermissionError,
+            throw=lambda msg,error:(_ for _ in ()).throw(error(msg)))
+        class Query:
+            def __init__(query,doctype,user=None):
+                query.doctype=doctype;query.user=user;query.parent_doctype=None;query.flags=Row(ignore_permissions=False)
+            def execute(query,**kwargs):
+                query.fields=kwargs['fields'];query.flags.ignore_permissions=kwargs['ignore_permissions']
+                query.apply_fieldlevel_read_permissions()
+                return list(query.fields)
+        def rights(*args,**kwargs):
+            self.calls.append((args,kwargs));return self.allowed
+        self.helper=load_helper(Query,self.frappe,rights)
+    def test_field_validation_uses_approver_read_rights_without_changing_guest(self):
+        fields=self.helper['readable_rows']('Company',user='OFFICE',fields=['name','company','company'],filters={},limit_page_length=1)
+        self.assertEqual(fields,['name','company'])
+        self.assertEqual(self.calls[0][1],dict(parenttype=None,user='OFFICE',permission_type='read',ignore_virtual=True))
+        self.assertEqual(self.frappe.session.user,'Guest')
+    def test_missing_approver_field_permission_rejects_the_whole_read(self):
+        self.allowed=['name']
+        with self.assertRaises(PermissionError):
+            self.helper['readable_rows']('Execution',user='OFFICE',fields=['name','good_qty'],filters={},limit_page_length=1)
+    def test_query_expressions_are_not_a_supported_display_projection(self):
+        for fields in (['*'],['name as alias'],['parent.name'],['count(name)'],[],None):
+            with self.subTest(fields=fields),self.assertRaises(PermissionError):
+                self.helper['readable_rows']('Company',user='OFFICE',fields=fields,filters={},limit_page_length=1)
 
 
 @unittest.skipUnless(NATIVE.is_file(), 'Provide CFG_FRAPPE_SOURCE for native v15 query-order regression')

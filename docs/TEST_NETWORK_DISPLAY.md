@@ -2,7 +2,29 @@
 
 Date: 2 December 2026. Basic paired display visibility and refresh: **PASS, user-reported**. Full actual-site and Smart TV acceptance remains **pending**.
 
-## Current milestone 2 offline results
+## Current Guest field-permission correction results
+
+- **158 relevant Python tests passed**, with the pinned native Frappe v15 query
+  methods loaded for the field-filter regression; **11 manager UI tests passed**.
+- Native v15 field filtering reproduces the previous empty TV projection while
+  the office fixture has jobs. The correction projects all ten test jobs across
+  three workstations and two SKUs, including Running 1, Ready 2, Waiting 1,
+  Blocked 2, Paused 4 and Good / Target 65 / 440. These are fixture values,
+  not a copy or modification of the site's production records.
+- Tests retain Guest identity, native Company/record rejection, explicit field
+  rejection, warm-cache rejection after access removal and stale cache generation
+  invalidation. Expressions/aliases/joins/wildcards are unsupported and rejected.
+- The user's read-only Administrator console check returned **TV build: 10 jobs /
+  Office: 10 jobs** before the fix. That confirms the records exist in the console;
+  it does not exercise the standalone Guest field filter. The new regression does.
+- No browser code, stylesheet, schema or dependency changes are part of this fix.
+  Prior milestone browser results below are historical, not newly rerun here.
+- Live comparison after deploying this correction: **Not run**. Refresh the TV,
+  compare all pages with the matching office profile, confirm named jobs, statuses
+  and quantities, then remove a test approver's field/Company access and verify
+  the TV rejects it. Record server commit and both browser identities.
+
+## Earlier milestone 2 offline results
 
 - **148 relevant Python tests passed**, including device-bound render receipts, health classification, worker persistence/history, native v15 cache behavior and existing schema/production queue/vehicle regressions.
 - **11 office-manager UI behavior tests passed**: explicit registration/replacement controls, colours, filter request ordering, no overlapping polls, edit preservation, visibility pause and permission clearing.
@@ -231,7 +253,7 @@ Repeat the combined suite with `CFG_FRAPPE_SOURCE` pointing to installed Frappe 
 sources (or the version-pinned compatibility-source folder):
 
 ```bash
-python3 -B -m unittest cfg_kanban.tests.test_network_display cfg_kanban.tests.test_network_display_page cfg_kanban.tests.test_network_display_pairing cfg_kanban.tests.test_display_read_access cfg_kanban.tests.test_display_health cfg_kanban.tests.test_display_cache_v15 cfg_kanban.tests.test_doctype_schema cfg_kanban.tests.test_vehicle_overview cfg_kanban.tests.test_production_queue_readiness
+python3 -B -m unittest cfg_kanban.tests.test_network_display cfg_kanban.tests.test_network_display_page cfg_kanban.tests.test_network_display_pairing cfg_kanban.tests.test_display_read_access cfg_kanban.tests.test_display_guest_fields cfg_kanban.tests.test_display_health cfg_kanban.tests.test_display_cache_v15 cfg_kanban.tests.test_doctype_schema cfg_kanban.tests.test_vehicle_overview cfg_kanban.tests.test_production_queue_readiness
 node --test cfg_kanban/tests/test_display_manager_ui.cjs
 ```
 
@@ -239,3 +261,14 @@ The native cache regression uses Frappe v15 `RedisWrapper` methods to demonstrat
 that an ordinary missed read retains `None` in the request-local cache. Expiring
 snapshot reads now let a waiting request reuse another request's published snapshot.
 It verifies this behavior without connecting to Redis; live native load remains pending.
+
+
+### Native Guest field-filter compatibility probe
+
+The field regression also extracts v15 `apply_fieldlevel_read_permissions`, which
+calls `get_permitted_fields` without `user=`. Previous delegated-read tests replaced
+`build_and_run` before that native field filter, so they did not catch the stripped
+links. The new probe executes the native field filter and the real dashboard/
+display builders. Its SQL and flat-column extraction use fixtures; MariaDB and full
+HTTP transport remain live-site acceptance work. No session switch, global Frappe
+patch or `ignore_permissions=True` is used by the corrected display reader.

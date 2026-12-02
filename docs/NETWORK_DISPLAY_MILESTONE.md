@@ -57,6 +57,32 @@ If a paired display shows **Authorization Required**, keep the existing pairing.
 
 Once registered, return to the same URL after browser restart. Persistent cookies must be enabled. Clearing cookies, incognito session closure, another browser/profile or a factory-reset TV requires pairing again. A browser credential identifies a browser installation, not physical hardware. Do not copy browser profiles between displays.
 
+## TV shows no work while the office floor has jobs
+
+A Frappe v15 field-permission issue can produce this symptom even with the same
+Company/Profile and an Administrator approval. Native query construction can use
+the correct approving user while its later field filter defaults to the current
+Guest session. The query then loses production links/quantities, so the read-only
+projection cannot assemble the job cards and shows zero work.
+
+The display reader now checks every requested column using the approving user's
+native **Read** field rights explicitly. It accepts only plain named columns of
+one DocType; aliases, joins, wildcards and expressions are rejected. Native role,
+Company, record and permission-query conditions remain active. A missing required
+field right rejects the read rather than silently stripping its column. Guest's
+roles and the HTTP session are unchanged.
+
+The shared snapshot cache generation is advanced so an old empty snapshot is not
+reused after deployment. This correction has no schema/dependency changes. Deploy
+and restart through the normal CFG workflow, then refresh the TV page. Keep its
+existing pairing. Compare both views using the same Company/Profile, selected
+stations, completed-work filter and queue depth. The TV rotates/paginates cards;
+compare all its pages, not only the currently visible panel.
+
+If a permitted office user sees a different scope than the approving user, their
+views can still differ legitimately. Review the Display's approving user and
+native permissions; do not give ERP document access to Guest to make it match.
+
 ## Fleet monitoring and connection history (milestone 2)
 
 After this update, run the normal CFG-only **migrate, build, cache clear and restart**. Migration adds read-only health fields to the existing Display Device, an index for per-device history, and the minute monitoring job. No dependency, Frappe/ERPNext version, production-document or stock changes are required. Keep the existing site switch, approved profiles and paired cookies. Reload Display Manager **and each TV page** to load the new code; older TV code can display data but cannot send screen acknowledgements and will show Stale / waiting for acknowledgement.

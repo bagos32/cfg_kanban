@@ -96,7 +96,7 @@ def snapshot(device, profile):
     stations = [r.workstation for r in selected]
     # Entire profile (including child filters/revision) + explicit authority scope.
     basis = {'site': frappe.local.site, 'company': device.company, 'authority': device.authorized_by,
-             'profile': profile.as_dict(), 'version': 1}
+             'profile': profile.as_dict(), 'version': 2}
     encoded = json.dumps(basis, sort_keys=True, default=str)
     key = 'cfg-display-snapshot:' + hashlib.sha256(encoded.encode()).hexdigest()
     cached = frappe.cache.get_value(key, expires=True)
