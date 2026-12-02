@@ -45,3 +45,42 @@ test('the imported stylesheet still changes the native compiled bundle hash',opt
  assert.notEqual(path.basename(first.assets[0].file),path.basename(second.assets[0].file));
  assert.equal(first.assets[0].key,second.assets[0].key);
 });
+
+
+test('native PostCSS reproduces the display CSS import failure',options,async()=>{
+ const folder=await fs.mkdtemp(path.join(os.tmpdir(),'cfg-display-postcss-regression-'));
+ await fs.mkdir(path.join(folder,'css'));
+ await fs.copyFile(path.join(repo,'cfg_kanban/public/css/network_display.css'),path.join(folder,'css/network_display.css'));
+ const entry=path.join(folder,'legacy_display.bundle.css');
+ await fs.writeFile(entry,'@import "./css/network_display.css";\n');
+ await assert.rejects(buildStyle({entryPoint:entry,outdir:path.join(folder,'bad-output')}),
+  error=>error.errors?.some(row=>row.text.includes('ENOENT')&&row.text.includes('network_display.css')));
+});
+
+test('display Sass builds native normal/RTL assets and keeps its public CSS key and cache invalidation',options,async()=>{
+ await assert.rejects(fs.access(path.join(repo,'cfg_kanban/public/cfg_network_display.bundle.css')),{code:'ENOENT'});
+ const folder=await fs.mkdtemp(path.join(os.tmpdir(),'cfg-display-sass-regression-'));
+ const entry=path.join(folder,'cfg_network_display.bundle.scss');
+ const source=path.join(folder,'css/network_display.css');
+ await fs.mkdir(path.dirname(source));
+ await fs.copyFile(path.join(repo,'cfg_kanban/public/cfg_network_display.bundle.scss'),entry);
+ const css=await fs.readFile(path.join(repo,'cfg_kanban/public/css/network_display.css'),'utf8');
+ await fs.writeFile(source,css);
+ const html=await fs.readFile(path.join(repo,'cfg_kanban/www/kanban-display.html'),'utf8');
+ assert(html.includes("include_style('cfg_network_display.bundle.css')"));
+ let first;
+ for(const rtl of [false,true]){
+  const result=await buildStyle({entryPoint:entry,outdir:path.join(folder,rtl?'rtl':'normal'),rtl});
+  assert.equal(result.assets.length,1);const asset=result.assets[0];
+  assert.equal(asset.key,(rtl?'rtl_':'')+'cfg_network_display.bundle.css');
+  assert.match(path.basename(asset.file),/^cfg_network_display\.bundle\.[A-Z0-9]+\.css$/);
+  const output=await fs.readFile(asset.file,'utf8');
+  assert.doesNotMatch(output,/@import\b/);
+  for(const selector of ['.station-grid','.pair-code','.job','.status'])assert(output.includes(selector),selector);
+  if(!rtl)first=asset;
+ }
+ await fs.writeFile(source,css+'\n.cfg-display-cache-regression { color: #123456; }\n');
+ const changed=await buildStyle({entryPoint:entry,outdir:path.join(folder,'changed')});
+ assert.notEqual(path.basename(first.file),path.basename(changed.assets[0].file));
+ assert.equal(first.key,changed.assets[0].key);
+});

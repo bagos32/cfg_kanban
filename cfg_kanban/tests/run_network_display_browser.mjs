@@ -5,10 +5,12 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import assetBuild from './frappe_asset_build.cjs';
 const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const mode=process.env.CFG_BROWSER||'chrome';
 const esbuild=process.env.CFG_ESBUILD;
 const assets=new Map();
+let styleURL;
 const chrome='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const firefox='/Applications/Firefox.app/Contents/MacOS/firefox';
 let browser,socket,shutdown=false;let finish;
@@ -34,13 +36,13 @@ const server=http.createServer(async(req,res)=>{
  }
  if(url.pathname==='/kanban-display'){
   let html=await fs.readFile(path.join(repo,'cfg_kanban/www/kanban-display.html'),'utf8');
-  html=html.replace(/\{\{ include_style[^}]+\}\}/,'<link rel="stylesheet" href="/display.css">')
+  html=html.replace(/\{\{ include_style[^}]+\}\}/,'<link rel="stylesheet" href="'+styleURL+'">')
    .replace(/\{\{ include_script[^}]+\}\}/,'<script>window.CFG_DISPLAY_TEST=true;</script><script src="/display.js"></script><script src="/tests.js"></script>')
    .replace(/\{\{ csrf_token \| e \}\}/,'fixture');
   if(mode==='firefox')html=html.replace('</body>','<script>runNetworkDisplayTests().then(x=>fetch("/fixture-result",{method:"POST",body:JSON.stringify(x)})).catch(e=>fetch("/fixture-result",{method:"POST",body:JSON.stringify({error:e.stack})}));</script></body>');
   res.setHeader('Content-Type','text/html');res.end(html);return;
  }
- const files={'/display.css':'cfg_kanban/public/css/network_display.css','/display.js':'cfg_kanban/public/js/network_display.js','/tests.js':'cfg_kanban/tests/fixtures/network_display_browser.js'};
+ const files={'/display.js':'cfg_kanban/public/js/network_display.js','/tests.js':'cfg_kanban/tests/fixtures/network_display_browser.js'};
  if(assets.has(url.pathname)){res.setHeader('Content-Type',url.pathname.endsWith('.css')?'text/css':'text/javascript');res.end(assets.get(url.pathname));return;}
  if(files[url.pathname]){res.setHeader('Content-Type',url.pathname.endsWith('.css')?'text/css':'text/javascript');res.end(await fs.readFile(path.join(repo,files[url.pathname])));return;}
  res.writeHead(404);res.end();
@@ -52,10 +54,14 @@ try{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port;
  const profile=await fs.mkdtemp(path.join(os.tmpdir(),'cfg-network-display-'));
  if(!esbuild)throw new Error('Set CFG_ESBUILD to the installed esbuild executable');
- const build=spawnSync(esbuild,['cfg_kanban/public/cfg_network_display.bundle.js','cfg_kanban/public/cfg_network_display.bundle.css','--bundle','--minify','--target=es2017','--outdir='+profile+'/assets'],{cwd:repo,encoding:'utf8'});
+ const build=spawnSync(esbuild,['cfg_kanban/public/cfg_network_display.bundle.js','--bundle','--minify','--target=es2017','--outdir='+profile+'/assets'],{cwd:repo,encoding:'utf8'});
  if(build.status!==0)throw new Error(build.stderr);
  assets.set('/display.js',await fs.readFile(profile+'/assets/cfg_network_display.bundle.js'));
- assets.set('/display.css',await fs.readFile(profile+'/assets/cfg_network_display.bundle.css'));
+ const styleBuild=await assetBuild.buildStyle({entryPoint:path.join(repo,'cfg_kanban/public/cfg_network_display.bundle.scss'),outdir:profile+'/styles'});
+ const style=styleBuild.assets.find(asset=>asset.key==='cfg_network_display.bundle.css');
+ if(!style)throw new Error('Native display CSS manifest key changed');
+ styleURL='/assets/cfg_kanban/dist/css/'+path.basename(style.file);
+ assets.set(styleURL,await fs.readFile(style.file));
  if(mode==='firefox'){
   await fs.writeFile(path.join(profile,'user.js'),'user_pref("app.update.auto",false);user_pref("browser.shell.checkDefaultBrowser",false);');
   browser=spawn(firefox,['--headless','--no-remote','--profile',profile,`http://127.0.0.1:${port}/kanban-display`]);

@@ -27,7 +27,7 @@ Repeat targeted checks from the repository with the project's Python/Node runtim
 python3 -B -m unittest cfg_kanban.tests.test_network_display cfg_kanban.tests.test_doctype_schema cfg_kanban.tests.test_vehicle_overview cfg_kanban.tests.test_production_queue_readiness
 ```
 
-Browser runner: `node cfg_kanban/tests/run_network_display_browser.mjs`, with `CFG_ESBUILD` pointing to the installed esbuild executable. Set `CFG_BROWSER=firefox` for Firefox. These fixtures are local synthetic servers; they never contact ERPNext. Generated screenshots/profiles stay outside the repository.
+Browser runner: `node cfg_kanban/tests/run_network_display_browser.mjs`, with `CFG_ESBUILD` pointing to the installed esbuild executable and `CFG_FRAPPE_NODE_MODULES` pointing to an existing Frappe-compatible build dependency folder if no adjacent Bench is available. The browser fixture compiles CSS through the real Frappe PostCSS/Sass helper and serves the resulting hashed asset. Set `CFG_BROWSER=firefox` for Firefox. These fixtures are local synthetic servers; they never contact ERPNext. Generated screenshots/profiles stay outside the repository.
 
 ## Development-site demonstration checklist
 
@@ -45,3 +45,25 @@ Follow [NETWORK_DISPLAY_MILESTONE.md](NETWORK_DISPLAY_MILESTONE.md) for migratio
 10. **TV:** test actual hardware at distance for 24–48 hours: Full HD/4K/portrait where supported, readable fonts, scaling, full screen via the device's own controls, browser restart, standby/wake, cookie retention, certificate trust, network drop and automatic reconnect. Record unsupported models rather than assuming compatibility.
 
 All live steps: **Not run**. Release remains a development demonstration until recorded acceptance.
+
+
+## Display stylesheet build correction
+
+The first deployed build at `e2a349e` failed because a `.bundle.css` entry imported
+`./css/network_display.css`. Frappe v15's PostCSS plugin copies the entry into a
+temporary tree; the unresolved relative CSS import then points to a missing file.
+Plain esbuild browser coverage had not exercised that step.
+
+The entry is now `cfg_network_display.bundle.scss` with an extensionless import,
+matching the existing Kanban bundle. Sass resolves the source before PostCSS moves
+its output. The native/public manifest key remains `cfg_network_display.bundle.css`,
+so the display template and URL stay unchanged. No dependency or ERP version change
+is needed. Normal build/cache-clear/restart is required; no schema change is introduced.
+
+Verification: native PostCSS reproduces the exact old display failure; fixed normal
+and RTL assets contain all required display selectors and no unresolved imports;
+changing the source changes the bundle hash. Browser checks now load this native
+compiled CSS rather than the plain-esbuild result. Live server build confirmation
+remains pending; these checks do not represent live ERPNext or TV acceptance.
+
+Build correction verification: **5 native asset checks passed**, including LTR/RTL and source hash invalidation; **113 relevant Python tests passed**. Chrome and Firefox each passed the 8-check demonstration with native compiled styles.

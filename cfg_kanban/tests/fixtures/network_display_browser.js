@@ -16,6 +16,8 @@ window.runNetworkDisplayTests = async function () {
     assert(document.querySelector('.job').textContent.includes('Rice'),'production rows rendered');
     assert(!document.cookie.includes('fixture_device'),'device cookie is HttpOnly');
     assert(!localStorage.length&&!sessionStorage.length,'no business data in permanent browser storage');tests.push('approved browser loads production through one URL');
+    assert(getComputedStyle(document.querySelector('.station-grid')).display==='grid','native compiled CSS loaded');
+    assert(/cfg_network_display\.bundle\.[A-Z0-9]+\.css/.test(document.querySelector('link[rel=stylesheet]').href),'hashed native stylesheet is used');
     assert(!document.querySelector('main button,main input,main a'),'no operational controls');
     assert(!document.querySelector('script.injected'),'business text did not inject HTML');tests.push('read-only escaped rendering');
     const pages=CFGNetworkDisplay.chunks({...app.data,stations:[{workstation:'PACK',total_queued:10,rows:Array(10).fill(app.data.stations[0].rows[0])}]},1920,1080);
