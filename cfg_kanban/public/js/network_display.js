@@ -14,13 +14,14 @@
         xhr.open('POST', API + method, true);
         xhr.timeout = 12000;
         xhr.setRequestHeader('Content-Type', 'application/json');
+        xhr.setRequestHeader('Accept', 'application/json');
         var csrf = document.querySelector('meta[name="csrf-token"]');
         if (csrf && csrf.content) { xhr.setRequestHeader('X-Frappe-CSRF-Token', csrf.content); }
         xhr.onload = function () {
             var payload;
             try { payload = JSON.parse(xhr.responseText); } catch (_) { payload = {}; }
             if (xhr.status >= 200 && xhr.status < 300 && payload.message) { done(null, payload.message); }
-            else { done({denied: xhr.status === 401 || xhr.status === 403 || payload.exc_type === 'PermissionError'}); }
+            else { done({csrf: payload.exc_type === 'CSRFTokenError', denied: xhr.status === 401 || xhr.status === 403 || payload.exc_type === 'PermissionError'}); }
         };
         xhr.onerror = xhr.ontimeout = function () { done({network: true}); };
         xhr.send('{}');
@@ -51,6 +52,8 @@
         this.footer = options.footer || document.getElementById('display-updated');
         this.now = options.now || clock;
         this.transport = options.request || request;
+        this.reload = options.reload || function () { root.location.reload(); };
+        this.needsReload = false;
         this.data = null;
         this.timer = null;
         this.busy = false;
@@ -81,6 +84,20 @@
     Display.prototype.receive = function (error, data) {
         this.busy = false;
         if (error) {
+            if (error.csrf) {
+                // Native CSRF validation rejected this POST before its handler ran.
+                // Obtain a fresh page/session token; never disable the check or
+                // keep resending the same invalid request in the background.
+                this.needsReload = true; this.pairing = false;
+                clearTimeout(this.timer);
+                this.clear('Display page session changed');
+                this.label('Reload Required', true);
+                var reloadButton = node('button', 'Reload display page');
+                var current = this;
+                reloadButton.onclick = function () { current.reload(); };
+                this.main.firstChild.appendChild(reloadButton);
+                return;
+            }
             this.failures += 1;
             if (error.denied) {
                 this.clear('Authorization Required'); this.label('Authorization Required', true);
@@ -126,13 +143,13 @@
         this.tick();
     };
     Display.prototype.begin = function () {
-        if (this.busy) { return; }
+        if (this.busy || this.needsReload) { return; }
         this.busy = true; this.pairing = true;
         var self = this, epoch = ++this.epoch;
         this.transport('begin_pairing', function (e, d) { if (epoch === self.epoch) { self.receive(e, d); } });
     };
     Display.prototype.poll = function () {
-        if (this.busy || document.hidden) { return; }
+        if (this.busy || this.needsReload || document.hidden) { return; }
         this.busy = true;
         var self = this, epoch = ++this.epoch;
         this.transport(this.pairing ? 'pairing_status' : 'display_data', function (e, d) {
@@ -203,7 +220,9 @@
         this.interval = setInterval(function () { self.tick(); }, 1000);
         root.addEventListener('resize', function () { self.render(); });
         function hide() {
-            ++self.epoch; self.busy = false; self.clear('Display hidden'); clearTimeout(self.timer);
+            ++self.epoch; self.busy = false;
+            if (!self.needsReload) { self.clear('Display hidden'); }
+            clearTimeout(self.timer);
         }
         root.addEventListener('pagehide', hide);
         root.addEventListener('pageshow', function (event) { if (event.persisted) { self.poll(); } });

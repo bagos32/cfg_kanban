@@ -67,3 +67,36 @@ compiled CSS rather than the plain-esbuild result. Live server build confirmatio
 remains pending; these checks do not represent live ERPNext or TV acceptance.
 
 Build correction verification: **5 native asset checks passed**, including LTR/RTL and source hash invalidation; **113 relevant Python tests passed**. Chrome and Firefox each passed the 8-check demonstration with native compiled styles.
+
+
+## Standalone page controller / CSRF correction
+
+The `/kanban-display` template remains hyphenated, while its controller is now
+`www/kanban_display.py`. Frappe v15's `TemplatePage.set_pymodule` normalizes hyphens
+to underscores when discovering Python modules. The previous `kanban-display.py`
+was therefore ignored: its no-cache setting and current-session CSRF token were
+not supplied. In a browser with an ERP session this can cause native HTTP 400
+`CSRFTokenError` before pairing starts. The displayed generic authorization heading
+was insufficient to diagnose that failure.
+
+The renamed controller supplies the current native CSRF token and no-cache
+context. Native CSRF validation, same-origin checks, HTTPS, device credentials and
+Company permissions remain in force. A later `CSRFTokenError` clears operational
+data and offers **Reload display page**; it does not repeatedly resend an invalid
+POST, change the ERP login, or disable security checks.
+
+Verification includes the version-pinned native `TemplatePage.set_pymodule` and
+`HTTPRequest.validate_csrf_token` method bodies: controller discovery, missing and
+stale token rejection, and acceptance of the token returned by the corrected
+controller. Set `CFG_FRAPPE_SOURCE` to the installed `frappe` package directory to
+run these optional compatibility probes. They do not substitute for a full site
+request or prove the cause of a particular production/dev HTTP response.
+
+The browser fixture verifies the CSRF header on every display request and tests
+an explicit HTTP 400 CSRF rejection, safe data clearing, no retry loop and reload
+action. After deployment, clear the site's website/page caches and reload the
+standalone page to replace previously cached markup. No schema or dependency
+change is required. Confirm the real `display_data` response and resulting pairing
+code on the development site; favicon 404s are unrelated.
+
+Bootstrap correction results: **118 relevant Python tests passed**, including the five new page/controller compatibility checks with Frappe v15.69.2 source; **9 checks each passed in Chrome and Firefox**. Live `display_data` HTTP response and pairing confirmation remain pending.

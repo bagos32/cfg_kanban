@@ -5,8 +5,9 @@ window.runNetworkDisplayTests = async function () {
     const wait=async test=>{for(let i=0;i<100;i++){if(test())return;await new Promise(r=>setTimeout(r,40));}throw new Error('Timed out waiting for display');};
     async function control(values){await fetch('/fixture-control',{method:'POST',body:JSON.stringify(values)});}
     let now=1000;
-    const app=new CFGNetworkDisplay.Display({now:()=>now});
-    app.schedule=()=>{};
+    let reloads=0,schedules=0;
+    const app=new CFGNetworkDisplay.Display({now:()=>now,reload:()=>reloads++});
+    app.schedule=()=>{schedules++;};
     app.poll();await wait(()=>document.querySelector('.pair-code'));
     assert(document.querySelector('.pair-code').textContent==='483921','six-digit pending code');
     assert(!document.querySelector('.job'),'pending browser has no business data');tests.push('unauthorized browser shows pairing only');
@@ -36,6 +37,19 @@ window.runNetworkDisplayTests = async function () {
     assert(!document.querySelector('.job')&&document.querySelector('main').textContent.includes('Revoked'),'revocation clears immediately');tests.push('revocation clears at next authorization check');
     await control({state:'Active'});app.poll();await wait(()=>!app.busy);
     assert(document.querySelector('.job'),'authorized data restored in synthetic fixture');
-    window.fixtureDisplay=app;
+    const scheduledBefore=schedules;
+    await control({csrf:true});app.poll();await wait(()=>!app.busy);
+    assert(document.getElementById('display-state').textContent==='Reload Required','CSRF rejection has a useful state');
+    assert(!document.querySelector('.job'),'CSRF rejection clears confidential data');
+    assert(schedules===scheduledBefore,'invalid CSRF request is not retried automatically');
+    let unexpected=0;const original=app.transport;app.transport=()=>unexpected++;app.poll();app.begin();
+    assert(unexpected===0,'blocked page cannot continue polling or pairing with stale token');app.transport=original;
+    const reloadButton=document.querySelector('main button');assert(reloadButton.textContent==='Reload display page','reload action is available');
+    reloadButton.click();assert(reloads===1,'reload obtains a fresh page rather than bypassing CSRF');
+    tests.push('native CSRF rejection clears data and offers page reload without retry loop');
+    // Model the new page after reload, keeping only its HttpOnly device cookie.
+    await control({csrf:false});const fresh=new CFGNetworkDisplay.Display({now:()=>now});fresh.schedule=()=>{};
+    fresh.poll();await wait(()=>document.querySelector('.job'));
+    window.fixtureDisplay=fresh;
     return {passed:tests.length,tests};
 };
