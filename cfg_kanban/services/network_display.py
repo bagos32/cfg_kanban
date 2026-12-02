@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 import frappe
 from frappe.utils import get_datetime, now_datetime
+from cfg_kanban.services.display_read_access import readable_rows
 
 DEVICE = 'CFG Kanban Display Device'
 PAIR = 'CFG Kanban Display Pairing'
@@ -140,7 +141,7 @@ def _manager():
 
 
 def _readable(doctype, name, user=None):
-    if not name or not frappe.get_list(doctype, filters={'name': name}, fields=['name'],
+    if not name or not readable_rows(doctype, filters={'name': name}, fields=['name'],
                                       user=user or frappe.session.user, limit_page_length=1):
         frappe.throw('Display scope is not readable by its authorizing user', frappe.PermissionError)
 
@@ -156,7 +157,7 @@ def profile_scope(name, company, user):
     if not 1 <= len(selected) <= 50 or not 1 <= int(profile.queue_depth or 5) <= 20:
         frappe.throw('Display demonstration supports 1–50 workstations and queue depth 1–20')
     names = [r.workstation for r in selected]
-    visible = frappe.get_list('Workstation', filters={'name': ['in', names]}, fields=['name'], user=user, limit_page_length=51)
+    visible = readable_rows('Workstation', filters={'name': ['in', names]}, fields=['name'], user=user, limit_page_length=51)
     if set(names) != {r.name for r in visible}:
         frappe.throw('The display authorizing user cannot read every selected Workstation', frappe.PermissionError)
     if profile.warehouse:

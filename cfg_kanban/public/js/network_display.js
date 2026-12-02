@@ -134,10 +134,18 @@
             this.pairing = false;
             this.clear(data.state === 'Revoked' ? 'Authorization Revoked' : data.state);
             this.label(data.state, true);
-            var button = node('button', 'Request a new pairing code');
-            var self = this;
-            button.onclick = function () { self.begin(); };
-            this.main.firstChild.appendChild(button);
+            if (data.state === 'Authorization Required' || data.state === 'Disabled' || data.state === 'Network Restricted') {
+                var guidance = data.state === 'Authorization Required'
+                    ? 'This browser is paired. The office must review the assigned Dashboard Profile and approving user read access.'
+                    : data.state === 'Disabled' ? 'This browser is paired. Ask the office to enable this Display.'
+                    : 'This browser is paired. Ask the office to review its allowed network.';
+                this.main.firstChild.appendChild(node('p', guidance));
+            } else {
+                var button = node('button', 'Request a new pairing code');
+                var self = this;
+                button.onclick = function () { self.begin(); };
+                this.main.firstChild.appendChild(button);
+            }
             this.schedule(30);
         }
         this.tick();

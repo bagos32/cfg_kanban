@@ -100,3 +100,36 @@ change is required. Confirm the real `display_data` response and resulting pairi
 code on the development site; favicon 404s are unrelated.
 
 Bootstrap correction results: **118 relevant Python tests passed**, including the five new page/controller compatibility checks with Frappe v15.69.2 source; **9 checks each passed in Chrome and Firefox**. Live `display_data` HTTP response and pairing confirmation remain pending.
+
+
+## Guest display delegated-read correction
+
+After successful pairing, the native `frappe.get_list(user=authorizer)` wrapper in
+Frappe v15 creates `DatabaseQuery(doctype)` using the current Guest identity. Its
+first DocType permission check runs before `execute` applies the `user` argument,
+so the display can be denied even though its approving office user has access.
+
+Display reads now set the approving user in the native query constructor. The
+query explicitly requires that user's Read permission, including when the Guest
+has select-only rights. `ignore_permissions` remains false; native field, Company,
+record and permission-query-condition checks remain in use. The HTTP session stays
+Guest, and the device gains no ERP login or write access. Office Display Manager
+queries for the current office user keep their existing behavior.
+
+Regression probes reproduce the old Guest denial with version-pinned native query
+method bodies, then verify the corrected initial identity, unchanged Guest session,
+Read rejection after access is removed, select-only rejection and scoped results.
+Existing warm-cache Company/record/field rejection tests are retained. Native SQL
+execution is still represented by test fixtures in these probes; the existing live
+site permission/load checklist remains open.
+
+A paired display with Authorization Required, Disabled or Network Restricted now
+asks for office review and keeps polling. It no longer suggests re-pairing as a fix
+for those access states. Revoked/expired credentials retain the re-pairing action.
+
+No migration, dependency or ERP permission grant is required. Keep the existing
+paired browser and Display record. After deploying/restarting, refresh the display
+and confirm its assigned production profile loads. If native Read access is truly
+missing, correct it through normal office permissions; do not broaden Guest access.
+
+Delegated-read correction results: **123 relevant Python tests passed**, including the native v15 initial-permission-check regression; **10 checks each passed in Chrome and Firefox**. Live assigned-display verification remains pending after deployment.

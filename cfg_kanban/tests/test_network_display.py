@@ -75,7 +75,7 @@ class Env:
         self.local.cookie_manager = Row(set_cookie=self.set_cookie)
         common=dict(frappe=self.frappe,dt=dt,contextlib=contextlib,contextvars=contextvars,hashlib=hashlib,
             ipaddress=ipaddress,json=json,secrets=secrets,urlsplit=urlsplit,get_datetime=self.datetime,now_datetime=lambda:self.tick,
-            flt=lambda v:float(v or 0),time=time,get_permitted_fields=self.permitted_fields)
+            flt=lambda v:float(v or 0),time=time,get_permitted_fields=self.permitted_fields,readable_rows=self.get_list)
         self.net=load('services/network_display.py',dict(common))
         self.dash=Row(**load('api/dashboard.py',dict(common)))
         dispatch=load('services/dispatch.py',dict(common))

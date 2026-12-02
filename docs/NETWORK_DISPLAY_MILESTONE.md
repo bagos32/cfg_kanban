@@ -39,6 +39,8 @@ Select a row or Existing Display, change its saved settings, enter a reason and 
 - **Rotate / renew:** request a new code on the same browser, select the existing Display in the office, enter the new code and a reason, then **Register / Re-pair**. Old credential hashes are revoked and the audit retained. Credentials last 30 days; seamless renewal is deliberately not implemented in this milestone.
 - **Refresh Displays:** updates the office connection list. Online is derived from recent server contact (90 seconds), not a manually editable status or proof that the physical panel is powered on. Heartbeats/IP diagnostics expire from Redis after ten minutes. No successful-render acknowledgement is claimed.
 
+If a paired display shows **Authorization Required**, keep the existing pairing. The office should review the assigned Profile, Company and approving user’s native read access. Do not grant ERP roles to Guest or keep issuing new pairing codes to resolve a read-access problem.
+
 Once registered, return to the same URL after browser restart. Persistent cookies must be enabled. Clearing cookies, incognito session closure, another browser/profile or a factory-reset TV requires pairing again. A browser credential identifies a browser installation, not physical hardware. Do not copy browser profiles between displays.
 
 ## Security and data behavior

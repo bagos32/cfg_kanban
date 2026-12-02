@@ -37,6 +37,12 @@ window.runNetworkDisplayTests = async function () {
     assert(!document.querySelector('.job')&&document.querySelector('main').textContent.includes('Revoked'),'revocation clears immediately');tests.push('revocation clears at next authorization check');
     await control({state:'Active'});app.poll();await wait(()=>!app.busy);
     assert(document.querySelector('.job'),'authorized data restored in synthetic fixture');
+    await control({state:'Authorization Required'});app.poll();await wait(()=>!app.busy);
+    assert(!document.querySelector('.job'),'read-scope rejection clears production data');
+    assert(document.querySelector('main').textContent.includes('This browser is paired'),'read-scope rejection explains office review');
+    assert(!document.querySelector('main button'),'permission review does not request another pairing code');
+    await control({state:'Active'});app.poll();await wait(()=>document.querySelector('.job'));
+    tests.push('paired read-scope rejection requests office review instead of unnecessary re-pairing');
     const scheduledBefore=schedules;
     await control({csrf:true});app.poll();await wait(()=>!app.busy);
     assert(document.getElementById('display-state').textContent==='Reload Required','CSRF rejection has a useful state');

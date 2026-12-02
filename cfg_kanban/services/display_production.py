@@ -9,6 +9,7 @@ import time
 
 import frappe
 from frappe.model import get_permitted_fields
+from cfg_kanban.services.display_read_access import readable_rows
 from cfg_kanban.api import dashboard
 from cfg_kanban.services.dispatch import overlay_entries
 
@@ -27,7 +28,7 @@ def _permission_fields(doctype, fields, user):
 
 def _query(doctype, fields, filters, user, limit=1001):
     _permission_fields(doctype, fields, user)
-    return frappe.get_list(doctype, fields=fields, filters=filters, user=user, limit_page_length=limit)
+    return readable_rows(doctype, fields=fields, filters=filters, user=user, limit_page_length=limit)
 
 
 def _build(device, profile, stations):
