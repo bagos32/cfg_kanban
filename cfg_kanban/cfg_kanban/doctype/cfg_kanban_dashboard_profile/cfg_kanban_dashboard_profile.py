@@ -5,6 +5,11 @@ from frappe.utils import cint
 
 class CFGKanbanDashboardProfile(Document):
     def validate(self):
+        if self.view_type == "Sales Order Delivery Queue":
+            from cfg_kanban.services.sales_delivery_queue import configuration
+            configuration(self)
+            if self.warehouse and frappe.db.get_value("Warehouse", self.warehouse, "company") != self.company:
+                frappe.throw("Sales Order Queue Warehouse must belong to its Company")
         if self.view_type == "Logistics and Delivery":
             if not self.company:
                 frappe.throw("Logistics and Delivery requires a Company")

@@ -48,6 +48,11 @@ class DisplayReadContractTests(unittest.TestCase):
         self.assertEqual(calls[0], ('construct','Company','OFFICE'))
         self.assertIs(calls[1][1]['ignore_permissions'], False)
         self.assertEqual(calls[1][1]['user'], 'OFFICE')
+        reader('Sales Order Item', user='OFFICE', fields=['name'], filters={'parent':'SO'}, limit_page_length=1,
+               parent_doctype='Sales Order', or_filters=[['name','=','SOI']], distinct=True)
+        self.assertEqual(calls[-1][1]['parent_doctype'],'Sales Order')
+        self.assertTrue(calls[-1][1]['distinct'])
+        self.assertEqual(calls[-1][1]['or_filters'],[['name','=','SOI']])
         for user in (None, '', 'Guest'):
             with self.assertRaises(PermissionError):
                 reader('Company', user=user, fields=['name'], filters={}, limit_page_length=1)

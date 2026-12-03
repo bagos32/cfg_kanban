@@ -1,6 +1,6 @@
 frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Kanban Floor"), single_column: true });
-	const state = { profile: null, timer: null, profiles: [], data: null, dragged: null };
+	const state = { profile: null, timer: null, profiles: [], data: null, dragged: null, salesPage: 0 };
 	const profile_field = page.add_field({
 		label: __("Display Profile"), fieldtype: "Select", fieldname: "profile",
 		change: () => select_profile(profile_field.get_value()),
@@ -27,7 +27,7 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 
 	async function select_profile(name) {
 		if (!name) return;
-		state.profile = name;
+		state.profile = name; state.salesPage=0;
 		history.replaceState(null, "", `${location.pathname}?profile=${encodeURIComponent(name)}`);
 		await load_dashboard();
 	}
@@ -35,11 +35,24 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 	async function load_dashboard() {
 		if (!state.profile) return;
 		const requested_profile=state.profile;
-		const response = await frappe.call({
+		let response;
+        try { response = await frappe.call({
 			method: "cfg_kanban.api.dashboard.get_dashboard", args: { profile_name: state.profile },
 			freeze: !state.timer, freeze_message: __("Loading production floor..."),
-		});
+		}); } catch(error) {
+            if(state.profile!==requested_profile)return;
+            if(state.data?.mode==='sales_order_delivery' || state.profiles.find(p=>p.name===requested_profile)?.view_type==='Sales Order Delivery Queue'){
+                state.data=null;$root.empty().text(__('Sales Order Queue could not refresh. Review access or profile scope, then Refresh.'));schedule(30);return;
+            }
+            throw error;
+        }
 		if (state.profile!==requested_profile) return;
+		if (response.message.mode === "sales_order_delivery") {
+            await frappe.require("cfg_sales_delivery_queue.bundle.js");
+            if(state.profile!==requested_profile)return;
+            state.data=response.message;render_sales();
+            schedule(response.message.profile.refresh_interval_seconds||30);return;
+        }
 		if (response.message.mode === "logistics") {
 			await frappe.require("/assets/cfg_kanban/js/logistics_floor.js");
 			if (state.profile!==requested_profile) return;
@@ -51,6 +64,14 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 		render(response.message);
 		schedule(response.message.profile.refresh_interval_seconds || 30);
 	}
+
+    function render_sales(){
+        const queue=window.CFGSalesDeliveryQueue.render(state.data,{page:state.salesPage});
+        state.salesPage=queue.page;$root.empty().removeClass("cfg-supervisor");$root[0].appendChild(queue.element);
+        const nav=$("<div class='d-flex my-3' style='gap:8px'></div>").appendTo($root);
+        $("<button class='btn btn-default btn-sm'></button>").text(__("Previous Page")).prop('disabled',queue.page===0).appendTo(nav).on('click',()=>{state.salesPage--;render_sales();});
+        $("<button class='btn btn-default btn-sm'></button>").text(__("Next Page")).prop('disabled',queue.page+1>=queue.pages).appendTo(nav).on('click',()=>{state.salesPage++;render_sales();});
+    }
 
 	function schedule(seconds) {
 		if (state.timer) clearTimeout(state.timer);

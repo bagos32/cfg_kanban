@@ -40,10 +40,17 @@ class _DisplayReadQuery(DatabaseQuery):
         self.fields = fields
 
 
-def readable_rows(doctype, *, user, fields, filters, limit_page_length):
+def readable_rows(doctype, *, user, fields, filters, limit_page_length, parent_doctype=None, or_filters=None, distinct=False):
     if not user or user == 'Guest':
         frappe.throw('Display reads require their approving office user', frappe.PermissionError)
+    extra = {}
+    if parent_doctype:
+        extra['parent_doctype'] = parent_doctype
+    if or_filters:
+        extra['or_filters'] = or_filters
+    if distinct:
+        extra['distinct'] = True
     return _DisplayReadQuery(doctype, user=user).execute(
         fields=_plain_fields(fields), filters=filters, user=user, limit_page_length=limit_page_length,
-        ignore_permissions=False,
+        ignore_permissions=False, **extra,
     )

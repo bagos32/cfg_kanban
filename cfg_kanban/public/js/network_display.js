@@ -235,6 +235,16 @@
     Display.prototype.render = function () {
         var data = this.data;
         if (!data) { return; }
+        if (data.mode === 'sales_order_delivery') {
+            var queue = root.CFGSalesDeliveryQueue.render(data, {network:true, page:this.page, scale:data.device.display_scale});
+            this.page = queue.page;
+            while (this.main.firstChild) { this.main.removeChild(this.main.firstChild); }
+            document.body.classList.toggle('light', data.device.display_theme === 'Light');
+            document.documentElement.style.setProperty('--scale', Number(data.device.display_scale || 100) / 100);
+            this.main.appendChild(queue.element);this.label('Live');
+            this.footer.textContent = data.updated_at+' · '+data.device.name+' · '+data.device.location+' · Page '+(queue.page+1)+'/'+queue.pages;
+            return;
+        }
         var layout = chunks(data, root.innerWidth, root.innerHeight);
         this.page = this.page % layout.pages.length;
         while (this.main.firstChild) { this.main.removeChild(this.main.firstChild); }

@@ -1,34 +1,301 @@
 {
- "doctype":"DocType","name":"CFG Kanban Dashboard Profile","module":"CFG Kanban",
- "autoname":"field:profile_name","title_field":"profile_name","track_changes":1,
- "field_order":["profile_name","active","view_type","access_mode","company","production_line","warehouse","customer","item_group","workstations","queue_depth","refresh_interval_seconds","column_count","show_statistics","show_completed","show_alerts","default_shift","description"],
- "fields":[
-  {"fieldname":"profile_name","label":"Profile Name","fieldtype":"Data","reqd":1,"unique":1,"in_list_view":1,"in_standard_filter":1},
-  {"fieldname":"active","label":"Active","fieldtype":"Check","default":"1","in_list_view":1,"in_standard_filter":1},
-  {"fieldname":"view_type","label":"View Type","fieldtype":"Select","options":"Management Overview\nPlant Queue\nSupervisor Sequence Control\nStation Display\nWarehouse Response\nLogistics and Delivery\nSales Progress","default":"Station Display","reqd":1,"in_list_view":1,"in_standard_filter":1},
-  {"fieldname":"access_mode","label":"Access Mode","fieldtype":"Select","options":"Read Only\nOperator\nSupervisor","default":"Read Only","reqd":1,"in_list_view":1,"in_standard_filter":1},
-  {"fieldname":"company","label":"Company","fieldtype":"Link","options":"Company","in_standard_filter":1},
-  {"fieldname":"production_line","label":"Production Line","fieldtype":"Data","in_standard_filter":1},
-  {"fieldname":"warehouse","label":"Warehouse","fieldtype":"Link","options":"Warehouse","in_standard_filter":1},
-  {"fieldname":"customer","label":"Customer","fieldtype":"Link","options":"Customer","in_standard_filter":1},
-  {"fieldname":"item_group","label":"Item Group / Brand","fieldtype":"Link","options":"Item Group","in_standard_filter":1},
-  {"fieldname":"workstations","label":"Selected Workstations","fieldtype":"Table","options":"CFG Kanban Dashboard Workstation"},
-  {"fieldname":"queue_depth","label":"Queue Depth per Workstation","fieldtype":"Int","default":"5","reqd":1},
-  {"fieldname":"refresh_interval_seconds","label":"Refresh Interval (seconds)","fieldtype":"Int","default":"30","reqd":1},
-  {"fieldname":"column_count","label":"Screen Columns","fieldtype":"Select","options":"1\n2\n3\n4","default":"3","reqd":1},
-  {"fieldname":"show_statistics","label":"Show Statistics","fieldtype":"Check","default":"1"},
-  {"fieldname":"show_completed","label":"Show Recently Completed","fieldtype":"Check"},
-  {"fieldname":"show_alerts","label":"Show Alerts","fieldtype":"Check","default":"1"},
-  {"fieldname":"default_shift","label":"Default Shift","fieldtype":"Link","options":"Shift Type"},
-  {"fieldname":"description","label":"Description / Screen Location","fieldtype":"Small Text"}
+ "doctype": "DocType",
+ "name": "CFG Kanban Dashboard Profile",
+ "module": "CFG Kanban",
+ "autoname": "field:profile_name",
+ "title_field": "profile_name",
+ "track_changes": 1,
+ "field_order": [
+  "profile_name",
+  "active",
+  "view_type",
+  "access_mode",
+  "company",
+  "production_line",
+  "warehouse",
+  "customer",
+  "item_group",
+  "workstations",
+  "queue_depth",
+  "refresh_interval_seconds",
+  "column_count",
+  "show_statistics",
+  "show_completed",
+  "show_alerts",
+  "default_shift",
+  "description",
+  "delivery_queue_section",
+  "delivery_horizon_days",
+  "delivery_include_overdue",
+  "delivery_include_fully_delivered",
+  "delivery_include_on_hold",
+  "delivery_group_by",
+  "delivery_sort_by",
+  "delivery_sort_direction",
+  "delivery_page_rows",
+  "delivery_max_rows",
+  "delivery_show_production",
+  "delivery_kanban_only",
+  "delivery_columns",
+  "delivery_layout_preview"
  ],
- "permissions":[
-  {"role":"Manufacturing User","read":1},
-  {"role":"Manufacturing Manager","read":1,"write":1,"create":1,"delete":1},
-  {"role":"Stock User","read":1},
-  {"role":"Sales User","read":1},
-  {"role":"Stock Manager","read":1,"write":1,"create":1},
-  {"role":"Sales Manager","read":1,"write":1,"create":1},
-  {"role":"System Manager","read":1,"write":1,"create":1,"delete":1}
+ "fields": [
+  {
+   "fieldname": "profile_name",
+   "label": "Profile Name",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "active",
+   "label": "Active",
+   "fieldtype": "Check",
+   "default": "1",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "view_type",
+   "label": "View Type",
+   "fieldtype": "Select",
+   "options": "Management Overview\nPlant Queue\nSupervisor Sequence Control\nStation Display\nWarehouse Response\nLogistics and Delivery\nSales Progress\nSales Order Delivery Queue",
+   "default": "Station Display",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "access_mode",
+   "label": "Access Mode",
+   "fieldtype": "Select",
+   "options": "Read Only\nOperator\nSupervisor",
+   "default": "Read Only",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "production_line",
+   "label": "Production Line",
+   "fieldtype": "Data",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "warehouse",
+   "label": "Warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "customer",
+   "label": "Customer",
+   "fieldtype": "Link",
+   "options": "Customer",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "item_group",
+   "label": "Item Group / Brand",
+   "fieldtype": "Link",
+   "options": "Item Group",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "workstations",
+   "label": "Selected Workstations",
+   "fieldtype": "Table",
+   "options": "CFG Kanban Dashboard Workstation"
+  },
+  {
+   "fieldname": "queue_depth",
+   "label": "Queue Depth per Workstation",
+   "fieldtype": "Int",
+   "default": "5",
+   "reqd": 1
+  },
+  {
+   "fieldname": "refresh_interval_seconds",
+   "label": "Refresh Interval (seconds)",
+   "fieldtype": "Int",
+   "default": "30",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_count",
+   "label": "Screen Columns",
+   "fieldtype": "Select",
+   "options": "1\n2\n3\n4",
+   "default": "3",
+   "reqd": 1
+  },
+  {
+   "fieldname": "show_statistics",
+   "label": "Show Statistics",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "show_completed",
+   "label": "Show Recently Completed",
+   "fieldtype": "Check"
+  },
+  {
+   "fieldname": "show_alerts",
+   "label": "Show Alerts",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "default_shift",
+   "label": "Default Shift",
+   "fieldtype": "Link",
+   "options": "Shift Type"
+  },
+  {
+   "fieldname": "description",
+   "label": "Description / Screen Location",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "delivery_queue_section",
+   "label": "Sales Order Delivery Queue",
+   "fieldtype": "Section Break",
+   "depends_on": "eval:doc.view_type == \"Sales Order Delivery Queue\""
+  },
+  {
+   "fieldname": "delivery_horizon_days",
+   "label": "Delivery Horizon (days ahead)",
+   "fieldtype": "Int",
+   "default": "14"
+  },
+  {
+   "fieldname": "delivery_include_overdue",
+   "label": "Include Overdue Lines",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "delivery_include_fully_delivered",
+   "label": "Include Fully Delivered Lines",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "delivery_include_on_hold",
+   "label": "Include On Hold Orders (marked)",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "delivery_group_by",
+   "label": "Group By",
+   "fieldtype": "Select",
+   "options": "Delivery Date\nCustomer\nNone",
+   "default": "Delivery Date"
+  },
+  {
+   "fieldname": "delivery_sort_by",
+   "label": "Sort By",
+   "fieldtype": "Select",
+   "options": "Delivery Date\nCustomer\nSales Order",
+   "default": "Delivery Date"
+  },
+  {
+   "fieldname": "delivery_sort_direction",
+   "label": "Sort Direction",
+   "fieldtype": "Select",
+   "options": "Ascending\nDescending",
+   "default": "Ascending"
+  },
+  {
+   "fieldname": "delivery_page_rows",
+   "label": "Rows per Page",
+   "fieldtype": "Int",
+   "default": "8",
+   "description": "TV rotates pages automatically; portrait/large text may use fewer rows."
+  },
+  {
+   "fieldname": "delivery_max_rows",
+   "label": "Maximum Queue Lines",
+   "fieldtype": "Int",
+   "default": "200",
+   "description": "Up to 500. A warning identifies any additional matching lines."
+  },
+  {
+   "fieldname": "delivery_show_production",
+   "label": "Show Explicitly Linked MTO Production",
+   "fieldtype": "Check",
+   "default": "1",
+   "description": "In-production and not-started submitted Work Orders are separate from posted output. Shared replenishment is not attributed to an order."
+  },
+  {
+   "fieldname": "delivery_kanban_only",
+   "label": "Only Lines with Linked Kanban Cycles",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "delivery_columns",
+   "label": "Delivery Queue Columns",
+   "fieldtype": "Table",
+   "options": "CFG Kanban Dashboard Column",
+   "description": "Allowlisted columns only. Row order controls display order; width weights are relative."
+  },
+  {
+   "fieldname": "delivery_layout_preview",
+   "label": "Relative Column Width Preview",
+   "fieldtype": "HTML"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Manufacturing User",
+   "read": 1
+  },
+  {
+   "role": "Manufacturing Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1
+  },
+  {
+   "role": "Stock User",
+   "read": 1
+  },
+  {
+   "role": "Sales User",
+   "read": 1
+  },
+  {
+   "role": "Stock Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1
+  }
  ]
 }

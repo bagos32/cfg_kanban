@@ -16,10 +16,12 @@ const firefox='/Applications/Firefox.app/Contents/MacOS/firefox';
 let browser,socket,shutdown=false;let finish;
 const outcome=new Promise(resolve=>finish=resolve);
 let receiptNumber=0;const receipts=new Set();const health={reports:0,acks:0,piggybacks:0,last_state:''};
-const state={approved:false,good:3,offline:false,csrf:false,state:'Active'};
-function data(){const receipt='fixture-receipt-'+(++receiptNumber);receipts.add(receipt);return {render_receipt:receipt,state:state.state,device:{name:'Floor TV',location:'Rinse floor',display_scale:100,page_seconds:15,stale_seconds:90,reload_revision:0,display_theme:'Dark'},
+const salesFixture=JSON.parse(await fs.readFile(path.join(repo,'cfg_kanban/tests/fixtures/sales_delivery_queue.json'),'utf8'));
+const state={sales:false,approved:false,good:3,offline:false,csrf:false,state:'Active'};
+function productionData(){const receipt='fixture-receipt-'+(++receiptNumber);receipts.add(receipt);return {render_receipt:receipt,state:state.state,device:{name:'Floor TV',location:'Rinse floor',display_scale:100,page_seconds:15,stale_seconds:90,reload_revision:0,display_theme:'Dark'},
  profile:{title:'Production A',columns:2,show_alerts:true,show_statistics:true,refresh_seconds:30},statistics:{running:2,ready:2},
  updated_at:'2026-12-02 10:00:00',data_age_seconds:0,stations:['RINSE','PACK','HOPPER'].map((workstation,i)=>({workstation,total_queued:3,rows:[{name:'EXEC'+i,operation:'Rinse <script class="injected">bad</script>',status:i?'Ready':'In Progress',item_code:'RAW',item_name:'Rice',target_qty:10,good_qty:state.good,reject_qty:0,progress_percent:state.good*10,work_order:'WO-TEST',job_card:'JC-TEST',readiness:'Ready',input_available_qty:5,effective_priority:'High'}]}))};}
+function data(){const base=productionData();return state.sales?{...structuredClone(salesFixture),device:base.device,render_receipt:base.render_receipt,state:base.state,data_age_seconds:0}:base;}
 const server=http.createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');let body='';for await(const part of req)body+=part;
  res.setHeader('Cache-Control','no-store');
@@ -92,12 +94,15 @@ try{
   const result=await call('Runtime.evaluate',{expression:'runNetworkDisplayTests()',awaitPromise:true,returnByValue:true});
   if(result.exceptionDetails)throw new Error(result.exceptionDetails.exception?.description||result.exceptionDetails.text);
   const sizes=[];
+  for(const sourceMode of ['production','sales']){
+   await call('Runtime.evaluate',{expression:'(async()=>{await fetch("/fixture-control",{method:"POST",body:JSON.stringify({sales:'+String(sourceMode==='sales')+'})});fixtureDisplay.poll();for(let i=0;i<100;i++){if(!fixtureDisplay.busy)return;await new Promise(r=>setTimeout(r,30));}})()',awaitPromise:true});
   for(const [width,height] of [[1920,1080],[3840,2160],[1080,1920]]){
    await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
-   const r=await call('Runtime.evaluate',{expression:'fixtureDisplay.render(); ({overflow:document.documentElement.scrollWidth>innerWidth||document.documentElement.scrollHeight>innerHeight, clipped:[...document.querySelectorAll(".job,.station")].some(x=>x.scrollHeight>x.clientHeight+2)})',returnByValue:true});
+   const r=await call('Runtime.evaluate',{expression:'fixtureDisplay.render(); ({overflow:document.documentElement.scrollWidth>innerWidth||document.documentElement.scrollHeight>innerHeight, clipped:[...document.querySelectorAll(".job,.station,.cfg-soq,.cfg-soq-table")].some(x=>x.scrollHeight>x.clientHeight+2)})',returnByValue:true});
    if(r.result.value.overflow||r.result.value.clipped)throw new Error('Clipped display at '+width+'x'+height+': '+JSON.stringify(r.result.value));
-   sizes.push(width+'x'+height);
-   if(process.env.CFG_DISPLAY_SCREENSHOTS){const shot=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(process.env.CFG_DISPLAY_SCREENSHOTS,'network-display-'+width+'x'+height+'.png'),Buffer.from(shot.data,'base64'));}
+   sizes.push(sourceMode+' '+width+'x'+height);
+   if(process.env.CFG_DISPLAY_SCREENSHOTS){const shot=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(process.env.CFG_DISPLAY_SCREENSHOTS,'network-display-'+sourceMode+'-'+width+'x'+height+'.png'),Buffer.from(shot.data,'base64'));}
+  }
   }
   console.log(JSON.stringify({browser:mode,...result.result.value,layouts:sizes},null,2));
  }

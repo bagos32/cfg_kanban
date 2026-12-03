@@ -24,7 +24,7 @@ CODES = {
     'READ_ACCESS': 'The approving user or assigned profile needs office access review.',
     'AUTHORITY_DISABLED': 'The approving office user is disabled or no longer has the required role.',
     'NETWORK_RESTRICTED': 'The browser is outside its allowed network.',
-    'DATA_UNAVAILABLE': 'Production data could not be refreshed. Check the existing server error log.',
+    'DATA_UNAVAILABLE': 'Dashboard data could not be refreshed. Check the existing server error log.',
     'RENDER_FAILED': 'The browser reported a display rendering error.',
     'HIDDEN': 'The browser reported that the display page is hidden.',
     'NO_ACK': 'Waiting for a browser screen-update acknowledgement. Reload older TV pages after upgrade.',
@@ -32,7 +32,7 @@ CODES = {
     'CONFIG_CHANGED': 'Waiting for a screen update under the current assigned settings.',
     'NO_CONTACT': 'No recent authenticated contact. This does not prove the physical TV is powered off.',
     'WAITING': 'Approved; waiting for the browser to connect.',
-    'PROFILE_UNAVAILABLE': 'The assigned production profile is inactive or no longer matches this Company.',
+    'PROFILE_UNAVAILABLE': 'The assigned dashboard profile is inactive or no longer matches this Company.',
     'SITE_DISABLED': 'Network displays are disabled in site configuration.',
 }
 RUNTIME_FIELDS = ('last_connected', 'last_successful_refresh', 'last_snapshot_on', 'last_delivery_on',

@@ -180,7 +180,10 @@ class TestVehicleOverview(unittest.TestCase):
         self.dashboard['overlay_dispatch'].assert_not_called()
 
     def test_stock_user_sees_only_logistics_profiles_and_cannot_open_production_view(self):
+        self.frappe.has_permission=lambda doctype,*a,**k:doctype!='Sales Order'
         self.dashboard['get_profiles']();self.assertEqual(self.queries[-1][1]['view_type'],'Logistics and Delivery')
+        self.frappe.has_permission=lambda *a,**k:True
+        self.dashboard['get_profiles']();self.assertEqual(self.queries[-1][1]['view_type'],['in',['Logistics and Delivery','Sales Order Delivery Queue']])
         self.profile.view_type='Station Display'
         with self.assertRaises(PermissionError):self.dashboard['get_dashboard']('LOGISTICS')
 

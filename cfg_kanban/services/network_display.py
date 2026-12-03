@@ -151,8 +151,12 @@ def profile_scope(name, company, user):
     _readable('CFG Kanban Dashboard Profile', name, user)
     profile = frappe.get_doc('CFG Kanban Dashboard Profile', name)
     if not profile.active or profile.company != company or profile.view_type not in (
-            'Station Display', 'Plant Queue', 'Supervisor Sequence Control'):
-        frappe.throw('Use an active production Dashboard Profile with this exact Company', frappe.PermissionError)
+            'Station Display', 'Plant Queue', 'Supervisor Sequence Control', 'Sales Order Delivery Queue'):
+        frappe.throw('Use an active supported Dashboard Profile with this exact Company', frappe.PermissionError)
+    if profile.view_type == 'Sales Order Delivery Queue':
+        from cfg_kanban.services.sales_delivery_queue import validate_scope
+        validate_scope(profile, user)
+        return profile
     selected = [r for r in profile.workstations if r.enabled]
     if not 1 <= len(selected) <= 50 or not 1 <= int(profile.queue_depth or 5) <= 20:
         frappe.throw('Display demonstration supports 1–50 workstations and queue depth 1–20')
@@ -396,7 +400,11 @@ def display_data(render_receipt=None):
         profile = profile_scope(device.dashboard_profile, device.company, device.authorized_by)
         if render_receipt:
             acknowledged = health.acknowledge(device, profile, render_receipt)
-        result = snapshot(device, profile)
+        if profile.view_type == 'Sales Order Delivery Queue':
+            from cfg_kanban.services.sales_delivery_queue import snapshot as sales_snapshot
+            result = sales_snapshot(profile, device.authorized_by)
+        else:
+            result = snapshot(device, profile)
     except frappe.PermissionError:
         _auth_failure(device, 'Read Scope Rejected')
         return {'state': 'Authorization Required'}

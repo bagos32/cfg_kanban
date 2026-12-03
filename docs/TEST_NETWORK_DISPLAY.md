@@ -272,3 +272,15 @@ links. The new probe executes the native field filter and the real dashboard/
 display builders. Its SQL and flat-column extraction use fixtures; MariaDB and full
 HTTP transport remain live-site acceptance work. No session switch, global Frappe
 patch or `ignore_permissions=True` is used by the corrected display reader.
+
+
+## Sales Order Delivery Queue provider — 3 December 2026
+
+The shared provider, permission/cache contracts, responsive renderer and existing
+production display regressions passed locally: 183 Python tests, 16 Node UI tests,
+16 Chrome and 16 Firefox functional checks. Chrome additionally checked Production
+and Sales layouts at Full HD, 4K and portrait sizes. Native stylesheet builds passed
+in LTR/RTL. This is fixture evidence, not live-site or physical-TV acceptance.
+
+Use [TEST_SALES_ORDER_DELIVERY_QUEUE.md](TEST_SALES_ORDER_DELIVERY_QUEUE.md) for the
+source-specific cases and still-open native SQL, permissions, load and live checks.

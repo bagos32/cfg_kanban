@@ -20,7 +20,8 @@ def get_profiles():
     _require_dashboard_role()
     filters = {"active": 1}
     if not set(frappe.get_roles()).intersection({"Manufacturing User", "Manufacturing Manager", "System Manager"}):
-        filters["view_type"] = "Logistics and Delivery"
+        filters["view_type"] = (["in", ["Logistics and Delivery", "Sales Order Delivery Queue"]]
+            if frappe.has_permission("Sales Order", "read") else "Logistics and Delivery")
     elif not set(frappe.get_roles()).intersection({"Stock User", "Stock Manager", "Sales User", "Sales Manager", "System Manager"}):
         filters["view_type"] = ["!=", "Logistics and Delivery"]
     return frappe.get_list(
@@ -39,6 +40,9 @@ def get_dashboard(profile_name):
     profile.check_permission("read")
     if not profile.active:
         frappe.throw("Dashboard Profile is inactive")
+    if profile.view_type == "Sales Order Delivery Queue":
+        from cfg_kanban.services.sales_delivery_queue import snapshot
+        return snapshot(profile, frappe.session.user)
     if profile.view_type == "Logistics and Delivery":
         frappe.only_for(("Stock User", "Stock Manager", "Sales User", "Sales Manager", "System Manager"))
         if not profile.company:

@@ -7212,3 +7212,24 @@ The manager now shows coloured Online/Offline/Stale and authorization states, Co
 If the office floor has jobs but the paired TV shows zero work, deploy the Guest field-permission correction and refresh the TV. Its reader now checks required fields under the approving user's native Read rights; the existing pairing stays valid. Keep Company and record restrictions in place. See the setup guide's troubleshooting section.
 
 See [Network Display setup and administration](NETWORK_DISPLAY_MILESTONE.md) for the site switch, permissions, pairing, remote changes, revocation and credential renewal. Use [Network Display verification](TEST_NETWORK_DISPLAY.md) for the development-site and TV checks. This milestone has offline browser coverage; live ERPNext/Smart TV acceptance is still required. It grants no stock, production or operator write authority.
+
+
+## Sales Order Delivery Queue — Dashboard Profile and TV
+
+Choose **Sales Order Delivery Queue** in **CFG Kanban Dashboard Profile**. It lists
+submitted delivery commitments by **Sales Order Item date**, with configurable
+columns/widths, horizon, grouping, sorting and due-date colours. Kanban Floor and
+the existing paired TV use the same permission-scoped read-only provider.
+
+The default supply cell separates **MTO quantity in production** (posted and
+not-started quantities below) from **standard-order allocated-ready stock**.
+Shared unallocated stock is a smaller conservative hint, never another allocation
+for each order. Batch/serial free availability, restricted visibility or a detected
+inventory mismatch stays unknown. The full warehouse stock and QC views remain
+separate follow-up providers. The display changes no production sequence,
+reservation, delivery document or stock balance.
+
+See [setup, permissions and supply definitions](USER_GUIDE_SALES_ORDER_DELIVERY_QUEUE.md)
+and [verification / live acceptance](TEST_SALES_ORDER_DELIVERY_QUEUE.md). Deploy with
+migration/build/restart for the new Profile fields and Dashboard Column child table;
+keep the current Browser Pairing and reload the TV assets.

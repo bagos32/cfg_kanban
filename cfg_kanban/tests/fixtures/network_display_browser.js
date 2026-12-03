@@ -81,6 +81,29 @@ window.runNetworkDisplayTests = async function () {
     clearInterval(fresh.interval);
     fresh.poll();await wait(()=>document.querySelector('.job'));
     tests.push('page hide clears data and reports hidden state');
+    await wait(()=>fresh.reportedLive && !fresh.healthBusy);
+    await control({sales:true});fresh.poll();await wait(()=>document.querySelector('.cfg-soq-row'));
+    assert(fresh.data.mode==='sales_order_delivery','Sales provider selected');
+    assert(!document.querySelector('.station,.job'),'sales queue has no production controls/cards');
+
+    assert(!document.querySelector('.cfg-soq img, .cfg-soq script, .cfg-soq input, .cfg-soq button'),'read-only safe sales rendering');
+    const seen=new Set();let sawMTO=false;
+    const salesPages=CFGSalesDeliveryQueue.render(fresh.data,{network:true,scale:100}).pages;
+    for(let i=0;i<salesPages+1;i++){
+        sawMTO=sawMTO||document.querySelector('.cfg-soq').textContent.includes('In production: 7 Carton');
+        if(now-fresh.received>60000){fresh.poll();await wait(()=>!fresh.busy);}
+        document.querySelectorAll('.cfg-soq-row').forEach(row=>seen.add(row.dataset.line));
+        now+=16000;fresh.tick();
+    }
+    assert(seen.size===fresh.data.rows.length,'rotation exposes every sales line');
+    assert(sawMTO,'MTO in-making quantity is shown on its page');
+    tests.push('Sales Order provider, MTO supply and safe read-only rendering');
+    tests.push('sales page rotation retains all lines');
+    await wait(()=>!fresh.healthBusy);await control({state:'Authorization Required'});fresh.poll();await wait(()=>!fresh.busy);
+    assert(!document.querySelector('.cfg-soq'),'sales data clears on authorization rejection');
+    await control({state:'Active'});fresh.poll();await wait(()=>document.querySelector('.cfg-soq-row'));
+    tests.push('sales permission loss clears customer/order content');
+    await control({sales:false});fresh.poll();await wait(()=>document.querySelector('.job'));
     window.fixtureDisplay=fresh;
     return {passed:tests.length,tests};
 };

@@ -29,7 +29,7 @@ frappe.pages['kanban-display-manager'].on_page_load = function (wrapper) {
         {fieldtype:'Column Break'},
         {fieldname:'location', fieldtype:'Data', label:__('Physical Location'), reqd:1},
         {fieldname:'dashboard_profile', fieldtype:'Link', options:'CFG Kanban Dashboard Profile', label:__('Dashboard Profile'), reqd:1,
-            get_query:()=>({filters:{active:1, company:form.get_value('company'), view_type:['in',['Station Display','Plant Queue','Supervisor Sequence Control']]}})},
+            get_query:()=>({filters:{active:1, company:form.get_value('company'), view_type:['in',['Station Display','Plant Queue','Supervisor Sequence Control','Sales Order Delivery Queue']]}})},
         {fieldname:'display_theme', fieldtype:'Select', options:'Dark\nLight', label:__('Theme'), default:'Dark'},
         {fieldtype:'Section Break', label:__('Display Options')},
         {fieldname:'display_scale', fieldtype:'Int', label:__('Text Scale (%)'), default:100},

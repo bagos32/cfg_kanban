@@ -10,6 +10,8 @@ Production profiles supported here: **Station Display**, **Plant Queue**, and th
 
 Device settings provide Dark/Light theme, 75–150% text scale, page rotation (5–60 seconds), maximum stale-data age (30–300 seconds, default 90), and optional IP/CIDR restrictions. Screen shape automatically selects portrait/landscape layout. Upcoming work is limited by the profile queue depth; visible work is paginated, including multiple active operations. There is no document navigation, production command, editable quantity or private media on the TV.
 
+The added **Sales Order Delivery Queue** profile also uses this same paired browser; see [its setup and supply definitions](USER_GUIDE_SALES_ORDER_DELIVERY_QUEUE.md). It requires no workstations and shares its provider/renderer with Kanban Floor.
+
 The office page supports registration, profile/layout reassignment, disable/enable, revocation, re-pairing/credential rotation and an allowlisted reload. It also provides Company-scoped fleet summaries, connection colours, automatic refresh, credential warnings and sampled connection history. Hardware acceptance remains pending.
 
 ## Before the first live demonstration
@@ -118,7 +120,7 @@ The six-digit code cannot retrieve a credential or dashboard by itself. Approval
 
 Approval/claim use native current locking reads; code and pending/token hash uniqueness prevent duplicate registration. Pairing, polling and office approvals are rate-limited. Only same-origin HTTPS POSTs are accepted by device endpoints. The default is 60 new pairing requests per client IP per five minutes, so a group of factory TVs behind one NAT/proxy can obtain codes together. An administrator may set `cfg_display_pairing_ip_limit` between 3 and 120. Existing unexpired browser requests reuse their own code without taking another slot. Office approval attempts remain limited to ten per office user per five minutes. Active displays use separate device limits, jitter and bounded backoff.
 
-The display cookie is accepted only by these display endpoints. It is not an ERP session, API key or operator login, and cannot authorize generic document/API writes. Configuration is server-assigned; callers cannot supply a different Company/profile to the data endpoint. No private images, financial/customer details, Employee identities or full ERP documents are returned.
+The display cookie is accepted only by these display endpoints. It is not an ERP session, API key or operator login, and cannot authorize generic document/API writes. Configuration is server-assigned; callers cannot supply a different Company/profile to the data endpoint. Production views return no private images, financial/customer details, Employee identities or full ERP documents. The explicitly selected Sales Order Delivery Queue additionally shows permitted SO/customer/Item/date/quantity data. It returns no prices, account balances, addresses or ERP document bodies.
 
 Production aggregation reuses the existing dashboard calculations and **pure** dispatch overlay. It does not call the existing floor's write-on-read queue maintenance. Cache keys include site, Company, complete profile/revision/filters and approving authority. Each delivery rechecks native source row and field permissions, including on warm caches. Permission rejection clears the screen rather than delivering a stale authorized projection.
 
