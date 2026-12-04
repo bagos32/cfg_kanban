@@ -1,0 +1,151 @@
+# Driver Route permission bridge
+
+This is an opt-in Company adapter for the **Driver Route** page. It uses existing
+ERPNext Role definitions and separate Employee Operator Profile assignments. It
+does not grant those Roles or individual Employee User Permissions to the logged-in
+ERP User. Office forms, reports, REST and normal ERP printview keep native rights.
+
+## Why Stop Cancelled By could block a driver
+
+The old route reader checked native Trip permission under the terminal User. With
+strict Employee User Permissions, an optional blank Employee attribution field
+such as **Stop Cancelled By** could reject the entire Trip. HR Manager does not
+necessarily supply Trip Read and cannot substitute for a matching User Permission.
+
+The new route adapter checks the mirror roles, actual Employee assignment and
+Company, then checks the private executor's native rights. Its Company-scoped
+execution User should have Company restrictions, not per-Employee audit filters.
+The Stop field, source audit values and global strict-permission setting are not
+changed. Ordinary ERP Trip access therefore retains its existing behavior.
+
+## Set up on the development site
+
+1. Deploy with the normal migration, app asset build, cache clear and worker
+   restart. Reopen Driver Route. The feature defaults **off**.
+2. As an actual **System Manager**, create or choose an ERPNext Role, for example
+   **Trip Route Operator**, in **Role**. Configure its rights in **Role Permission
+   Manager**. The name has no special meaning in code. HR Manager can be selected,
+   but it will work only if its actual DocType permissions cover the required work.
+3. Create a separate private **System User**, assign the reviewed native execution
+   Roles and Company restrictions, and register it in **CFG Kanban Permission
+   Bridge**. Registered execution identities cannot log in through browser/API.
+   Do not use a person's normal account and do not grant this account's roles to
+   the driver. An existing private execution User can be reused if its native
+   permissions cover this adapter.
+4. Open the driver's **CFG Kanban Operator Profile → Kanban-only ERP Role
+   Assignments → Mirrored ERP Roles**. Add the Role and required Company Scope.
+   For two Companies, use separate Company rows and a Company Bridge record for
+   each. Optional validity, Operation, Workstation and Responsibility scopes still
+   apply. Driver Route uses **Customer Delivery** as its responsibility context.
+5. Retain the Profile's existing **Customer Delivery**, applicable Dispatch
+   responsibility and Start/Complete/Override settings. Mirrored ERP Roles do not
+   replace those business authorities. Assign the Employee as lead or an Assistant
+   on the Office Trip. A Role alone does not grant access to another driver's Trip.
+6. Open the Company **CFG Kanban Permission Bridge**, enable it and select
+   **Enable Driver Route Bridge**. The separate DocType Action switch does not
+   enable Driver Route. Use **Check Mirrored Permissions** for individual target
+   DocTypes; it now distinguishes Driver Route support from generic Action targets.
+7. Sign in as the limited terminal ERP User, scan the operator credential, and
+   open **Driver Route**. Test listing and opening first. Enable additional action
+   rights only after those pass. Repeat the test with an assigned assistant.
+
+### Configure the Role by operation
+
+Child-table rights follow the parent DocType; do not make unrestricted child-table
+APIs a substitute for the parent checks. This table is a permission starting point,
+not an instruction to grant every permission to every driver.
+
+| Work | Mirrored rights needed |
+|---|---|
+| Find/open Trip | Read on CFG Kanban Delivery Trip and Company |
+| Customer/order/load details | Read on the actual linked Customer, Address, Customer Scan Point, Sales Order, Item, Warehouse, Dispatch Plan, Dispatch Allocation, Movement Manifest and submitted Stock Entry sources |
+| Delivery progress | Read on Delivery Session, Delivery Allocation, Delivery Note, Delivery Proof, Route Sheet/Route Stop, relevant Handling Units, Delivery Outcomes and Return Cases |
+| Start Route / complete a visit | Trip Write plus the existing Start/Complete authority and route readiness rules |
+| Begin prepared delivery / lorry sale | Session Create, Plan Write, Allocation Create/Write as applicable; existing reservation/loading rules still apply |
+| Confirm/scan delivery goods | Session and Delivery Allocation Write |
+| Record proof | Proof Create/Write, Session Write and Plan Write as applicable; native DN/proof requirements remain mandatory |
+| Create DN | Delivery Note Read/Create; Write/Submit when the configured native posting path requires them. Draft DN is not delivery success |
+| Collect old return | Return Case Read/Create and the existing return responsibility/custody workflow; this grants no QC credit/stock-receipt shortcut |
+| Custody label | Return Custody Label Read/Create and Return Case Read |
+| Driver Invoice | Sales Invoice Read/Create; Write/Submit only when the office policy permits and the Role authorises submission |
+| Print | Read/Print on the selected source, Read on its Print Format/Profile, and Mobile Print Job Create/Write for segment tracking |
+| Photo/signature uploads | Delivery Proof and Media Read/Create/Write as used by the existing proof API |
+| Request route/stop change | Trip Write and Route Change Request Create |
+| Supervisor decisions | Relevant Request/Plan/Outcome Write and the existing Supervisor, View All, Complete and Override gates. A role name does not grant supervisor authority |
+| Add assistant | Trip Write; only the current lead can add an active eligible Employee |
+| GPS / journey | Relevant Trip GPS / Journey Stop Write; ETA requires Journey ETA Create/Write and existing reviewed settings, budget and provider gates |
+
+Fields at higher native permission levels must also be readable/writable by the
+mirror Roles. A private executor with broader rights cannot supply a missing
+mirror permission. Printing rejects a source containing populated higher-level
+fields the mirrored Role cannot read. Print Formats remain trusted office-managed
+ERP templates; review their data access before exposing them to operators.
+
+## Driver behavior
+
+- The trip list includes assigned lead/assistant work, filtered by the Role and
+  Company **before** pagination. Existing scoped Supervisor viewing remains.
+- Opening a Trip rechecks assignment and all required linked records. Customer
+  names, tags, quantities, Company and lead/assistant display use the existing
+  route projection; no generic ERP document browser is exposed.
+- Actions run through a private worker. The existing selected stop, QR policy,
+  reservations, quantity/refusal checks, submitted DN/proof feedback, native ERP
+  controllers, invoice policy and lead/Supervisor rules remain authoritative.
+- Wait for the recorded result. A duplicate action retains its original event
+  identity and cannot create another native posting. Another unfinished Driver
+  bridge action for the Trip blocks a fresh action until resolved.
+- Permission/network failure retains operator login. Switching operator, hiding
+  or leaving the page discards late private results. Removing/replacing a team
+  member takes effect on the next server request, including old-result readback.
+- Normal ERP document links and `/printview` still require native permission.
+  The Driver **Direct Print** path uses the bridge. Browser pairing uses a short
+  source-specific ticket while staying on the real ERP browser session; it does
+  not pair the private execution User or expose its credentials.
+- A GPS device retains its existing lease rules, including the permitted inactivity
+  timeout behavior. Explicit logout, operator replacement, removed assignment,
+  disabled Employee or revoked mirror authority still prevents continued use.
+- An ETA child worker is tied to its originating Driver Bridge Job and rechecks
+  current authority before/after provider work. Existing Google policy and budget
+  controls remain unchanged; installing this adapter makes no paid Google call.
+
+## Audit, storage and recovery
+
+Routine reads and frequent GPS telemetry use short-lived Redis receipts/results (five minutes),
+not one permanent SQL Job per background refresh. Stored request bodies are encrypted; results remain in the site’s private Redis cache until expiry. The interface polls the same
+receipt; it never repeats a posting to fetch a result. Expired reads need an
+explicit refresh. Presigned URLs and rendered HTML remain temporary.
+
+Other mutations use **CFG Kanban Driver Bridge Job**. GPS keeps its existing device-sequence idempotency and native lease/audit rules. It records the original Employee,
+operator-session record, terminal User, private executor, Company, operation,
+request/role hashes, state/times and recovery attribution. Requests are encrypted
+with the site's existing Frappe encryption key. Queue arguments contain only a Job
+ID; no raw QR token, ERP cookie or private execution password is persisted or
+queued. Keep the site encryption key protected and backed up through the normal
+site procedure. Only native System Manager can inspect private Job diagnostics.
+
+For an interrupted action:
+
+1. Keep the existing pending request in Driver Route.
+2. Use **Retry original request** or **Read back / Reconcile**; do not enter a new
+   event identity to bypass the fence.
+3. If a native receipt is Recorded, the existing result is returned without posting
+   again. Successful reconciliation also settles the bound bridge Job.
+4. If no receipt is recorded, keep the request pending and let an authorised
+   Supervisor inspect the exact ERP/session outcome. Only the existing supervised
+   void workflow with a reason may explicitly void an unrecorded request. Never
+   treat an uncertain DN/stock result as a new delivery.
+5. Correct denied permissions/source data, refresh and continue the same eligible
+   native workflow. A submitted DN, proof or movement is never replaced merely
+   because the browser lost its response.
+
+The adapter covers the fixed Driver page API surface, not arbitrary method calls.
+Custom integrations should use `cfg_kanban.api.driver_bridge.dispatch` and poll
+`cfg_kanban.api.driver_bridge.result`, preserving the original action event token.
+Normal legacy ERP APIs retain their native permissions.
+
+## Acceptance
+
+See [TEST_DRIVER_PERMISSION_BRIDGE.md](TEST_DRIVER_PERMISSION_BRIDGE.md). Local
+fixtures are development verification, not native ERPNext, concurrency, device,
+S3, printer or Google acceptance. Do not remove production roles that other
+unconverted Kanban panels still require.

@@ -39,7 +39,7 @@
   if(channel)channel.onmessage=event=>{if(event.data?.account===account)clear();};
   function guard(version){if(!active()||version!==generation)throw new Error('Browser pairing or signed-in ERP user changed.');}
   function requireSupport(){if(!supported())throw new Error('Browser approval needs HTTPS, Web Crypto, IndexedDB, tab messaging and a signed-in ERPNext user. Use the legacy Browser key if necessary.');}
-  function context(value){if(!value?.doctype||!value?.name)throw new Error('Choose an authorized printable document before pairing.');return {document_type:value.doctype,document_name:value.name};}
+  function context(value){if(!value?.doctype||!value?.name)throw new Error('Choose an authorized printable document before pairing.');return {document_type:value.doctype,document_name:value.name,...(value.driver_print_ticket?{driver_print_ticket:value.driver_print_ticket}:{})};}
   async function request(action,args,source){return rpc(METHOD,{action,...args,...context(source)});}
   function publicState(value){return value?{kid:value.kid,status:value.status,code:value.code,expires:value.expires}:null;}
   async function validKey(value){const key=value?.privateKey;if(!key||key.type!=='private'||key.extractable||key.algorithm?.name!=='ECDSA'||key.algorithm?.namedCurve!=='P-256'||!key.usages?.includes?.('sign'))return false;

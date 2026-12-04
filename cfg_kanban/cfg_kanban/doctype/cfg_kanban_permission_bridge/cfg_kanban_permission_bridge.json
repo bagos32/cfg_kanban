@@ -9,6 +9,7 @@
   "enabled",
   "execution_user",
   "allow_doctype_actions",
+  "allow_driver_routes",
   "notes"
  ],
  "fields": [
@@ -43,6 +44,13 @@
    "fieldtype": "Check",
    "default": "0",
    "description": "Only Action Profiles explicitly selecting this bridge can use it. Stock, manufacturing and accounting targets retain their dedicated integrations."
+  },
+  {
+   "fieldname": "allow_driver_routes",
+   "label": "Enable Driver Route Bridge",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Opt in for assigned Driver Route listing, opening and permitted actions. Native ERPNext forms and reports keep their existing permissions."
   },
   {
    "fieldname": "notes",

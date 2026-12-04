@@ -1,0 +1,86 @@
+# Driver Route permission bridge acceptance
+
+Status: **development implementation; live ERPNext acceptance pending**.
+Use test Trips, customers and items. The reported KTRIP-2026-00007 is a reproduction
+reference; no live Trip, stock, role, permission or document was changed locally.
+
+## Local verification
+
+The real bridge/route/action functions run against offline Frappe/permission/cache
+adapters. Coverage includes the blank Stop Cancelled By denial, lead and assistant
+opening, assignment-filtered listing, Company restrictions on root/secondary
+DocTypes, role/flag revocation, native executor permission limits, field levels,
+HTTP-worker rejection, encrypted token-free queue inputs, native permission
+preservation, private read storage, Start Route idempotency, rollback and
+reconciliation. Browser tests exercise the actual page-local RPC facade, original
+request identity, result polling, operator/page switching, callback handling,
+permission errors, expiry and browser pairing separation.
+
+Regression suites include Driver Route, Trip team/GPS, journey, mobile print,
+Label Bridge pairing, existing mirrored Action Cards, Item packed weights and
+related logistics. Existing unrelated baseline failures remain documented in
+TEST_PERMISSION_BRIDGE.md; they are not changed to make this package pass.
+
+## Local run record — 4 December 2026
+
+- Driver adapter: **56 Python tests passed**; **10 client facade checks passed**.
+- Existing Driver Route UI: **49 checks passed**.
+- Python regression discovery: **2,674 tests run successfully, including 76 skips**;
+  three documented baseline failures excluded.
+- UI regression: **50 files / 457 Node test entries passed**, excluding the two
+  unchanged baseline failures reproduced before this package. Script-based suites
+  also print their own individual checks inside those Node entries.
+- Python syntax, changed DocType JSON/field order, fixed server/client API allowlist,
+  denial-hook bindings and JavaScript syntax checked.
+- No live ERPNext site, ERP stock, Google request, private S3 object or printer used.
+
+## Development-site setup
+
+Follow [the setup guide](USER_GUIDE_DRIVER_PERMISSION_BRIDGE.md). Use a limited
+terminal User with Kanban Terminal and no ERP manager roles, Employee audit User
+Permissions that reproduce the original blank-field denial, two Companies, lead,
+assistant and unrelated driver profiles, a separate private executor and a custom
+native ERP Role with only the reviewed DocType rights. Keep direct Office/ERP
+permissions unchanged.
+
+Record the exact deployed revision, role definition and affected source IDs.
+Repeat with both strict User Permissions and the site's actual Company scope.
+
+| Case | Expected result | Result / evidence |
+|---|---|---|
+| Flag off | Existing native listing/open/actions unchanged | Not run |
+| Blank optional audit Employee | Assigned bridge driver opens Trip with empty Stop Cancelled By; direct native ERP read still behaves as before | Not run |
+| Lead / assistant | Both list/open assigned Trip without individual Employee permission grants; current native source/proof rules apply | Not run |
+| Unassigned / removed / replaced | Cannot list, open, act or fetch old result through page or bridge APIs after next request | Not run |
+| Two Companies | Separate matched Role rows work; other Company and applicable terminal/executor Company restrictions deny | Not run |
+| Role definition | HR Manager without Trip Read stays denied; a custom native Role with required rights works; changing native definition takes effect | Not run |
+| Role/flag/session revocation | Queued work and child ETA delegation stop; read errors retain valid login | Not run |
+| Field levels / ownership | Restricted parent/child values are not returned/written/printed; if-owner rules use original terminal user | Not run |
+| Lead-only / Supervisor | Assistant cannot add assistants; role selection alone cannot approve cancellation/resequence or release refused goods | Not run |
+| Start / delivery | Existing loaded manifest, tagged/untagged quantities, stop QR, scanning, DN/proof feedback and completion remain required | Not run |
+| Partial refusal / old returns | Existing outcome, held stock, custody and QC paths retained; no duplicate receipt/credit | Not run |
+| DN / Invoice posting | Native permission, mandatory fields, Company, controller, stock and submit-policy checks run normally; Draft is not submitted feedback | Not run |
+| Print / pairing | Same tablet/Mac pairing belongs to actual ERP user/browser; scoped ticket rejects other source, browser, Company or removed operator; one-copy handoff/retry unchanged | Not run |
+| Native links | Office form/list/report/REST/export and normal ERP printview have no extra rights from mirror assignments | Not run |
+| GPS | Start/share/stop on assigned device; lease, inactivity, operator replacement and stale-location behavior retained; revoked bridge role stops access | Not run |
+| ETA child | No raw QR token queued; original actor attribution; fixed request/budget identity; recheck before/after provider use; mock provider only until approved test | Not run |
+| Duplicate/concurrent requests | Same event returns one result; two devices cannot bypass an unfinished action; no duplicate DN, Stock Entry or stock ledger posting | Not run |
+| Interrupted worker / lost response | Durable fence, original receipt reconciliation and supervised void retained; no fresh posting on polling/timeout | Not run |
+| Read frequency | Read and GPS telemetry receipts expire in Redis; no permanent SQL Job per route refresh/location push; no ERP stock/doc movement from route reads | Not run |
+| Failure / restore identity | Native error rollback, safe public message, private diagnostic, worker identity restored; no global browser role/user change | Not run |
+| Other Kanban panels | Production, replenishment, Office, Logistics and Action Card native/default flows remain functional | Not run |
+
+Use a real Bench/RQ worker, database transactions and two browsers/devices for
+concurrency/late-response tests. Inspect the native document docstatus, stock ledger,
+Driver event and Bridge Job together. Review custom ERP controllers and Print
+Formats for external side effects/data access before enabling production use.
+
+## Execution record
+
+- Site / deployed revision: —
+- Testers / date: —
+- Test Role / Company / lead / assistant / terminal / private executor: —
+- Direct native permissions before/after: —
+- Trip / Plan / Session / native ERP / Job / event evidence: —
+- Accepted exceptions / remaining blockers: —
+- Acceptance decision: **Pending**

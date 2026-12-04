@@ -334,6 +334,10 @@ def _source_scope(trip, stop_key, doc):
 
 
 def _render(doc, format_name, no_letterhead, prepared_on=None):
+    from cfg_kanban.services.driver_bridge_policy import ACTOR
+    if ACTOR.get() is not None:
+        from cfg_kanban.services.driver_bridge import assert_print_fields
+        assert_print_fields(doc)
     acknowledgement = None
     if (doc.doctype == 'Delivery Note' and not cint(doc.get('is_return'))
             and get_profile(doc.company).get('require_dn_print_signature') not in (0, '0')):

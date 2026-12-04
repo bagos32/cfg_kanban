@@ -526,13 +526,13 @@ def perform_driver_action(trip_name, action, event_token, operator_session_token
     operator, session = require_operator(operator_session_token)
     doc = _root(trip_name)
     request = _request(trip_name, action, stop_key, dispatch_plan, payload, expected_revision, scope_hash)
+    _owned(doc, operator)
     key = _key(doc, operator.employee, event_token)
     receipt = _receipt(key, request)
     if receipt:
         if receipt['status'] == 'Voided':
             frappe.throw('This driver request was explicitly voided', DriverActionConflict)
         return receipt
-    _owned(doc, operator)
     if action in MOBILE_ACTIONS:
         from cfg_kanban.services import mobile_printing
         result = mobile_printing.action(doc, request, operator, session, operator_session_token, key)
@@ -696,6 +696,7 @@ def reconcile_driver_action(trip_name, action, event_token, operator_session_tok
                             request_actor=None, void_reason=None):
     operator, session = require_operator(operator_session_token)
     doc = _root(trip_name)
+    _owned(doc, operator)
     actor = request_actor or operator.employee
     if actor != operator.employee and not (_views()._all(operator) and operator.can_override):
         frappe.throw('Only an authorized Supervisor may reconcile another operator request', frappe.PermissionError)

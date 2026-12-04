@@ -7293,12 +7293,36 @@ It defaults off. An explicitly configured **DocType Action Profile** can choose
 checks. Save/Submit queues one audited private job, and the Service Task screen
 shows its recorded result. Native ERP forms, reports and APIs keep native rights.
 
-This first adapter serves generic DocType Action Cards and Service Task document
-actions. Dedicated Production/Stock/replenishment/Driver/printing integrations
-still use their current permissions and need separate bridge adapters. Do not
-remove ERP roles that those existing workflows require during this first rollout.
+The generic adapter serves DocType Action Cards and Service Task document actions.
+Driver Route now has a separate Company opt-in adapter described below. Dedicated
+Production/Stock/replenishment and other unconverted panels still need their current
+permissions. Retain ERP roles those workflows require until their adapters are accepted.
 Item packed-weight defaults and the earlier Driver-access rollback are preserved.
 
 See [setup and operator steps](USER_GUIDE_PERMISSION_BRIDGE.md) and
 [the native-site acceptance checklist](TEST_PERMISSION_BRIDGE.md). Migration,
 asset build and worker restart are required. Live ERPNext acceptance is pending.
+
+
+## Driver Route — Company permission bridge
+
+In **CFG Kanban Permission Bridge**, enable **Enable Driver Route Bridge** for each
+reviewed Company. Assign existing native ERP Roles to the Employee's **Mirrored
+ERP Roles** table; define their DocType rights in ERPNext Role Permission Manager.
+A custom Trip Role works without changing code. Company rows alone, or HR Manager
+without Trip permissions, do not grant route access.
+
+The Driver page checks the current lead/assistant assignment, Company, responsibility
+and action gates on every request and after reassignment. It returns the existing
+route projection through private scoped reads/actions. Optional audit Employees
+are not treated as the Trip driver. Direct Office/ERP forms and native printview
+keep native permissions; no User roles or individual Employee grants are created.
+
+Reads use short-lived Redis receipts; mutations retain encrypted Driver Bridge
+Jobs and original native action receipts. Keep the original request on timeout
+and use Retry/Reconcile. Printer pairing stays on the actual ERP browser session,
+with a short-lived source-specific approval ticket.
+
+See [Driver bridge setup and required rights](USER_GUIDE_DRIVER_PERMISSION_BRIDGE.md)
+and [live acceptance](TEST_DRIVER_PERMISSION_BRIDGE.md). Migration, asset build,
+worker restart and development-site verification are required. Default is off.

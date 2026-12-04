@@ -106,6 +106,11 @@ def open_development_proxy_session(employee, station=None):
 
 def require_operator(session_token, action=None, execution=None, operation=None, workstation=None,
                      touch_activity=True):
+    from cfg_kanban.services.driver_bridge_policy import ACTOR as driver_bridge_actor
+    if driver_bridge_actor.get() is not None:
+        from cfg_kanban.services.driver_bridge import worker_operator
+        return worker_operator(session_token, action=action, execution=execution,
+            operation=operation, workstation=workstation, touch_activity=touch_activity)
     _require_terminal_user()
     if not session_token:
         frappe.throw("Scan your operator QR before using Kanban")
@@ -225,10 +230,14 @@ def _timeout_minutes():
 def _require_terminal_user():
     if not getattr(frappe, "session", None) or frappe.session.user in (None, "", "Guest"):
         frappe.throw("An authenticated Kanban terminal user is required")
+    if not terminal_user_allowed(frappe.session.user):
+        frappe.throw("ERP user is not authorized as a Kanban terminal")
+
+
+def terminal_user_allowed(user):
     allowed = {"Kanban Terminal", "Manufacturing Manager", "Stock User", "Stock Manager",
                "System Manager"}
-    if not allowed.intersection(frappe.get_roles(frappe.session.user)):
-        frappe.throw("ERP user is not authorized as a Kanban terminal")
+    return bool(allowed.intersection(frappe.get_roles(user)))
 
 
 def _close_active_sessions(terminal_user, station, reason):

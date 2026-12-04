@@ -103,7 +103,7 @@ def start(doc,values,operator,session):
         row.flags.cfg_trip_gps=True;row.insert(ignore_permissions=True)
     epoch=secrets.token_urlsafe(18);until=_now_ms()+LEASE_HOURS*3600000
     row.db_set(dict(state='Sharing',vehicle_warehouse=vehicle.name,vehicle_reference=vehicle.cfg_vehicle_reference,
-        source_employee=operator.employee,operator_profile=session.operator_profile,operator_session=session.name,terminal_user=frappe.session.user,
+        source_employee=operator.employee,operator_profile=session.operator_profile,operator_session=session.name,terminal_user=_terminal_user(),
         device_id=device,lease_id=epoch,publish_token_hash=credential_hash(secret),lease_until_ms=until,
         lease_until=add_to_date(now_datetime(),hours=LEASE_HOURS),started_on=now_datetime(),stopped_on=None,stop_reason=None,
         last_sequence=0,last_payload_hash=None,pause_sequence=0),update_modified=True)
@@ -144,7 +144,7 @@ def summary(doc,row=None):
 def _device(trip_name,lease_id,publish_token,current=True):
     doc=_actions()._root(trip_name);row=_source(doc,current)
     digest=credential_hash(_secret(publish_token))
-    if (not row or row.lease_id!=lease_id or row.terminal_user!=frappe.session.user or
+    if (not row or row.lease_id!=lease_id or row.terminal_user!=_terminal_user() or
             not hmac.compare_digest(row.publish_token_hash or '',digest)):
         frappe.throw('This GPS source was replaced or belongs to another device',GPSLeaseEnded)
     return doc,row
@@ -196,7 +196,7 @@ def stop_source(trip_name,lease_id,publish_token):
     if row.state!='Stopped':
         row.db_set(dict(state='Stopped',stopped_on=now_datetime(),stop_reason='Stopped by GPS device'),update_modified=True)
         record('Trip GPS Source Stopped',reference_doctype=TRIP,reference_name=doc.name,operator=row.source_employee,
-            operator_session=row.operator_session,terminal_user=frappe.session.user,payload=dict(lease_id=lease_id,vehicle=row.vehicle_warehouse))
+            operator_session=row.operator_session,terminal_user=_terminal_user(),payload=dict(lease_id=lease_id,vehicle=row.vehicle_warehouse))
     return summary(doc,row)
 
 
@@ -248,3 +248,9 @@ def release(doc,values,operator,session):
     if not row or row.lease_id!=values.get('lease_id'):frappe.throw('GPS source changed; refresh before releasing it')
     row.db_set(dict(state='Stopped',stopped_on=now_datetime(),stop_reason=reason),update_modified=True)
     return dict(lease_id=row.lease_id,gps_released=True)
+
+
+def _terminal_user():
+    from cfg_kanban.services.driver_bridge_policy import ACTOR
+    actor = ACTOR.get()
+    return actor['session'].terminal_user if actor else frappe.session.user

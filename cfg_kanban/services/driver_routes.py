@@ -89,6 +89,10 @@ def trip_vehicle_warehouse(doc):
 @frappe.whitelist()
 def get_driver_trips(operator_session_token, include_closed=0, start=0, page_length=30, interactive=0):
     operator, session = _access(operator_session_token, interactive)
+    from cfg_kanban.services.driver_bridge_policy import list_if_enabled
+    bridged = list_if_enabled(frappe, operator, session, include_closed, start, page_length)
+    if bridged is not None:
+        return bridged
     filters = {}
     choices = {}
     if not _all(operator):

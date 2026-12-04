@@ -22,7 +22,8 @@
   "finished_at",
   "epoch_key",
   "configuration_key",
-  "outcome_code"
+  "outcome_code",
+  "driver_bridge_job"
  ],
  "fields": [
   {
@@ -150,6 +151,15 @@
    "label": "Outcome Code",
    "fieldtype": "Data",
    "read_only": 1
+  },
+  {
+   "fieldname": "driver_bridge_job",
+   "label": "Originating Driver Bridge Job",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Driver Bridge Job",
+   "read_only": 1,
+   "no_copy": 1,
+   "ignore_user_permissions": 1
   }
  ],
  "permissions": [

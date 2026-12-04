@@ -59,7 +59,7 @@
    catch(error){if(valid())options.onSessionError?.(error,token);throw error;}};
   const focus=()=>{if(valid())host.find('.cfg-mobile-scan').trigger('focus');};
   function stopPairPoll(){clearTimeout(pairTimer);pairTimer=null;}
-  function pairSource(){const source=job?{doctype:job.document_type,name:job.document_name}:(selected||context?.documents?.find(row=>row.doctype==='CFG Kanban Delivery Trip')||context?.documents?.[0]);if(!source)throw new Error('Choose an authorized printable document first.');return source;}
+  function pairSource(){const source=job?{doctype:job.document_type,name:job.document_name,driver_print_ticket:job.driver_print_ticket}:(selected||context?.documents?.find(row=>row.doctype==='CFG Kanban Delivery Trip')||context?.documents?.[0]);if(!source)throw new Error('Choose an authorized printable document first.');return source;}
   function pollLater(){stopPairPoll();if(valid()&&mode==='pair'&&pairNote?.uri)pairTimer=setTimeout(()=>{if(!root.document?.hidden)queue(checkPairing);else pollLater();},2500);}
   async function checkPairing(){if(!browserPair||mode!=='pair'||!valid())return;const answer=await browserPair.check(pairSource());if(!valid()||mode!=='pair')return;
    if(answer?.status==='approved'){stopPairPoll();browserPair.activate(signer);restoreAttempted=true;legacy=false;pairNote=null;mode=pairReturn;message='Browser approved. Review the print and open Label Bridge when ready.';draw();if(mode==='job')await stageNext();return;}

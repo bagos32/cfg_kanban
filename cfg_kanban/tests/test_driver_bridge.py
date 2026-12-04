@@ -1,0 +1,497 @@
+"""Real Driver bridge/route functions, offline native permission and queue adapters.
+
+No site, stock, maps, private bucket or printer is connected. Native Frappe SQL
+concurrency and framework hook execution remain a development-site acceptance.
+"""
+import base64
+import copy
+import datetime
+import hashlib
+import json
+import math
+import sys
+import types
+import unittest
+from unittest.mock import patch
+from cfg_kanban.tests.test_permission_bridge import BridgeFixture, Row, Record, NOW, load_module, load_functions
+from cfg_kanban.services import driver_bridge_policy as policy
+from cfg_kanban.services import permission_bridge_model as model
+
+GET='cfg_kanban.services.driver_routes.get_driver_trip'
+POST='cfg_kanban.services.driver_route_actions.perform_driver_action'
+RECONCILE='cfg_kanban.services.driver_route_actions.reconcile_driver_action'
+
+
+class DriverFixture(BridgeFixture):
+    def setUp(self):
+        super().setUp()
+        self.f.ValidationError=ValueError;self.f.UniqueValidationError=RuntimeError
+        self.f.parse_json=lambda value:json.loads(value) if isinstance(value,str) else value
+        self.f.db.sql=self.sql;self.f.db.escape=lambda value:"'"+str(value).replace("'","''")+"'"
+        self.f.get_all=self.get_all;self.f.get_list=self.get_list
+        cache={};self.cache=cache
+        self.f.cache=Row(set_value=lambda key,value,**kw:cache.update({key:copy.deepcopy(value)}),get_value=lambda key:cache.get(key))
+        patcher=patch.object(Record,'is_new',lambda row:not row.fixture.exists(row.doctype,row.name),create=True);patcher.start();self.addCleanup(patcher.stop)
+        password=types.ModuleType('frappe.utils.password')
+        password.encrypt=lambda value:'ciphertext:'+base64.b64encode(value.encode()).decode()
+        password.decrypt=lambda value:base64.b64decode(value.split(':',1)[1]).decode()
+        patcher=patch.dict(sys.modules,{'frappe.utils.password':password});patcher.start();self.addCleanup(patcher.stop)
+        names=['cfg_kanban.services.driver_bridge_permissions','cfg_kanban.services.driver_bridge']
+        originals={name:sys.modules.get(name) for name in names}
+        def restore():
+            for name,module in originals.items():
+                if module is None:sys.modules.pop(name,None)
+                else:sys.modules[name]=module
+        self.addCleanup(restore)
+        self.p=load_module(names[0],'services/driver_bridge_permissions.py')
+        self.d=load_module(names[1],'services/driver_bridge.py')
+        import cfg_kanban.services as package
+        for module in (self.p,self.d):
+            patcher=patch.object(package,module.__name__.rsplit('.',1)[-1],module,create=True);patcher.start();self.addCleanup(patcher.stop)
+        self.setup.allow_driver_routes=1
+        rights=[Row(role='Inspection Role',read=1,create=1,write=1,submit=1,print=1)]
+        for doctype in policy.READ_TYPES:
+            self.metadata(doctype,[],copy.deepcopy(rights));self.add('DocType',doctype)
+        for name in ('trip_title','company','driver','assistant_drivers','trip_date','expected_return_date','vehicle_warehouse','state','stops','orders','dispatch_plans'):
+            self.meta[policy.TRIP].fields.append(Row(fieldname=name,fieldtype='Data',permlevel=0))
+        self.meta[policy.TRIP].permissions.append(Row(role='Kanban Terminal',read=1))
+        self.add('Company','A');self.add('Company','B')
+        self.add('Customer','CUSTOMER',customer_name='Customer One')
+        self.profile.update(kanban_role='Operator',view_all_responsibilities=0,can_complete=1,can_override=0,
+            responsibilities=[Row(responsibility='Customer Delivery')])
+        self.stop=self.add('CFG Kanban Delivery Trip Stop','STOP',stop_key='S1',delivery_sequence=1,
+            stop_purpose='Visit Only',customer='CUSTOMER',site_name='Customer One',customer_scan_point=None,
+            driver_completed_on=None,stop_cancelled_by=None,customer_address=None)
+        self.trip=self.add(policy.TRIP,'TRIP',trip_title='Test Trip',company='A',driver='EMP',state='Planned',owner='office@example.com',
+            assistant_drivers=[],stops=[self.stop],orders=[],dispatch_plans=[],route_template=None,
+            trip_date='2026-12-04',expected_return_date=None,vehicle_warehouse=None,driver_route_state='Not Started',
+            driver_route_revision=0,driver_route_snapshot_json=None,planning_revision=1,team_revision=1)
+        self.events={}
+        view_ns=load_functions('services/driver_routes.py',dict(frappe=self.f,math=math,cint=lambda v:int(v or 0),flt=lambda v:float(v or 0),
+            now_datetime=lambda:NOW,require_operator=self.require_operator,public_operator=self.public_operator))
+        view_ns['_delivery']=lambda:Row(_require_customer_delivery=self.require_delivery)
+        view_ns['_trip_returns']=lambda name:[]
+        self.views=Row(**view_ns)
+        action_ns=load_functions('services/driver_route_actions.py',dict(frappe=self.f,json=json,cint=lambda v:int(v or 0),flt=lambda v:float(v or 0),
+            get_datetime=lambda v:datetime.datetime.fromisoformat(str(v)),now_datetime=lambda:NOW,
+            require_operator=self.require_operator,canonical_key=lambda *v:model.fingerprint(v),record=self.record))
+        action_ns['_views']=lambda:self.views
+        action_ns['_core']=lambda trip:'SCOPE'
+        action_ns['_delivery']=lambda:Row(_require_customer_delivery=self.require_delivery)
+        action_ns['_documents']=lambda:Row(schedule_delivery=lambda *a:None,schedule_return=lambda *a:None,pending_names=lambda *a:[])
+        self.actions=Row(**action_ns)
+        self.functions={GET:self.views.get_driver_trip,POST:self.actions.perform_driver_action,RECONCILE:self.actions.reconcile_driver_action}
+        self.f.get_attr=lambda name:self.functions[name]
+        view_module=types.ModuleType('cfg_kanban.services.driver_routes');view_module.__dict__.update(self.views)
+        action_module=types.ModuleType('cfg_kanban.services.driver_route_actions');action_module.__dict__.update(self.actions)
+        self.auth.terminal_user_allowed=lambda user:'Kanban Terminal' in self.roles.get(user,[])
+        self.auth.ACTION_FLAGS.update(start='can_start',complete='can_complete',override='can_override')
+        self.auth.require_operator=self.require_operator;self.auth.public_operator=self.public_operator
+        patcher=patch.dict(sys.modules,{view_module.__name__:view_module,action_module.__name__:action_module});patcher.start();self.addCleanup(patcher.stop)
+        for key,module in [('driver_routes',view_module),('driver_route_actions',action_module)]:
+            patcher=patch.object(package,key,module,create=True);patcher.start();self.addCleanup(patcher.stop)
+        self.native_permission=self.has_permission
+        self.has_permission=self.native_has_permission
+        self.f.has_permission=self.native_has_permission
+        import traceback
+        self.f.get_traceback=traceback.format_exc
+        self.addCleanup(lambda:self.assertIsNone(policy.ACTOR.get()))
+        self.commit()
+
+    def native_has_permission(self,doctype,ptype='read',doc=None,user=None,**kwargs):
+        if isinstance(doc,str):doc=self.get_doc(doctype,doc)
+        if not self.native_permission(doctype,ptype,doc,user):return False
+        if doctype==policy.TRIP and (user or self.user)=='terminal@example.com':
+            # Native strict Employee User Permissions reject the optional blank audit Link.
+            if doc and any(not r.get('stop_cancelled_by') for r in doc.stops):return False
+        if doc and self.p.has_permission(doc,user,ptype) is False:return False
+        return True
+    def require_delivery(self,profile):
+        if not any(r.responsibility=='Customer Delivery' for r in profile.responsibilities):raise PermissionError('Customer Delivery required')
+    def require_operator(self,token,action=None,**kwargs):
+        if policy.ACTOR.get():return self.d.worker_operator(token,action=action,**kwargs)
+        if token!='TOKEN' or self.user!='terminal@example.com' or not self.session.active:raise PermissionError('Operator session is not active')
+        if action and not self.profile.get(self.auth.ACTION_FLAGS.get(action) or ('can_'+action)):raise PermissionError('Action flag required')
+        return self.profile,self.session
+    def public_operator(self,profile,session):return dict(employee=profile.employee,employee_name='Driver',kanban_role=profile.kanban_role)
+    def matches(self,doc,filters):
+        for key,value in (filters or {}).items():
+            if isinstance(value,(list,tuple)):
+                op,expected=value
+                if op=='in' and doc.get(key) not in expected:return False
+                if op=='not in' and doc.get(key) in expected:return False
+            elif doc.get(key)!=value:return False
+        return True
+    def get_all(self,doctype,filters=None,fields=None,pluck=None,or_filters=None,**kw):
+        rows=[row for row in self.data.get(doctype,{}).values() if self.matches(row,filters)]
+        if or_filters:rows=[row for row in rows if any(self.matches(row,{k:v}) for k,v in or_filters.items())]
+        return [row.get(pluck) for row in rows] if pluck else rows
+    def get_list(self,doctype,**kwargs):
+        rows=self.get_all(doctype,**kwargs)
+        return [r for r in rows if self.native_has_permission(doctype,doc=r)]
+    def sql(self,query,values=None,**kwargs):
+        if 'tabCFG Kanban Event' in query:
+            event=self.events.get(values[0]);return [Row(payload_json=json.dumps(event))] if event else []
+        return []
+    def record(self,event,**kwargs):self.events[kwargs.get('idempotency_key')]=kwargs.get('payload')
+    def submit(self,method=GET,arguments=None,token='request-identity-12345'):
+        args=dict(arguments or {},trip_name='TRIP',operator_session_token='TOKEN')
+        result=self.d.dispatch(method,args,'TOKEN',token);self.commit();return result
+    def job_row(self,job):return self.d._read_meta(job['job_name']) if job['job_name'].startswith('DRB-') else self.data[policy.JOB][job['job_name']]
+    def save_job(self,row):
+        if row.name.startswith('DRB-'):self.cache[self.d._meta_key(row.name)]=dict(row)
+        else:self.data[policy.JOB][row.name]=row
+        self.commit()
+    def execute_driver(self,job):return self.d.execute_job(job['job_name'])
+    def result(self,job):return self.d.result(job['job_name'],'TOKEN')
+    def request(self,action='Start Route',**kw):
+        result=dict(action=action,event_token='EVENT-1',expected_revision=self.trip.driver_route_revision,
+            scope_hash='SCOPE',stop_key='S1' if action=='Complete Stop' else None,dispatch_plan=None,payload={})
+        result.update(kw);return result
+
+
+class TestDriverBridge(DriverFixture):
+    def test_blank_cancelled_by_denies_native_but_assigned_bridge_can_open_real_route(self):
+        with self.assertRaises(PermissionError):self.trip.check_permission('read')
+        job=self.submit();self.assertNotIn(self.d._cache_key(job['job_name']),self.cache);self.execute_driver(job)
+        result=self.result(job);self.assertEqual(result['state'],'Completed')
+        self.assertEqual(result['value']['trip']['name'],'TRIP');self.assertEqual(result['value']['stops'][0]['customer'],'CUSTOMER')
+        self.assertEqual(self.user,'terminal@example.com')
+        with self.assertRaises(PermissionError):self.trip.check_permission('read')
+    def test_assistant_opens_the_same_trip_without_employee_user_permission(self):
+        self.trip.driver='LEAD';self.trip.assistant_drivers=[Row(employee='EMP')]
+        job=self.submit();self.execute_driver(job)
+        self.assertEqual(self.result(job)['value']['trip']['driver'],'LEAD')
+    def test_unassigned_driver_cannot_queue_or_list_trip(self):
+        self.trip.driver='OTHER'
+        with self.assertRaises(PermissionError):self.submit()
+        self.assertEqual(self.d.list_trips(self.profile,self.session)['trips'],[])
+        self.assertFalse(self.queued)
+    def test_assignment_filtered_listing_works_despite_blank_native_audit_link(self):
+        result=self.d.list_trips(self.profile,self.session)
+        self.assertEqual([r['name'] for r in result['trips']],['TRIP'])
+        self.assertEqual(result['operator']['employee'],'EMP')
+    def test_revocation_before_execution_prevents_read_and_action(self):
+        job=self.submit(POST,self.request());self.trip.driver='OTHER';self.commit()
+        self.assertEqual(self.execute_driver(job)['state'],'Denied');self.assertFalse(self.events)
+        with self.assertRaises(PermissionError):self.result(job)
+    def test_result_revoked_after_replacement_even_if_browser_has_old_job(self):
+        job=self.submit();self.execute_driver(job);self.trip.driver='OTHER';self.commit()
+        with self.assertRaises(PermissionError):self.result(job)
+    def test_assistant_removal_revokes_the_next_result_request(self):
+        self.trip.driver='LEAD';self.trip.assistant_drivers=[Row(employee='EMP')]
+        job=self.submit();self.execute_driver(job);self.trip.assistant_drivers=[];self.commit()
+        with self.assertRaises(PermissionError):self.result(job)
+    def test_company_permissions_and_bridge_assignments_are_both_required(self):
+        self.company_permissions=[dict(doc='B',applicable_for=policy.TRIP)]
+        with self.assertRaises(PermissionError):self.submit()
+        self.company_permissions=[];self.profile.erp_bridge_roles[0].company='B'
+        with self.assertRaises(PermissionError):self.submit()
+    def test_role_without_trip_read_does_not_gain_it_from_executor(self):
+        self.meta[policy.TRIP].permissions[0].read=0
+        with self.assertRaises(PermissionError):self.submit()
+    def test_read_only_role_cannot_start_route(self):
+        self.meta[policy.TRIP].permissions[0].write=0
+        with self.assertRaises(PermissionError):self.submit(POST,self.request())
+        self.assertFalse(self.queued)
+    def test_actual_start_route_is_recorded_once_and_retry_never_starts_again(self):
+        request=self.request();job=self.submit(POST,request);self.execute_driver(job);self.execute_driver(job)
+        self.assertEqual(self.result(job)['value']['status'],'Recorded');self.assertEqual(len(self.events),1)
+        self.assertEqual(self.data[policy.TRIP]['TRIP'].driver_route_state,'In Progress')
+        again=self.submit(POST,request,token='request-identity-12345')
+        self.assertEqual(again['job_name'],job['job_name']);self.assertEqual(len(self.events),1)
+    def test_native_posting_validation_rolls_back_and_retains_private_diagnostic(self):
+        def fail(trip_name,operator_session_token):
+            self.data[policy.TRIP][trip_name].driver_route_state='CHANGED'
+            raise ValueError('private cost 991234')
+        self.functions[GET]=fail
+        job=self.submit();self.assertEqual(self.execute_driver(job)['state'],'Failed')
+        self.assertEqual(self.data[policy.TRIP]['TRIP'].driver_route_state,'Not Started')
+        result=self.result(job);self.assertNotIn('991234',json.dumps(result))
+    def test_role_revocation_and_source_permission_changes_fence_queued_job(self):
+        job=self.submit();self.meta[policy.TRIP].permissions[0].read=0
+        self.assertEqual(self.execute_driver(job)['state'],'Denied');self.assertNotIn(self.d._cache_key(job['job_name']),self.cache)
+    def test_tampered_payload_never_runs(self):
+        job=self.submit();row=self.job_row(job);row.request_hash='bad';self.save_job(row)
+        self.assertEqual(self.execute_driver(job)['state'],'Denied');self.assertNotIn(self.d._cache_key(job['job_name']),self.cache)
+    def test_other_api_or_extra_payload_is_rejected_before_queue(self):
+        with self.assertRaises(PermissionError):self.submit('frappe.client.get_list')
+        with self.assertRaises(PermissionError):self.submit(arguments=dict(arbitrary_company='B'))
+        self.assertFalse(self.queued)
+    def test_worker_never_runs_under_http_or_leaves_execution_identity_active(self):
+        job=self.submit();self.f.local.request=object()
+        with self.assertRaises(PermissionError):self.execute_driver(job)
+        self.assertEqual(self.user,'terminal@example.com');self.assertIsNone(policy.ACTOR.get())
+    def test_no_raw_qr_token_in_job_or_queue_and_native_roles_unchanged(self):
+        job=self.submit();row=self.job_row(job)
+        self.assertNotIn('TOKEN',row.encrypted_request)
+        self.assertEqual(set(self.queued[0][1]),{'queue','enqueue_after_commit','job_name','bridge_job'})
+        self.assertEqual(self.roles,self.initial_roles)
+    def test_permissions_hooks_never_grant_or_filter_native_erp_requests(self):
+        self.assertIsNone(self.p.has_permission(self.trip,ptype='read'))
+        self.assertIsNone(self.p.query_conditions(policy.TRIP));self.p.validate_write(self.trip)
+    def test_privileged_direct_context_is_rejected_inside_http(self):
+        actor=self.d._actor(self.trip,self.profile,self.session);self.f.local.request=object()
+        with self.assertRaises(PermissionError),self.d._private(actor):pass
+    def test_field_permission_levels_are_enforced_on_trip_projection(self):
+        self.meta[policy.TRIP].get_field('driver').permlevel=1
+        with self.assertRaises(PermissionError):self.submit()
+    def test_current_company_restrictions_apply_to_secondary_doctypes(self):
+        actor=self.d._actor(self.trip,self.profile,self.session)
+        self.company_permissions=[dict(doc='B',applicable_for='Delivery Note')]
+        with self.assertRaises(PermissionError):self.p.require(actor,'Delivery Note','read')
+    def test_private_reader_cannot_open_another_trip_company_or_plan(self):
+        actor=self.d._actor(self.trip,self.profile,self.session)
+        for doc in (Record(self,doctype=policy.TRIP,name='OTHER',company='A'),Record(self,doctype='Delivery Note',name='DN',company='B'),Record(self,doctype='CFG Kanban Dispatch Plan',name='OUTSIDE',company='A')):
+            with self.assertRaises(PermissionError):self.p.assert_record(actor,doc)
+    def test_running_job_is_uncertain_and_not_reexecuted(self):
+        job=self.submit(POST,self.request());row=self.job_row(job);row.state='Running';self.save_job(row)
+        self.assertEqual(self.execute_driver(job)['state'],'Needs Reconciliation');self.assertNotIn(self.d._cache_key(job['job_name']),self.cache)
+
+
+class TestDriverBridgeBoundaries(DriverFixture):
+    def test_read_receipts_are_ephemeral_and_create_no_sql_bridge_job(self):
+        job=self.submit();self.execute_driver(job)
+        self.assertTrue(job['job_name'].startswith('DRB-'))
+        self.assertFalse(self.data.get(policy.JOB))
+        self.assertFalse(self.events)
+
+    def test_read_role_context_cannot_create_a_business_document(self):
+        actor=self.d._actor(self.trip,self.profile,self.session);actor['read_only']=True
+        target=Record(self,doctype='Delivery Note',company='A',customer='CUSTOMER',name=None)
+        with self.d._private(actor),self.assertRaises(PermissionError):self.p.validate_write(target,'before_insert')
+
+    def test_assistant_cannot_add_another_assistant_even_with_trip_write(self):
+        self.trip.driver='LEAD';self.trip.assistant_drivers=[Row(employee='EMP')]
+        with self.assertRaises(PermissionError):self.submit(POST,self.request('Add Assistant',payload={'employee':'HELP'}))
+        self.assertFalse(self.queued)
+
+    def test_flags_are_rechecked_in_the_private_worker(self):
+        job=self.submit(POST,self.request());self.profile.can_start=0;self.commit()
+        self.assertEqual(self.execute_driver(job)['state'],'Denied');self.assertFalse(self.events)
+
+    def test_terminal_base_role_revocation_is_not_replaced_by_mirrored_roles(self):
+        job=self.submit();self.roles['terminal@example.com']=['All','Desk User'];self.initial_roles=copy.deepcopy(self.roles)
+        self.assertEqual(self.execute_driver(job)['state'],'Denied')
+
+    def test_native_execution_user_rights_are_still_an_upper_bound(self):
+        self.meta[policy.TRIP].permissions.append(Row(role='Mirror Only',read=1,write=1))
+        self.add('Role','Mirror Only',disabled=0);self.profile.erp_bridge_roles=[Row(erp_role='Mirror Only',company='A')]
+        self.meta[policy.TRIP].permissions[0].read=0
+        self.meta['Company'].permissions.append(Row(role='Mirror Only',read=1))
+        job=self.submit();self.assertEqual(self.execute_driver(job)['state'],'Denied')
+
+    def test_returned_document_dict_hides_a_new_confidential_field(self):
+        self.meta['CFG Kanban Delivery Proof'].fields.append(Row(fieldname='secret_cost',permlevel=1))
+        actor=self.d._actor(self.trip,self.profile,self.session)
+        result=self.d._safe_result(actor,dict(doctype='CFG Kanban Delivery Proof',name='P',selling_company='A',customer='CUSTOMER',secret_cost='991234',state='Draft'))
+        self.assertNotIn('secret_cost',result);self.assertEqual(result['state'],'Draft')
+
+    def test_read_only_mirror_cannot_see_an_enabled_start_action(self):
+        self.meta[policy.TRIP].permissions[0].write=0
+        actor=self.d._actor(self.trip,self.profile,self.session)
+        result=self.d._safe_result(actor,dict(trip_name='TRIP',next_step='Start Route',can_start=True,can_complete=True))
+        self.assertEqual(result['next_step'],'Blocked');self.assertFalse(result['can_start'])
+
+    def test_new_valid_session_can_read_original_result_after_qr_renewal(self):
+        job=self.submit();self.execute_driver(job)
+        self.session.active=0
+        self.session=self.add('CFG Kanban Operator Session','RENEWED',employee='EMP',active=1,operator_profile='OP',terminal_user='terminal@example.com',expires_on=NOW+datetime.timedelta(hours=1))
+        self.assertEqual(self.result(job)['state'],'Completed')
+
+    def test_expired_or_cancelled_original_session_prevents_queued_action(self):
+        job=self.submit(POST,self.request());self.session.active=0;self.commit()
+        self.assertEqual(self.execute_driver(job)['state'],'Denied');self.assertFalse(self.events)
+
+    def test_configured_role_allows_two_companies_without_cross_trip_access(self):
+        self.profile.erp_bridge_roles.append(Row(erp_role='Inspection Role',company='B'))
+        self.add(self.bridge.BRIDGE,'B-BRIDGE',company='B',enabled=1,allow_driver_routes=1,execution_user='private@example.com',modified='B1')
+        self.assertEqual(self.d._actor(self.trip,self.profile,self.session)['context']['company'],'A')
+        self.trip.company='B';actor=self.d._actor(self.trip,self.profile,self.session)
+        self.assertEqual(actor['context']['company'],'B')
+        with self.assertRaises(PermissionError):self.p.assert_record(actor,Record(self,doctype='Delivery Note',company='A',customer='CUSTOMER'))
+
+    def test_default_off_retains_native_denial_without_queuing(self):
+        self.setup.allow_driver_routes=0
+        with self.assertRaises(PermissionError):self.submit()
+        self.assertFalse(self.queued)
+
+    def test_mutation_payload_change_cannot_reuse_original_request_key(self):
+        request=self.request();self.submit(POST,request)
+        request['payload']={'unexpected':'value'}
+        with self.assertRaises((PermissionError,ValueError)):self.submit(POST,request)
+        self.assertEqual(len(self.queued),1)
+
+    def test_original_native_permissions_remain_denied_after_worker_error(self):
+        job=self.submit(POST,self.request());self.profile.can_start=0;self.commit();self.execute_driver(job)
+        with self.assertRaises(PermissionError):self.data[policy.TRIP]['TRIP'].check_permission('read')
+        self.assertEqual(self.user,'terminal@example.com');self.assertIsNone(policy.ACTOR.get())
+
+    def test_actor_fingerprint_tracks_child_and_parent_field_levels(self):
+        actor=self.d._actor(self.trip,self.profile,self.session);before=self.d._fingerprint(actor)
+        self.meta[policy.TRIP].get_field('driver').permlevel=1
+        self.assertNotEqual(self.d._fingerprint(actor),before)
+
+    def test_child_row_of_existing_trip_uses_parent_write_not_parent_create(self):
+        self.meta[policy.TRIP].permissions[0].create=0
+        self.metadata('CFG Kanban Trip Assistant',[Row(fieldname='employee',permlevel=0)],[])
+        child=Record(self,doctype='CFG Kanban Trip Assistant',name=None,parenttype=policy.TRIP,parent='TRIP',employee='EMP')
+        actor=self.d._actor(self.trip,self.profile,self.session)
+        with self.d._private(actor):self.p.validate_write(child,'before_insert')
+
+
+
+class TestDriverBridgePrintAndRecovery(DriverFixture):
+    def ticket(self):
+        self.f.session.sid='BROWSER-SID'
+        actor=self.d._actor(self.trip,self.profile,self.session)
+        actor['browser_session_hash']=model.fingerprint(self.f.session.sid)
+        actor['authorization_hash']=self.d._fingerprint(actor)
+        with self.d._private(actor):return self.d._print_ticket(actor,policy.TRIP,self.trip.name)
+
+    def test_pairing_ticket_authorises_only_exact_driver_print_source_without_native_grants(self):
+        ticket=self.ticket();self.assertTrue(ticket)
+        result=self.d.authorize_print_ticket(ticket,policy.TRIP,'TRIP')
+        self.assertEqual(result.name,'TRIP');self.assertEqual(self.user,'terminal@example.com')
+        with self.assertRaises(PermissionError):self.trip.check_permission('read')
+        with self.assertRaises(PermissionError):self.d.authorize_print_ticket(ticket,'BOM','BOM-SECRET')
+
+    def test_pairing_ticket_is_bound_to_browser_company_assignment_and_current_role(self):
+        ticket=self.ticket();self.f.session.sid='OTHER-BROWSER'
+        with self.assertRaises(PermissionError):self.d.authorize_print_ticket(ticket,policy.TRIP,'TRIP')
+        self.f.session.sid='BROWSER-SID';self.trip.driver='OTHER'
+        with self.assertRaises(PermissionError):self.d.authorize_print_ticket(ticket,policy.TRIP,'TRIP')
+
+    def test_pairing_without_driver_ticket_retains_native_permission_check(self):
+        ns=load_functions('services/label_bridge_pairing.py',dict(frappe=self.f))
+        with self.assertRaises(PermissionError):ns['_authorize'](policy.TRIP,'TRIP')
+        ticket=self.ticket();self.assertEqual(ns['_authorize'](policy.TRIP,'TRIP',ticket).name,'TRIP')
+
+    def test_restricted_fields_cannot_be_rendered_through_privileged_print_executor(self):
+        self.meta[policy.TRIP].fields.append(Row(fieldname='private_cost',permlevel=1))
+        self.trip.private_cost=991234
+        actor=self.d._actor(self.trip,self.profile,self.session)
+        with self.d._private(actor),self.assertRaises(PermissionError):self.d.assert_print_fields(self.trip)
+
+    def test_queued_action_blocks_another_device_from_creating_fresh_action_identity(self):
+        first=self.submit(POST,self.request())
+        request=self.request();request['event_token']='EVENT-2'
+        with self.assertRaises(PermissionError):self.submit(POST,request,token='different-request-12345')
+        self.assertEqual(len(self.queued),1);self.assertFalse(self.events)
+
+    def test_existing_native_receipt_reconciliation_retires_uncertain_job(self):
+        request=self.request();job=self.submit(POST,request);self.execute_driver(job)
+        row=self.job_row(job);row.state='Needs Reconciliation';self.save_job(row)
+        receipt=next(iter(self.events.values()))
+        actor=self.d._actor(self.trip,self.profile,self.session)
+        recovery=Record(self,delivery_trip='TRIP',operation=RECONCILE)
+        self.d._resolve_original_action(recovery,request,receipt,actor)
+        self.assertEqual(row.state,'Completed');self.assertEqual(row.reconciled_by,'EMP')
+        self.assertEqual(len(self.events),1)
+
+    def test_role_permissions_guard_prevents_invoice_submission_even_with_broad_executor(self):
+        self.meta['Sales Invoice'].permissions[0].submit=0
+        actor=self.d._actor(self.trip,self.profile,self.session)
+        doc=Record(self,doctype='Sales Invoice',name='INV',company='A',customer='CUSTOMER',owner='terminal@example.com')
+        with self.d._private(actor),self.assertRaises(PermissionError):self.p.validate_write(doc,'before_submit')
+
+    def test_only_fixed_api_surface_can_execute_and_http_is_never_elevated(self):
+        with self.assertRaises(PermissionError):self.d.dispatch('frappe.client.insert',{'doc':{}},'TOKEN','identity-12345')
+        self.assertEqual(self.user,'terminal@example.com');self.assertIsNone(policy.ACTOR.get())
+
+
+
+class TestDriverBridgeChildETA(DriverFixture):
+    def eta(self):
+        method='cfg_kanban.services.journey_monitoring.request_eta'
+        self.f.local.site='site1.local'
+        def request_eta(trip_name,request_token,operator_session_token,automatic=0):
+            profile,session=self.require_operator(operator_session_token)
+            current=policy.ACTOR.get()
+            self.add('CFG Kanban Journey ETA','ETA',delivery_trip=trip_name,company='A',employee=profile.employee,
+                operator_session=session.name,requested_by=self.d.terminal_user(),driver_bridge_job=current['job_name'],
+                request_key=model.fingerprint(dict(site=self.f.local.site,trip=trip_name,user=session.terminal_user,token=request_token)))
+            return dict(name='ETA',status='Queued')
+        self.functions[method]=request_eta
+        job=self.submit(method,{'request_token':'traffic-request-1234567'});self.execute_driver(job)
+        self.assertEqual(self.result(job)['state'],'Completed')
+        return self.data['CFG Kanban Journey ETA']['ETA']
+    def test_child_delegation_retains_original_user_without_a_raw_qr_token(self):
+        row=self.eta();self.assertEqual(row.requested_by,'terminal@example.com')
+        self.set_user('private@example.com')
+        with self.d.child_eta_context(row):
+            self.assertEqual(policy.ACTOR.get()['profile'].employee,'EMP')
+        self.assertIsNone(policy.ACTOR.get());self.assertEqual(self.user,'private@example.com')
+    def test_child_rejects_reassignment_and_mismatched_request_identity(self):
+        row=self.eta();self.set_user('private@example.com');row.request_key='forged'
+        with self.assertRaises(PermissionError),self.d.child_eta_context(row):pass
+        row.request_key=model.fingerprint(dict(site=self.f.local.site,trip='TRIP',user='terminal@example.com',token='traffic-request-1234567'))
+        self.trip.driver='OTHER'
+        with self.assertRaises(PermissionError),self.d.child_eta_context(row):pass
+    def test_child_authority_rechecked_after_provider_wait(self):
+        row=self.eta();self.f.set_user('private@example.com')
+        with self.d.child_eta_context(row):
+            self.profile.erp_bridge_roles[0].company='B'
+            with self.assertRaises(PermissionError):self.d.recheck_eta(row)
+        self.assertIsNone(policy.ACTOR.get())
+
+    def test_child_never_enters_privileged_context_under_http(self):
+        row=self.eta();self.set_user('private@example.com');self.f.local.request=object()
+        with self.assertRaises(PermissionError),self.d.child_eta_context(row):pass
+        self.assertIsNone(policy.ACTOR.get())
+
+
+
+
+
+class TestAdditionalDriverBoundaries(DriverFixture):
+    def test_higher_level_customer_child_field_cannot_leak_through_trip_dto(self):
+        self.metadata('CFG Kanban Delivery Trip Stop',[Row(fieldname='customer',fieldtype='Link',permlevel=1)],[])
+        self.meta[policy.TRIP].get_field('stops').update(fieldtype='Table',options='CFG Kanban Delivery Trip Stop')
+        with self.assertRaises(PermissionError):self.submit()
+        self.assertFalse(self.queued)
+
+    def test_unexpected_action_error_keeps_uncertainty_fence_until_native_reconciliation(self):
+        def fail(trip_name,operator_session_token,**kwargs):raise RuntimeError('interrupted controller')
+        self.functions[POST]=fail
+        # Keep the actual public signature allowlist while forcing a controller crash.
+        import inspect
+        fail.__signature__=inspect.signature(self.actions.perform_driver_action)
+        job=self.submit(POST,self.request())
+        self.assertEqual(self.execute_driver(job)['state'],'Needs Reconciliation')
+        with self.assertRaises(PermissionError):self.submit(POST,self.request(event_token='new-event'),token='new-request-12345')
+        self.assertFalse(self.events)
+
+    def test_state_only_start_requires_native_executor_trip_write(self):
+        native=self.f.has_permission
+        self.f.has_permission=lambda doctype,ptype='read',**kw:False if doctype==policy.TRIP and ptype=='write' else native(doctype,ptype,**kw)
+        with self.assertRaises(PermissionError):self.submit(POST,self.request())
+        self.assertFalse(self.queued);self.assertFalse(self.events)
+
+    def test_controlled_insert_cannot_exceed_native_executor_create(self):
+        actor=self.d._actor(self.trip,self.profile,self.session)
+        doc=Record(self,doctype='Sales Invoice',name='NEW',company='A',customer='CUSTOMER')
+        native=self.f.has_permission
+        self.f.has_permission=lambda doctype,ptype='read',**kw:False if doctype=='Sales Invoice' and ptype=='create' else native(doctype,ptype,**kw)
+        with self.d._private(actor),self.assertRaises(PermissionError):self.p.validate_write(doc,'before_insert')
+
+    def test_telemetry_uses_temporary_receipt_and_native_sequence_handler(self):
+        method='cfg_kanban.services.trip_gps.publish_position'
+        self.add('CFG Kanban Trip GPS',self.trip.name,terminal_user=self.session.terminal_user,lease_id='LEASE',publish_token_hash='HASH',operator_session=self.session.name,operator_profile=self.profile.name,source_employee=self.profile.employee)
+        self.auth.credential_hash=lambda value:'HASH'
+        calls=[]
+        def publish(trip_name,lease_id,publish_token,position_data,sequence_no):
+            calls.append(sequence_no)
+            return dict(sequence_no=sequence_no)
+        self.functions[method]=publish
+        args=dict(trip_name=self.trip.name,lease_id='LEASE',publish_token='DEVICE-SECRET',position_data={},sequence_no=1)
+        receipt=self.d.dispatch(method,args,'TOKEN','device-request-12345');self.commit()
+        self.assertTrue(receipt['job_name'].startswith('DRB-'))
+        self.assertFalse(self.data.get(policy.JOB))
+        self.execute_driver(receipt)
+        self.execute_driver(receipt)
+        result=self.d.result(receipt['job_name'],lease_id='LEASE',publish_token='DEVICE-SECRET')
+        self.assertEqual(result['value']['sequence_no'],1)
+        self.assertEqual(calls,[1]);self.assertFalse(self.data.get(policy.JOB))
+
+if __name__=='__main__':unittest.main()

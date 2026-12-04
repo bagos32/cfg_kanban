@@ -35,7 +35,7 @@ def _members(doc):
 def _event(doc, before, actor=None, session=None):
     record('Delivery Trip Assistants Changed', reference_doctype=TRIP, reference_name=doc.name,
         operator=actor.employee if actor else None, operator_session=session.name if session else None,
-        terminal_user=frappe.session.user, payload=dict(driver=doc.driver,
+        terminal_user=session.terminal_user if session else frappe.session.user, payload=dict(driver=doc.driver,
             previous_assistants=before, assistants=_members(doc), team_revision=cint(doc.team_revision)))
 
 
@@ -83,7 +83,7 @@ def add_assistant(doc, employee, operator, session):
     if employee in previous:return dict(assistant_added=False,employee=employee)
     selected = _employee(employee)
     row = doc.append('assistant_drivers',dict(employee=selected.name,employee_name=selected.employee_name,
-        assigned_on=now_datetime(),assigned_by=operator.employee,assigned_by_user=frappe.session.user,
+        assigned_on=now_datetime(),assigned_by=operator.employee,assigned_by_user=session.terminal_user,
         assignment_source='Assigned Driver'))
     row.insert(ignore_permissions=True)
     doc.db_set('team_revision',cint(doc.get('team_revision'))+1,update_modified=True)

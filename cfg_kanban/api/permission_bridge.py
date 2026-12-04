@@ -20,7 +20,8 @@ def inspect_permissions(operator_profile,company,target_doctype,workstation=None
     write=[f.fieldname for f in meta.fields if model.field_allowed(meta.permissions,roles,f,'write')]
     from cfg_kanban.services.doctype_actions import HARD_DENIED_TARGETS,HARD_DENIED_MODULES,PILOT_TARGETS
     supported=target_doctype in PILOT_TARGETS or (target_doctype not in HARD_DENIED_TARGETS and meta.module not in HARD_DENIED_MODULES and not meta.istable and not meta.issingle and not meta.get('is_virtual'))
-    return dict(operator_profile=profile.name,employee=profile.employee,company=company,roles=roles,
+    from cfg_kanban.services.driver_bridge_policy import READ_TYPES
+    return dict(driver_route_supported=target_doctype in READ_TYPES, operator_profile=profile.name,employee=profile.employee,company=company,roles=roles,
         permissions={a:bool(model.allowed(meta.permissions,roles,a) and (a!='submit' or meta.is_submittable) and (a!='import' or meta.get('allow_import'))) for a in sorted(model.ACTIONS)},
         readable_fields=read,writable_fields=write,generic_target_supported=supported,
         message='Role definition preview only. Enabled target policy, mapped fields, ownership, Company and source/action checks still apply.')

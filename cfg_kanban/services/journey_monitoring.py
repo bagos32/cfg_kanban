@@ -3,6 +3,8 @@
 No stock posting or route mutation. RQ/SQL retain request metadata only; Google
 results are short-lived Redis values, re-authorized on every read, never S3 archives.
 """
+
+from cfg_kanban.services.driver_bridge_policy import eta_worker as driver_eta_worker
 import datetime as dt
 import json
 import math
@@ -277,13 +279,14 @@ def _locked(trip, setup):
 
 @frappe.whitelist(methods=['POST'])
 def request_eta(trip_name, request_token, operator_session_token, automatic=0):
+    from cfg_kanban.services.driver_bridge_policy import requested_user, ACTOR as driver_bridge_actor
     if not isinstance(request_token,str) or not re.fullmatch(r'[A-Za-z0-9_-]{16,80}',request_token):
         frappe.throw('Use a stable traffic request identity')
     trip,operator,session,detail = _access(trip_name,operator_session_token,not bool(int(automatic)))
     setup = _setup(trip)
     trip = _locked(trip,setup)
     setup = _setup(trip,current=True)
-    key = model.fingerprint(dict(site=frappe.local.site,trip=trip.name,user=frappe.session.user,token=request_token))
+    key = model.fingerprint(dict(site=frappe.local.site,trip=trip.name,user=requested_user(frappe),token=request_token))
     original = _rows(REQUEST,{'request_key':key},['name'],True)
     if original:
         return _view(frappe.get_doc(REQUEST,original[0].name))
@@ -308,7 +311,7 @@ def request_eta(trip_name, request_token, operator_session_token, automatic=0):
     doc=frappe.get_doc(dict(doctype=REQUEST,delivery_trip=trip.name,company=trip.company,request_key=key,
         status='Shared' if shared else 'Queued',shared_request=shared.name if shared else None,
         counts_budget=0 if shared else 1,period=counts['month'],shipment_count=len(ready['points']),
-        requested_by=frappe.session.user,operator_session=session.name,employee=operator.employee,
+        requested_by=requested_user(frappe),driver_bridge_job=(driver_bridge_actor.get() or {}).get('job_name'),operator_session=session.name,employee=operator.employee,
         requested_at=now.isoformat(),epoch_key=ready['epoch'],configuration_key=ready['config']['fingerprint']))
     _save(doc,True)
     if not shared:
@@ -317,10 +320,16 @@ def request_eta(trip_name, request_token, operator_session_token, automatic=0):
 
 
 def _worker_access(row):
-    operator_auth._require_terminal_user()
-    if frappe.db.get_value('User',frappe.session.user,'enabled')==0:
+    from cfg_kanban.services.driver_bridge_policy import requested_user, ACTOR as driver_bridge_actor
+    if driver_bridge_actor.get() is None:
+        operator_auth._require_terminal_user()
+    else:
+        from cfg_kanban.services.driver_bridge import recheck_eta
+        recheck_eta(row)
+    user=requested_user(frappe)
+    if frappe.db.get_value('User',user,'enabled')==0:
         frappe.throw('The requesting terminal user is disabled',frappe.PermissionError)
-    if row.requested_by!=frappe.session.user:
+    if row.requested_by!=user:
         frappe.throw('ETA request belongs to another terminal user',frappe.PermissionError)
     session=frappe.get_doc('CFG Kanban Operator Session',row.operator_session)
     if not session.active or session.terminal_user!=row.requested_by or session.employee!=row.employee or get_datetime(session.expires_on)<=now_datetime():
@@ -399,6 +408,7 @@ def _display(trip,setup,ready,payload,estimate):
         origin_captured_ms=ready['gps']['position']['captured_ms'],departure_at=payload['start_time'])
 
 
+@driver_eta_worker
 def run_eta(eta_name):
     """One paid call at most per receipt; never return provider data to RQ."""
     from rq import get_current_job

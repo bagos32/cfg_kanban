@@ -75,10 +75,13 @@ def _public_key(value):
     return value
 
 
-def _authorize(doctype, name):
+def _authorize(doctype, name, driver_print_ticket=None):
     if (not isinstance(doctype, str) or not 1 <= len(doctype) <= 140
             or not isinstance(name, str) or not 1 <= len(name) <= 140):
         frappe.throw('Choose an authorized printable document before pairing')
+    if driver_print_ticket:
+        from cfg_kanban.services.driver_bridge import authorize_print_ticket
+        return authorize_print_ticket(driver_print_ticket,doctype,name)
     doc = frappe.get_doc(doctype, name)
     doc.check_permission('read')
     doc.check_permission('print')
@@ -112,7 +115,7 @@ def _ticket_request(ticket, lock=False):
 
 
 @frappe.whitelist(allow_guest=True, methods=['POST'])
-def pairing(action, publicKey=None, ticket=None, kid=None, document_type=None, document_name=None):
+def pairing(action, publicKey=None, ticket=None, kid=None, document_type=None, document_name=None, driver_print_ticket=None):
     """Guest preview/approve are ticket-only; no guest ERP document access."""
     if action in ('preview', 'approve'):
         _limit(action, frappe.local.request_ip or 'unknown')
@@ -128,7 +131,7 @@ def pairing(action, publicKey=None, ticket=None, kid=None, document_type=None, d
     user, session_hash = _browser()
     _limit(action, user + ':' + session_hash)
     if action == 'create':
-        _authorize(document_type, document_name)
+        _authorize(document_type, document_name, driver_print_ticket)
         public_key = _public_key(publicKey)
         bearer, key_id = secrets.token_hex(32), secrets.token_hex(16)
         code, created = str(secrets.randbelow(1000000)).zfill(6), now_datetime()
@@ -143,7 +146,7 @@ def pairing(action, publicKey=None, ticket=None, kid=None, document_type=None, d
 
     doc = _registration(_hex(kid, 32), lock=action == 'revoke')
     _owned(doc, user, session_hash)
-    _authorize(document_type or doc.document_type, document_name or doc.document_name)
+    _authorize(document_type or doc.document_type, document_name or doc.document_name, driver_print_ticket)
     if action == 'revoke':
         if doc.status != 'Revoked':
             frappe.db.set_value(REGISTRY, doc.name, {'status':'Revoked', 'revoked_on':now_datetime()})

@@ -12,7 +12,7 @@ frappe.ui.form.on('CFG Kanban Permission Bridge', {
    const result=(await frappe.call({method:'cfg_kanban.api.permission_bridge.inspect_permissions',args:{...values,company:frm.doc.company}})).message;
    const e=frappe.utils.escape_html;
    const permissions=Object.entries(result.permissions).map(([k,v])=>`<tr><td>${e(k)}</td><td>${v?__('Allowed'):__('Denied')}</td></tr>`).join('');
-   frappe.msgprint({title:__('Mirrored ERP Permission Preview'),message:`<p>${e(result.message)}</p><p><b>${__('Roles')}:</b> ${e(result.roles.join(', ')||__('No matching assignments'))}</p><p>${__('Generic target supported')}: ${result.generic_target_supported?__('Yes'):__('Dedicated integration required')}</p><table class="table table-bordered"><tbody>${permissions}</tbody></table><p><b>${__('Readable fields')}:</b> ${e(result.readable_fields.join(', '))}</p><p><b>${__('Writable fields')}:</b> ${e(result.writable_fields.join(', '))}</p>`});
+   frappe.msgprint({title:__('Mirrored ERP Permission Preview'),message:`<p>${e(result.message)}</p><p><b>${__('Roles')}:</b> ${e(result.roles.join(', ')||__('No matching assignments'))}</p><p>${__('Generic target supported')}: ${result.generic_target_supported?__('Yes'):__('Dedicated integration required')}</p><p>${__('Driver Route integration supported')}: ${result.driver_route_supported?__('Yes'):__('No')}</p><table class="table table-bordered"><tbody>${permissions}</tbody></table><p><b>${__('Readable fields')}:</b> ${e(result.readable_fields.join(', '))}</p><p><b>${__('Writable fields')}:</b> ${e(result.writable_fields.join(', '))}</p>`});
   },__('Check Mirrored Permissions'),__('Inspect')));
  }
 });

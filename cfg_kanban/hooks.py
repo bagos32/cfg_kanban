@@ -208,3 +208,19 @@ after_request = ["cfg_kanban.services.network_display.after_request"]
 # Dedicated bridge identities cannot be used for interactive or API access.
 auth_hooks = ["cfg_kanban.services.permission_bridge.deny_execution_user_http"]
 on_login = "cfg_kanban.services.permission_bridge.deny_execution_user_login"
+
+# Denial-only masks in the private Driver Route worker. Native ERP requests have
+# no Driver context; these hooks return None and retain their original rules.
+from cfg_kanban.services.driver_bridge_policy import READ_TYPES as _driver_bridge_types
+for _driver_type in _driver_bridge_types:
+    _existing = has_permission.get(_driver_type, [])
+    has_permission[_driver_type] = ([*_existing] if isinstance(_existing, list) else [_existing]) + [
+        "cfg_kanban.services.driver_bridge_permissions.has_permission"]
+    _existing_query = permission_query_conditions.get(_driver_type, [])
+    permission_query_conditions[_driver_type] = ([*_existing_query] if isinstance(_existing_query, list) else [_existing_query]) + [
+        "cfg_kanban.services.driver_bridge_permissions.query_" + _driver_type.lower().replace(" ", "_")]
+doc_events.setdefault("*", {}).update({
+    "before_insert": "cfg_kanban.services.driver_bridge_permissions.validate_write",
+    "validate": "cfg_kanban.services.driver_bridge_permissions.validate_write",
+    "before_submit": "cfg_kanban.services.driver_bridge_permissions.validate_write",
+})

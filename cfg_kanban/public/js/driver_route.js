@@ -212,6 +212,7 @@
       </section>`;
   }
   function mount(wrapper) {
+    const frappe = globalThis.cfg_driver_bridge_client?.facade(globalThis.frappe) || globalThis.frappe;
     const page = frappe.ui.make_app_page({ parent: wrapper, title: tr('Driver Route'), single_column: true });
     const $root = $('<div class="cfg-driver-route"></div>').appendTo(page.main);
     $root.html(`<section class="frappe-card cfg-driver-toolbar p-3"><div class="cfg-driver-identity"></div><div class="cfg-driver-scan-row"><input class="form-control cfg-driver-scan" autocomplete="off" placeholder="${tr('Operator credential or Delivery Trip ID')}">

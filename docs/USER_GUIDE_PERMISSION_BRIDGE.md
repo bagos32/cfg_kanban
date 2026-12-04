@@ -14,10 +14,11 @@ An approved custom operational DocType can use this adapter without a new
 role-specific implementation. Changing its native Role permission definitions
 changes the bridge decision on the next request/job.
 
-This is not yet a conversion of the dedicated Production, replenishment, Stock,
-Delivery/Driver Route, accounting or printing services. Those retain their current
-native permission checks. Their adapters must be implemented and accepted before
-removing ERP permissions that those operations currently require. Stock,
+Driver Route now has a separate opt-in Company adapter for listing, opening and
+permitted actions; see [Driver bridge setup](USER_GUIDE_DRIVER_PERMISSION_BRIDGE.md).
+Dedicated Production, replenishment and standalone Stock/accounting/printing panels
+retain their current native permission paths. Their adapters must be implemented
+and accepted before removing ERP permissions those other operations require. Stock,
 manufacturing, accounting and security targets remain excluded from generic
 DocType Action Cards. Selecting Stock Manager or Manufacturing Manager does not
 remove those target-policy boundaries.

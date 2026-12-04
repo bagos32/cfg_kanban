@@ -293,9 +293,15 @@ class TestDriverRouteActions(unittest.TestCase):
         sheet.state='Approved';sheet.stops.append(office.Doc(dispatch_plan='OUTSIDE',customer_scan_point='SITE1'))
         with self.assertRaisesRegex(ValueError,'map exactly'):self.perform(req)
     def test_start_retry_uses_receipt_before_mutable_gates_and_cannot_duplicate(self):
-        req=self.request('Start Route');first=self.perform(req);self.trip.driver='OTHER';self.trip.state='Closed';self.operator.can_start=0
+        req=self.request('Start Route');first=self.perform(req);self.trip.state='Closed';self.operator.can_start=0
         self.assertEqual(self.perform(req),first);self.assertEqual(len(self.events),1)
         self.assertEqual(self.trip.driver_route_revision,1)
+    def test_reassigned_driver_cannot_read_an_old_receipt_or_reconcile_it(self):
+        req=self.request('Start Route');self.perform(req);self.trip.driver='OTHER'
+        with self.assertRaises(PermissionError):self.perform(req)
+        with self.assertRaises(PermissionError):self.ns['reconcile_driver_action'](**req)
+        self.assertEqual(len(self.events),1)
+
     def test_token_details_are_immutable_and_void_fences_late_requests(self):
         req=self.request('Start Route');self.perform(req);changed={**req,'stop_key':'OTHER'}
         with self.assertRaises(self.ns['DriverActionConflict']):self.perform(changed)
