@@ -112,3 +112,43 @@ checkout. Automated tests use fixture documents and mocked ERP posting only.
   denial after reassignment/removal, native recovery receipt protection,
   Trip-specific Company permissions, native Office denial and finally-reset
   request scopes. No actual Google, S3 or ERP stock operation was performed.
+
+## Follow-up: request audit Employee blocks Driver Route
+
+Reported after `33c9e83`: **KRC-2026-00003** was rejected for Shah because
+**Requested By** was **HR-EMP-00001**. Driver Route's route-sequence projection
+still used native Request Read; approved cancellation history and withdrawal
+setup had the same gap.
+
+The private workflow reader now rechecks the current Trip assignment, Company
+and exact Request → Trip/Company relationship. Company User Permissions scoped
+specifically to the Request DocType also remain enforced. It supplies only the
+existing driver summary/history. Native Request forms, lists and reports keep
+their existing permissions; Requested By and Decision By remain unchanged audit
+fields. No Employee grant, Property Setter or migration is added.
+
+Use test data to verify the following after deployment:
+
+1. Create a request under a different operator/Supervisor, then open the Trip as
+   its assigned assistant with no Employee grant for that creator. Verify the
+   route and request summary load, including pending and completed requests.
+2. Repeat with an approved customer-stop cancellation. Its history must display
+   without changing cancelled stock, audit events or ERP documents.
+3. An assistant who is neither requester nor lead must not withdraw the request;
+   an ordinary driver must not review/approve it. Authorized Supervisor review
+   and its existing View All/Override/Complete and source-policy gates remain.
+4. Verify lead/requester withdrawal, including a Draft cancellation request, and
+   repeat the same request: no duplicate audit or stock posting.
+5. Remove the assistant, deny the Company, apply a Request-specific Company
+   restriction, or substitute a different Trip/Company's request: reject access.
+6. Opening the standard Request DocType still follows native ERPNext permissions.
+
+The new `test_driver_route_request_access.py` covers these paths using fixture
+records. Live KRC-2026-00003 has not been read, altered, approved or cancelled by
+this implementation.
+
+Follow-up automated verification: **538 Python tests passed**, including the 11
+new request-access cases and the existing driver, route approval/cancellation,
+Company, reassignment, delivery, return, printing, GPS/Journey and follow-on
+regressions. **103 UI tests passed** for Driver Route, its action panel and stop
+cancellation. These are offline checks; native-site verification remains pending.

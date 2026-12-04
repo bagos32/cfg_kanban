@@ -52,13 +52,13 @@ def assigned(doc, operator):
     return bool(operator.employee and (doc.driver == operator.employee or any(row.employee == operator.employee for row in doc.get('assistant_drivers') or [])))
 
 
-def _trip_company_rules():
+def _trip_company_rules(doctype=TRIP):
     if frappe.session.user == 'Administrator':
         return None  # Preserve native Administrator behavior.
     permissions = frappe.permissions.get_user_permissions(frappe.session.user)
-    # A Company permission applicable only to Delivery Trip does not restrict a
-    # Company document/list itself. Retain that native Trip-context restriction.
-    allowed = frappe.permissions.get_allowed_docs_for_doctype(permissions.get('Company', []), TRIP)
+    # A Company permission applicable only to a workflow DocType does not restrict
+    # the Company document/list itself. Retain that native document-context rule.
+    allowed = frappe.permissions.get_allowed_docs_for_doctype(permissions.get('Company', []), doctype)
     return set(allowed) if allowed else None
 
 
@@ -472,7 +472,7 @@ def _project_driver_trip(doc, operator):
             frappe.throw('Trip stops require distinct identities; ask the office to review them')
         if row.get('cancellation_request'):
             from cfg_kanban.services.trip_stop_cancellation import history_stop
-            stops[row.stop_key]=history_stop(doc,row)
+            stops[row.stop_key]=history_stop(doc,row,operator)
         else:stops[row.stop_key] = _stop(doc, row, cache)
     groups = _items(doc, stops, cache)
     plans = {}; vehicles = set()

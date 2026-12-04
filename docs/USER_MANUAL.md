@@ -7293,3 +7293,10 @@ Removing or replacing a driver revokes access on their next request. If an
 operator profile's Employee was changed after login, scan the QR again. Office
 Trip forms, reports and generic ERPNext document access keep their existing
 permissions. See [verification and troubleshooting](TEST_DRIVER_ROUTE_ASSIGNMENT_ACCESS.md).
+
+Linked route-change and stop-cancellation request summaries follow this same
+Trip assignment rule. Their **Requested By / Decision By** Employees are audit
+information and do not require individual Employee User Permission grants for
+Driver Route. Approval still requires Supervisor authority; withdrawal remains
+restricted to the requester or lead. Standard ERPNext request forms and reports
+retain native permissions.

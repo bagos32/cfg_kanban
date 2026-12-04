@@ -448,7 +448,10 @@ def driver_action_context(trip_name, operator_session_token, stop_key=None, oper
         from cfg_kanban.services.trip_sequence import edit_context
         return dict(result,next_step='Edit Route Order',stop_key=None,setup=edit_context(doc,operator,operator_session_token))
     if operation=='Cancel Route Change':
-        return dict(result,next_step='Cancel Route Change',stop_key=None,setup=dict(request_name=doc.route_change_request,request_type=_read('CFG Kanban Route Change Request',doc.route_change_request).get('request_type')))
+        from cfg_kanban.services.trip_sequence import _request as trip_request
+        row=trip_request(doc,operator=operator)
+        if not row:frappe.throw('Select this Trip pending request')
+        return dict(result,next_step='Cancel Route Change',stop_key=None,setup=dict(request_name=row.name,request_type=row.get('request_type')))
     if operation == 'Add Assistant':
         from cfg_kanban.services.trip_team import assert_lead
         assert_lead(doc, operator)
@@ -578,8 +581,10 @@ def perform_driver_action(trip_name, action, event_token, operator_session_token
     if action in ('Collect Old Return','Release Refused Stock'):
         return _special_action(doc,request,operator,session,operator_session_token,key)
     require_operator(operator_session_token, 'start' if action in ('Start Route', 'Begin Delivery', 'Begin Open Sale', 'Verify Delivery Goods', 'Add Assistant', 'Change Route Order', 'Request Route Change', 'Cancel Route Change') else 'complete')
-    draft_withdrawal=bool(action=='Cancel Route Change' and doc.state=='Draft' and
-        _read('CFG Kanban Route Change Request',request['payload'].get('request_name')).get('request_type')=='Cancel Customer Stop')
+    draft_withdrawal=False
+    if action=='Cancel Route Change' and doc.state=='Draft':
+        from cfg_kanban.services.trip_sequence import _read_request
+        draft_withdrawal=_read_request(doc,request['payload'].get('request_name'),operator).get('request_type')=='Cancel Customer Stop'
     if (doc.state != 'Planned' and not draft_withdrawal) or request['scope_hash'] != _core(doc) or request['expected_revision'] != cint(doc.driver_route_revision):
         frappe.throw('Trip planning or execution changed; refresh before submitting new details')
     if action in ('Change Route Order','Request Route Change','Cancel Route Change'):
