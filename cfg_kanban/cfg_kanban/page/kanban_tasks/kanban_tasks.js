@@ -85,10 +85,10 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 			const latest_token = localStorage.getItem(session_key);
 			if (latest_token && latest_token !== requested_token) return load();
 			if ((state.service_card?.name || null) !== requested_args.service_card || (state.scanned_task || null) !== requested_args.scanned_task) return;
-			if (!operator_session_expired(error)) {
+			if ((state.service_card || state.scanned_task) && !operator_session_expired(error)) {
 				state.tasks = [];
 				render_task_view();
-				restore_task_scanner(__("Could not refresh Service Tasks. Your operator login is retained. Retry or select Show All."));
+				restore_task_scanner(__("Could not refresh this Service Point. Retry or select Show All."));
 				return;
 			}
 			clear_session(requested_token);
@@ -186,7 +186,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		const response = error?.responseJSON || {};
 		const detail = [error?.message, response.exception, response.exc, response._server_messages]
 			.filter(Boolean).join(" ");
-		return /operator session (?:expired|is not active|belongs to a different terminal login)|this kanban operator profile is inactive|an authenticated kanban terminal user is required|administrator operator bypass is no longer available/i.test(detail);
+		return /operator session (?:expired|is not active)/i.test(detail);
 	}
 
 	function render_identity() {

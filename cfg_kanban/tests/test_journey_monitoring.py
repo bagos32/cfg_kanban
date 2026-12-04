@@ -100,15 +100,6 @@ class TestJourney(unittest.TestCase):
         self.trip.driver='OTHER'
         with self.assertRaises(PermissionError):self.mark()
         self.assertFalse(self.data[self.ns['TIMING']]);self.events.assert_not_called()
-    def test_assigned_driver_can_record_times_without_native_trip_employee_permission(self):
-        self.trip._denied=True
-        self.assertTrue(self.ctx()['can_record'])
-        self.assertTrue(self.mark()['recorded'])
-        self.assert_inventory()
-        self.trip.driver='OTHER'
-        with self.assertRaises(PermissionError):self.ctx()
-        with self.assertRaises(PermissionError):self.mark('Departed')
-        self.assertEqual(len(self.data[self.ns['TIMING']]),1)
     def test_completed_delivery_allows_optional_late_departure_no_required_timing(self):
         self.mark();self.trip.driver_route_state='Completed'
         value=self.mark('Departed');self.assertTrue(value['recorded']);self.assertFalse(self.ctx()['eta_ready'])

@@ -1,5 +1,4 @@
 """Permission-aware return worklist; existing QC, accounting and stock services own mutations."""
-from cfg_kanban.services.shared_workflow_access import operator_scoped
 from datetime import timedelta
 from math import isfinite
 
@@ -44,14 +43,13 @@ def _access(token, interactive=0):
 
 def _read(dt, name):
     doc = frappe.get_doc(dt, name)
-    from cfg_kanban.services.shared_workflow_access import check_read
-    check_read(doc, framework=frappe)
+    doc.check_permission('read')
     return doc
 
 
 def _companies():
     # Both list queries and counts use the same native Company/Return Case permissions.
-    return sorted(_workflow_rows('Company', pluck='name', limit_page_length=0))
+    return sorted(frappe.get_list('Company', pluck='name', limit_page_length=0))
 
 
 def _text(value, limit=140):
@@ -158,7 +156,6 @@ def _header(case, now):
 
 
 @frappe.whitelist()
-@operator_scoped
 def get_qc_worklist(operator_session_token, filters=None, start=0, page_length=10, interactive=0):
     profile, session = _access(operator_session_token, interactive)
     companies = _companies()
@@ -168,9 +165,9 @@ def get_qc_worklist(operator_session_token, filters=None, start=0, page_length=1
     if not companies:
         rows, grouped = [], []
     else:
-        rows = _workflow_rows(CASE, filters=query, or_filters=choices, fields=list(HEADER),
+        rows = frappe.get_list(CASE, filters=query, or_filters=choices, fields=list(HEADER),
             order_by=order, limit_start=start, limit_page_length=length+1)
-        grouped = _workflow_rows(CASE, filters=query, or_filters=choices,
+        grouped = frappe.get_list(CASE, filters=query, or_filters=choices,
             fields=['state','count(name) as total'], group_by='state', order_by='state asc', limit_page_length=0)
     counts = {r.state:cint(r.total) for r in grouped}
     # No quantity grand total: Items can use different stock UOMs.
@@ -187,7 +184,7 @@ def _case(scan, companies, company=None):
         scan = custody_case_scan(scan)
     if not scan:frappe.throw('Scan a Temporary Return Note or select a Return Case')
     if company and company not in companies:frappe.throw('Company is not accessible',frappe.PermissionError)
-    names = _workflow_rows(CASE, filters={'selling_company':['in',[company] if company else companies]},
+    names = frappe.get_list(CASE, filters={'selling_company':['in',[company] if company else companies]},
         or_filters=[['name','=',scan],['scan_token','=',scan]], pluck='name', limit_page_length=2) if companies else []
     if len(names)!=1:
         frappe.throw('Return Case is not accessible or the scan is ambiguous',frappe.PermissionError)
@@ -231,7 +228,6 @@ def _owned_custody(case, links):
 
 
 @frappe.whitelist()
-@operator_scoped
 def get_qc_case(scan_value, operator_session_token, company=None, interactive=0):
     profile, session = _access(operator_session_token,interactive)
     case = _case(scan_value,_companies(),_text(company))
@@ -260,8 +256,3 @@ def get_qc_case(scan_value, operator_session_token, company=None, interactive=0)
              (case.state=='QC In Progress' and profile.get('can_complete')))),
         read_only=True,refreshed_on=now)
     return result
-
-
-def _workflow_rows(doctype, **kwargs):
-    from cfg_kanban.services.shared_workflow_access import readable_rows
-    return readable_rows(doctype, framework=frappe, **kwargs)

@@ -123,24 +123,8 @@ def _install(doc,proposal,label):
     return revised
 
 
-def _read_request(doc,name,operator=None,current=False):
-    """Private workflow read: current Trip authority, never the audit Employee."""
-    from cfg_kanban.services.driver_route_scope import current_operator
-    actor = operator if operator is not None else current_operator()
-    trip = _views()._trip(doc.name, actor, current=current) if actor is not None else doc
-    row = (frappe.get_doc(REQUEST,name,**({'for_update':True} if current else {}))
-           if actor is not None else _read(REQUEST,name,current))
-    if row.delivery_trip!=trip.name or row.company!=trip.company or trip.company!=doc.company:
-        frappe.throw('Route request belongs to another Trip or Company',frappe.PermissionError)
-    if actor is not None:
-        companies = _views()._trip_company_rules(REQUEST)
-        if companies is not None and row.company not in companies:
-            frappe.throw('Route request Company is outside this terminal user\'s permitted Companies',frappe.PermissionError)
-    return row
-
-
-def _request(doc,current=False,operator=None):
-    return _read_request(doc,doc.route_change_request,operator,current) if doc.get('route_change_request') else None
+def _request(doc,current=False):
+    return _read(REQUEST,doc.route_change_request,current) if doc.get('route_change_request') else None
 
 
 def _close_request(row,state,operator,session,reason,**extra):
@@ -156,14 +140,14 @@ def _labels(doc,keys):
 
 def edit_context(doc,operator,token):
     _live(doc,operator,token)
-    row=_request(doc,operator=operator)
+    row=_request(doc)
     return dict(enforced=strict(doc),stops=_labels(doc,pending(doc)),
         request=dict(name=row.name,state=row.state,reason=row.reason,requested_by=row.requested_by) if row else None)
 
 
 def review_context(doc,name,operator):
     _supervisor(operator)
-    row=_read_request(doc,name,operator)
+    row=_read(REQUEST,name)
     if row.get('request_type')=='Cancel Customer Stop':
         from cfg_kanban.services.trip_stop_cancellation import review_context as cancellation_context
         if row.delivery_trip!=doc.name or row.company!=doc.company:frappe.throw('Cancellation request belongs to another Trip/Company')
@@ -180,7 +164,7 @@ def change(doc,values,operator,session,token,key):
     snapshot=_live(doc,operator,token)
     proposal=_proposal(doc,values.get('order'))
     if strict(doc,snapshot):frappe.throw('This Trip enforces its stop sequence; request Supervisor approval instead')
-    old=_request(doc,current=True,operator=operator)
+    old=_request(doc,current=True)
     if old and old.state=='Pending':frappe.throw('Cancel or resolve the pending route request before changing the order')
     applied=_install(doc,proposal,'Driver order')
     record('Driver Trip Order Changed',reference_doctype=TRIP,reference_name=doc.name,operator=operator.employee,
@@ -195,7 +179,7 @@ def request_change(doc,values,operator,session,token,key):
     if not reason:frappe.throw('Enter a reason for the Supervisor route request')
     if proposal[0]==pending(doc)[0]:frappe.throw('Put the requested next customer first in the proposed order')
     _allow_override(doc,[proposal[0]])
-    old=_request(doc,current=True,operator=operator)
+    old=_request(doc,current=True)
     if old and old.state=='Pending':
         if old.get('request_type')=='Cancel Customer Stop':frappe.throw('Resolve or withdraw the pending customer cancellation before requesting a different route order')
         if old.source_fingerprint==_stamp(doc):frappe.throw('A route request is already waiting; cancel or resolve it before replacing its details')
@@ -214,7 +198,7 @@ def request_change(doc,values,operator,session,token,key):
 
 
 def cancel(doc,values,operator,session):
-    row=_read_request(doc,values.get('request_name'),operator,current=True)
+    row=_read(REQUEST,values.get('request_name'),current=True)
     if row.delivery_trip!=doc.name or row.company!=doc.company or row.state!='Pending':frappe.throw('Select this Trip pending request')
     if operator.employee not in (doc.driver,row.requested_by):frappe.throw('Only the requester or lead driver may cancel this route request',frappe.PermissionError)
     reason=str(values.get('reason') or '').strip()
@@ -225,7 +209,7 @@ def cancel(doc,values,operator,session):
 
 def decide(doc,values,operator,session,token):
     _supervisor(operator)
-    row=_read_request(doc,values.get('request_name'),operator,current=True)
+    row=_read(REQUEST,values.get('request_name'),current=True)
     if row.delivery_trip!=doc.name or row.company!=doc.company or row.state!='Pending':frappe.throw('Select this Trip pending request')
     if row.get('request_type')=='Cancel Customer Stop':
         from cfg_kanban.services.trip_stop_cancellation import decide as decide_cancellation
@@ -259,7 +243,7 @@ def _request_summary(doc,row,operator):
 
 def project(doc,ordered,operator):
     if doc.get('route_sequence_revision') is None:return ordered,None
-    row=_request(doc,operator=operator)
+    row=_request(doc)
     if doc.driver_route_state not in ('In Progress','Completed','Closed Incomplete'):
         if not row or row.get('request_type')!='Cancel Customer Stop':return ordered,None
         return ordered,dict(enforced=doc.sequence_policy=='Planned Order',can_change=False,
@@ -291,9 +275,7 @@ def lock_plan(plan):
 def native_target(plan,site_name,route_stop=None,operator=None,token=None):
     name=_trip_name(plan)
     if not name:return None
-    from cfg_kanban.services.driver_route_scope import current_operator
-    actor = operator if operator is not None else current_operator()
-    doc = _views()._trip(name, actor) if actor is not None else _read(TRIP, name)
+    doc=_read(TRIP,name)
     if doc.driver_route_state!='In Progress':frappe.throw('Start this exact Delivery Trip before customer delivery')
     if doc.state!='Planned':frappe.throw('This runtime route is no longer active office planning')
     if operator:_actions()._owned(doc,operator)

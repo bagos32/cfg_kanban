@@ -107,21 +107,9 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		} catch (error) {
 			const latest_token = localStorage.getItem(session_key);
 			if (latest_token && latest_token !== requested_token) return restore_operator();
-			if (!operator_session_expired(error)) {
-				state.operator = null;
-				render();
-				frappe.show_alert({message: __("Could not check the operator session. Login retained; retry Refresh Operator Session."), indicator: "orange"});
-				return;
-			}
 			clear_operator(requested_token);
 			show_operator_login(false);
 		}
-	}
-
-	function operator_session_expired(error) {
-		const response = error?.responseJSON || {};
-		const detail = [error?.message, response.exception, response.exc, response._server_messages].filter(Boolean).join(" ");
-		return /operator session (?:expired|is not active|belongs to a different terminal login)|this kanban operator profile is inactive|an authenticated kanban terminal user is required/i.test(detail);
 	}
 
 	function sync_session_from_storage() {

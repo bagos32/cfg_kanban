@@ -3,7 +3,6 @@
 Stock stays committed until every movement and the final D3 count are settled.
 Customer returns remain non-stock QC custody; no receipt or credit is created here.
 """
-from cfg_kanban.services.shared_workflow_access import operator_scoped
 import json
 from math import isfinite
 
@@ -144,7 +143,7 @@ def _unchanged(plan, value):
 
 def expected_manifest(plan, review, manifest):
     for doc in (plan, review, manifest):
-        _workflow_read(doc)
+        doc.check_permission('read')
     _native_route(plan,manifest.logistics_route,None)
     value = active(review)
     if not belongs(review, manifest) or manifest.recovery_payload_hash != value['fingerprint']:
@@ -162,7 +161,7 @@ def context(plan, review):
     groups = []
     for group in value['groups']:
         doc = frappe.get_doc('CFG Kanban Movement Manifest', group['manifest'])
-        _workflow_read(doc)
+        doc.check_permission('read')
         groups.append(dict(manifest=doc.name, logistics_route=doc.logistics_route,
             destination_warehouse=doc.destination_warehouse, state=doc.state,
             stock_entry=doc.dispatch_stock_entry))
@@ -174,16 +173,15 @@ def context(plan, review):
 
 
 @frappe.whitelist()
-@operator_scoped
 def get_plan_handover_context(dispatch_plan,operator_session_token):
     recovery=_recovery();service=recovery._review_service()
     operator,_session=recovery._authorized(operator_session_token)
     plan=service._plan(dispatch_plan,operator)
-    _workflow_read(plan)
+    plan.check_permission('read')
     for dt,name in (('Company',plan.company),('Warehouse',plan.vehicle_warehouse)):
         frappe.get_doc(dt,name).check_permission('read')
     review=frappe.get_doc(service.REVIEW,plan.active_dispatch_review) if plan.get('active_dispatch_review') else None
-    if review:_workflow_read(review)
+    if review:review.check_permission('read')
     result=service._current_context(plan,review)
     routes=[]
     for row in recovery._routes(plan,operator):
@@ -195,13 +193,12 @@ def get_plan_handover_context(dispatch_plan,operator_session_token):
 
 
 @frappe.whitelist(methods=['POST'])
-@operator_scoped
 def create_mixed_dispatch_recovery(dispatch_review, dispositions, reason, balance_hash, event_token, operator_session_token):
     recovery = _recovery(); service = recovery._review_service()
     service._planning()._require_event_token(event_token)
     operator, session = recovery._authorized(operator_session_token, 'override')
     plan, review = service._locked_review(dispatch_review, operator)
-    _workflow_read(plan); _workflow_read(review)
+    plan.check_permission('read'); review.check_permission('read')
     for dt,name in (('Company',plan.company),('Warehouse',plan.vehicle_warehouse)):
         frappe.get_doc(dt,name).check_permission('read')
     reason = str(reason or '').strip()
@@ -253,13 +250,12 @@ def create_mixed_dispatch_recovery(dispatch_review, dispositions, reason, balanc
 
 
 @frappe.whitelist(methods=['POST'])
-@operator_scoped
 def cancel_mixed_dispatch_recovery(dispatch_review, reason, event_token, operator_session_token):
     recovery = _recovery(); service = recovery._review_service()
     service._planning()._require_event_token(event_token)
     operator, session = recovery._authorized(operator_session_token,'override')
     plan, review = service._locked_review(dispatch_review,operator)
-    _workflow_read(plan); _workflow_read(review)
+    plan.check_permission('read'); review.check_permission('read')
     value = bundle(review); reason = str(reason or '').strip()
     if not value or not reason:
         frappe.throw('Select a per-item recovery and provide a cancellation reason')
@@ -327,8 +323,3 @@ def protect_movement_cancellation(doc):
         review=frappe.get_doc('CFG Kanban Dispatch Review',review_name,for_update=True)
         if review.state=='Completed' and active(review):
             frappe.throw('This movement settled a per-item Dispatch Review; use an audited follow-on movement')
-
-
-def _workflow_read(doc):
-    from cfg_kanban.services.shared_workflow_access import check_read
-    check_read(doc, framework=frappe)

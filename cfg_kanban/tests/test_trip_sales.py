@@ -10,9 +10,6 @@ class TestTripSales(unittest.TestCase):
     def setUp(self):
         self.r=native.TestRouteDelivery();self.r.setUp();self.addCleanup(self.r.doCleanups)
         self.b=self.r.b;self.b.frappe.ValidationError=ValueError;self.b.frappe.UniqueValidationError=type('UniqueValidationError',(Exception,),{});self.data=self.b.data;self.operator=self.r.operator;self.operator.update(can_start=1,can_complete=1,can_override=0)
-        self.b.frappe.permissions=types.SimpleNamespace(get_user_permissions=lambda user:{},
-            get_allowed_docs_for_doctype=lambda rows,dt:[r['doc'] for r in rows if not r.get('applicable_for') or r['applicable_for']==dt])
-        self.b.frappe.session=types.SimpleNamespace(user='terminal@example.com')
         for n,site in enumerate([self.b.site,self.r.other],1):
             self.r.add('SITE-QR' if n==1 else 'OTHER-SITE','SEED'+str(n))
         visits=list(self.data[native.STOP].values())
@@ -64,10 +61,8 @@ class TestTripSales(unittest.TestCase):
     def auth(self,token,action=None,**kwargs):
         if token!='TOKEN':raise ValueError('Inactive operator')
         if action and not self.operator.get('can_'+action):raise PermissionError('Action flag')
-        self.b.e3.session.employee=self.operator.employee
-        self.b.e3.session.terminal_user=self.b.frappe.session.user
         return self.operator,self.b.e3.session
-    def owned_trip(self,name,operator,current=False):
+    def owned_trip(self,name,operator):
         self.trip.check_permission('read')
         if name!=self.trip.name or self.trip.driver!=operator.employee:raise PermissionError('Other driver')
         return self.trip

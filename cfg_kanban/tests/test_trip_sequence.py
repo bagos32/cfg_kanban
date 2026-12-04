@@ -213,7 +213,7 @@ class TestTripSequenceNativeOpen(unittest.TestCase):
     def setUp(self):
         self.s=shared.TestTripSales();self.s.setUp();self.addCleanup(self.s.doCleanups);self.trip=self.s.trip;self.data=self.s.data;self.op=self.s.operator;self.trip.route_sequence_revision=0
         self.s.views._all=lambda op:bool(op.kanban_role=='Supervisor' and op.view_all_responsibilities)
-        self.s.views._trip=lambda name,op,**kw:self.s.act._read(TRIP,name,current=kw.get('current',False))
+        self.s.views._trip=lambda name,op:self.s.act._root(name)
         self.seq=install(self,self.s.b.frappe,self.s.act,self.s.views,self.s.b.e3.events);self.s.plan.allow_supervisor_override=1
         self.s.views.get_driver_trip=self.s.actual_view;self.s.start()
     def approve(self,mode='Next Customer Only'):
@@ -235,7 +235,7 @@ class TestTripSequenceNativeOpen(unittest.TestCase):
         self.assertFalse(self.data.get(shared.e4.SESSION))
     def test_trip_lock_precedes_native_plan_lock(self):
         self.approve();events=[];root=self.s.act._root;get_doc=self.s.b.frappe.get_doc
-        def locked(name,*args,**kwargs):events.append('ROOT');return root(name,*args,**kwargs)
+        def locked(name):events.append('ROOT');return root(name)
         def read(dt,name=None,**kw):
             if kw.get('for_update'):events.append(dt)
             return get_doc(dt,name,**kw)
@@ -253,9 +253,7 @@ class TestTripSequenceNativePrepared(unittest.TestCase):
         self.saved=dict(scope_hash='SOURCE',stop_order=['INFO','DEL'],strict=True);self.trip.driver_route_snapshot_json=json.dumps(self.saved)
         self.b.frappe.ValidationError=ValueError
         self.act=types.ModuleType('cfg_kanban.services.driver_route_actions');self.act.__dict__.update(frappe=self.b.frappe,json=json);load('services/driver_route_actions.py',self.act.__dict__)
-        self.views=Row(_all=lambda op:False,get_driver_trip=lambda *a:{},
-            _trip=lambda name,op,**kw:self.act._read(TRIP,name,current=kw.get('current',False)),
-            _assert_trip_access=lambda doc,op:None)
+        self.views=Row(_all=lambda op:False,get_driver_trip=lambda *a:{})
         self.act._core=lambda doc:'SOURCE';self.act._views=lambda:self.views;self.act._delivery=lambda:self.b.engine;self.act._execution=lambda *a:self.saved
         self.seq=install(self,self.b.frappe,self.act,self.views,self.b.e3.events)
     def start(self,key='START'):return self.b.bridge.start_prepared_delivery(self.plan.name,'SITE-QR',key,'TOKEN')

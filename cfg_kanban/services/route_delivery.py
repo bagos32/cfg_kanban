@@ -7,7 +7,6 @@ from frappe.utils import cint, flt, now_datetime
 from cfg_kanban.services.events import record
 from cfg_kanban.services.idempotency import canonical_key
 from cfg_kanban.services.operator_auth import require_operator
-from cfg_kanban.services.driver_route_scope import driver_scoped
 
 class RouteReplayConflictError(Exception):
     """An original action exists; re-read its result instead of replacing it."""
@@ -328,17 +327,12 @@ def _validate_loaded_route(plan):
 
 
 @frappe.whitelist()
-@driver_scoped
 def start_route_stop(dispatch_plan, customer_scan, event_token, operator_session_token, route_stop=None):
     _planning()._require_event_token(event_token)
     operator, session = require_operator(operator_session_token, 'start')
     engine = _engine()
     engine._require_customer_delivery(operator)
     candidate=frappe.get_doc('CFG Kanban Dispatch Plan',dispatch_plan)
-    from cfg_kanban.services.driver_route_scope import current_operator
-    if current_operator() is not None:
-        from cfg_kanban.services.driver_routes import _plan_trip
-        _plan_trip(candidate, operator, current=True)
     from cfg_kanban.services.trip_sequence_scope import sequence_trip
     sequence_name=sequence_trip(frappe,candidate)
     if sequence_name:
@@ -572,7 +566,6 @@ def _stock_context(delivery, plan, scan_value=None, item_code=None, batch_no=Non
 
 
 @frappe.whitelist()
-@driver_scoped
 def route_stock_context(delivery_session, operator_session_token, scan_value=None, item_code=None, batch_no=None):
     operator, _session = require_operator(operator_session_token, 'start')
     delivery, plan = _delivery_context(delivery_session, operator)
@@ -605,7 +598,6 @@ def _reserve_choice(delivery, plan, choice, qty, event_token, operator, session,
 
 
 @frappe.whitelist()
-@driver_scoped
 def allocate_route_stock(delivery_session, source_key, qty, event_token, operator_session_token,
                          scan_value=None, item_code=None, batch_no=None):
     _planning()._require_event_token(event_token)
@@ -751,20 +743,6 @@ def _locked_action_result(action, event_token, operator, token,
                           delivery_session=None, dispatch_plan=None, route_stop=None):
     engine, planning = _engine(), _planning()
     engine._require_customer_delivery(operator)
-    from cfg_kanban.services.driver_route_scope import current_operator
-    if current_operator() is not None:
-        # Preserve Trip -> Session/Plan lock order and check assignment before
-        # returning an existing stock-selection/visit receipt after reassignment.
-        candidate = None
-        if action == 'stock':
-            candidate = frappe.get_doc('CFG Kanban Delivery Session', delivery_session).dispatch_plan
-        elif action in ('visit', 'plan'):
-            candidate = dispatch_plan
-        elif action in ('approve', 'skip'):
-            candidate = frappe.get_doc(STOP, route_stop).dispatch_plan
-        if candidate:
-            from cfg_kanban.services.driver_routes import _plan_trip
-            _plan_trip(frappe.get_doc('CFG Kanban Dispatch Plan', candidate), operator, current=True)
     if action=='stock':
         delivery=frappe.get_doc('CFG Kanban Delivery Session',delivery_session,for_update=True)
         if not engine._can_view_delivery(operator,delivery):
@@ -795,7 +773,6 @@ def _locked_action_result(action, event_token, operator, token,
 
 
 @frappe.whitelist()
-@driver_scoped
 def reconcile_route_action(action, event_token, operator_session_token,
                            delivery_session=None, dispatch_plan=None, route_stop=None):
     _planning()._require_event_token(event_token)
@@ -807,7 +784,6 @@ def reconcile_route_action(action, event_token, operator_session_token,
 
 
 @frappe.whitelist()
-@driver_scoped
 def void_unrecorded_route_action(action, event_token, reason, operator_session_token,
                                  delivery_session=None, dispatch_plan=None, route_stop=None):
     _planning()._require_event_token(event_token)

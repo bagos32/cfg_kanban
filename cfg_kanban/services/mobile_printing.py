@@ -3,7 +3,6 @@
 Native Print Formats own document layout. Only hashes and custody/job metadata are
 persisted here; HTML, raster bytes and companion-app signing keys are transient.
 """
-from cfg_kanban.services.shared_workflow_access import operator_scoped
 import hashlib
 import json
 import math
@@ -29,11 +28,9 @@ FORMAT_FIELDS = {
 
 def _read(doctype, name, current=False, printing=False):
     doc = frappe.get_doc(doctype, name, **({'for_update': True} if current else {}))
-    from cfg_kanban.services.shared_workflow_access import check_read
-    check_read(doc, framework=frappe)
+    doc.check_permission('read')
     if printing:
-        from cfg_kanban.services.shared_workflow_access import check_print
-        check_print(doc, framework=frappe)
+        doc.check_permission('print')
     return doc
 
 
@@ -190,7 +187,7 @@ def _catalog(trip, stop_key, operator):
         from cfg_kanban.services.return_custody import cases
         for case in cases(trip,history=False):
             add(CASE,case.name,'Carried customer return / pending QC')
-            for label in _workflow_rows(LABEL,filters={'return_case':case.name},pluck='name',limit_page_length=0):
+            for label in frappe.get_list(LABEL,filters={'return_case':case.name},pluck='name',limit_page_length=0):
                 add(LABEL,label,'Original return custody label')
     stops = [saved_stop(trip, stop_key)] if stop_key else [saved_stop(trip, r.stop_key) for r in trip.stops]
     for stop in stops:
@@ -206,7 +203,7 @@ def _catalog(trip, stop_key, operator):
                         frappe.throw('Linked Invoice does not match this Trip customer')
                     if invoice:
                         add('Sales Invoice', name, 'Sales Invoice')
-        for name in _workflow_rows(CASE, filters={'driver_trip': trip.name, 'driver_stop_key': stop.stop_key},
+        for name in frappe.get_list(CASE, filters={'driver_trip': trip.name, 'driver_stop_key': stop.stop_key},
                                     pluck='name', limit_page_length=0):
             case = return_case(trip, stop, name)
             add(CASE, name, 'Temporary Return Note / QC custody')
@@ -219,7 +216,7 @@ def _catalog(trip, stop_key, operator):
                         frappe.throw('Return accounting document does not match this customer')
                     if doc:
                         add(doctype, ref, 'Return / Credit document')
-            for label in _workflow_rows(LABEL, filters={'return_case': case.name}, pluck='name', limit_page_length=0):
+            for label in frappe.get_list(LABEL, filters={'return_case': case.name}, pluck='name', limit_page_length=0):
                 add(LABEL, label, 'Return custody label')
         # Existing tags retain their own identity; printing cannot activate a blank tag.
         for session in _sessions(trip, stop, operator):
@@ -240,7 +237,7 @@ def _custody_lines(trip, stop):
     rows = []
     if not stop:
         return rows
-    for name in _workflow_rows(CASE, filters={'driver_trip': trip.name, 'driver_stop_key': stop.stop_key,
+    for name in frappe.get_list(CASE, filters={'driver_trip': trip.name, 'driver_stop_key': stop.stop_key,
             'state': 'Awaiting QC Receipt', 'stock_already_owned': 0, 'return_flow': 'Customer Return for QC'}, pluck='name', limit_page_length=0):
         case = return_case(trip, stop, name)
         if not case.collected_on:
@@ -255,7 +252,6 @@ def _custody_lines(trip, stop):
 
 
 @frappe.whitelist()
-@operator_scoped
 def get_mobile_print_context(trip_name, operator_session_token, stop_key=None):
     from cfg_kanban.services import driver_routes, driver_route_actions
     operator, session = driver_routes._access(operator_session_token, 1)
@@ -295,12 +291,12 @@ def _unfinished_jobs(trip, stop_key, operator, entries):
     fields = ['name', 'delivery_trip', 'company', 'operator', 'document_type',
               'document_name', 'status', 'stop_key']
     filters = {'company': trip.company, 'status': ['in', ['Prepared', 'Awaiting Confirmation']]}
-    own = _workflow_rows(JOB, filters={**filters, 'delivery_trip': trip.name,
+    own = frappe.get_list(JOB, filters={**filters, 'delivery_trip': trip.name,
         'operator': operator.employee}, fields=fields, order_by='creation desc', limit_page_length=0)
     result = {r.name: r for r in own if (r.stop_key or None) == (stop_key or None)}
     sources = {(r['doctype'], r['name']) for r in entries}
     if sources:
-        blockers = _workflow_rows(JOB, filters={**filters,
+        blockers = frappe.get_list(JOB, filters={**filters,
             'document_type': ['in', sorted({dt for dt, name in sources})],
             'document_name': ['in', sorted({name for dt, name in sources})]},
             fields=fields, order_by='creation desc', limit_page_length=0)
@@ -313,7 +309,6 @@ def _unfinished_jobs(trip, stop_key, operator, entries):
 
 
 @frappe.whitelist()
-@operator_scoped
 def get_driver_invoice_requirements(trip_name, stop_key, delivery_note, operator_session_token):
     from cfg_kanban.services import driver_routes, mobile_invoicing
     operator, session = driver_routes._access(operator_session_token, 1)
@@ -525,7 +520,6 @@ def _assert_print_review(job, source, format_version, render_hash):
 
 
 @frappe.whitelist()
-@operator_scoped
 def get_mobile_print_job(trip_name, print_job, operator_session_token):
     from cfg_kanban.services import driver_routes
     operator, session = driver_routes._access(operator_session_token, 1)
@@ -706,8 +700,3 @@ def stock_tag_print_context(unit):
             filters={'handling_unit': unit.name, 'state': 'Active'}, pluck='serial_no',
             order_by='serial_no', limit_page_length=0)
     return result
-
-
-def _workflow_rows(doctype, **kwargs):
-    from cfg_kanban.services.shared_workflow_access import readable_rows
-    return readable_rows(doctype, framework=frappe, **kwargs)

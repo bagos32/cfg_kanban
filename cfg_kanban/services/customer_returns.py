@@ -3,7 +3,6 @@
 Customer Return for QC deliberately creates no ERP stock or accounting document.
 Delivery Note Correction is the only floor flow allowed to create a Return Delivery Note.
 """
-from cfg_kanban.services.shared_workflow_access import operator_scoped
 
 import frappe
 from frappe import _
@@ -251,13 +250,11 @@ def create_delivery_correction_case(delivery_session, customer_return_reason, li
 
 
 @frappe.whitelist()
-@operator_scoped
 def start_qc_inspection(return_case, event_token, operator_session_token):
     profile, session = require_operator(operator_session_token, "start")
     _require_qc(profile)
     case = frappe.get_doc("CFG Kanban Return Case", return_case, for_update=True)
-    from cfg_kanban.services.shared_workflow_access import check_read
-    check_read(case, framework=frappe)
+    case.check_permission("read")
     frappe.get_doc("Company", case.selling_company).check_permission("read")
     if case.return_flow != "Customer Return for QC":
         frappe.throw(_("Only Customer Return for QC can enter inspection"))
@@ -282,14 +279,12 @@ def start_qc_inspection(return_case, event_token, operator_session_token):
 
 
 @frappe.whitelist()
-@operator_scoped
 def complete_qc_inspection(return_case, lines, qc_notes, event_token,
                            operator_session_token):
     profile, session = require_operator(operator_session_token, "complete")
     _require_qc(profile)
     case = frappe.get_doc("CFG Kanban Return Case", return_case, for_update=True)
-    from cfg_kanban.services.shared_workflow_access import check_read
-    check_read(case, framework=frappe)
+    case.check_permission("read")
     frappe.get_doc("Company", case.selling_company).check_permission("read")
     if case.return_flow != "Customer Return for QC" or case.state != "QC In Progress":
         frappe.throw(_("Start QC inspection before recording its result"))
@@ -350,8 +345,7 @@ def get_accounting_context(return_case):
     """Return the accountant-only decision context after QC is complete."""
     _require_accounting_user()
     case = frappe.get_doc("CFG Kanban Return Case", return_case)
-    from cfg_kanban.services.shared_workflow_access import check_read
-    check_read(case, framework=frappe)
+    case.check_permission("read")
     _assert_accounting_ready(case, allow_selected=True)
     accepted = _accepted_item_totals(case)
     invoices = frappe.get_all(
@@ -425,8 +419,7 @@ def prepare_accounting_decision(return_case, source_basis, decision_notes,
         return_case,
     )
     case = frappe.get_doc("CFG Kanban Return Case", return_case)
-    from cfg_kanban.services.shared_workflow_access import check_read
-    check_read(case, framework=frappe)
+    case.check_permission("read")
     _assert_accounting_ready(case, allow_selected=True)
     notes = (decision_notes or "").strip()
     if not notes:
@@ -530,7 +523,6 @@ def prepare_accounting_decision(return_case, source_basis, decision_notes,
 
 
 @frappe.whitelist()
-@operator_scoped
 def get_return_case(return_case, operator_session_token):
     profile, _session = require_operator(operator_session_token)
     if not (_intake_allowed(profile) or _qc_allowed(profile)):
@@ -540,8 +532,7 @@ def get_return_case(return_case, operator_session_token):
         from cfg_kanban.services.mobile_printing import custody_case_scan
         return_case = custody_case_scan(return_case)
     case = frappe.get_doc("CFG Kanban Return Case", return_case)
-    from cfg_kanban.services.shared_workflow_access import check_read
-    check_read(case, framework=frappe)
+    case.check_permission("read")
     if not _can_view_all(profile) and not (
         case.created_by_operator == profile.employee or case.get('collected_by') == profile.employee or _qc_allowed(profile)
     ):
@@ -557,9 +548,8 @@ def return_case_summaries(profile, limit=30):
     filters = {"state": ["in", list(OPEN_RETURN_STATES)]}
     if not _can_view_all(profile) and not _qc_allowed(profile):
         filters["created_by_operator"] = profile.employee
-    from cfg_kanban.services.shared_workflow_access import readable_rows
-    return readable_rows(
-        "CFG Kanban Return Case", framework=frappe, filters=filters,
+    return frappe.get_list(
+        "CFG Kanban Return Case", filters=filters,
         fields=["name", "state", "return_flow", "site_code", "site_name", "customer",
                 "selling_company", "claimed_total_qty", "claimed_on",
                 "original_delivery_note", "correction_return_delivery_note"],

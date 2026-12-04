@@ -72,7 +72,7 @@ def summaries(trip_name):
         names=[case.name for case in cases(trip)]
     rows=[]
     for name in names:
-        case=frappe.get_doc('CFG Kanban Return Case',name);_workflow_read(case)
+        case=frappe.get_doc('CFG Kanban Return Case',name);case.check_permission('read')
         rows.append(dict(name=case.name,stop_key=case.driver_stop_key,state=case.state,
             origin_trip=case.driver_trip,custody_trip=case.get('custody_trip') or case.driver_trip,received_on=case.received_on,
             current_vehicle=case.get('custody_vehicle_warehouse') or case.collection_vehicle_warehouse,
@@ -88,14 +88,9 @@ def _existing(value,source,current=False):
     if not frappe.db.exists('CFG Kanban Return Case',name):
         name=frappe.db.get_value('CFG Kanban Return Case',{'scan_token':name},'name')
     if not name:frappe.throw('Existing Temporary Return Note was not found')
-    case=frappe.get_doc('CFG Kanban Return Case',name,**({'for_update':True} if current else {}));_workflow_read(case)
+    case=frappe.get_doc('CFG Kanban Return Case',name,**({'for_update':True} if current else {}));case.check_permission('read')
     if (case.selling_company!=source['company'] or case.customer!=source['customer'] or case.return_flow!='Customer Return for QC' or case.stock_already_owned):
         frappe.throw('Return Note does not match this Company/customer or is company-owned refused stock')
     if case.state!='Awaiting QC Receipt':frappe.throw('Only an unreceived Temporary Return Note can be collected')
     if case.get('driver_trip') or case.get('collection_key'):frappe.throw('This Return Note was already collected or assigned to a collection trip')
     return case
-
-
-def _workflow_read(doc):
-    from cfg_kanban.services.shared_workflow_access import check_read
-    check_read(doc, framework=frappe)

@@ -71,7 +71,7 @@ class TestDriverRouteActions(unittest.TestCase):
     def auth(self, token, action=None):
         if token != 'TOKEN':raise ValueError('Operator session is not active')
         if action and not self.operator.get('can_'+action):raise PermissionError('Action flag required')
-        return self.operator, office.Doc(name='OPSESSION',employee=self.operator.employee,terminal_user='terminal@example.com')
+        return self.operator, office.Doc(name='OPSESSION',terminal_user='terminal@example.com')
     def authorized(self, plan, operator):
         if plan.get('_operator_denied'):raise PermissionError('Dispatch responsibility required')
     def record(self, event, **kw):
@@ -293,7 +293,7 @@ class TestDriverRouteActions(unittest.TestCase):
         sheet.state='Approved';sheet.stops.append(office.Doc(dispatch_plan='OUTSIDE',customer_scan_point='SITE1'))
         with self.assertRaisesRegex(ValueError,'map exactly'):self.perform(req)
     def test_start_retry_uses_receipt_before_mutable_gates_and_cannot_duplicate(self):
-        req=self.request('Start Route');first=self.perform(req);self.trip.state='Closed';self.operator.can_start=0
+        req=self.request('Start Route');first=self.perform(req);self.trip.driver='OTHER';self.trip.state='Closed';self.operator.can_start=0
         self.assertEqual(self.perform(req),first);self.assertEqual(len(self.events),1)
         self.assertEqual(self.trip.driver_route_revision,1)
     def test_token_details_are_immutable_and_void_fences_late_requests(self):

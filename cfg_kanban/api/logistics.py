@@ -1,4 +1,3 @@
-from cfg_kanban.services.shared_workflow_access import operator_scoped
 import hashlib
 
 import frappe
@@ -90,7 +89,6 @@ def assign_initial_warehouse(unit_name, warehouse, reason):
 
 
 @frappe.whitelist()
-@operator_scoped
 def get_logistics_console(operator_session_token):
     profile, session = require_operator(operator_session_token)
     responsibilities = _responsibilities(profile)
@@ -635,7 +633,6 @@ def use_untagged_transfer_stock(manifest_name, event_token, operator_session_tok
 
 
 @frappe.whitelist()
-@operator_scoped
 def lookup_logistics_tag(scan_value, operator_session_token):
     """Read-only tag lookup. This endpoint never changes a Manifest or balance."""
     profile, _session = require_operator(operator_session_token)
@@ -725,8 +722,7 @@ def lookup_logistics_tag(scan_value, operator_session_token):
         result["return_case"] = get_return_case(identity["name"], operator_session_token)
         if identity.get("custody_label"):
             label = frappe.get_doc("CFG Kanban Return Custody Label", identity["custody_label"])
-            from cfg_kanban.services.shared_workflow_access import check_read
-            check_read(label, framework=frappe)
+            label.check_permission("read")
             result["return_custody_label"] = {key: label.get(key) for key in
                 ("name", "return_case", "return_line", "item_code", "qty", "stock_uom", "batch_no", "expiry_date", "custody_notice")}
         return result

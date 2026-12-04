@@ -18,10 +18,10 @@ def cases(trip,history=True,current=False,native=True):
     saved=json.loads(trip.get('follow_on_snapshot_json') or '{}')
     historical=saved.get('returns',[]) if history and trip.get('follow_on_of') else []
     if native:
-        names=_workflow_rows(CASE,filters={'selling_company':trip.company},
+        names=frappe.get_list(CASE,filters={'selling_company':trip.company},
             or_filters={'driver_trip':trip.name,'custody_trip':trip.name},pluck='name',order_by='name',limit_page_length=0)
         if historical:
-            names+=_workflow_rows(CASE,filters={'selling_company':trip.company,'name':['in',historical]},
+            names+=frappe.get_list(CASE,filters={'selling_company':trip.company,'name':['in',historical]},
                 pluck='name',order_by='name',limit_page_length=0)
     else:
         names=([r.name for r in frappe.db.get_values(CASE,{'driver_trip':trip.name},['name'],as_dict=True,for_update=current)]+
@@ -30,9 +30,7 @@ def cases(trip,history=True,current=False,native=True):
     result=[]
     for name in names:
         doc=frappe.get_doc(CASE,name,**({'for_update':True} if current else {}))
-        if native:
-            from cfg_kanban.services.shared_workflow_access import check_read
-            check_read(doc, framework=frappe)
+        if native:doc.check_permission('read')
         if doc.selling_company!=trip.company:
             frappe.throw('Return custody belongs to another Company')
         if history or current_trip(doc)==trip.name:result.append(doc)
@@ -59,9 +57,7 @@ def transfer(source,target,names,operator,session,reason):
     if target.company!=source.company or not target.vehicle_warehouse:
         frappe.throw('Return handover requires a Company-specific receiving lorry')
     for name in sorted(wanted):
-        case=existing[name]
-        from cfg_kanban.services.shared_workflow_access import check_read
-        check_read(case, framework=frappe)
+        case=existing[name];case.check_permission('read')
         if not case.collected_on or case.state!='Awaiting QC Receipt':
             frappe.throw('Only collected old returns awaiting QC receipt can change transport custody')
         history=json.loads(case.get('custody_handover_json') or '[]')
@@ -77,8 +73,3 @@ def transfer(source,target,names,operator,session,reason):
             reference_doctype=TRIP,reference_name=target.name,operator=operator.employee,
             operator_session=session.name,terminal_user=session.terminal_user,
             idempotency_key=canonical_key('return-custody-handover',case.name,target.name),payload=entry)
-
-
-def _workflow_rows(doctype, **kwargs):
-    from cfg_kanban.services.shared_workflow_access import readable_rows
-    return readable_rows(doctype, framework=frappe, **kwargs)

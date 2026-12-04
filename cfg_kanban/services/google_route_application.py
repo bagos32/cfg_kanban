@@ -265,7 +265,7 @@ def _stamp(value):
     return planner._stamp(value)
 
 
-def _reference(doc, trip, setup, current=False, driver=None):
+def _reference(doc, trip, setup, current=False):
     """Trusted metadata check shared by office and the narrowly scoped driver endpoint."""
     approved = artifacts.policy(setup)
     if (doc.delivery_trip != trip.name or doc.company != trip.company or not approved
@@ -281,13 +281,7 @@ def _reference(doc, trip, setup, current=False, driver=None):
             or request.request_mode not in roads.MODES):
         frappe.throw('The snapshot is not linked to a successful detailed Google request')
     for doctype, name in json.loads(doc.source_references_json or '[]'):
-        if driver is not None and doctype == planner.office.TRIP:
-            if name != trip.name:
-                frappe.throw('The road snapshot references another Trip', frappe.PermissionError)
-            from cfg_kanban.services.driver_routes import _trip
-            _trip(name, driver, current=current)
-        else:
-            planner.office._read(doctype, name)
+        planner.office._read(doctype, name)
     return request, approved['config']
 
 
@@ -522,7 +516,7 @@ def driver_road_view(trip_name, operator_session_token):
     if actual != expected or detail.get('cancelled_stops'):
         frappe.throw('The active stop sequence differs from the applied road route; continue delivery controls and ask the office to replan')
     artifact = frappe.get_doc(artifacts.DOC, app.route_artifact)
-    _request, config = _reference(artifact, trip, setup, driver=operator)
+    _request, config = _reference(artifact, trip, setup)
     if _request.request_mode != app.mode or _request.name != app.preview_request:
         frappe.throw('The applied road request identity changed')
     remaining = int((get_datetime(artifact.expires_on) - now_datetime()).total_seconds())

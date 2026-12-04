@@ -205,7 +205,7 @@ def context(doc,key,operator):
 def _new_request(doc,stop,operator,session,reason,key):
     reason=str(reason or '').strip()
     if not reason:frappe.throw('Enter the customer-stop cancellation reason')
-    old=_sequence()._request(doc,True,operator)
+    old=_sequence()._request(doc,True)
     if old and old.state=='Pending':frappe.throw('Resolve or withdraw the pending Trip request before requesting another cancellation')
     data,_digest,_plans_,_stock,_visit=_preview(doc,stop,operator)
     pending=[r.stop_key for r in doc.stops if not r.driver_completed_on and not r.get('cancellation_request')]
@@ -323,8 +323,8 @@ def direct(doc,key,values,operator,session,token,identity):
     return decide(doc,row,dict(values,decision='Approve'),operator,session,token)
 
 
-def history_stop(doc,stop,operator=None):
-    row=_sequence()._read_request(doc,stop.cancellation_request,operator)
+def history_stop(doc,stop):
+    row=_read(REQUEST,stop.cancellation_request)
     if row.delivery_trip!=doc.name or row.company!=doc.company or row.request_type!=KIND or row.state!='Approved' or row.target_stop_key!=stop.stop_key:
         frappe.throw('Cancelled customer stop does not match its approved decision')
     data=json.loads(row.cancellation_preview_json or '{}')

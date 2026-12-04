@@ -3,7 +3,6 @@
 The source Plans settle first. This confirms stock already on the chosen lorry;
 it never rewrites the original load, invents a loading Stock Entry or repeats a DN.
 """
-from cfg_kanban.services.shared_workflow_access import operator_scoped
 import json
 import math
 
@@ -35,7 +34,7 @@ def _planning():
 
 def _read(dt,name,current=False):
     doc=frappe.get_doc(dt,name,**({'for_update':True} if current else {}))
-    _workflow_read(doc)
+    doc.check_permission('read')
     return doc
 
 
@@ -139,7 +138,7 @@ def _context(source,operator,warehouse=None,current=False):
     returns=[]
     for case in cases(source,history=False,current=current,native=False):
         if not pending(case):continue
-        _workflow_read(case)
+        case.check_permission('read')
         returns.append(dict(name=case.name,customer=case.customer,state=case.state,modified=str(case.modified or ''),
             items=[dict(item_code=r.item_code,batch_no=r.batch_no,stock_uom=r.stock_uom,qty=flt(r.claimed_qty)) for r in case.lines]))
     vehicle=_vehicle(warehouse,source.company,current=current) if warehouse else None
@@ -159,7 +158,6 @@ def _context(source,operator,warehouse=None,current=False):
 
 
 @frappe.whitelist()
-@operator_scoped
 def get_follow_on_context(source_trip,operator_session_token,warehouse=None,reconciliation_only=0):
     operator,_session=_auth(operator_session_token)
     source=_source(source_trip,operator)
@@ -216,7 +214,6 @@ def _stock_info(source,warehouse,row,kind,scan_value=None,item_code=None,batch_n
 
 
 @frappe.whitelist(methods=['POST'])
-@operator_scoped
 def preview_follow_on_stock(source_trip,warehouse,source_row,kind,operator_session_token,
                             scan_value=None,item_code=None,batch_no=None):
     operator,_session=_auth(operator_session_token);source=_source(source_trip,operator)
@@ -298,7 +295,6 @@ def _void_receipt(source,event,values,operator):
 
 
 @frappe.whitelist(methods=['POST'])
-@operator_scoped
 def reconcile_follow_on(source_trip,payload,event_token,operator_session_token,void_reason=None):
     operator,session=_auth(operator_session_token);_planning()._require_event_token(event_token)
     values=_payload(payload);source=_source(source_trip,operator,True)
@@ -460,7 +456,6 @@ def values_visits(trip):return [s for s in trip.stops if s.stop_purpose=='Visit 
 
 
 @frappe.whitelist(methods=['POST'])
-@operator_scoped
 def create_follow_on_trip(source_trip,payload,event_token,operator_session_token):
     operator,session=_auth(operator_session_token);_planning()._require_event_token(event_token)
     values=_payload(payload);source=_source(source_trip,operator,True)
@@ -534,7 +529,6 @@ def protect_trip(doc,before):
 
 
 @frappe.whitelist()
-@operator_scoped
 def resolve_follow_on_return(source_trip,scan_value,operator_session_token):
     """A label confirms custody, never a second receipt or a new return claim."""
     operator,_session=_auth(operator_session_token);source=_source(source_trip,operator)
@@ -550,8 +544,3 @@ def resolve_follow_on_return(source_trip,scan_value,operator_session_token):
     if case.selling_company!=source.company or current_trip(case)!=source.name or not pending(case):
         frappe.throw('This Return Case is not pending custody on the selected original Trip')
     return dict(name=case.name)
-
-
-def _workflow_read(doc):
-    from cfg_kanban.services.shared_workflow_access import check_read
-    check_read(doc, framework=frappe)
