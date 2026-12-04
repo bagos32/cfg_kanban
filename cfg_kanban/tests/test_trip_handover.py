@@ -14,7 +14,11 @@ class TestTripHandover(unittest.TestCase):
         self.b=fixture.TestVehicleOverview();self.b.setUp();self.addCleanup(self.b.doCleanups)
         self.data=self.b.data;self.operator=self.b.operator
         self.operator.update(kanban_role='Operator',can_start=1,can_complete=1,can_override=0)
-        self.session=fixture.Row(name='SESSION',employee='DRIVER')
+        self.session=fixture.Row(name='SESSION',employee='DRIVER',terminal_user='terminal@example.com')
+        self.b.frappe.session=fixture.Row(user='terminal@example.com')
+        self.company_rules={}
+        self.b.frappe.permissions=fixture.Row(get_user_permissions=lambda user:self.company_rules,
+            get_allowed_docs_for_doctype=lambda rows,dt:[r['doc'] for r in rows if not r.get('applicable_for') or r['applicable_for']==dt])
         self.trip=self.b.add('CFG Kanban Delivery Trip','KTRIP-1',company='B',driver='DRIVER',
             assistant_drivers=[],dispatch_plans=[fixture.Row(dispatch_plan='DPL')],
             open_route_plan=None,vehicle_warehouse='LORRY',state='Planned',trip_title='Trip',driver_route_state='Completed')
@@ -29,6 +33,13 @@ class TestTripHandover(unittest.TestCase):
             start=kw.get('limit_start',0);rows=rows[start:start+kw.get('limit_page_length',20)]
             return [r[pluck] for r in rows] if pluck else rows
         self.b.frappe.get_list=get_list
+        def get_all(dt,filters=None,pluck=None,or_filters=None,**kw):
+            rows=[r for r in self.data.get(dt,{}).values() if self.b.matches(r,filters or {})]
+            if or_filters:rows=[r for r in rows if any(self.b.matches(r,{k:v}) for k,v in or_filters.items())]
+            start=kw.get('limit_start',0);size=kw.get('limit_page_length',0)
+            rows=rows[start:start+size] if size else rows[start:]
+            return [r[pluck] for r in rows] if pluck else rows
+        self.b.frappe.get_all=get_all
         original_matches=self.b.matches
         def matches(row,filters):
             filters=dict(filters)
@@ -84,10 +95,25 @@ class TestTripHandover(unittest.TestCase):
         self.assertEqual(self.read()['trip']['name'],'KTRIP-1')
 
     def test_native_company_plan_tag_and_trip_denials_are_enforced(self):
-        for dt,name in [('Company','B'),('Item','BAG'),('Batch','LOT'),('CFG Kanban Dispatch Plan','DPL'),('CFG Kanban Handling Unit','TAG'),('CFG Kanban Delivery Trip','KTRIP-1')]:
+        for dt,name in [('Company','B'),('Item','BAG'),('Batch','LOT'),('CFG Kanban Dispatch Plan','DPL'),('CFG Kanban Handling Unit','TAG')]:
             self.data[dt][name]['_denied']=1
             with self.subTest(dt=dt),self.assertRaises(PermissionError):self.read()
             del self.data[dt][name]['_denied']
+
+    def test_assignment_opens_hidden_trip_but_not_generic_office_and_revokes_next_request(self):
+        self.trip._denied=1;self.trip._hidden=1
+        self.assertEqual(self.read()['trip']['name'],self.trip.name)
+        with self.assertRaises(PermissionError):self.trip.check_permission('read')
+        self.trip.driver='LEAD';self.trip.assistant_drivers=[fixture.Row(employee='DRIVER')]
+        self.assertEqual(self.read()['trip']['name'],self.trip.name)
+        self.trip.assistant_drivers=[]
+        with self.assertRaisesRegex(ValueError,'not assigned'):self.read()
+        self.supervisor()
+        with self.assertRaises(PermissionError):self.read()
+
+    def test_trip_specific_company_restriction_is_preserved(self):
+        self.company_rules={'Company':[dict(doc='A',applicable_for='CFG Kanban Delivery Trip')]}
+        with self.assertRaisesRegex(ValueError,'permitted Companies'):self.read()
 
     def test_other_company_or_lorry_plan_cannot_be_combined(self):
         self.plan.company='A'

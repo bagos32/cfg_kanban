@@ -127,6 +127,12 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 		} catch (error) {
 			const latest_token = localStorage.getItem(session_key);
 			if (latest_token && latest_token !== requested_token) return load();
+			if (!operator_session_expired(error)) {
+				clear_session(requested_token, true);
+				render_identity(); render_lookup(); render_active(); render_reconciliation(); render_list();
+				scanner_error(server_error_message(error, __("Could not refresh Logistics. Your operator login is retained; retry Refresh.")));
+				return;
+			}
 			clear_session(requested_token);
 			show_login(__("Operator session expired. Scan the operator credential again."));
 		}
@@ -311,7 +317,7 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 		const response = error?.responseJSON || {};
 		const detail = [error?.message, response.exception, response.exc, response._server_messages]
 			.filter(Boolean).join(" ");
-		return /operator session (?:expired|is not active)/i.test(detail);
+		return /operator session (?:expired|is not active|belongs to a different terminal login)|this kanban operator profile is inactive|an authenticated kanban terminal user is required|administrator operator bypass is no longer available/i.test(detail);
 	}
 
 	function show_login(message) {
@@ -3462,10 +3468,10 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 		clear_session(); show_login();
 	}
 
-	function clear_session(expected_token) {
+	function clear_session(expected_token, keep_token = false) {
 		const stored_token = localStorage.getItem(session_key);
-		if (!expected_token || stored_token === expected_token) localStorage.removeItem(session_key);
-		state.token = null; state.loose_tag_action?.close(); state.operator = null;
+		if (!keep_token && (!expected_token || stored_token === expected_token)) localStorage.removeItem(session_key);
+		state.token = keep_token ? stored_token : null; state.loose_tag_action?.close(); state.operator = null;
 		state.routes = []; state.manifests = []; state.recent_manifests = []; state.internal_transfers = [];
 		state.delivery_sessions = []; state.return_cases = [];
 		state.vehicle_warehouses = []; state.open_reconciliations = []; state.recent_reconciliations = [];

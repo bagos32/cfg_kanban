@@ -25,7 +25,8 @@ def _delivery():
 
 def _read(doctype, name):
     doc = frappe.get_doc(doctype, name)
-    doc.check_permission('read')
+    from cfg_kanban.services.shared_workflow_access import check_read
+    check_read(doc, framework=frappe)
     return doc
 
 
@@ -458,7 +459,9 @@ def _route_order(doc, stops, plans, cache, warnings):
 @frappe.whitelist()
 def get_driver_trip(trip_name, operator_session_token, interactive=0):
     operator, _session = _access(operator_session_token, interactive)
-    return _project_driver_trip(_trip(trip_name, operator), operator)
+    from cfg_kanban.services.shared_workflow_access import operator_scope
+    with operator_scope(operator, _session, framework=frappe):
+        return _project_driver_trip(_trip(trip_name, operator), operator)
 
 
 def _project_driver_trip(doc, operator):

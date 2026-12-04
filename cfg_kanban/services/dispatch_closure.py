@@ -5,6 +5,7 @@ delivery feedback takes Session -> Plan. Closed Sessions and submitted documents
 are read as evidence; the locked Plan mirrors and frozen-review gates prevent a
 new visit or delivery cancellation from crossing settlement.
 """
+from cfg_kanban.services.shared_workflow_access import operator_scoped
 import json
 
 import frappe
@@ -114,7 +115,7 @@ def _deliveries(plan, sources):
         if not delivered or not delivery.delivery_note:
             _fail(plan, f'closed Session {delivery.name} has no posted delivery allocations / Delivery Note')
         note = frappe.get_doc('Delivery Note', delivery.delivery_note)
-        note.check_permission('read')
+        _workflow_read(note)
         if (note.docstatus != 1 or note.get('is_return') or note.get('cfg_delivery_session') != delivery.name
                 or delivery.selling_company != plan.company or delivery.source_warehouse != plan.vehicle_warehouse):
             _fail(plan, f'Delivery Note {note.name} is not a submitted delivery for Session {delivery.name} and this lorry')
@@ -279,7 +280,7 @@ def _loose_at(plan, sources, at):
         if not allocation.get('delivery_note') or not allocation.get('delivery_note_item'):
             _fail(plan, f'Allocation {allocation.name} lacks its historical Delivery Note reference')
         note = frappe.get_doc('Delivery Note', allocation.delivery_note)
-        note.check_permission('read')
+        _workflow_read(note)
         item = next((row for row in note.items if row.name == allocation.delivery_note_item), None)
         if (note.docstatus != 1 or note.get('is_return') or note.company != plan.company or not item
                 or note.get('cfg_delivery_session') != allocation.delivery_session
@@ -321,7 +322,7 @@ def _loose_custody(plan, group, at, notes):
         if row.voucher_type not in ('Stock Entry', 'Delivery Note'):
             _fail(plan, f'{row.voucher_type} {row.voucher_no} changes loose {group[0]} before tagging; Plan ownership is ambiguous')
         document = frappe.get_doc(row.voucher_type, row.voucher_no)
-        document.check_permission('read')
+        _workflow_read(document)
         item = next((line for line in document.items if line.name == row.voucher_detail_no), None)
         if not item or document.docstatus != 1 or document.company != plan.company or item.item_code != group[0]:
             _fail(plan, f'{row.voucher_type} {row.voucher_no} has incomplete historical custody evidence')
@@ -342,11 +343,11 @@ def _loose_custody(plan, group, at, notes):
 
 def _adopted_return(plan, tag, group, qty, departed_on, received_on):
     unit = frappe.get_doc('CFG Kanban Handling Unit', tag)
-    unit.check_permission('read')
+    _workflow_read(unit)
     if unit.get('origin_reference_doctype') != ADOPTION or not unit.get('origin_reference_name'):
         _fail(plan, f'tag {tag} differs from its loaded source and has no Tag Existing ERP Stock provenance')
     adoption = frappe.get_doc(ADOPTION, unit.origin_reference_name)
-    adoption.check_permission('read')
+    _workflow_read(adoption)
     if (adoption.handling_unit != tag or adoption.company != plan.company
             or adoption.warehouse != plan.vehicle_warehouse or _key(adoption)[1:] != group
             or adoption.status not in ('Adopted', 'Allocated to Cycle', 'Allocation Released')
@@ -414,7 +415,7 @@ def _return_sources(plan, rows, manifest, departed_on, received_on):
                 continue
             if other.get('loaded_on') and get_datetime(other.loaded_on) > at:
                 continue
-            other.check_permission('read')
+            _workflow_read(other)
             if (other.state == 'Reconciled' and other.get('dispatch_review_state') == 'Settled'
                     and other.get('active_dispatch_review')):
                 review = frappe.get_doc(REVIEW, other.active_dispatch_review)
@@ -460,7 +461,7 @@ def _return_sources(plan, rows, manifest, departed_on, received_on):
 
 def _returned(plan, rows, manifest_name, review=None):
     manifest = frappe.get_doc(MANIFEST, manifest_name)
-    manifest.check_permission('read')
+    _workflow_read(manifest)
     if (manifest.state != 'Received' or manifest.manifest_type != 'Internal Warehouse Transfer'
             or manifest.source_company != plan.company or manifest.destination_company != plan.company
             or manifest.source_warehouse != plan.vehicle_warehouse):
@@ -468,7 +469,7 @@ def _returned(plan, rows, manifest_name, review=None):
     _exception(plan, manifest)
     _commands(plan, 'movement_manifest', manifest.name)
     destination = frappe.get_doc('Warehouse', manifest.destination_warehouse)
-    destination.check_permission('read')
+    _workflow_read(destination)
     if (destination.company != plan.company or destination.disabled or destination.is_group
             or destination.get('cfg_is_vehicle_warehouse') or destination.name == plan.vehicle_warehouse):
         _fail(plan, f'Movement Manifest {manifest.name} destination {destination.name} is not an active non-lorry Warehouse in this Company')
@@ -495,7 +496,7 @@ def _returned(plan, rows, manifest_name, review=None):
         if not name:
             _fail(plan, f'Manifest {manifest.name} is missing a submitted Stock Entry')
         entry = frappe.get_doc('Stock Entry', name)
-        entry.check_permission('read')
+        _workflow_read(entry)
         if (entry.docstatus != 1 or entry.company != plan.company
                 or (entry.get('purpose') or entry.get('stock_entry_type')) != 'Material Transfer'
                 or entry.get('cfg_movement_manifest') != manifest.name):
@@ -560,7 +561,7 @@ def inspect_plan(plan, return_manifest=None, discover=False):
         _fail(plan, 'Plan has no confirmed lorry load')
     for doctype, name in (('Company', plan.company), ('Warehouse', plan.vehicle_warehouse)):
         source = frappe.get_doc(doctype, name)
-        source.check_permission('read')
+        _workflow_read(source)
         if doctype == 'Warehouse' and (source.company != plan.company or not source.get('cfg_is_vehicle_warehouse')
                                      or source.disabled or source.is_group):
             _fail(plan, f'{name} is not an active lorry Warehouse in this Company')
@@ -698,10 +699,11 @@ def _response(plan, result=None):
                 if plan.get('active_dispatch_review') else None)
 
 
+@operator_scoped
 def get_close_plan_context(scan_value, operator_session_token):
     operator, _session = _reviews()._authorized(operator_session_token)
     plan = _reviews()._plan(str(scan_value or '').strip(), operator)
-    plan.check_permission('read')
+    _workflow_read(plan)
     if plan.plan_type != 'Open Route Stock':
         _fail(plan, 'Close Plan is for standalone Open Route Stock; use Close Route for customer itineraries')
     if plan.get('active_route_sheet'):
@@ -712,6 +714,7 @@ def get_close_plan_context(scan_value, operator_session_token):
                 can_close=bool(result['settled'] or not any(row['remaining_qty'] > EPSILON for row in result['balances']) or result['return_evidence']))
 
 
+@operator_scoped
 def close_dispatch_plan(dispatch_plan, reason, event_token, operator_session_token, return_manifest=None):
     operator, session = _reviews()._authorized(operator_session_token, 'complete')
     _reviews()._planning()._require_event_token(event_token)
@@ -725,7 +728,7 @@ def close_dispatch_plan(dispatch_plan, reason, event_token, operator_session_tok
     frappe.db.savepoint('cfg_close_dispatch_plan')
     try:
         plan = _reviews()._plan(dispatch_plan, operator, current=True)
-        plan.check_permission('read')
+        _workflow_read(plan)
         old = frappe.db.get_value('CFG Kanban Event', {'idempotency_key': key}, 'payload_json', for_update=True)
         if old:
             payload = json.loads(old)
@@ -745,3 +748,8 @@ def close_dispatch_plan(dispatch_plan, reason, event_token, operator_session_tok
     except Exception:
         frappe.db.rollback(save_point='cfg_close_dispatch_plan')
         raise
+
+
+def _workflow_read(doc):
+    from cfg_kanban.services.shared_workflow_access import check_read
+    check_read(doc, framework=frappe)

@@ -29,7 +29,8 @@ def _returns():
 
 def _read(doctype, name, current=False):
     doc = frappe.get_doc(doctype, name, **({'for_update': True} if current else {}))
-    doc.check_permission('read')
+    from cfg_kanban.services.shared_workflow_access import check_read
+    check_read(doc, framework=frappe)
     return doc
 
 

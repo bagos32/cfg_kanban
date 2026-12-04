@@ -41,7 +41,7 @@ class TestDriverRoutes(unittest.TestCase):
     def throw(self,message,kind=ValueError):raise kind(message)
     def require_operator(self,token,**kwargs):
         if token!='TOKEN':raise ValueError('Operator session is not active')
-        return self.operator,office.Doc(name='SESSION',employee=self.operator.employee)
+        return self.operator,office.Doc(name='SESSION',employee=self.operator.employee,terminal_user=self.b.frappe.session.user)
     def require_delivery(self,profile):
         if not any(row.responsibility=='Customer Delivery' for row in profile.responsibilities):raise PermissionError('Customer Delivery required')
     def get_all(self,doctype,filters=None,pluck=None,**kwargs):

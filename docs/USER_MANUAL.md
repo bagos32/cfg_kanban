@@ -7300,3 +7300,19 @@ information and do not require individual Employee User Permission grants for
 Driver Route. Approval still requires Supervisor authority; withdrawal remains
 restricted to the requester or lead. Standard ERPNext request forms and reports
 retain native permissions.
+
+### Shared Kanban records and operator permissions
+
+Shared Driver Route, Logistics, Trip Handover and return/QC workflows distinguish
+historical **who scanned / prepared / approved / collected** fields from actual
+assignments. Authorized operators do not need individual Employee grants for
+those historical actors. Native Company, source-document and Read/Print rights
+still apply. Lead-only actions, Supervisor approvals, QC responsibilities,
+assigned tasks and ownership of print jobs/media/GPS remain protected. Standard
+ERPNext forms, lists and reports keep their existing permissions.
+
+A network or worklist permission failure now shows retry feedback while retaining
+the operator login. Denied Trip/customer data is cleared. Actual expiry or an
+inactive/wrong-terminal session still requires scanning the operator credential.
+The inactivity timeout is unchanged; background refresh does not extend it.
+See [shared workflow verification](TEST_SHARED_KANBAN_WORKFLOW_ACCESS.md).

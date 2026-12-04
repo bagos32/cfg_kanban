@@ -1,4 +1,5 @@
 """Trip-end visibility over existing Plans, native stock and return/QC custody."""
+from cfg_kanban.services.shared_workflow_access import operator_scoped
 import frappe
 from frappe.utils import cint, flt, get_datetime, now_datetime
 
@@ -11,7 +12,8 @@ CASE = 'CFG Kanban Return Case'
 
 def _read(dt,name):
     doc=frappe.get_doc(dt,name)
-    doc.check_permission('read')
+    from cfg_kanban.services.shared_workflow_access import check_read
+    check_read(doc, framework=frappe)
     return doc
 
 
@@ -23,10 +25,13 @@ def _supervisor(operator):
 
 def _trip(name,operator):
     from cfg_kanban.services.driver_routes import assigned
-    doc=_read(TRIP,name)
-    if not (_supervisor(operator) or assigned(doc,operator)):
+    doc=frappe.get_doc(TRIP,name)
+    own=assigned(doc,operator)
+    if not (_supervisor(operator) or own):
         frappe.throw('This trip is not assigned to this operator',frappe.PermissionError)
-    _read('Company',doc.company)
+    if not own:doc.check_permission('read')
+    from cfg_kanban.services.shared_workflow_access import assert_company_access
+    assert_company_access(doc.company, TRIP, framework=frappe)
     return doc
 
 
@@ -39,7 +44,7 @@ def _returns(trip,start=0):
     # Do not expose hidden Cases through a permissive stock/driver summary.
     if not frappe.has_permission(CASE,ptype='read'):
         return [],False
-    names=frappe.get_list(CASE,filters=dict(driver_trip=trip.name,selling_company=trip.company),
+    names=_workflow_rows(CASE,filters=dict(driver_trip=trip.name,selling_company=trip.company),
         pluck='name',order_by='creation asc, name asc',limit_start=start,limit_page_length=21)
     if trip.get('follow_on_of') or trip.get('follow_on_trip'):
         from cfg_kanban.services.return_custody import cases
@@ -67,6 +72,7 @@ def start_handover_count(company,vehicle_warehouse,event_token,operator_session_
 
 
 @frappe.whitelist()
+@operator_scoped
 def get_trip_handover(scan_value=None,operator_session_token=None,start=0,return_start=0,interactive=0):
     operator,session=require_operator(operator_session_token,touch_activity=bool(cint(interactive)))
     manage=_supervisor(operator)
@@ -77,14 +83,22 @@ def get_trip_handover(scan_value=None,operator_session_token=None,start=0,return
         can_complete=bool(manage and operator.get('can_complete')),trip=None,route_sheet=None,plans=[],returns=[],
         trips=[],has_more=False,return_has_more=False,start=start,return_start=return_start,refreshed_on=now_datetime())
     if not scan_value:
-        filters=dict(state=['in',['Draft','Planned']]);choices={}
-        if not manage:
-            assistants=frappe.get_all('CFG Kanban Trip Assistant',filters=dict(employee=operator.employee,
-                parenttype=TRIP,parentfield='assistant_drivers'),pluck='parent',limit_page_length=0)
-            if assistants:choices['or_filters']={'driver':operator.employee,'name':['in',assistants]}
-            else:filters['driver']=operator.employee
-        names=frappe.get_list(TRIP,filters=filters,pluck='name',order_by='trip_date asc, name asc',
-            limit_start=start,limit_page_length=11,**choices)
+        if not operator.employee:
+            frappe.throw('This trip is not assigned to this operator',frappe.PermissionError)
+        companies=frappe.get_list('Company',pluck='name',limit_page_length=0)
+        if frappe.session.user!='Administrator':
+            rules=frappe.permissions.get_user_permissions(frappe.session.user)
+            allowed=frappe.permissions.get_allowed_docs_for_doctype(rules.get('Company',[]),TRIP)
+            if allowed:companies=[name for name in companies if name in allowed]
+        filters=dict(state=['in',['Draft','Planned']],company=['in',companies or ['__none__']])
+        choices=frappe.get_all('CFG Kanban Trip Assistant',filters=dict(employee=operator.employee,
+            parenttype=TRIP,parentfield='assistant_drivers'),pluck='parent',limit_page_length=0)
+        if manage:
+            try:choices+=frappe.get_list(TRIP,filters=filters,pluck='name',limit_page_length=0)
+            except frappe.PermissionError:pass
+        names=frappe.get_all(TRIP,filters=filters,pluck='name',order_by='trip_date asc, name asc',
+            limit_start=start,limit_page_length=11,
+            or_filters={'driver':operator.employee,'name':['in',sorted(set(choices)) or ['__none__']]})
         for name in names[:10]:
             trip=_trip(name,operator)
             result['trips'].append(dict(name=trip.name,title=trip.trip_title,company=trip.company,state=trip.state))
@@ -196,7 +210,7 @@ def closure_guide(context, company, warehouse):
     opened=[row.get('review_opened_on') for row in pending]
     if warehouse and all(opened):
         latest=max(get_datetime(value) for value in opened)
-        counts=frappe.get_list('CFG Kanban Route Reconciliation',filters=dict(company=company,vehicle_warehouse=warehouse,state='Closed'),
+        counts=_workflow_rows('CFG Kanban Route Reconciliation',filters=dict(company=company,vehicle_warehouse=warehouse,state='Closed'),
             fields=['name','closed_on'],order_by='closed_on desc, name desc',limit_page_length=20)
         for row in counts:
             if not row.closed_on or get_datetime(row.closed_on)<latest:continue
@@ -208,3 +222,8 @@ def closure_guide(context, company, warehouse):
             return dict(base,stage=3,plan=pending[0]['name'],shared_count=row.name,
                 message='Use count '+row.name+' for '+pending[0]['name']+' and each remaining Plan. No recount is needed while its stock evidence remains current.')
     return dict(base,stage=2,plan=pending[0]['name'],message='Reviews and movements are ready. Count and close this lorry once, then Refresh to settle all Plans using the same count.')
+
+
+def _workflow_rows(doctype, **kwargs):
+    from cfg_kanban.services.shared_workflow_access import readable_rows
+    return readable_rows(doctype, framework=frappe, **kwargs)

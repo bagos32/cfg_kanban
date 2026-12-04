@@ -65,6 +65,7 @@ class TestTripSales(unittest.TestCase):
         if token!='TOKEN':raise ValueError('Inactive operator')
         if action and not self.operator.get('can_'+action):raise PermissionError('Action flag')
         self.b.e3.session.employee=self.operator.employee
+        self.b.e3.session.terminal_user=self.b.frappe.session.user
         return self.operator,self.b.e3.session
     def owned_trip(self,name,operator,current=False):
         self.trip.check_permission('read')

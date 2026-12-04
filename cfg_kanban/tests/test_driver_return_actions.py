@@ -35,8 +35,12 @@ class TestDriverReturnActions(unittest.TestCase):
         changed=copy.deepcopy(request);changed['payload']['lines'][0]['claimed_qty']=4
         with self.assertRaises(ValueError):self.b.perform(changed)
         self.collections.collect.assert_called_once()
-    def test_collection_receipt_survives_mutable_assignment_change(self):
+    def test_collection_receipt_is_retained_but_removed_driver_cannot_replay_it(self):
         request=self.request();first=self.b.perform(request);self.b.trip.driver='OTHER'
+        before=copy.deepcopy(self.b.events)
+        with self.assertRaises(PermissionError):self.b.perform(request)
+        self.assertEqual(self.b.events,before);self.collections.collect.assert_called_once()
+        self.b.trip.driver=self.b.operator.employee
         self.assertEqual(self.b.perform(request),first);self.collections.collect.assert_called_once()
     def test_new_collection_requires_assignment_action_flag_and_current_revision(self):
         request=self.request();self.b.operator.can_start=0

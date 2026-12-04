@@ -362,3 +362,30 @@ test('customer shortcuts share global and dialog scanner dispatch and printable 
  for(const code of ['DRIVER_CURRENT_CUSTOMER','PRINT_STOP_DOCUMENTS']){assert(driver.includes('CFG:CMD:'+code));assert(panel.includes(code));assert(catalog.includes('CFG:CMD:'+code));}
  assert(actions.includes('CFG:CMD:DRIVER_CURRENT_CUSTOMER'));assert(driver.includes('pendingDocuments'));
 });
+
+test('passive permission failure retains driver identity and login, clears route data and shows error',async()=>{
+ const h=harness();await h.app.show(trip);
+ h.respond(()=>{throw {responseJSON:{exc_type:'PermissionError',_server_messages:JSON.stringify([
+  JSON.stringify({message:"Not allowed to access this record because it is linked to CFG Kanban Operator Session 'KOS-OTHER'"})])}};});
+ await h.app.refresh(trip,false);
+ assert.equal(h.app.state.operator.employee,'EMP');assert.equal(h.data.get(SESSION),'TOKEN');
+ assert.equal(h.app.state.token,'TOKEN');assert.equal(h.app.state.detail,null);assert.deepEqual(h.app.state.trips,[]);
+ assert.match(h.app.state.error,/Not allowed/);assert.equal(h.app.state.stale,true);
+});
+test('permission text mentioning session or terminal does not expire authentication',()=>{
+ for(const message of ["Cannot read Operator Session KOS-OTHER", "You need Read permission on CFG Kanban Operator Session", "No permission for this terminal login's document", "An operator session is required by this operation"]){
+  assert.equal(ui.expired(new Error(message)),false,message);
+ }
+ for(const message of ['Operator session is not active; scan your operator QR again','Operator session expired due to inactivity; scan your QR again',
+ 'Operator session belongs to a different terminal login','This Kanban operator profile is inactive',
+ 'Operator Profile Employee changed; scan your operator QR again','An authenticated Kanban terminal user is required']){
+  assert.equal(ui.expired(new Error(message)),true,message);
+ }
+});
+test('plain Frappe exception response shows its reason without inventing an expired login',async()=>{
+ const h=harness();await h.app.show(trip);
+ h.respond(()=>{throw {responseJSON:{exc_type:'PermissionError',exception:'frappe.exceptions.PermissionError: Company access denied'}};});
+ await h.app.refresh(trip,false);
+ assert.equal(h.app.state.error,'Company access denied');assert.equal(h.app.state.operator.employee,'EMP');
+ assert.equal(h.data.get(SESSION),'TOKEN');assert.equal(h.app.state.detail,null);
+});

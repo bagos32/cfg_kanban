@@ -21,14 +21,16 @@
     } catch (_) { return { kind: /^KTRIP-[A-Za-z0-9-]+$/i.test(text) ? 'trip' : 'credential', value: text }; }
   }
   function expired(error) {
-    return /operator session|scan your operator QR|operator profile is inactive|terminal login/i.test(message(error));
+    // Match actual authentication failures, never a permission message that
+    // merely names an Operator Session audit link.
+    return /^(?:Operator session (?:is not active|expired(?: due to inactivity)?|belongs to a different terminal login)|Scan your operator QR before using Kanban|This Kanban operator profile is inactive|Operator Profile Employee changed; scan your operator QR again|Operator identity changed; scan your operator QR again|An authenticated Kanban terminal user is required|Administrator operator bypass is no longer available)(?:[.;]|$)/i.test(message(error));
   }
   function message(error) {
     const value = error?.responseJSON || error;
     if (value?._server_messages) {
       try { return JSON.parse(value._server_messages).map(row => typeof row === 'string' ? JSON.parse(row).message : row.message).filter(Boolean).join(' '); } catch (_) { /* use fallback */ }
     }
-    return error?.message || tr('Could not refresh the route. Retry Refresh.');
+    return value?.message || value?.exception?.replace(/^[\w.]+:\s*/, '') || error?.message || tr('Could not refresh the route. Retry Refresh.');
   }
   function controller({ call, storage, render, notify = () => {} }) {
     const state = { token: null, operator: null, trips: [], detail: null, selected: null, stop: null,
@@ -83,7 +85,7 @@
         state.error = message(error); state.stale = true;
         // Denied ownership/permission must remove already displayed customer information.
         const rejected = Boolean(error?.exc_type || error?.responseJSON?.exc_type || error?._server_messages || error?.responseJSON?._server_messages);
-        if (rejected && !listRead) { state.trips = []; state.operator = null; }
+        if (rejected && !listRead) { state.trips = []; } // Identity is independent of Trip Read permission.
         if (expired(error) || rejected || manual) {
           state.detail = null;
           if (expired(error)) rejectSession(error, token);
@@ -102,7 +104,7 @@
         if (!state.active || epoch !== ticket) return;
         if (readToken() !== originalToken) { sync(); emit(); return; }
         try { storage.setItem(SESSION, result.session_token); } catch (_) { throw new Error(tr('Browser storage is unavailable. Allow storage and sign in again.')); }
-        state.token = result.session_token; state.busy = false; return refresh(state.selected);
+        state.token = result.session_token; state.operator = result.operator || null; state.busy = false; return refresh(state.selected);
       } catch (error) { if (state.active && epoch === ticket) { state.error = message(error); state.busy = false; emit(); } }
     }
     return { state, refresh, identify, rejectSession,

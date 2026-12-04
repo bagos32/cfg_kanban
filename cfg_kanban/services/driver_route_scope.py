@@ -26,7 +26,9 @@ def driver_scoped(function):
         operator, _session = driver_routes._access(arguments.arguments.get('operator_session_token'))
         scope = _OPERATOR.set(operator)
         try:
-            return function(*args, **kwargs)
+            from cfg_kanban.services.shared_workflow_access import operator_scope
+            with operator_scope(operator, _session, framework=driver_routes.frappe):
+                return function(*args, **kwargs)
         finally:
             _OPERATOR.reset(scope)
 

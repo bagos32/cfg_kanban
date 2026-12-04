@@ -125,7 +125,8 @@ def sync_trip_lorry(trip_name,expected_modified):
 
 def _read(doctype, name, current=False):
     doc = frappe.get_doc(doctype, name, **({'for_update': True} if current else {}))
-    doc.check_permission('read')
+    from cfg_kanban.services.shared_workflow_access import check_read
+    check_read(doc, framework=frappe)
     return doc
 
 

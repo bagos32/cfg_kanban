@@ -184,7 +184,7 @@ def projection(trip,stops,operator):
             delivery_session=delivery.name if delivery else None,session_state=delivery.state if delivery else None,
             delivery_note=delivery.delivery_note if delivery else None,allocations=[])
         if delivery:
-            allocations=frappe.get_list('CFG Kanban Delivery Allocation',filters={'delivery_session':delivery.name},
+            allocations=_workflow_rows('CFG Kanban Delivery Allocation',filters={'delivery_session':delivery.name},
                 fields=['name','item_code','visible_code','batch_no','stock_uom','allocated_qty','delivered_qty','state'],
                 order_by='reserved_on asc, name asc',limit_page_length=0)
             for allocation in allocations:_read('Item',allocation.item_code)
@@ -307,3 +307,8 @@ def begin(trip,stop,scan,key,operator,token):
         result=_routes().start_route_stop(trip.open_route_plan,scan or site.site_code,key,token,route_stop=row.name)
     trip.db_set('driver_active_stop_key',stop.stop_key,update_modified=True)
     return result
+
+
+def _workflow_rows(doctype, **kwargs):
+    from cfg_kanban.services.shared_workflow_access import readable_rows
+    return readable_rows(doctype, framework=frappe, **kwargs)
