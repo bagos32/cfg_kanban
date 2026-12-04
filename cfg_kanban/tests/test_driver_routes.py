@@ -19,6 +19,7 @@ class TestDriverRoutes(unittest.TestCase):
         self.b.frappe.PermissionError=PermissionError
         self.b.frappe.throw=self.throw
         self.b.frappe.get_all=self.get_all
+        self.b.frappe.get_list=self.get_list
         self.auth=Mock(side_effect=self.require_operator)
         self.engine=Row(_require_customer_delivery=self.require_delivery,
             _can_view_delivery=lambda profile,delivery:profile.employee==delivery.started_by_operator or bool(profile.view_all_responsibilities and profile.kanban_role=='Supervisor'))
@@ -40,11 +41,22 @@ class TestDriverRoutes(unittest.TestCase):
     def throw(self,message,kind=ValueError):raise kind(message)
     def require_operator(self,token,**kwargs):
         if token!='TOKEN':raise ValueError('Operator session is not active')
-        return self.operator,office.Doc(name='SESSION')
+        return self.operator,office.Doc(name='SESSION',employee=self.operator.employee)
     def require_delivery(self,profile):
         if not any(row.responsibility=='Customer Delivery' for row in profile.responsibilities):raise PermissionError('Customer Delivery required')
     def get_all(self,doctype,filters=None,pluck=None,**kwargs):
         rows=[row for row in self.data.get(doctype,{}).values() if self.b.matches(row,filters)]
+        if kwargs.get('or_filters'):
+            rows=[row for row in rows if any(self.b.matches(row,{field:value if op=='=' else [op,value]})
+                for field,op,value in kwargs['or_filters'])]
+        if kwargs.get('order_by'):
+            rows.sort(key=lambda row:(str(row.get('trip_date') or ''),row.name))
+        start=kwargs.get('limit_start',0);limit=kwargs.get('limit_page_length',0)
+        rows=rows[start:start+limit] if limit else rows[start:]
+        return [row[pluck] for row in rows] if pluck else rows
+    def get_list(self,doctype,filters=None,pluck=None,**kwargs):
+        rows=self.get_all(doctype,filters=filters,**kwargs)
+        rows=[row for row in rows if not row.get('_hidden') and not row.get('_denied')]
         return [row[pluck] for row in rows] if pluck else rows
     def read(self):return self.ns['get_driver_trip'](self.trip.name,'TOKEN')
     def queue(self,**kwargs):return self.ns['get_driver_trips']('TOKEN',**kwargs)
@@ -63,13 +75,13 @@ class TestDriverRoutes(unittest.TestCase):
         for plan in (self.p1,self.p2):plan.active_route_sheet=sheet.name;plan.route_approval_required=1
         return sheet
 
-    def test_assigned_trip_queue_has_no_date_cutoff_and_reads_native_permissions(self):
+    def test_assigned_trip_queue_has_no_date_cutoff_or_employee_user_permission_filter(self):
         self.trip.trip_date='2026-11-19';self.trip.expected_return_date='2026-11-22'
         result=self.queue();self.assertEqual(result['trips'][0]['name'],self.trip.name)
         self.assertEqual(result['operator']['employee'],'EMP')
         self.assertEqual(result['trips'][0]['planning_state'],'Draft')
         self.auth.assert_called_with('TOKEN',touch_activity=False)
-        self.trip._hidden=True;self.assertEqual(self.queue()['trips'],[])
+        self.trip._hidden=True;self.assertEqual(len(self.queue()['trips']),1)
     def test_assigned_driver_name_and_id_are_exposed_as_operational_identity(self):
         self.data['Employee']['EMP'].employee_name='Ali'
         self.trip.gps_auto_start=1;self.trip.gps_publish_interval_seconds='120'

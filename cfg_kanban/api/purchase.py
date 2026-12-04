@@ -26,6 +26,7 @@ def select_purchase_order(cycle_name, purchase_order_name, reason):
     _require_purchase_role()
     if not reason:
         frappe.throw("Selection reason is required for the audit trail")
+    frappe.get_doc("CFG Kanban Cycle", cycle_name).check_permission("read")
     return link_purchase_order(cycle_name, purchase_order_name, reason)
 
 

@@ -100,7 +100,8 @@ def can_access_delivery(operator, delivery):
         names = frappe.get_all('CFG Kanban Delivery Trip Plan',filters={'dispatch_plan':plan.name,
             'parenttype':TRIP,'parentfield':'dispatch_plans'},pluck='parent',limit_page_length=0)
     if len(set(names)) != 1:return False
-    trip = _read(TRIP,names[0])
+    from cfg_kanban.services.driver_routes import _trip
+    trip = _trip(names[0], operator)
     if not (operator.employee == trip.driver or operator.employee in _members(trip)):
         return False
     if trip.get('driver_route_state') not in ('In Progress','Completed','Closed Incomplete'):

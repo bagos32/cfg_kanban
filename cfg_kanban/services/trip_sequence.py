@@ -275,7 +275,9 @@ def lock_plan(plan):
 def native_target(plan,site_name,route_stop=None,operator=None,token=None):
     name=_trip_name(plan)
     if not name:return None
-    doc=_read(TRIP,name)
+    from cfg_kanban.services.driver_route_scope import current_operator
+    actor = operator if operator is not None else current_operator()
+    doc = _views()._trip(name, actor) if actor is not None else _read(TRIP, name)
     if doc.driver_route_state!='In Progress':frappe.throw('Start this exact Delivery Trip before customer delivery')
     if doc.state!='Planned':frappe.throw('This runtime route is no longer active office planning')
     if operator:_actions()._owned(doc,operator)

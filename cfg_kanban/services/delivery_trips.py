@@ -293,6 +293,8 @@ def get_route_order_inbox(route_template, company=None, trip_name=None, start=0,
            for row in (current.orders if current and current.state in ACTIVE else [])
            if not next((r.get('cancellation_request') for r in current.stops if r.stop_key==row.stop_key),False)}
     rows = []
+    items = {}
+    from cfg_kanban.services.item_packed_weights import item_preset
     for name in names[:size]:
         order = _order(name, template.company, template.name, allow_draft=True, allow_unrouted=trip_scope)
         if trip_scope and not any(_matches_stop(order, stop) for stop in stops):
@@ -304,8 +306,15 @@ def get_route_order_inbox(route_template, company=None, trip_name=None, start=0,
             assigned = quantities.get((name, item.name), 0)
             here = own.get((name, item.name), 0)
             available = max(0, remaining - assigned)
+            if source.item_code not in items:
+                items[source.item_code] = _read('Item', source.item_code)
+            try:
+                weight = item_preset(items[source.item_code], source.stock_uom)
+            except ValueError as exc:
+                frappe.throw(f'{source.item_code}: {exc}')
             rows.append(dict(sales_order=name, sales_order_item=item.name, item_code=source.item_code,
                 item_name=source.item_name, stock_uom=source.stock_uom, customer=order.customer,
+                planner_grams_per_stock_uom=weight,
                 customer_name=order.get('customer_name') or order.customer,
                 standard_route=order.get('cfg_delivery_route') or None,
                 customer_po=order.get('po_no'), customer_address=order.get('shipping_address_name'),
@@ -668,6 +677,8 @@ def validate_trip(doc):
     stops = validate_stops(doc)
     quantities = _assignments([row.sales_order for row in doc.orders], doc.name, current=True)
     seen = set(); orders = {}
+    previous_keys = {(row.sales_order, row.sales_order_item) for row in before.orders} if before else set()
+    from cfg_kanban.services.item_packed_weights import apply_to_new_assignment
     for row in doc.orders:
         key = (row.sales_order, row.sales_order_item)
         if key in seen:
@@ -694,6 +705,10 @@ def validate_trip(doc):
         row.item_code, row.item_name = source.item_code, source.item_name
         row.stock_uom, row.stop_sequence = source.stock_uom, stop.delivery_sequence
         row.is_stock_item = cint(item.is_stock_item)
+        try:
+            apply_to_new_assignment(doc, row, item, previous_keys, before)
+        except ValueError as exc:
+            frappe.throw(f'{source.item_code}: {exc}')
         row.planned_qty = qty
         row.delivery_date = source.get('delivery_date') or order.get('delivery_date')
     if cint(doc.get('auto_generate_dispatch')) and doc.state=='Planned' and not (getattr(doc,'flags',None) or {}).get('cfg_generating_trip_dispatch'):

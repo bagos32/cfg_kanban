@@ -940,7 +940,7 @@ def _create_repack_entry(run, qty, result_set, output_batch):
         )
     entry.append("items", source_row)
     entry.append("items", output_row)
-    entry.insert(ignore_permissions=True)
+    entry.insert(ignore_permissions=False)
     return entry
 
 

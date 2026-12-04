@@ -29,6 +29,8 @@ class TestOfficeDeliveryTrip(unittest.TestCase):
         self.frappe = Row(get_doc=self.get_doc, get_list=self.get_list, throw=self.throw, _dict=Doc, parse_json=json.loads,
             as_json=json.dumps, only_for=self.only_for, session=Row(user='planner@example.com'),
             db=Row(sql=self.sql, table_exists=lambda name:True, exists=self.exists, get_value=self.get_value,get_values=self.get_values))
+        self.frappe.permissions=Row(get_user_permissions=lambda user:{},
+            get_allowed_docs_for_doctype=lambda rows,dt:[r['doc'] for r in rows if not r.get('applicable_for') or r['applicable_for']==dt])
         self.ns = load('services/delivery_trips.py', dict(frappe=self.frappe, json=json, math=math, re=re, uuid=uuid,
             cint=lambda value:int(value or 0), flt=lambda value:float(value or 0),
             getdate=lambda value:dt.date.fromisoformat(str(value)[:10]),

@@ -232,6 +232,12 @@ def _custom_fields():
          "insert_after": "cfg_manifest_line", "module": "CFG Kanban"},
     ]
     return {
+        "Item": [
+            {"fieldname": "cfg_default_packed_grams_per_stock_uom",
+             "label": "Default Packed Grams per Stock UOM", "fieldtype": "Data",
+             "insert_after": "weight_per_unit", "module": "CFG Kanban",
+             "description": "Optional positive grams per Item Stock UOM, including packaging (up to six decimal places). Example: a 6 kg packed carton containing 12 Nos = 500 g/Nos. Copied to new Draft Office Trip assignments; existing trips and manual overrides are preserved. Leave blank for manual entry."},
+        ],
         "Work Order": common + [
             {"fieldname": "cfg_production_origin", "label": "Production Origin", "fieldtype": "Select", "options": "KANBAN\nMANUAL\nPLANNING\nSALES ORDER\nREWORK\nTRIAL", "insert_after": "cfg_kanban_signal"},
             {"fieldname": "cfg_sales_order", "label": "MTO Sales Order", "fieldtype": "Link", "options": "Sales Order", "read_only": 1, "insert_after": "cfg_production_origin"},

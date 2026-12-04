@@ -45,6 +45,10 @@ class TestGoogleApplication(unittest.TestCase):
             doc=Application(values);doc.flags=Row();return doc
         self.frappe.get_doc=get_doc
         self.f.client.get_object.side_effect=lambda **kw:dict(Body=io.BytesIO(self.f.objects[kw['Key']]))
+        # A real authenticated driver session always has an Employee. Configure
+        # it before calculating/applying so the approved road basis includes it.
+        self.core.b.add('Employee','DRIVER',status='Active',company='A',employee_name='Driver')
+        self.data[self.core.office.TRIP]['TRIP1'].driver='DRIVER'
         self.artifact=self.f.create();self.triptype=self.core.office.TRIP
         self.before=copy.deepcopy(self.data[self.triptype]['TRIP1'].as_dict());self.inventory=self.core.inventory()
         self.args=dict(artifact_name=self.artifact,expected_modified=self.before['modified'],reason='Office reviewed the synthetic road plan',event_token='apply-synthetic-token-0001')
@@ -151,13 +155,14 @@ class TestGoogleApplication(unittest.TestCase):
         operator=Row(employee=self.data[self.triptype]['TRIP1'].driver,kanban_role='Operator')
         ns=load('services/driver_routes.py',dict(frappe=self.frappe,math=__import__('math'),
             cint=lambda v:int(v or 0),flt=lambda v:float(v or 0),now_datetime=lambda:self.core.clock,
-            require_operator=lambda *a,**k:(operator,Row()),public_operator=lambda *a:dict()))
+            require_operator=lambda *a,**k:(operator,Row(employee=operator.employee)),public_operator=lambda *a:dict()))
         ns['_delivery']=lambda:Row(_require_customer_delivery=lambda op:None)
         module=types.ModuleType('cfg_kanban.services.driver_routes');module.__dict__.update(ns)
         self.addCleanup(patch.stopall);patch.dict(sys.modules,{module.__name__:module}).start()
         return operator,module
     def test_assigned_driver_gets_versioned_google_reference_without_settings_permission_grants(self):
         self.apply();operator,module=self.driver_module()
+        self.data[self.triptype]['TRIP1']._denied=True
         result=self.ns['driver_road_view']('TRIP1','synthetic-session')
         self.assertEqual(result['application'],'RGA-1');self.assertEqual(result['trip'],'TRIP1');self.assertNotIn('road',result)
         self.assertLessEqual(self.f.client.generate_presigned_url.call_args.kwargs['ExpiresIn'],60)
@@ -191,6 +196,11 @@ class TestGoogleApplication(unittest.TestCase):
         with self.assertRaises(PermissionError):self.ns['driver_road_view']('TRIP1','synthetic-session')
         self.data['Sales Order']['SO1']._denied=False;self.f.records[self.artifact]['expires_on']=self.core.clock-dt.timedelta(seconds=1)
         with self.assertRaisesRegex(ValueError,'expired'):self.ns['driver_road_view']('TRIP1','synthetic-session')
+    def test_driver_snapshot_cannot_expand_access_to_a_different_trip_reference(self):
+        self.apply();self.driver_module()
+        self.f.records[self.artifact]['source_references_json']=json.dumps([(self.triptype,'ANOTHER-TRIP')])
+        with self.assertRaisesRegex(PermissionError,'another Trip'):
+            self.ns['driver_road_view']('TRIP1','synthetic-session')
     def test_assistant_access_uses_existing_trip_assignment(self):
         self.apply();operator,module=self.driver_module();operator.employee='ASSISTANT'
         self.data[self.triptype]['TRIP1'].assistant_drivers=[Row(employee='ASSISTANT')]

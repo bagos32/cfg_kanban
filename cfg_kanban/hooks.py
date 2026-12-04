@@ -98,6 +98,9 @@ fixtures = [
 ]
 
 doc_events = {
+    "Item": {
+        "validate": "cfg_kanban.services.item_packed_weights.validate_item",
+    },
     "Batch": {
         "validate": "cfg_kanban.services.batch_rotation.validate_batch_exclusion",
         "on_update": "cfg_kanban.services.batch_rotation.audit_batch_exclusion",

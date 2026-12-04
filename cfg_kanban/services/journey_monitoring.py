@@ -238,7 +238,7 @@ def record_stop_time(trip_name, stop_key, action, operator_session_token):
     if action not in ('Arrived','Departed'):
         frappe.throw('Choose Arrived or Departed')
     trip,operator,session,detail = _access(trip_name,operator_session_token,True)
-    trip = actions._root(trip.name)
+    trip = actions._root(trip.name, operator)
     # Reproject after the Trip lock; timing cannot bypass current stop/sequence authority.
     detail = views.get_driver_trip(trip.name,operator_session_token,interactive=0)
     setup = _setup(trip)
@@ -269,10 +269,10 @@ def record_stop_time(trip_name, stop_key, action, operator_session_token):
     return dict(recorded=True,duplicate=False,action=action,stop_key=stop_key,at=row.get(field))
 
 
-def _locked(trip, setup):
+def _locked(trip, setup, operator):
     # Company before Trip serializes monthly budgets across all Trips, then receipts.
     frappe.get_doc(planner.SETTINGS,setup.name,for_update=True)
-    return actions._root(trip.name)
+    return actions._root(trip.name, operator)
 
 
 @frappe.whitelist(methods=['POST'])
@@ -281,7 +281,7 @@ def request_eta(trip_name, request_token, operator_session_token, automatic=0):
         frappe.throw('Use a stable traffic request identity')
     trip,operator,session,detail = _access(trip_name,operator_session_token,not bool(int(automatic)))
     setup = _setup(trip)
-    trip = _locked(trip,setup)
+    trip = _locked(trip,setup,operator)
     setup = _setup(trip,current=True)
     key = model.fingerprint(dict(site=frappe.local.site,trip=trip.name,user=frappe.session.user,token=request_token))
     original = _rows(REQUEST,{'request_key':key},['name'],True)
@@ -411,7 +411,7 @@ def run_eta(eta_name):
         initial=frappe.get_doc(REQUEST,eta_name)
         trip,operator,session=_worker_access(initial)
         setup=_setup(trip)
-        trip=_locked(trip,setup)
+        trip=_locked(trip,setup,operator)
         row=frappe.get_doc(REQUEST,eta_name,for_update=True)
         if row.status!='Queued':
             frappe.db.rollback();return dict(name=row.name,state=row.status)
@@ -431,7 +431,7 @@ def run_eta(eta_name):
         content=_display(trip,setup,ready,payload,result)
         frappe.db.rollback()
         trip,operator,session=_worker_access(row)
-        setup=_setup(trip);trip=_locked(trip,setup);setup=_setup(trip,True)
+        setup=_setup(trip);trip=_locked(trip,setup,operator);setup=_setup(trip,True)
         row=frappe.get_doc(REQUEST,eta_name,for_update=True)
         fresh=_ready(trip,_worker_detail(trip,operator),setup,_timings(trip,True))
         if row.status!='Running' or fresh['epoch']!=row.epoch_key or fresh['config']['fingerprint']!=row.configuration_key:
@@ -453,7 +453,7 @@ def close_interrupted_eta(trip_name, eta_name, reason, operator_session_token):
     frappe.only_for(('Stock Manager','System Manager'))
     if not views._all(operator) or not operator.get('can_override') or not str(reason or '').strip():
         frappe.throw('A Supervisor with Override must give an interruption reason',frappe.PermissionError)
-    trip=actions._root(trip.name)
+    trip=actions._root(trip.name,operator)
     row=frappe.get_doc(REQUEST,eta_name,for_update=True)
     if row.delivery_trip!=trip.name or row.company!=trip.company:
         frappe.throw('ETA request belongs to another Trip',frappe.PermissionError)

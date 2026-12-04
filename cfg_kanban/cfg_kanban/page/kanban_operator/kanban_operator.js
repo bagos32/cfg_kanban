@@ -1465,6 +1465,13 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 				<div class="col-sm-3"><small>${__("Effective Work Order")}</small><div>${work_order_label}</div></div>
 			</div>${overall_progress}<div class="cfg-card-actions mt-4"></div>
 		</div>`);
+        if (master.control_type === "Purchase Replenishment" && cycle) {
+            $root.append(`<div class="alert ${cycle.purchase_status === "Purchase Attention Required" ? "alert-warning" : "alert-info"}" data-live-focus="purchase-result">
+                <strong>${e(__("Purchase status"))}: ${e(cycle.purchase_status || cycle.status)}</strong><br>
+                ${e(__("Material Request"))}: ${e(cycle.material_request || "—")} · ${e(__("Purchase Order"))}: ${e(cycle.purchase_order || "—")}
+                ${cycle.purchase_status === "Purchase Attention Required" ? `<br>${e(__("Purchasing must review the existing Cycle and Retry Purchase Automation; do not activate another Card."))}` : ""}
+            </div>`);
+        }
 		(route_warnings || []).forEach((warning) => $root.append(
 			`<div class="alert alert-warning">${e(warning)}</div>`));
 		if (production_reconciliation?.completed) {
@@ -5370,14 +5377,15 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		if (["Process Kanban", "Station Kanban"].includes(card.card_type)) {
 			return propose_runtime_selection(card, scanner_mode);
 		}
-		await frappe.call({
+		const response = await frappe.call({
 			method: "cfg_kanban.api.scan.scan",
 			args: { token: card.qr_code, action: "consume", event_token: frappe.utils.get_random(16),
 				operator_session_token: state.session_token },
 			freeze: true,
 			freeze_message: __("Creating Kanban signal..."),
 		});
-		frappe.show_alert({ message: __("Kanban signal created"), indicator: "green" });
+		if (response.message?.purchase_execution) window.cfg_purchase_feedback.show(response.message, {modal:false});
+		else frappe.show_alert({ message: __("Kanban signal created"), indicator: "green" });
 		await load_card(card.qr_code);
 	}
 

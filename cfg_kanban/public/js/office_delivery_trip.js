@@ -30,7 +30,16 @@
       throw new Error(__('Assigned quantity must fit the displayed available stock quantity'));
     }
     let row = (frm.doc.orders || []).find(row => row.sales_order === source.sales_order && row.sales_order_item === source.sales_order_item);
-    if (!row) row = frm.add_child('orders');
+    if (!row) {
+      row = frm.add_child('orders');
+      if (frm.doc.state === 'Draft' && !frm.doc.dispatch_generated_on && !frm.doc.open_route_plan &&
+          !(frm.doc.dispatch_plans || []).length && [undefined, null, '', 'Not Started'].includes(frm.doc.driver_route_state)) {
+        row.planner_grams_per_stock_uom = source.planner_grams_per_stock_uom ?? null;
+        // Persist initialization even when the operator subsequently clears the
+        // default before the first save. The server must preserve that choice.
+        row.planner_packed_weight_initialized = 1;
+      }
+    }
     Object.assign(row, { stop_key: stopKey, stop_sequence: (frm.doc.stops || []).indexOf(stop) + 1,
       sales_order: source.sales_order, sales_order_item: source.sales_order_item,
       customer: source.customer, customer_po: source.customer_po, item_code: source.item_code,

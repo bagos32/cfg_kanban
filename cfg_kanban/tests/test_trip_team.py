@@ -14,6 +14,8 @@ class TestTripTeam(unittest.TestCase):
         self.a=actions.TestDriverRouteActions();self.a.setUp();self.addCleanup(self.a.doCleanups)
         self.b=self.a.b;self.data=self.b.data;self.trip=self.a.trip;self.operator=self.a.operator;self.trip.flags=Row();self.operator.responsibilities.append(Row(responsibility='Dispatch'))
         self.b.frappe.PermissionError=PermissionError;self.b.frappe.get_all=self.a.v.get_all
+        driver=types.ModuleType('cfg_kanban.services.driver_routes');driver.__dict__.update(self.a.v.ns)
+        p=patch.dict(sys.modules,{driver.__name__:driver});p.start();self.addCleanup(p.stop)
         self.team=self.install(self.b.frappe,self.a.record,self.trip,self.data)
         planning=types.ModuleType('cfg_kanban.services.dispatch_planning')
         planning.__dict__.update(load('services/dispatch_planning.py',dict(frappe=self.b.frappe)))
@@ -119,19 +121,11 @@ class TestTripTeam(unittest.TestCase):
         request['payload']={'employee':'HELP2'}
         with self.assertRaises(self.a.ns['DriverActionConflict']):self.a.perform(request)
         self.assertEqual(len(self.data[CHILD]),1)
-    def test_assistant_trip_queue_uses_native_permission_filtered_or_condition(self):
-        self.add();self.operator.employee='HELP1';original=self.b.frappe.get_list;calls=[]
-        def visible(dt,filters=None,**kw):
-            calls.append(kw)
-            rows=original(dt,filters=filters,**{k:v for k,v in kw.items() if k!='or_filters'})
-            if kw.get('or_filters'):
-                allowed=kw['or_filters']['name'][1]
-                rows=[n for n in rows if n in allowed or self.data[TRIP][n].driver==self.operator.employee]
-            return rows
-        self.b.frappe.get_list=visible
+    def test_assistant_trip_queue_uses_current_assignment_and_native_company_scope(self):
+        self.add();self.operator.employee='HELP1'
         result=self.a.v.ns['get_driver_trips']('TOKEN');self.assertEqual([r['name'] for r in result['trips']],[self.trip.name])
-        self.assertEqual(calls[0]['or_filters']['name'][1],[self.trip.name])
-        self.trip._hidden=True;self.assertEqual(self.a.v.ns['get_driver_trips']('TOKEN')['trips'],[])
+        self.trip._hidden=True;self.assertEqual(len(self.a.v.ns['get_driver_trips']('TOKEN')['trips']),1)
+        self.data['Company']['A']._hidden=True;self.assertEqual(self.a.v.ns['get_driver_trips']('TOKEN')['trips'],[])
     def test_assistant_can_open_trip_but_outsider_and_native_company_denial_cannot(self):
         self.add();self.operator.employee='HELP1';self.assertEqual(self.a.v.read()['trip']['name'],self.trip.name)
         self.data['Company']['A']._denied=True
@@ -183,6 +177,7 @@ class TestTripTeam(unittest.TestCase):
         x.b.add('Employee','HELP1',status='Active',employee_name='Assistant')
         x.b.add('CFG Kanban Operator Profile','HELP1',employee='HELP1',active=1,responsibilities=[Row(responsibility='Customer Delivery')])
         real=load('services/driver_routes.py',dict(frappe=x.b.frappe))
+        real['_delivery']=lambda:x.b.engine
         x.views._trip=real['_trip'];x.views.get_driver_trip=x.actual_view
         x.start();x.begin();delivery=x.delivery()
         x.run_action(operation='Add Assistant',employee='HELP1')

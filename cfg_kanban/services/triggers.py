@@ -11,6 +11,7 @@ from cfg_kanban.services.purchase_replenishment import (
     create_material_request_command,
 )
 from cfg_kanban.services.automation_policy import get_effective_automation_level
+from cfg_kanban.services.replenishment_permissions import assert_release_permissions
 
 
 def consume_card(card_name, *, device_id=None, event_token=None, trusted_operator=False):
@@ -64,7 +65,9 @@ def consume_card(card_name, *, device_id=None, event_token=None, trusted_operato
     }), event_key, ignore_permissions=trusted_operator)
     cycle.db_set({"signal": signal.name, "status": "Signalled"})
     transition_card(card, "Signal Created", event_type="Signal Created", cycle=cycle.name)
+    purchase_execution = None
     if created and automatic_release:
+        assert_release_permissions(master, cycle)
         if master.control_type == "Transfer":
             from cfg_kanban.services.internal_transfer import create_transfer_manifest
             create_transfer_manifest(signal.name)
@@ -80,13 +83,15 @@ def consume_card(card_name, *, device_id=None, event_token=None, trusted_operato
                        else create_work_order_command(signal.name))
             execute_command(command.name)
         if master.control_type == "Purchase Replenishment":
-            continue_purchase_execution(cycle.name)
-    return {"duplicate": not created, "cycle": cycle.name, "signal": signal.name}
+            purchase_execution = continue_purchase_execution(cycle.name)
+    return {"duplicate": not created, "cycle": cycle.name, "signal": signal.name,
+            "purchase_execution": purchase_execution}
 
 
 def create_work_order_command(signal_name):
     signal = frappe.get_doc("CFG Kanban Signal", signal_name)
     master = frappe.get_doc("CFG Kanban Master", signal.kanban_master)
+    assert_release_permissions(master, frappe.get_doc("CFG Kanban Cycle", signal.kanban_cycle))
     if signal.kanban_card:
         card = frappe.get_doc("CFG Kanban Card", signal.kanban_card)
         if card.current_state == "Signal Created":

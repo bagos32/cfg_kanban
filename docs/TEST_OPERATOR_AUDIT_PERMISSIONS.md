@@ -159,3 +159,12 @@ records. Do not weaken production restrictions to make this test pass.
 
 **Deployed revision:** pending. **Tester/date/evidence:** pending. No production access or
 broader package acceptance is established by offline results.
+
+## Related ERP action authority — 4 December 2026
+
+The later [replenishment/action permission correction](TEST_REPLENISHMENT_ERP_PERMISSIONS.md)
+keeps the four DN/PR audit-Link exemptions above intact. It removes permission
+bypasses from native ERP creation/save/reversal paths and makes partial purchase
+failures visible. These are separate concerns: attribution Links must not become
+ownership restrictions, while native roles, owning Company and ERP action rights
+must still be enforced. No blanket Company/Employee access or role grant is added.

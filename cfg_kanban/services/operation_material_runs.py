@@ -251,7 +251,7 @@ def _prepare_material_draw_rows(entry, draws):
         changed = True
 
     if changed:
-        entry.save(ignore_permissions=True)
+        entry.save(ignore_permissions=False)
         entry.reload()
         for draw_name, row in list(row_for_draw.items()):
             row_for_draw[draw_name] = row.name if hasattr(row, "name") else row

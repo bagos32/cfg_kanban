@@ -269,7 +269,7 @@ def correct_material_use(execution_name, target, actual_qty, reason, event_token
         if total <= 0 or conversion <= 0:
             frappe.throw("Invalid corrected stock quantity or UOM conversion")
         row.qty, row.transfer_qty = total / conversion, total
-        entry.save(ignore_permissions=True)
+        entry.save(ignore_permissions=False)
         allocate_input_tag(entry.name, row.name, scan_code, qty, operator_session_token, kanban_card)
         reference_type, reference_name = "Stock Entry", entry.name
     else:

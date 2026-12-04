@@ -1366,7 +1366,7 @@ def submit_production_stock_entry(stock_entry, event_token=None,
             frappe.throw("The Manufacture Draft changed; reload it before submission")
         from cfg_kanban.services.material_run_receipts import reconcile_manufacture_material_runs
         if reconcile_manufacture_material_runs(entry):
-            entry.save(ignore_permissions=True)
+            entry.save(ignore_permissions=False)
     key = canonical_key("submit-production-stock-entry", entry.name,
                         event_token or entry.modified)
     command, created = insert_once(frappe.get_doc({

@@ -184,9 +184,10 @@ frappe.pages["kanban-supervisor"].on_page_load = function (wrapper) {
 
 	async function approve_signal(row) {
 		frappe.confirm(__("Approve {0} for {1} and {2}?", [row.name, row.item_code, row.approval_action]), async () => {
-			await frappe.call({ method: "cfg_kanban.api.operator.approve_signal", args: { signal_name: row.name },
+			const response = await frappe.call({ method: "cfg_kanban.api.operator.approve_signal", args: { signal_name: row.name },
 				freeze: true, freeze_message: __("Processing approved signal...") });
-			frappe.show_alert({ message: __("Signal approved"), indicator: "green" });
+			if (response.message?.purchase_execution) window.cfg_purchase_feedback.show(response.message);
+			else frappe.show_alert({ message: __("Signal approved"), indicator: "green" });
 			await load(false);
 		});
 	}

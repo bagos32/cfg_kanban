@@ -21,7 +21,10 @@ def handler(command_type):
 def execute_command(command_name):
     command = frappe.get_doc("CFG ERP Command", command_name)
     if command.status == "Completed" and command.target_document:
-        return frappe.get_doc(command.target_doctype, command.target_document)
+        result = frappe.get_doc(command.target_doctype, command.target_document)
+        result.check_permission("read")
+        result._cfg_command_result = json.loads(command.result_payload or "{}")
+        return result
     if command.status == "Running":
         frappe.throw("ERP command is already running")
     fn = HANDLERS.get(command.command_type)
@@ -29,8 +32,12 @@ def execute_command(command_name):
         frappe.throw(f"No ERP gateway handler for {command.command_type}")
     command.db_set({"status": "Running", "started_on": now_datetime(),
                     "attempt_count": (command.attempt_count or 0) + 1})
+    from uuid import uuid4
+    savepoint = "cfg_erp_" + uuid4().hex
+    frappe.db.savepoint(savepoint)
     try:
         result = fn(command, json.loads(command.request_payload or "{}"))
+        result.check_permission("read")
         detail = getattr(result, "_cfg_command_result", None) or {
             "doctype": result.doctype, "name": result.name
         }
@@ -39,7 +46,12 @@ def execute_command(command_name):
                         "result_payload": frappe.as_json(detail)})
         return result
     except Exception:
-        command.db_set({"status": "Failed", "last_error": frappe.get_traceback()})
+        error = frappe.get_traceback()
+        # A caught PO/posting failure must not commit half an ERP document. Keep
+        # earlier completed commands (e.g. the valid MR) outside this savepoint.
+        frappe.db.rollback(save_point=savepoint)
+        command.reload()
+        command.db_set({"status": "Failed", "last_error": error})
         raise
 
 
@@ -70,7 +82,7 @@ def create_work_order(command, payload):
     if master.operation_profiles and not work_order.operations:
         frappe.throw(f"BOM {work_order.bom_no} has no operations. Enable With Operations and "
                      "configure the ERPNext BOM route before creating a Kanban Work Order.")
-    work_order.insert(ignore_permissions=True)
+    work_order.insert(ignore_permissions=False)
     settings = frappe.get_single("CFG Kanban Settings")
     if settings.auto_submit_work_order:
         work_order.submit()
@@ -113,7 +125,7 @@ def create_material_request(command, payload):
                    "stock_qty": stock_qty,
                    "warehouse": payload.get("warehouse"),
                    "schedule_date": add_to_date(now_datetime(), days=1).date()}],
-    }).insert(ignore_permissions=True)
+    }).insert(ignore_permissions=False)
     if payload.get("submit"):
         request.submit()
     cycle.db_set({"material_request": request.name, "supplier": payload.get("supplier"),
@@ -154,7 +166,7 @@ def create_purchase_receipt(command, payload):
     receipt.cfg_kanban_controlled = 1
     receipt.cfg_kanban_cycle = cycle.name
     receipt.cfg_kanban_signal = command.source_signal
-    receipt.insert(ignore_permissions=True)
+    receipt.insert(ignore_permissions=False)
 
     item = frappe.db.get_value("Item", cycle.item_code,
                                ["has_batch_no", "has_serial_no", "inspection_required_before_purchase"],
@@ -194,7 +206,7 @@ def create_purchase_order(command, payload):
         purchase_order.cfg_kanban_cycle = cycle.name
         purchase_order.cfg_kanban_signal = command.source_signal
         purchase_order.run_method("set_missing_values")
-        purchase_order.insert(ignore_permissions=True)
+        purchase_order.insert(ignore_permissions=False)
         cycle.db_set({"purchase_order": purchase_order.name,
                       "purchase_status": "Purchase Order Draft"})
         set_cycle_state(cycle, "Purchase Order Draft", event_type="Draft Purchase Order Created",
@@ -237,7 +249,7 @@ def create_intercompany_delivery_note(command, payload):
     if existing:
         return frappe.get_doc("Delivery Note", existing)
     delivery_note = build_intercompany_delivery_note(manifest, payload, command=command)
-    delivery_note.insert(ignore_permissions=True)
+    delivery_note.insert(ignore_permissions=False)
     manifest.db_set("dispatch_delivery_note", delivery_note.name, update_modified=True)
     _link_manifest_erp_rows(manifest.name, delivery_note, "delivery_note_item")
     if payload.get("submit"):
@@ -309,7 +321,7 @@ def create_internal_transfer_dispatch(command, payload):
             entry.reload()
         return entry
     entry = build_internal_transfer_stock_entry(manifest, payload, command=command)
-    entry.insert(ignore_permissions=True)
+    entry.insert(ignore_permissions=False)
     manifest.db_set("dispatch_stock_entry", entry.name, update_modified=False)
     _link_internal_transfer_details(entry)
     if payload.get("submit"):
@@ -338,7 +350,7 @@ def create_internal_transfer_receipt(command, payload):
             entry.reload()
         return entry
     entry = build_internal_transfer_stock_entry(manifest, payload, command=command)
-    entry.insert(ignore_permissions=True)
+    entry.insert(ignore_permissions=False)
     manifest.db_set("receipt_stock_entry", entry.name, update_modified=False)
     _link_internal_transfer_details(entry)
     if payload.get("submit"):
@@ -437,7 +449,7 @@ def create_kanban_stock_withdrawal(command, payload):
             entry.reload()
         return entry
     entry = build_withdrawal_stock_entry(cycle, payload, command=command)
-    entry.insert(ignore_permissions=True)
+    entry.insert(ignore_permissions=False)
     cycle.db_set("withdrawal_stock_entry", entry.name, update_modified=False)
     if payload.get("submit"):
         entry.submit()
@@ -501,7 +513,7 @@ def create_customer_delivery_note(command, payload):
     if existing:
         return frappe.get_doc("Delivery Note", existing)
     delivery_note = build_customer_delivery_note(delivery, payload, command=command)
-    delivery_note.insert(ignore_permissions=True)
+    delivery_note.insert(ignore_permissions=False)
     delivery.db_set("delivery_note", delivery_note.name, update_modified=True)
     for row in delivery_note.items:
         allocation = row.get("cfg_delivery_allocation")
@@ -620,7 +632,7 @@ def create_correction_return_delivery_note(command, payload):
         f"Wrong Delivery Note correction {case.name}. "
         "This stock reversal does not create or select an accounting Credit Note."
     )
-    return_doc.insert(ignore_permissions=True)
+    return_doc.insert(ignore_permissions=False)
     case.db_set("correction_return_delivery_note", return_doc.name, update_modified=False)
     if payload.get("submit"):
         return_doc.submit()
@@ -721,7 +733,7 @@ def create_customer_credit_return(command, payload):
     # Resolve only missing series defaults. Native insert owns before_naming,
     # Document Naming Rule priority, counters and amendment naming.
     _apply_native_naming_series_default(credit)
-    credit.insert(ignore_permissions=True)
+    credit.insert(ignore_permissions=False)
     case.db_set({
         "accounting_status": "Credit Pending",
         "accounting_source_basis": payload["source_basis"],
@@ -813,7 +825,7 @@ def create_customer_return_material_receipt(command, payload):
         "Stock Entry", case.stock_disposition_entry, "docstatus"
     ) == 2:
         entry.amended_from = case.stock_disposition_entry
-    entry.insert(ignore_permissions=True)
+    entry.insert(ignore_permissions=False)
     for item in entry.items:
         disposition_line = item.get("cfg_return_disposition_line")
         if disposition_line:
@@ -1034,7 +1046,7 @@ def create_intercompany_purchase_receipt(command, payload):
         "items": _intercompany_purchase_receipt_items(payload),
     })
     receipt.set_missing_values()
-    receipt.insert(ignore_permissions=True)
+    receipt.insert(ignore_permissions=False)
     manifest.db_set("receipt_purchase_receipt", receipt.name, update_modified=True)
     _link_manifest_erp_rows(manifest.name, receipt, "purchase_receipt_item")
     if payload.get("submit"):
@@ -1146,7 +1158,7 @@ def start_job_card(command, payload):
         job_card.append("time_logs", {
             "from_time": started, "employee": payload.get("employee")
         })
-        job_card.save(ignore_permissions=True)
+        job_card.save(ignore_permissions=False)
     job_card.reload()
     if job_card.status != "Work In Progress":
         frappe.throw(f"ERPNext did not start Job Card {job_card.name}; current status is {job_card.status}")
@@ -1167,7 +1179,7 @@ def pause_job_card(command, payload):
     if open_row:
         open_row.to_time = get_datetime(payload.get("paused_on") or now_datetime())
         closed_time_log = open_row.name
-        job_card.save(ignore_permissions=True)
+        job_card.save(ignore_permissions=False)
     job_card.reload()
     job_card._cfg_command_result = _job_card_result(
         job_card, action="paused", closed_time_log=closed_time_log,
@@ -1189,7 +1201,7 @@ def resume_job_card(command, payload):
             "from_time": get_datetime(payload.get("resumed_on") or now_datetime()),
             "employee": payload.get("employee"),
         })
-        job_card.save(ignore_permissions=True)
+        job_card.save(ignore_permissions=False)
     job_card.reload()
     if job_card.status != "Work In Progress":
         frappe.throw(f"ERPNext did not resume Job Card {job_card.name}; current status is {job_card.status}")
@@ -1234,7 +1246,7 @@ def update_job_card(command, payload):
                 "completed_qty": delta, "employee": payload.get("employee"),
                 "cfg_kanban_progress": progress_ref,
             })
-        job_card.save(ignore_permissions=True)
+        job_card.save(ignore_permissions=False)
     job_card.reload()
     after_qty = flt(job_card.total_completed_qty)
     expected_qty = before_qty if existing else before_qty + delta
@@ -1317,7 +1329,7 @@ def create_production_material_transfer(command, payload):
     entry.cfg_kanban_controlled = 1
     entry.cfg_kanban_cycle = command.kanban_cycle
     entry.cfg_kanban_signal = command.source_signal
-    entry.insert(ignore_permissions=True)
+    entry.insert(ignore_permissions=False)
     if payload.get("submit"):
         entry.submit()
     return entry
@@ -1382,7 +1394,7 @@ def create_production_material_consumption(command, payload):
             enable_operation_scoped_consumption_validation,
         )
         enable_operation_scoped_consumption_validation(entry)
-        entry.insert(ignore_permissions=True)
+        entry.insert(ignore_permissions=False)
         return entry
     entry.set("items", [
         row.as_dict() for row in entry.items
@@ -1403,7 +1415,7 @@ def create_production_material_consumption(command, payload):
     entry.cfg_kanban_controlled = 1
     entry.cfg_kanban_cycle = command.kanban_cycle
     entry.cfg_kanban_signal = command.source_signal
-    entry.insert(ignore_permissions=True)
+    entry.insert(ignore_permissions=False)
     if payload.get("submit"):
         entry.submit()
     return entry
@@ -1510,7 +1522,7 @@ def create_production_manufacture_receipt(command, payload):
     entry.cfg_kanban_controlled = 1
     entry.cfg_kanban_cycle = command.kanban_cycle
     entry.cfg_kanban_signal = command.source_signal
-    entry.insert(ignore_permissions=True)
+    entry.insert(ignore_permissions=False)
     if payload.get("submit"):
         entry.submit()
     return entry
@@ -1626,7 +1638,7 @@ def _resolve_manufacture_batch(item_code, requested_batch, printed_expiry=None):
         values["expiry_date"] = printed_expiry
     elif cint(item.shelf_life_in_days):
         values["expiry_date"] = add_days(today(), cint(item.shelf_life_in_days))
-    return frappe.get_doc(values).insert(ignore_permissions=True).name
+    return frappe.get_doc(values).insert(ignore_permissions=False).name
 
 
 @handler("Submit Production Stock Entry")
@@ -1656,7 +1668,7 @@ def submit_production_stock_entry(command, payload):
             entry, entry.work_order, command.kanban_cycle
         )
         if getattr(entry, "_cfg_wip_return_adjustments", None):
-            entry.save(ignore_permissions=True)
+            entry.save(ignore_permissions=False)
             entry.reload()
     entry.submit()
     return entry
@@ -1763,7 +1775,7 @@ def cancel_signal_and_rollback(command, payload):
 def create_stock_entry(command, payload):
     doc = frappe.get_doc({"doctype": "Stock Entry", **payload, "cfg_kanban_controlled": 1,
                           "cfg_kanban_cycle": command.kanban_cycle,
-                          "cfg_kanban_signal": command.source_signal}).insert(ignore_permissions=True)
+                          "cfg_kanban_signal": command.source_signal}).insert(ignore_permissions=False)
     return doc
 
 

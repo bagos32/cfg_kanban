@@ -22,6 +22,15 @@ def cancel_and_rollback(signal_name, reason):
     work_order_name = cycle.work_order or (
         signal.erp_reference_name if signal.erp_reference_doctype == "Work Order" else None
     )
+    from cfg_kanban.services.replenishment_permissions import require
+    # Verify every native reversal before changing any Kanban projection/hold.
+    for doctype, name in (("Work Order", work_order_name),
+                          ("Material Request", cycle.get("material_request"))):
+        if name and frappe.db.exists(doctype, name):
+            doc = frappe.get_doc(doctype, name)
+            require(doctype, "read", doc)
+            if doc.docstatus in (0, 1):
+                require(doctype, "delete" if doc.docstatus == 0 else "cancel", doc)
     _assert_no_purchase_activity(cycle)
     _cancel_transfer_manifest(cycle, signal, reason)
     _cancel_withdrawal(cycle, signal, reason)
@@ -30,21 +39,21 @@ def cancel_and_rollback(signal_name, reason):
     if work_order_name and frappe.db.exists("Work Order", work_order_name):
         work_order = frappe.get_doc("Work Order", work_order_name)
         if work_order.docstatus == 0:
-            frappe.delete_doc("Work Order", work_order.name, ignore_permissions=True, ignore_links=True)
+            frappe.delete_doc("Work Order", work_order.name, ignore_permissions=False, ignore_links=True)
             cycle.db_set("work_order", None, update_modified=False)
             signal.db_set({"erp_reference_doctype": None, "erp_reference_name": None},
                           update_modified=False)
         elif work_order.docstatus == 1:
-            work_order.flags.ignore_permissions = True
+            work_order.flags.ignore_permissions = False
             work_order.cancel()
     material_request_name = cycle.get("material_request")
     if material_request_name and frappe.db.exists("Material Request", material_request_name):
         request = frappe.get_doc("Material Request", material_request_name)
         if request.docstatus == 0:
-            frappe.delete_doc("Material Request", request.name, ignore_permissions=True,
+            frappe.delete_doc("Material Request", request.name, ignore_permissions=False,
                               ignore_links=True)
         elif request.docstatus == 1:
-            request.flags.ignore_permissions = True
+            request.flags.ignore_permissions = False
             request.cancel()
         cycle.db_set("material_request", None, update_modified=False)
 

@@ -137,7 +137,8 @@ def cancel_certificate_process_repack(recovery_name, reversal_notes):
         recovery.db_set({"status": "Blocked", "blocking_reason": blocker})
         frappe.throw(blocker)
 
-    entry.flags.ignore_permissions = True
+    entry.flags.ignore_permissions = False
+    entry.check_permission("cancel")
     # The immutable Certificate Process Run intentionally keeps its Link to this
     # submitted ERP document for audit.  The controlled recovery has already
     # validated that no downstream tag activity exists, so permit ERPNext's native

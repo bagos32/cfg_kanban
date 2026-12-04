@@ -60,7 +60,10 @@ def confirm(plan,source_rows,operator,session,token,key):
     return dict(plan=plan.name,allocations=recipe)
 
 
-def validate_origin(trip,current=False):
+def validate_origin(trip,current=False,operator=None):
+    if operator is not None:
+        from cfg_kanban.services.driver_routes import _assert_trip_access
+        _assert_trip_access(trip, operator)
     try:saved=json.loads(trip.follow_on_snapshot_json or '{}')
     except (TypeError,ValueError):frappe.throw('Reconcile the confirmed follow-on receipt before recovery')
     if (not isinstance(saved,dict) or saved.get('preparing') or not saved.get('confirmed_on') or
@@ -69,7 +72,10 @@ def validate_origin(trip,current=False):
             not trip.follow_on_request_key):
         frappe.throw('This Trip has no completed immutable follow-on receipt')
     source=frappe.get_doc('CFG Kanban Delivery Trip',trip.follow_on_of,**({'for_update':True} if current else {}))
-    source.check_permission('read')
+    if operator is None:
+        source.check_permission('read')
+    # A driver validates only the closed predecessor receipt for their assigned
+    # follow-on Trip. No predecessor document or extra route data is returned.
     if (source.company!=trip.company or source.state not in ('Closed','Cancelled')
             or source.get('follow_on_trip')!=trip.name):
         frappe.throw('The original Trip must be closed through its controlled follow-on handover')
@@ -83,10 +89,16 @@ def _allocation_receipt(row):
         load_key=row.load_key)
 
 
-def validate_loading(plan):
-    trip=frappe.get_doc('CFG Kanban Delivery Trip',plan.follow_on_trip)
-    trip.check_permission('read')
-    saved=validate_origin(trip)
+def validate_loading(plan,operator=None):
+    from cfg_kanban.services.driver_route_scope import current_operator
+    actor = operator if operator is not None else current_operator()
+    if actor is not None:
+        from cfg_kanban.services.driver_routes import _trip
+        trip = _trip(plan.follow_on_trip, actor)
+    else:
+        trip=frappe.get_doc('CFG Kanban Delivery Trip',plan.follow_on_trip)
+        trip.check_permission('read')
+    saved=validate_origin(trip,operator=actor)
     if (plan.office_delivery_trip!=trip.name or plan.company!=trip.company or
             plan.vehicle_warehouse!=trip.vehicle_warehouse or plan.source_warehouse!=trip.vehicle_warehouse or
             plan.movement_manifest):

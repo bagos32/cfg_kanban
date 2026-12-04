@@ -90,6 +90,7 @@ class TestTripGPS(unittest.TestCase):
             fix_age=math.fix_age,PUBLISH_SECONDS=math.PUBLISH_SECONDS,STALE_SECONDS=math.STALE_SECONDS,LEASE_HOURS=math.LEASE_HOURS)
         load('services/trip_gps.py',self.ns)
         self.ns.update(_actions=lambda:Row(**self.a.ns),_views=lambda:Row(**self.a.v.ns),_now_ms=lambda:self.clock)
+        self.ns['_terminal_user']=Mock()  # Central terminal-auth boundary is tested independently.
         p=patch.dict(sys.modules,{self.mod.__name__:self.mod});p.start();self.addCleanup(p.stop)
         self.a.ns['require_operator']=self.auth
         self.secret='original_secret_'+'x'*48;self.device='device_'+'y'*32;self.n=0
@@ -219,6 +220,20 @@ class TestTripGPS(unittest.TestCase):
         with self.assertRaises(self.ns['GPSLeaseEnded']):self.ns['source_status'](**self.args())
         self.f.session.user='terminal@example.com';self.data['Company']['A']._denied=True
         with self.assertRaises(PermissionError):self.fix()
+    def test_assigned_gps_device_does_not_need_native_trip_employee_permission(self):
+        self.trip._denied=True
+        self.share();self.fix()
+        self.assertEqual(self.ns['source_status'](**self.args())['state'],'Live')
+        self.assertEqual(self.ns['stop_source'](**self.args())['state'],'Stopped')
+        with self.assertRaises(PermissionError):self.trip.check_permission('read')
+    def test_removed_driver_cannot_read_pause_or_stop_using_the_old_gps_lease(self):
+        self.share();self.fix();before=self.row().as_dict();self.trip.driver='OTHER'
+        for method in ('source_status','pause_source','stop_source'):
+            with self.assertRaises(self.ns['GPSLeaseEnded']):self.ns[method](**self.args())
+        self.assertEqual(self.row().as_dict(),before)
+    def test_gps_device_lease_never_bypasses_terminal_authorization(self):
+        self.share();self.ns['_terminal_user'].side_effect=PermissionError('Terminal login required')
+        with self.assertRaisesRegex(PermissionError,'Terminal login'):self.ns['source_status'](**self.args())
     def test_supervisor_requires_native_manager_supervisor_view_all_and_customer_delivery(self):
         self.share()
         with self.assertRaises(PermissionError):self.ns['supervisor_fleet']('TOKEN')

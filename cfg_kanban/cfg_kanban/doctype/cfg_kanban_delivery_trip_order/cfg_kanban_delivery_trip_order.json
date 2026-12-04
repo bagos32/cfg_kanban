@@ -17,7 +17,8 @@
   "stock_uom",
   "planned_qty",
   "delivery_date",
- "planner_grams_per_stock_uom"
+ "planner_grams_per_stock_uom",
+ "planner_packed_weight_initialized"
  ],
  "fields": [
   {
@@ -111,7 +112,8 @@
    "fieldtype": "Date",
    "read_only": 1
   },
- {"fieldname":"planner_grams_per_stock_uom","label":"Packed Grams per Stock UOM","fieldtype":"Float","precision":"6","description":"Office-verified packed weight, including packaging, for one Stock UOM. Pilot only; does not alter SO or ERP UOM conversion."}
+ {"fieldname":"planner_grams_per_stock_uom","label":"Packed Grams per Stock UOM","fieldtype":"Float","precision":"6","description":"Packed grams including packaging per Stock UOM. New Draft assignments copy the optional Item preset once; editable for this shipment. Does not change SO or ERP UOM conversion."},
+ {"fieldname":"planner_packed_weight_initialized","label":"Packed Weight Initialized","fieldtype":"Check","default":"0","hidden":1,"read_only":1,"no_copy":1}
  ],
  "istable": 1
 }

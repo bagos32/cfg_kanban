@@ -255,7 +255,8 @@ def cancel_production_job_card(cancellation_name, job_card_name, reversal_notes)
 
     previous_state = _row_state(job_card)
     if cint(job_card.docstatus) == 1:
-        job_card.flags.ignore_permissions = True
+        job_card.flags.ignore_permissions = False
+        job_card.check_permission("cancel")
         job_card.flags.ignore_links = True
         job_card.cancel()
         event_name = "ERP Job Card Cancelled through Production Cancellation"
@@ -815,6 +816,8 @@ def _void_draft_job_card(job_card, cancellation, cycle, notes):
         return
     if cint(job_card.docstatus) != 0:
         frappe.throw(f"Job Card {job_card.name} is not a Draft Job Card")
+    job_card.flags.ignore_permissions = False
+    job_card.check_permission("write")
     open_timers = frappe.db.count(
         "Job Card Time Log", {"parent": job_card.name, "to_time": ["is", "not set"]}
     )
@@ -889,6 +892,8 @@ def _cancel_work_order_preserving_job_card_audit(work_order):
             + ", ".join(unresolved)
         )
 
+    work_order.flags.ignore_permissions = False
+    work_order.check_permission("cancel")
     for row in job_cards:
         frappe.db.set_value(
             "Job Card", row.name, "work_order", None,
@@ -898,7 +903,7 @@ def _cancel_work_order_preserving_job_card_audit(work_order):
 
     cancellation_error = None
     try:
-        work_order.flags.ignore_permissions = True
+        work_order.flags.ignore_permissions = False
         work_order.flags.ignore_links = True
         work_order.cancel()
     except Exception as exc:

@@ -7,6 +7,7 @@ from frappe.utils import cint, flt, getdate, now_datetime, today
 from cfg_kanban.services.idempotency import canonical_key
 from cfg_kanban.services.events import record
 from cfg_kanban.services.operator_auth import require_operator
+from cfg_kanban.services.driver_route_scope import driver_scoped
 
 
 def _delivery_services():
@@ -98,6 +99,7 @@ def validate_prepared_loading(plan):
 
 
 @frappe.whitelist()
+@driver_scoped
 def start_prepared_delivery(dispatch_plan, customer_scan, event_token, operator_session_token, customer_dispatch_stop=None):
     if not str(event_token or '').strip():
         frappe.throw('A stable prepared-delivery event token is required')
@@ -105,6 +107,10 @@ def start_prepared_delivery(dispatch_plan, customer_scan, event_token, operator_
     engine, planning = _delivery_services(), _planning_services()
     engine._require_customer_delivery(operator)
     candidate=frappe.get_doc('CFG Kanban Dispatch Plan',dispatch_plan)
+    from cfg_kanban.services.driver_route_scope import current_operator
+    if current_operator() is not None:
+        from cfg_kanban.services.driver_routes import _plan_trip
+        _plan_trip(candidate, operator, current=True)
     from cfg_kanban.services.trip_sequence_scope import sequence_trip
     sequence_name=sequence_trip(frappe,candidate)
     if sequence_name:

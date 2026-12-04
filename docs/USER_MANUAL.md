@@ -7233,3 +7233,63 @@ See [setup, permissions and supply definitions](USER_GUIDE_SALES_ORDER_DELIVERY_
 and [verification / live acceptance](TEST_SALES_ORDER_DELIVERY_QUEUE.md). Deploy with
 migration/build/restart for the new Profile fields and Dashboard Column child table;
 keep the current Browser Pairing and reload the TV assets.
+
+## Replenishment approval: ERP permissions and visible purchase outcomes
+
+A Kanban manager or Operator QR does not grant ERPNext document permissions. The
+logged-in ERPNext/terminal user must have the native Create, Read, Write and Submit
+rights required by the effective automation policy. A **Material Request Only**
+policy does not require PO permissions; **Draft Purchase Order** does not require
+PO Submit. Automatic submission additionally requires Write/Submit. Owning Company,
+Supplier/Customer, Warehouse, Item/Batch and controller restrictions remain active.
+
+A predictable permission denial now stops release with a clear error. If a valid MR
+already exists and a later PO step fails, **Purchase Attention Required** is shown in
+orange with the reason and the existing documents. The Card's purchase status also
+remains visible after refresh. Signal approval/MR completion does not imply that a
+submitted PO exists. A value-limit-held PO stays explicitly under review.
+
+To recover, an authorised buyer opens the **existing CFG Kanban Cycle**, resolves
+its MR/ERP validation or permissions, then uses **Purchase Replenishment → Retry
+Purchase Automation**. Review the reported Draft/Ordered state against the linked
+PO's real docstatus. Continue that Cycle instead of triggering another replenishment.
+The retry preserves command history and reuses the existing MR/PO. Native ERP
+permissions also apply to related production/stock/receipt and reversal actions.
+
+See [the permission regression and recovery guide](TEST_REPLENISHMENT_ERP_PERMISSIONS.md)
+for exact steps, reviewed paths, deployment requirements and live acceptance cases.
+
+## Office Delivery Trip — Item packed-weight preset
+
+On the **Item** master, set the optional **Default Packed Grams per Stock UOM**
+beside Weight per Unit. Enter a positive number of grams for one Item Stock UOM,
+including packaging. A 6 kg packed carton containing 12 Nos means **500 g/Nos**
+when Stock UOM is Nos. This field does not use ERPNext's standard Item Weight.
+
+New stock-item assignments in a Draft Office Trip copy the preset once into
+**Packed Grams per Stock UOM**. For 24 Nos at 500 g/Nos, the planner uses **12 kg**.
+Expand the Trip order-assignment row to check or override it for different
+packaging, then save. Refreshing, updating quantity, recalculating and reopening
+preserve the saved weight. Later Item changes affect new assignments only.
+Blank Item presets leave manual entry available; existing blank Trip rows are
+not backfilled. Existing restrictions after planning or dispatch still apply.
+
+Native Item Write permission is needed to maintain the preset; normal Item Read
+and Office Trip permissions apply to assignments. Deploy through the normal
+migration/build/reload workflow. See [setup and acceptance tests](TEST_ITEM_PACKED_WEIGHT_PRESET.md)
+for the exact checks and pending live-site verification.
+
+## Driver Route — access follows the assigned trip team
+
+Use the authenticated terminal login and scan the actual operator QR. The
+server-validated session Employee must be the Trip's **Assigned Driver** or one
+of its **Assistant Drivers**. No individual Employee User Permission or ERPNext
+manager role is required to list/open that assigned Trip in Driver Route.
+Company restrictions, Customer Delivery/dispatch responsibilities, action flags,
+lead-driver-only actions and all ERP posting/proof rules remain in force.
+
+Assignment is checked on every server request, including retries and recovery.
+Removing or replacing a driver revokes access on their next request. If an
+operator profile's Employee was changed after login, scan the QR again. Office
+Trip forms, reports and generic ERPNext document access keep their existing
+permissions. See [verification and troubleshooting](TEST_DRIVER_ROUTE_ASSIGNMENT_ACCESS.md).

@@ -9,6 +9,7 @@ from frappe.utils import cint, now_datetime
 from cfg_kanban.services.events import record
 from cfg_kanban.services.idempotency import canonical_key
 from cfg_kanban.services.operator_auth import require_operator
+from cfg_kanban.services.driver_route_scope import driver_scoped
 
 SHEET='CFG Kanban Route Sheet'
 TEMPLATE='CFG Kanban Route Template'
@@ -588,6 +589,7 @@ def assert_visit_allowed(plan,site_name,route_stop=None):
 
 
 @frappe.whitelist()
+@driver_scoped
 def start_route_sheet_stop(route_sheet,row_key,event_token,operator_session_token,customer_scan=None):
     operator,_session=require_operator(operator_session_token,'start')
     _delivery()._require_customer_delivery(operator)
@@ -595,6 +597,10 @@ def start_route_sheet_stop(route_sheet,row_key,event_token,operator_session_toke
     selected=next((row for row in reference.stops if row.row_key==row_key),None)
     if selected:
         source_plan=frappe.get_doc('CFG Kanban Dispatch Plan',selected.dispatch_plan)
+        from cfg_kanban.services.driver_route_scope import current_operator
+        if current_operator() is not None:
+            from cfg_kanban.services.driver_routes import _plan_trip
+            _plan_trip(source_plan, operator, current=True)
         from cfg_kanban.services.trip_sequence_scope import sequence_trip
         if sequence_trip(frappe,source_plan):
             from cfg_kanban.services.trip_sequence import lock_plan

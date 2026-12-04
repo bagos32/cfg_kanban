@@ -5,6 +5,7 @@ from cfg_kanban.integrations.erp_gateway import execute_command
 from cfg_kanban.services.events import record
 from cfg_kanban.services.idempotency import canonical_key, insert_once
 from cfg_kanban.services.purchase_uom import calculate_purchase_quantities
+from cfg_kanban.services.replenishment_permissions import assert_release_permissions, require
 from cfg_kanban.services.state_machine import set_cycle_state, transition_card
 from cfg_kanban.services.uom_conversion import get_item_purchase_uom
 
@@ -29,6 +30,7 @@ def create_material_request_command(signal_name):
     master = frappe.get_doc("CFG Kanban Master", signal.kanban_master)
     if master.control_type != "Purchase Replenishment":
         frappe.throw("This Kanban Master is not configured for Purchase Replenishment")
+    assert_release_permissions(master, frappe.get_doc("CFG Kanban Cycle", signal.kanban_cycle))
     uom = get_item_purchase_uom(master.item_code, master.get("purchase_uom"))
     plan = calculate_purchase_quantities(
         signal.requested_qty,
@@ -82,6 +84,7 @@ def create_purchase_order_command(cycle_name):
     mode = effective_purchase_execution_mode(master)
     if mode == "Material Request Only":
         return None
+    assert_release_permissions(master, cycle)
     if not cycle.material_request:
         frappe.throw("A Kanban Material Request must exist before Purchase Order creation")
     request = frappe.get_doc("Material Request", cycle.material_request)
@@ -95,59 +98,99 @@ def create_purchase_order_command(cycle_name):
         if po.docstatus == 1:
             return None
     key = canonical_key("command", cycle.name, "Create Purchase Order")
-    command, _created = insert_once(frappe.get_doc({
-        "doctype": "CFG ERP Command", "command_type": "Create Purchase Order",
-        "source_signal": cycle.signal, "kanban_cycle": cycle.name,
-        "status": "Pending", "target_doctype": "Purchase Order",
-        "request_payload": frappe.as_json({
-            "material_request": request.name,
-            "supplier": master.default_supplier,
-            "mode": mode,
-            "master_value_limit": flt(master.get("master_auto_submit_po_value_limit")),
-            "global_value_limit": flt(frappe.db.get_single_value(
-                "CFG Kanban Settings", "maximum_auto_submit_po_value"
-            )),
-        }),
-        "requested_on": now_datetime(), "created_by_system": 1,
-    }), key)
-    if (existing and mode == "Create and Submit Purchase Order"
-            and command.status == "Completed"):
-        command.db_set({"status": "Pending", "target_document": None,
-                        "completed_on": None, "last_error": None})
-        command.reload()
+    if existing and mode == "Create and Submit Purchase Order":
+        # Keep the completed draft-creation command immutable. A newly authorized
+        # submission/limit review gets its own idempotent command on the SAME PO.
+        key = canonical_key("command", cycle.name, "Submit Purchase Order", existing,
+                            flt(master.get("master_auto_submit_po_value_limit")),
+                            flt(frappe.db.get_single_value("CFG Kanban Settings", "maximum_auto_submit_po_value")))
+    payload = {
+        "material_request": request.name, "supplier": master.default_supplier, "mode": mode,
+        "master_value_limit": flt(master.get("master_auto_submit_po_value_limit")),
+        "global_value_limit": flt(frappe.db.get_single_value(
+            "CFG Kanban Settings", "maximum_auto_submit_po_value")),
+    }
+    def prepare(identity):
+        return insert_once(frappe.get_doc({
+            "doctype": "CFG ERP Command", "command_type": "Create Purchase Order",
+            "source_signal": cycle.signal, "kanban_cycle": cycle.name,
+            "status": "Pending", "target_doctype": "Purchase Order",
+            "request_payload": frappe.as_json(payload),
+            "requested_on": now_datetime(), "created_by_system": 1,
+        }), identity)[0]
+    command = prepare(key)
+    if frappe.parse_json(command.request_payload or "{}") != payload:
+        # An explicit retry after a policy change must not execute stronger old
+        # automation or overwrite the old approval facts. Keep the old command.
+        command = prepare(canonical_key("command", cycle.name, "Purchase Policy Review",
+                                        frappe.as_json(payload)))
     return command
 
 
-def continue_purchase_execution(cycle_name):
-    """Continue MR → PO without rolling back a valid MR when PO prerequisites fail."""
-    cycle = frappe.get_doc("CFG Kanban Cycle", cycle_name)
+def purchase_execution_status(cycle):
     master = frappe.get_doc("CFG Kanban Master", cycle.kanban_master)
+    status = cycle.get("purchase_status") or "Material Requested"
+    return {"mode": effective_purchase_execution_mode(master), "cycle": cycle.name,
+            "material_request": cycle.get("material_request"),
+            "purchase_order": cycle.get("purchase_order"), "status": status,
+            "attention_required": status == "Purchase Attention Required"}
+
+
+def continue_purchase_execution(cycle_name):
+    """Keep a valid MR, expose attention and retry the same PO command safely."""
+    cycle = frappe.get_doc("CFG Kanban Cycle", cycle_name)
+    require("CFG Kanban Cycle", "read", cycle)
+    if cycle.status in ("Completed", "Cancelled"):
+        frappe.throw("A completed or cancelled purchase Cycle cannot resume automation")
+    master = frappe.get_doc("CFG Kanban Master", cycle.kanban_master)
+    if master.control_type != "Purchase Replenishment":
+        frappe.throw("This Cycle is not Purchase Replenishment")
     mode = effective_purchase_execution_mode(master)
     if mode == "Material Request Only":
-        return {"mode": mode, "status": "Material Requested"}
+        return purchase_execution_status(cycle)
     try:
         command = create_purchase_order_command(cycle.name)
         if not command:
-            return {"mode": mode, "purchase_order": cycle.get("purchase_order"),
-                    "status": cycle.get("purchase_status")}
+            cycle.reload()
+            return purchase_execution_status(cycle)
         po = execute_command(command.name)
-        return {"mode": mode, "command": command.name, "purchase_order": po.name,
-                "docstatus": po.docstatus,
-                "status": "Ordered" if po.docstatus == 1 else "Purchase Order Draft"}
+        cycle.reload()
+        detail = getattr(po, "_cfg_command_result", None) or {}
+        attention = detail.get("attention")
+        if not attention:
+            status = "Ordered" if po.docstatus == 1 else "Purchase Order Draft"
+            cycle.db_set("purchase_status", status)
+            if cycle.status != status:
+                set_cycle_state(cycle, status, event_type="Purchase Automation Continued",
+                                reference_doctype="Purchase Order", reference_name=po.name)
+            if cycle.signal:
+                frappe.db.set_value("CFG Kanban Signal", cycle.signal, "error_message", "")
+        result = purchase_execution_status(cycle)
+        result.update(command=command.name, purchase_order=po.name, docstatus=po.docstatus)
+        if attention:
+            result.update(status="Purchase Attention Required", attention_required=True, error=attention)
+        return result
     except Exception as exc:
         cycle.reload()
         cycle.db_set({"purchase_status": "Purchase Attention Required"})
         set_cycle_state(cycle, "Purchase Attention Required",
                         event_type="Purchase Automation Attention Required")
+        message = str(exc) or "ERPNext rejected Purchase Order automation; review its permissions and validation."
+        if cycle.signal:
+            frappe.db.set_value("CFG Kanban Signal", cycle.signal, "error_message", message)
         record("Purchase Automation Attention Required", card=cycle.kanban_card,
                cycle=cycle.name, notes=frappe.get_traceback())
-        return {"mode": mode, "status": "Purchase Attention Required",
-                "error": str(exc)}
+        result = purchase_execution_status(cycle)
+        result.update(attention_required=True, error=message,
+                      permission_denied=isinstance(exc, frappe.PermissionError))
+        return result
 
 
 def link_purchase_order(cycle_name, purchase_order_name, reason):
     cycle = frappe.get_doc("CFG Kanban Cycle", cycle_name)
     po = frappe.get_doc("Purchase Order", purchase_order_name)
+    require("Purchase Order", "read", po)
+    require("Purchase Order", "write", po)
     if po.docstatus != 1 or po.status in ("Closed", "Cancelled"):
         frappe.throw("Select a submitted, open Purchase Order")
     master = frappe.get_doc("CFG Kanban Master", cycle.kanban_master)
@@ -295,8 +338,7 @@ def create_purchase_receipt_command(cycle_name, delivered_qty, accepted_qty, rej
             "submit": master.receipt_posting_mode == "Submit After Receiver Confirmation",
         }), "requested_on": now_datetime(), "created_by_system": 1,
     }), key)
-    result = execute_command(command.name) if created or command.status != "Completed" else frappe.get_doc(
-        command.target_doctype, command.target_document)
+    result = execute_command(command.name)
     return {"command": command.name, "purchase_receipt": result.name,
             "docstatus": result.docstatus, "duplicate": not created}
 

@@ -6,6 +6,7 @@ from frappe.utils import cint, flt, get_datetime, now_datetime
 from cfg_kanban.services.events import record
 from cfg_kanban.services.idempotency import canonical_key
 from cfg_kanban.services.operator_auth import require_operator
+from cfg_kanban.services.driver_route_scope import driver_scoped
 
 TRIP = 'CFG Kanban Delivery Trip'
 MOBILE_ACTIONS = ('Run Stop Document', 'Create Sales Invoice', 'Create Custody Label', 'Prepare Mobile Print', 'Record Print Segment', 'Close Mobile Print')
@@ -128,17 +129,19 @@ def _read(doctype, name, current=False):
     return doc
 
 
-def _root(name):
+def _root(name, operator=None):
     # Trip is always first. Native delivery mutations retain their Session -> Plan lock order.
+    from cfg_kanban.services.driver_route_scope import current_operator
+    operator = operator if operator is not None else current_operator()
+    if operator is not None:
+        return _views()._trip(name, operator, current=True)
     doc = _read(TRIP, name, current=True)
     _read('Company', doc.company)
     return doc
 
 
 def _owned(doc, operator):
-    if not (_views()._all(operator) or doc.driver==operator.employee or any(r.employee==operator.employee for r in doc.get('assistant_drivers') or [])):
-        frappe.throw('This Delivery Trip is not assigned to this driver', frappe.PermissionError)
-    _delivery()._require_customer_delivery(operator)
+    _views()._assert_trip_access(doc, operator)
 
 
 def _request(trip_name, action, stop_key, dispatch_plan, payload, expected_revision, scope_hash):
@@ -316,14 +319,14 @@ def _build_snapshot(doc, context, operator):
 
 
 def _execution(doc, operator, context):
-    # Pass the operator explicitly through this wrapper; no module-global actor is retained.
+    # Snapshot rules receive the operator explicitly; the private nested scope is request-bound.
     return _build_snapshot(doc, context, operator)
 
 
 def _session(plan, operator, stop=None):
     if plan.get('office_delivery_trip') and plan.plan_type=='Open Route Stock':
         from cfg_kanban.services.trip_sales import session
-        trip=_read(TRIP,plan.office_delivery_trip)
+        trip=_views()._trip(plan.office_delivery_trip,operator,current=True)
         result=session(trip,stop,operator,current=True) if stop else None
         if not result or not _delivery()._can_view_delivery(operator,result):frappe.throw('Open this exact Trip customer sale first')
         return result
@@ -422,8 +425,10 @@ def _target(doc, request, snapshot):
 
 
 @frappe.whitelist()
+@driver_scoped
 def driver_action_context(trip_name, operator_session_token, stop_key=None, operation=None, outcome_name=None):
     operator, _session = require_operator(operator_session_token)
+    _views()._session_identity(operator, _session)
     doc = _views()._trip(trip_name, operator)
     result = dict(trip_name=doc.name, route_state=doc.get('driver_route_state') or 'Not Started',
         revision=cint(doc.driver_route_revision), scope_hash=_core(doc),
@@ -521,10 +526,13 @@ def driver_action_context(trip_name, operator_session_token, stop_key=None, oper
 
 
 @frappe.whitelist()
+@driver_scoped
 def perform_driver_action(trip_name, action, event_token, operator_session_token, expected_revision=None,
                           scope_hash=None, stop_key=None, dispatch_plan=None, payload=None):
     operator, session = require_operator(operator_session_token)
-    doc = _root(trip_name)
+    _views()._session_identity(operator, session)
+    doc = _root(trip_name, operator)
+    _owned(doc, operator)
     request = _request(trip_name, action, stop_key, dispatch_plan, payload, expected_revision, scope_hash)
     key = _key(doc, operator.employee, event_token)
     receipt = _receipt(key, request)
@@ -532,7 +540,6 @@ def perform_driver_action(trip_name, action, event_token, operator_session_token
         if receipt['status'] == 'Voided':
             frappe.throw('This driver request was explicitly voided', DriverActionConflict)
         return receipt
-    _owned(doc, operator)
     if action in MOBILE_ACTIONS:
         from cfg_kanban.services import mobile_printing
         result = mobile_printing.action(doc, request, operator, session, operator_session_token, key)
@@ -691,11 +698,14 @@ def perform_driver_action(trip_name, action, event_token, operator_session_token
 
 
 @frappe.whitelist()
+@driver_scoped
 def reconcile_driver_action(trip_name, action, event_token, operator_session_token, expected_revision=None,
                             scope_hash=None, stop_key=None, dispatch_plan=None, payload=None,
                             request_actor=None, void_reason=None):
     operator, session = require_operator(operator_session_token)
-    doc = _root(trip_name)
+    _views()._session_identity(operator, session)
+    doc = _root(trip_name, operator)
+    _owned(doc, operator)
     actor = request_actor or operator.employee
     if actor != operator.employee and not (_views()._all(operator) and operator.can_override):
         frappe.throw('Only an authorized Supervisor may reconcile another operator request', frappe.PermissionError)
@@ -735,8 +745,10 @@ def _special_action(doc,request,operator,session,token,key):
 
 
 @frappe.whitelist()
+@driver_scoped
 def preview_driver_collection(trip_name,stop_key,payload,operator_session_token):
     operator,_session=require_operator(operator_session_token,'start')
+    _views()._session_identity(operator, _session)
     doc=_views()._trip(trip_name,operator)
     stop=next((r for r in doc.stops if r.stop_key==stop_key),None)
     if not stop:frappe.throw('Select the exact saved customer stop')
@@ -745,8 +757,10 @@ def preview_driver_collection(trip_name,stop_key,payload,operator_session_token)
 
 
 @frappe.whitelist()
+@driver_scoped
 def preview_driver_quantities(trip_name,stop_key,dispatch_plan,quantities,operator_session_token):
     operator,_session=require_operator(operator_session_token,'start')
+    _views()._session_identity(operator, _session)
     doc=_views()._trip(trip_name,operator)
     saved=json.loads(doc.driver_route_snapshot_json or '{}')
     _target(doc,dict(stop_key=stop_key),saved)

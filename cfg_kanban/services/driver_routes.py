@@ -32,8 +32,15 @@ def _read(doctype, name):
 def _access(token, interactive=0):
     # A passive route display must not keep an unattended terminal session alive.
     operator, session = require_operator(token, touch_activity=bool(cint(interactive)))
+    _session_identity(operator, session)
     _delivery()._require_customer_delivery(operator)
     return operator, session
+
+
+def _session_identity(operator, session):
+    """Use the server-validated session identity, never a browser Employee value."""
+    if not session.employee or operator.employee != session.employee:
+        frappe.throw('Operator Profile Employee changed; scan your operator QR again', frappe.PermissionError)
 
 
 def _all(operator):
@@ -42,15 +49,66 @@ def _all(operator):
 
 
 def assigned(doc, operator):
-    return bool(doc.driver == operator.employee or any(row.employee == operator.employee for row in doc.get('assistant_drivers') or []))
+    return bool(operator.employee and (doc.driver == operator.employee or any(row.employee == operator.employee for row in doc.get('assistant_drivers') or [])))
 
 
-def _trip(name, operator):
-    doc = _read(TRIP, name)
-    if not (_all(operator) or assigned(doc, operator)):
-        frappe.throw('This Delivery Trip is not assigned to this driver', frappe.PermissionError)
+def _trip_company_rules():
+    if frappe.session.user == 'Administrator':
+        return None  # Preserve native Administrator behavior.
+    permissions = frappe.permissions.get_user_permissions(frappe.session.user)
+    # A Company permission applicable only to Delivery Trip does not restrict a
+    # Company document/list itself. Retain that native Trip-context restriction.
+    allowed = frappe.permissions.get_allowed_docs_for_doctype(permissions.get('Company', []), TRIP)
+    return set(allowed) if allowed else None
+
+
+def _assert_trip_access(doc, operator):
+    """Assignment grants only this driver workflow; generic Desk access is unchanged."""
+    if not assigned(doc, operator):
+        if not _all(operator):
+            frappe.throw('This Delivery Trip is not assigned to this driver', frappe.PermissionError)
+        # The existing unassigned Supervisor overview keeps native Trip permissions.
+        doc.check_permission('read')
     _read('Company', doc.company)
+    companies = _trip_company_rules()
+    if companies is not None and doc.company not in companies:
+        frappe.throw('Delivery Trip Company is outside this terminal user\'s permitted Companies', frappe.PermissionError)
+    _delivery()._require_customer_delivery(operator)
+
+
+def _trip(name, operator, current=False):
+    doc = frappe.get_doc(TRIP, name, **({'for_update': True} if current else {}))
+    _assert_trip_access(doc, operator)
     return doc
+
+
+def _plan_trip(plan, operator, current=False):
+    """Resolve a native delivery's exact office Trip before returning retry data."""
+    names = ([plan.office_delivery_trip] if plan.get('office_delivery_trip') else
+        frappe.get_all('CFG Kanban Delivery Trip Plan', filters={'dispatch_plan': plan.name,
+            'parenttype': TRIP, 'parentfield': 'dispatch_plans'}, pluck='parent', limit_page_length=0))
+    if len(set(names)) > 1:
+        frappe.throw('Dispatch Plan belongs to several Trips; reconcile its route scope')
+    if not names:
+        return None
+    doc = _trip(names[0], operator, current=current)
+    if doc.company != plan.company:
+        frappe.throw('Dispatch Plan belongs to another Trip Company', frappe.PermissionError)
+    return doc
+
+
+def _trip_choices(operator, filters):
+    """Explicit current assignment plus the existing native Supervisor overview."""
+    if not operator.employee:
+        frappe.throw('This Delivery Trip is not assigned to this driver', frappe.PermissionError)
+    names = frappe.get_all('CFG Kanban Trip Assistant', filters={'employee': operator.employee,
+        'parenttype': TRIP, 'parentfield': 'assistant_drivers'}, pluck='parent', limit_page_length=0)
+    if _all(operator):
+        try:
+            names += frappe.get_list(TRIP, filters=filters, pluck='name', limit_page_length=0)
+        except frappe.PermissionError:
+            pass  # Native overview denial must not hide the operator's own assignments.
+    return [['driver', '=', operator.employee], ['name', 'in', sorted(set(names)) or ['__none__']]]
 
 
 def _header(doc):
@@ -89,23 +147,21 @@ def trip_vehicle_warehouse(doc):
 @frappe.whitelist()
 def get_driver_trips(operator_session_token, include_closed=0, start=0, page_length=30, interactive=0):
     operator, session = _access(operator_session_token, interactive)
-    filters = {}
-    choices = {}
-    if not _all(operator):
-        assistant_trips = frappe.get_all('CFG Kanban Trip Assistant', filters={'employee':operator.employee,
-            'parenttype':TRIP,'parentfield':'assistant_drivers'}, pluck='parent',limit_page_length=0)
-        if assistant_trips:
-            choices['or_filters'] = {'driver':operator.employee,'name':['in',assistant_trips]}
-        else:
-            filters['driver'] = operator.employee
+    companies = frappe.get_list('Company', pluck='name', limit_page_length=0)
+    permitted = _trip_company_rules()
+    if permitted is not None:
+        companies = [name for name in companies if name in permitted]
+    filters = {'company': ['in', companies or ['__none__']]}
     if not cint(include_closed):
         filters['state'] = ['in', ['Draft', 'Planned']]
     start = max(0, cint(start)); size = max(1, min(cint(page_length) or 30, 100))
-    names = frappe.get_list(TRIP, filters=filters, pluck='name',
-        order_by='trip_date asc, name asc', limit_start=start, limit_page_length=size + 1, **choices)
+    # Native Employee User Permissions must not filter assigned driver/assistant
+    # rows. Company stays native; every selected Trip is checked again below.
+    names = frappe.get_all(TRIP, filters=filters, pluck='name',
+        order_by='trip_date asc, name asc', limit_start=start, limit_page_length=size + 1,
+        or_filters=_trip_choices(operator, filters))
     rows = []
     for name in names[:size]:
-        # get_list and each source permission remain authoritative under native User Permissions.
         doc = _trip(name, operator)
         rows.append(_header(doc))
     identity = public_operator(operator, session)
@@ -207,10 +263,10 @@ def _session(plan, operator, cache):
                 posted_note=note.name if posted else None, needs_review=needs_review)
 
 
-def _posted_load(plan, cache):
+def _posted_load(plan, cache, operator=None):
     if plan.get('follow_on_trip'):
         from cfg_kanban.services.trip_carry_in import validate_loading
-        validate_loading(plan)
+        validate_loading(plan, operator=operator)
         return True
     if not plan.movement_manifest:
         return False
@@ -257,7 +313,7 @@ def _plan(doc, link, stop, operator, cache):
     _warehouse(cache, plan.source_warehouse, doc.company)
     _warehouse(cache, plan.vehicle_warehouse, doc.company)
     session = _session(plan, operator, cache)
-    posted = _posted_load(plan, cache)
+    posted = _posted_load(plan, cache, operator)
     result = dict(name=plan.name, state=plan.state, visit_state=_plan_state(plan, session),
         sales_order=plan.sales_order, vehicle_warehouse=plan.vehicle_warehouse,
         fulfilment_status=plan.fulfilment_status or 'Not Started', load_posted=posted,
@@ -407,11 +463,7 @@ def get_driver_trip(trip_name, operator_session_token, interactive=0):
 
 def _project_driver_trip(doc, operator):
     """Internal projection for an already authenticated worker operator; never whitelisted."""
-    doc.check_permission('read')
-    _read('Company',doc.company)
-    if not (_all(operator) or assigned(doc,operator)):
-        frappe.throw('This Delivery Trip is not assigned to this driver',frappe.PermissionError)
-    _delivery()._require_customer_delivery(operator)
+    _assert_trip_access(doc, operator)
     cache = {}; warnings = []
     _warehouse(cache, doc.vehicle_warehouse, doc.company)
     stops = {}

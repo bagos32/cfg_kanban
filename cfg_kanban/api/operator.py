@@ -17,6 +17,7 @@ from cfg_kanban.services.triggers import create_work_order_command
 from cfg_kanban.services.purchase_replenishment import (
     continue_purchase_execution,
     create_material_request_command,
+    purchase_execution_status,
 )
 from cfg_kanban.services.runtime_selector import allocate as allocate_runtime_card
 from cfg_kanban.services.runtime_selector import preview as preview_runtime_card
@@ -1900,13 +1901,20 @@ def _execution_completion_rule(execution):
 def approve_signal(signal_name):
     frappe.only_for(("Manufacturing Manager", "Purchase Manager", "Stock Manager", "System Manager"))
     signal = frappe.get_doc("CFG Kanban Signal", signal_name)
+    signal.check_permission("read")
+    master = frappe.get_doc("CFG Kanban Master", signal.kanban_master)
+    master.check_permission("read")
     if signal.status == "Completed":
-        return {"signal": signal.name, "command": signal.command, "duplicate": True}
+        cycle = frappe.get_doc("CFG Kanban Cycle", signal.kanban_cycle)
+        return {"signal": signal.name, "command": signal.command, "duplicate": True,
+                "purchase_execution": purchase_execution_status(cycle)
+                if master.control_type == "Purchase Replenishment" else None}
     if signal.status not in ("Waiting Approval", "Validated", "Failed"):
         frappe.throw(f"Signal cannot be approved while it is {signal.status}")
     assert_gate_open(signal.kanban_cycle, "Before Cycle Start")
+    from cfg_kanban.services.replenishment_permissions import assert_release_permissions
+    assert_release_permissions(master, frappe.get_doc("CFG Kanban Cycle", signal.kanban_cycle))
     signal.db_set({"status": "Validated", "validated_on": now_datetime()})
-    master = frappe.get_doc("CFG Kanban Master", signal.kanban_master)
     if master.control_type == "Transfer":
         from cfg_kanban.services.internal_transfer import create_transfer_manifest
         manifest = create_transfer_manifest(signal.name)

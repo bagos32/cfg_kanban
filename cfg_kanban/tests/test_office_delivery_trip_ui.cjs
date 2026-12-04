@@ -57,6 +57,55 @@ test('inbox assignment updates exact SO row and is saved explicitly', () => {
   assert.equal(row.sales_order_item, 'SO-ROW1'); assert.equal(row.customer_po, 'PO1');
   assert.equal(row.stock_uom, 'Nos'); assert.equal(frm.changed, true);
 });
+test('new stock assignment copies 500 grams per Nos and keeps the 24 Nos quantity', () => {
+  const { frm, source } = harness();
+  Object.assign(source, { planner_grams_per_stock_uom: 500, available_qty: 24 });
+  const row = ui.assign(frm, source, 24, 'STOP_KEY_1');
+  assert.equal(row.planner_grams_per_stock_uom, 500);
+  assert.equal(row.planned_qty * row.planner_grams_per_stock_uom / 1000, 12);
+  assert.equal(row.planner_packed_weight_initialized, 1);
+});
+test('refresh and Assign Update preserve the saved manual packed weight even after Item changes', async () => {
+  const { frm, source } = harness();
+  source.planner_grams_per_stock_uom = 500;
+  const row = ui.assign(frm, source, 3, 'STOP_KEY_1');
+  row.planner_grams_per_stock_uom = 550;
+  source.planner_grams_per_stock_uom = 625;
+  await ui.inbox(frm, 'order_inbox', true);
+  ui.assign(frm, source, 4, 'STOP_KEY_1');
+  assert.equal(row.planner_grams_per_stock_uom, 550);
+  // Reopening uses the saved assignment, rather than reading Item again.
+  frm.doc = JSON.parse(JSON.stringify(frm.doc));
+  ui.assign(frm, source, 2, 'STOP_KEY_1');
+  assert.equal(frm.doc.orders[0].planner_grams_per_stock_uom, 550);
+  const next = harness();
+  next.source.planner_grams_per_stock_uom = 625;
+  assert.equal(ui.assign(next.frm, next.source, 2, 'STOP_KEY_1').planner_grams_per_stock_uom, 625);
+});
+test('missing or deliberately cleared preset stays unset and allows manual entry', async () => {
+  const { frm, source } = harness();
+  const row = ui.assign(frm, source, 3, 'STOP_KEY_1');
+  assert.equal(row.planner_grams_per_stock_uom, null);
+  assert.equal(row.planner_packed_weight_initialized, 1);
+  row.planner_grams_per_stock_uom = 550;
+  ui.assign(frm, source, 4, 'STOP_KEY_1');
+  assert.equal(row.planner_grams_per_stock_uom, 550);
+  row.planner_grams_per_stock_uom = null;
+  source.planner_grams_per_stock_uom = 625;
+  await ui.inbox(frm, 'order_inbox', true);
+  ui.assign(frm, source, 4, 'STOP_KEY_1');
+  assert.equal(row.planner_grams_per_stock_uom, null);
+});
+test('assignment helper never supplies a new packed-weight default after planning or dispatch', () => {
+  for (const change of [{ state: 'Planned' }, { dispatch_plans: [{}] }, { open_route_plan: 'POOL' },
+    { dispatch_generated_on: 'TIME' }, { driver_route_state: 'In Progress' }]) {
+    const { frm, source } = harness();
+    Object.assign(frm.doc, change); source.planner_grams_per_stock_uom = 500;
+    const row = ui.assign(frm, source, 3, 'STOP_KEY_1');
+    assert.equal(row.planner_grams_per_stock_uom, undefined);
+    assert.equal(row.planner_packed_weight_initialized, undefined);
+  }
+});
 test('assignment rejects wrong stop, overcapacity, draft and closed planning', () => {
   const { frm, source } = harness();
   for (const qty of [0, -1, Infinity, NaN, 6]) assert.throws(() => ui.assign(frm, source, qty, 'STOP_KEY_1'));

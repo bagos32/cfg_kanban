@@ -141,12 +141,28 @@ def summary(doc,row=None):
         stale_after_seconds=_stale_after(doc),publish_interval_seconds=_publish_interval(doc),stop_reason=row.stop_reason)
 
 
+def _terminal_user():
+    from cfg_kanban.services.operator_auth import _require_terminal_user
+    _require_terminal_user()
+
+
 def _device(trip_name,lease_id,publish_token,current=True):
-    doc=_actions()._root(trip_name);row=_source(doc,current)
+    _terminal_user()
+    # The device lease is separately authenticated and may survive idle timeout.
+    # Lock Trip before source, then verify its server-side Employee and current
+    # assignment before returning status or accepting another device operation.
+    doc=frappe.get_doc(TRIP,trip_name,for_update=True);row=_source(doc,current)
     digest=credential_hash(_secret(publish_token))
     if (not row or row.lease_id!=lease_id or row.terminal_user!=frappe.session.user or
             not hmac.compare_digest(row.publish_token_hash or '',digest)):
         frappe.throw('This GPS source was replaced or belongs to another device',GPSLeaseEnded)
+    try:
+        operator = _publisher(row, doc)
+    except GPSLeaseEnded:
+        raise
+    except frappe.PermissionError:
+        frappe.throw('GPS operator is no longer authorized', GPSLeaseEnded)
+    _views()._assert_trip_access(doc, operator)
     return doc,row
 
 
@@ -203,6 +219,7 @@ def stop_source(trip_name,lease_id,publish_token):
 @frappe.whitelist()
 def driver_context(trip_name,operator_session_token):
     operator,_session=require_operator(operator_session_token,touch_activity=False)
+    _views()._session_identity(operator, _session)
     _views()._delivery()._require_customer_delivery(operator);doc=_views()._trip(trip_name,operator)
     return dict(gps=summary(doc),auto_start=bool(cint(doc.get('gps_auto_start'))),publish_interval_seconds=_publish_interval(doc),
         can_share=bool(_views().assigned(doc,operator) and operator.can_start and doc.state=='Planned' and doc.driver_route_state=='In Progress'))

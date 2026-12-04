@@ -26,11 +26,16 @@ configuration stays on the normal Delivery Trip DocType form.
 4. Give the operator **Customer Delivery**, the existing Plan's dispatch responsibility, **Can
    Start** and **Can Complete**. Assigned Driver or an Assistant Drivers row must match that Employee. Supervisor/Development
    Proxy access to other drivers additionally requires **View All Responsibilities**.
-5. The terminal user needs Page access and native read permissions for Trip, Company, Customer,
+5. The terminal user needs Page access and native read permissions for Company, Customer,
    Address, Customer Site, SO, Item, Warehouses, Dispatch Plans/allocations, loading Manifest/Stock
    Entry, Delivery Session/allocations/Note, Route Sheet and Delivery Proof as applicable. **Stock
    User** with suitable native Company permissions is a usual starting point. **Kanban Terminal
-   alone does not grant all these reads.** No new operator Company selector is introduced.
+   alone does not grant all these reads.** Driver Route uses the Employee in the validated
+   operator session: current Assigned Driver or Assistant Driver membership grants access to
+   that Trip's driver workflow without individual Employee User Permission grants or a manager
+   role. Native Company restrictions remain mandatory. Office Trip forms, generic DocType
+   access and reporting retain native Trip permissions. A Supervisor's overview of other
+   drivers' Trips also retains native Trip Read. No new operator Company selector is introduced.
 6. Keep the existing **Draft / auto-submit Delivery Note** and proof policy on the Customer Site/
    Dispatch Profile. For photo/signature evidence configure the existing private S3 media service.
    Driver execution needs HTTPS, browser storage and Web Locks. Camera/GPS need device permission.

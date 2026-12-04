@@ -244,7 +244,7 @@ class TestMaterialRunReceiptActuals(unittest.TestCase):
         self.assertEqual(result['docstatus'],1)
         self.assertEqual([row.item_code for row in self.entry.items],['FG'])
         trace._lock_stock_entry.assert_called_once_with('RECEIPT')
-        self.entry.save.assert_called_once_with(ignore_permissions=True)
+        self.entry.save.assert_called_once_with(ignore_permissions=False)
         ns['execute_command'].assert_called_once_with('COMMAND')
 
 

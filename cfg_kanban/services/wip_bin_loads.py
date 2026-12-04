@@ -995,7 +995,7 @@ def finalize_wip_bin_consumption_entry(stock_entry):
         row.transfer_qty = stock_qty
         row.qty = stock_qty / conversion
     enable_operation_scoped_consumption_validation(entry)
-    entry.save(ignore_permissions=True)
+    entry.save(ignore_permissions=False)
     entry = frappe.get_doc("Stock Entry", entry.name)
     enable_operation_scoped_consumption_validation(entry)
     return entry
@@ -1227,7 +1227,7 @@ def _create_wip_bin_return_draft(load):
         "batch_no": load.batch_no,
     })
     entry.set_missing_values()
-    entry.insert(ignore_permissions=True)
+    entry.insert(ignore_permissions=False)
     return entry
 
 

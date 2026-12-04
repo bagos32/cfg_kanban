@@ -12,6 +12,7 @@ from cfg_kanban.services.purchase_replenishment import (
     create_material_request_command,
 )
 from cfg_kanban.services.triggers import create_work_order_command
+from cfg_kanban.services.replenishment_permissions import assert_release_permissions
 
 
 SUPPORTED_CONTROL_TYPES = ("Production", "Purchase Replenishment", "Transfer")
@@ -155,11 +156,11 @@ def evaluate_master(master_name):
     )
     signal.db_set("source_event", event.name, update_modified=False)
 
-    if automatic:
-        _execute_automatic(signal, master)
-    return _result(master, "Signal created", balance, source,
+    execution = _execute_automatic(signal, master) if automatic else None
+    attention = execution and (execution.get("attention_required") or execution.get("error"))
+    return _result(master, "Replenishment requires attention" if attention else "Signal created", balance, source,
                    signal=signal.name, cycle=cycle.name,
-                   requested_qty=requested_qty)
+                   requested_qty=requested_qty, purchase_execution=execution)
 
 
 def get_observed_balance(master):
@@ -209,6 +210,7 @@ def get_threshold_configuration(master):
 
 def _execute_automatic(signal, master):
     try:
+        assert_release_permissions(master, frappe.get_doc("CFG Kanban Cycle", signal.kanban_cycle))
         if master.control_type == "Transfer":
             from cfg_kanban.services.internal_transfer import create_transfer_manifest
             create_transfer_manifest(signal.name)
@@ -220,7 +222,7 @@ def _execute_automatic(signal, master):
         )
         execute_command(command.name)
         if master.control_type == "Purchase Replenishment":
-            continue_purchase_execution(signal.kanban_cycle)
+            return continue_purchase_execution(signal.kanban_cycle)
     except Exception as exc:
         signal.db_set({"status": "Failed", "error_message": str(exc)})
         record(
@@ -230,6 +232,7 @@ def _execute_automatic(signal, master):
             reference_name=signal.name,
             notes=frappe.get_traceback(),
         )
+        return {"status": "Failed", "attention_required": True, "error": str(exc)}
 
 
 def _result(master, status, balance=None, source=None, **extra):

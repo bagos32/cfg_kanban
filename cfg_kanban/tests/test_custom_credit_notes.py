@@ -79,7 +79,7 @@ class TestCustomCreditNotes(unittest.TestCase):
             has_permission=lambda dt,ptype='read',**kwargs:self.permissions.get((dt,ptype),True),
             only_for=Mock(),throw=self.throw,PermissionError=PermissionError,parse_json=json.loads,as_json=json.dumps,
             session=Doc(user='accountant'),db=Doc(sql=Mock(return_value=[]),get_value=self.get_value,
-                exists=self.exists))
+                exists=self.exists,savepoint=Mock(),rollback=Mock()))
         common=dict(frappe=self.frappe,json=json,flt=lambda v:float(v or 0),isfinite=math.isfinite,_=lambda s:s,
             now_datetime=lambda:datetime.datetime(2026,11,20,12),record=lambda name,**kw:self.events.append((name,kw)),
             canonical_key=lambda *parts:'|'.join(map(str,parts)),insert_once=self.insert_once,

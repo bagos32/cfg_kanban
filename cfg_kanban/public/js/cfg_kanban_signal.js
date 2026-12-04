@@ -11,12 +11,12 @@ frappe.ui.form.on("CFG Kanban Signal", {
 				? __("Approve this purchase signal? The Kanban Master controls whether processing stops at Material Request, Draft Purchase Order, or Submitted Purchase Order.")
 				: transfer ? __("Approve this internal Warehouse replenishment and release it to the Logistics Operator Panel?")
 				: __("Approve this signal and send its Work Order command to ERPNext?"), async () => {
-				await frappe.call({ method: "cfg_kanban.api.operator.approve_signal",
+				const response = await frappe.call({ method: "cfg_kanban.api.operator.approve_signal",
 					args: { signal_name: frm.doc.name }, freeze: true,
 					freeze_message: purchase ? __("Running controlled purchase execution...") : transfer ?
 						__("Releasing internal transfer...") : __("Creating Work Order...") });
-			frappe.show_alert({ message: purchase ? __("Purchase replenishment released") : transfer ?
-				__("Internal transfer released") : __("Work Order created"), indicator: "green" });
+				if (purchase) window.cfg_purchase_feedback.show(response.message);
+				else frappe.show_alert({ message: transfer ? __("Internal transfer released") : __("Work Order created"), indicator: "green" });
 				frm.reload_doc();
 			});
 			}).addClass("btn-primary");
