@@ -1,0 +1,67 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Operator ERP Role",
+ "module": "CFG Kanban",
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "field_order": [
+  "erp_role",
+  "company",
+  "operation",
+  "workstation",
+  "responsibility",
+  "effective_from",
+  "effective_until"
+ ],
+ "fields": [
+  {
+   "fieldname": "erp_role",
+   "label": "ERPNext Role",
+   "fieldtype": "Link",
+   "options": "Role",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 3
+  },
+  {
+   "fieldname": "company",
+   "label": "Company Scope",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 3
+  },
+  {
+   "fieldname": "operation",
+   "label": "Operation Scope",
+   "fieldtype": "Link",
+   "options": "Operation"
+  },
+  {
+   "fieldname": "workstation",
+   "label": "Workstation Scope",
+   "fieldtype": "Link",
+   "options": "Workstation"
+  },
+  {
+   "fieldname": "responsibility",
+   "label": "Responsibility Scope",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Responsibility"
+  },
+  {
+   "fieldname": "effective_from",
+   "label": "Effective From",
+   "fieldtype": "Date"
+  },
+  {
+   "fieldname": "effective_until",
+   "label": "Effective Until",
+   "fieldtype": "Date"
+  }
+ ],
+ "permissions": [],
+ "istable": 1,
+ "editable_grid": 1
+}

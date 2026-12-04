@@ -1,0 +1,231 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Bridge Job",
+ "module": "CFG Kanban",
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "field_order": [
+  "state",
+  "action_run",
+  "bridge",
+  "company",
+  "operator_profile",
+  "employee",
+  "operator_session",
+  "terminal_user",
+  "execution_user",
+  "request_key",
+  "input_hash",
+  "payload_hash",
+  "authorization_hash",
+  "payload_json",
+  "role_snapshot",
+  "requested_on",
+  "started_on",
+  "finished_on",
+  "target_name",
+  "target_docstatus",
+  "message",
+  "private_error",
+  "reconciled_by",
+  "reconciled_user",
+  "reconciled_on",
+  "reconciliation_reason"
+ ],
+ "fields": [
+  {
+   "fieldname": "state",
+   "label": "State",
+   "fieldtype": "Select",
+   "options": "Queued\nRunning\nCompleted\nDenied\nFailed\nNeeds Reconciliation",
+   "default": "Queued",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "action_run",
+   "label": "Action Run",
+   "fieldtype": "Link",
+   "options": "CFG Kanban DocType Action Run",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "bridge",
+   "label": "Permission Bridge",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Permission Bridge",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "operator_profile",
+   "label": "Operator Profile",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Operator Profile",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "employee",
+   "label": "Operator Employee",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "operator_session",
+   "label": "Operator Session",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Operator Session",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "terminal_user",
+   "label": "Requested by ERP User",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "execution_user",
+   "label": "ERP Execution User",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "Request Key",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "input_hash",
+   "label": "Operator Input Hash",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "payload_hash",
+   "label": "Prepared Payload Hash",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "authorization_hash",
+   "label": "Authorization / Configuration Hash",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "payload_json",
+   "label": "Prepared Mapped Payload",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "role_snapshot",
+   "label": "Mirrored Role Names",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "requested_on",
+   "label": "Requested On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "started_on",
+   "label": "Started On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "finished_on",
+   "label": "Finished On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "target_name",
+   "label": "Target Document",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "target_docstatus",
+   "label": "Target Docstatus",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "message",
+   "label": "Operator Result",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "private_error",
+   "label": "Administrator Diagnostic",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reconciled_by",
+   "label": "Reconciled By",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reconciled_user",
+   "label": "Reconciliation Terminal User",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reconciled_on",
+   "label": "Reconciled On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reconciliation_reason",
+   "label": "Reconciliation Reason",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1
+  }
+ ],
+ "autoname": "KBJ-.#####"
+}

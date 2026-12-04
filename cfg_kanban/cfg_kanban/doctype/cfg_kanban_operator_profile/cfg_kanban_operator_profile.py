@@ -5,6 +5,8 @@ from frappe.utils import getdate
 
 class CFGKanbanOperatorProfile(Document):
     def validate(self):
+        from cfg_kanban.services.permission_bridge import validate_assignments
+        validate_assignments(self)
         self.employee_name = (
             frappe.db.get_value("Employee", self.employee, "employee_name")
             if self.employee else None

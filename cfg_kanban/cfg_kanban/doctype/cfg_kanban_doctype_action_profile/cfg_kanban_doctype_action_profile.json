@@ -1,7 +1,7 @@
 {
  "doctype":"DocType","name":"CFG Kanban DocType Action Profile","module":"CFG Kanban","autoname":"field:profile_name","title_field":"profile_name","track_changes":1,
  "search_fields":"profile_name,target_doctype,company,validation_status",
- "field_order":["profile_name","enabled","description","company","target_section","target_doctype","action_mode","posting_policy","verification_policy","failure_policy","form_section","form_title","form_instructions","trigger_condition","max_child_rows","validation_section","configuration_revision","validation_status","last_validated_at","metadata_fingerprint","parent_field_mappings","child_table_configs","child_column_mappings"],
+ "field_order":["profile_name","enabled","description","company","target_section","target_doctype","action_mode","posting_policy","verification_policy","failure_policy","form_section","form_title","form_instructions","trigger_condition","max_child_rows","validation_section","configuration_revision","validation_status","last_validated_at","metadata_fingerprint","parent_field_mappings","child_table_configs","child_column_mappings","permission_section","permission_mode","permission_bridge"],
  "fields":[
   {"fieldname":"profile_name","label":"Profile Name","fieldtype":"Data","reqd":1,"unique":1,"in_list_view":1},
   {"fieldname":"enabled","label":"Enabled","fieldtype":"Check","default":"0","in_list_view":1,"in_standard_filter":1,"description":"A profile can be enabled only after successful server validation against current target metadata."},
@@ -25,7 +25,10 @@
   {"fieldname":"metadata_fingerprint","label":"Target Metadata Fingerprint","fieldtype":"Data","read_only":1,"hidden":1},
   {"fieldname":"parent_field_mappings","label":"Parent Field Mappings","fieldtype":"Table","options":"CFG Kanban DocType Field Map","description":"Map only the parent fields the operator or approved context must supply."},
   {"fieldname":"child_table_configs","label":"Child Table Configurations","fieldtype":"Table","options":"CFG Kanban DocType Child Table Config","description":"Configure one row for each target Table field exposed to the operator."},
-  {"fieldname":"child_column_mappings","label":"Child Column Mappings","fieldtype":"Table","options":"CFG Kanban DocType Child Column Map","description":"Flat child-column mappings grouped by Table Field; nested child tables are intentionally not used."}
+  {"fieldname":"child_column_mappings","label":"Child Column Mappings","fieldtype":"Table","options":"CFG Kanban DocType Child Column Map","description":"Flat child-column mappings grouped by Table Field; nested child tables are intentionally not used."},
+  {"fieldname":"permission_section","label":"Execution Permission Mode","fieldtype":"Section Break"},
+  {"fieldname":"permission_mode","label":"Permission Mode","fieldtype":"Select","options":"Native ERP User\nMirrored ERP Roles","default":"Native ERP User","reqd":1},
+  {"fieldname":"permission_bridge","label":"Company Permission Bridge","fieldtype":"Link","options":"CFG Kanban Permission Bridge","depends_on":"eval:doc.permission_mode=='Mirrored ERP Roles'","description":"Bridge posting runs privately. Direct ERP access and unsupported integrations retain native permissions."}
  ],
  "permissions":[
   {"role":"CFG Kanban System Maintenance","read":1,"write":1,"create":1,"delete":1,"print":1},

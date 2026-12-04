@@ -32,6 +32,7 @@ permission_query_conditions = {
 }
 
 doctype_js = {
+    "CFG Kanban Permission Bridge": "public/js/cfg_kanban_permission_bridge.js",
     "BOM": "public/js/bom.js",
     "CFG Kanban Master": "public/js/cfg_kanban_master.js",
     "CFG Kanban Dashboard Profile": "public/js/cfg_kanban_dashboard_profile.js",
@@ -203,3 +204,7 @@ after_migrate = "cfg_kanban.install.after_migrate"
 
 # Dedicated browser displays: headers apply to success and error responses.
 after_request = ["cfg_kanban.services.network_display.after_request"]
+
+# Dedicated bridge identities cannot be used for interactive or API access.
+auth_hooks = ["cfg_kanban.services.permission_bridge.deny_execution_user_http"]
+on_login = "cfg_kanban.services.permission_bridge.deny_execution_user_login"

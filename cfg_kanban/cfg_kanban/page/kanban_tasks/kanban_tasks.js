@@ -833,7 +833,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		const form = response.message || {};
 		const run = form.run || {};
 		const blocked_states = ["Posting", "Submitted", "Skipped by Condition", "Needs Reconciliation", "Cancelled"];
-		const can_post = !blocked_states.includes(run.state) &&
+		const can_post = !["Queued", "Running"].includes(form.permission_bridge?.job?.state) && !blocked_states.includes(run.state) &&
 			!(run.state === "Draft Created" && form.posting_policy === "Save Draft");
 		const parent_fields = form.parent_fields || [];
 		const fields = [
@@ -881,6 +881,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		bind_action_target_link(dialog, form.target_link);
 		bind_action_evidence(dialog, form, source_context);
 		bind_action_recovery(dialog, form, source_context);
+		if (["Queued", "Running"].includes(form.permission_bridge?.job?.state)) poll_bridge_action(dialog, form);
 	}
 
 	function action_summary_html(form, source_context) {
@@ -904,6 +905,8 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		const run = form.run || {};
 		let indicator = "blue";
 		let message = __("Review the form, then use the button below to create the controlled document.");
+		const bridge_job = form.permission_bridge?.job;
+		if (bridge_job) message = bridge_job.message || __("Private ERP execution is pending.");
 		if (["Draft Created", "Submitted", "Skipped by Condition"].includes(run.state)) {
 			indicator = "green";
 			message = run.state === "Skipped by Condition" ?
@@ -920,6 +923,9 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		} else if (run.state === "Failed") {
 			indicator = "orange";
 			message = form.last_error || __("The previous controlled attempt failed. Correct the highlighted data and retry.");
+		}
+		if (["Queued", "Running"].includes(bridge_job?.state)) {
+			indicator = "orange"; message = bridge_job.message || __("Private ERP execution is pending.");
 		}
 		const target = form.target_link ? `<div class="cfg-action-target mt-2">
 			<strong>${e(form.target_link.doctype)}: ${e(form.target_link.name)}</strong>
@@ -1138,6 +1144,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 				label: field.label,
 				fieldtype: action_control_type(field.fieldtype),
 				options: field.options,
+				get_query: action_bridge_link_query(field, form),
 				read_only: read_only ? 1 : 0,
 				reqd: condition_truthy(field.required) && !read_only ? 1 : 0,
 				description: read_only ? __("Filled from the approved source or server context.") : "",
@@ -1221,6 +1228,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 						label: column.label,
 						fieldtype: action_control_type(column.fieldtype),
 						options: column.options,
+						get_query: action_bridge_link_query({...column, table_fieldname: table.fieldname}, form),
 						read_only: action_field_read_only(column) ? 1 : 0,
 						reqd: condition_truthy(column.required) && !action_field_read_only(column) ? 1 : 0,
 					} });
@@ -1283,6 +1291,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 	}
 
 	async function post_action_form(dialog, form) {
+		const token = state.token;
 		try {
 			const operator_values = dialog.__cfg_action_parent_manager.collect();
 			const child_rows = {};
@@ -1295,7 +1304,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 				type: "POST",
 				args: {
 					run_name: form.run.name,
-					operator_session_token: state.token,
+					operator_session_token: token,
 					retry_token: dialog.__cfg_action_retry_token,
 					operator_values,
 					child_rows,
@@ -1304,6 +1313,13 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 				freeze_message: form.posting_policy === "Submit When Authorized" ? __("Submitting controlled document...") : __("Saving controlled document..."),
 			});
 			const result = response.message || {};
+			if (result.bridge_job && (state.token !== token || localStorage.getItem(session_key) !== token)) { dialog.hide(); return; }
+			if (result.queued && result.bridge_job) {
+				dialog.get_primary_btn().prop("disabled", true);
+				update_action_result(dialog, result.message, "orange", result.bridge_job.state);
+				poll_bridge_action(dialog, form);
+				return;
+			}
 			if (!result.ok) {
 				dialog.__cfg_action_retry_token = null;
 				update_action_result(dialog, result.message || __("The document could not be posted."), "red", result.state);
@@ -1321,6 +1337,46 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 			}
 			throw error;
 		}
+	}
+
+	function action_bridge_link_query(field, form) {
+		if (form.permission_bridge?.mode !== "Mirrored ERP Roles" || field.fieldtype !== "Link" || action_field_read_only(field)) return undefined;
+		return () => ({ query: "cfg_kanban.api.permission_bridge.search_link", filters: {
+			run_name: form.run.name, fieldname: field.fieldname, table_field: field.table_fieldname || null,
+			operator_session_token: state.token,
+		} });
+	}
+
+	function poll_bridge_action(dialog, form) {
+		if (dialog.__cfg_bridge_polling) return;
+		dialog.__cfg_bridge_polling = true;
+		const token = state.token; let stopped = false, timer = null, attempts = 0;
+		dialog.$wrapper.one("hidden.bs.modal.cfg_bridge", () => { stopped = true; if (timer) clearTimeout(timer); });
+		dialog.$wrapper.find(".cfg-action-parent-controls :input, .cfg-action-child-controls :input").prop("disabled", true);
+		const current = () => !stopped && state.token === token && localStorage.getItem(session_key) === token && frappe.get_route()?.[0] === "kanban-tasks";
+		const tick = async () => {
+			if (!current()) { stopped = true; dialog.hide(); return; }
+			try {
+				const response = await frappe.call({method:"cfg_kanban.api.doctype_action_run.get_operator_form", args:{run_name:form.run.name,operator_session_token:token},error:()=>{}});
+				if (!current()) { dialog.hide(); return; }
+				const next = response.message || {}, job = next.permission_bridge?.job;
+				if (!job) throw new Error(__("Bridge status needs Supervisor review."));
+				update_action_result(dialog, job.message, job.state === "Completed" ? "green" : "orange", job.state);
+				if (!["Queued", "Running"].includes(job.state)) {
+					stopped = true; dialog.__cfg_action_retry_token = null; dialog.hide(); await load();
+					await open_action_form(form.run.name, next.source); return;
+				}
+				if (++attempts >= 60) { stopped = true; update_action_result(dialog, __("Still queued. Close and reopen the same Action Run to check its result; do not create another."), "orange", job.state); return; }
+				timer = setTimeout(tick, 2000);
+			} catch (error) {
+				if (!current()) { dialog.hide(); return; }
+				stopped = true;
+				// Keep the operator login; this may be a permission/network failure.
+				dialog.$wrapper.find(".cfg-action-parent-controls, .cfg-action-child-rows, .cfg-action-evidence-grid").empty();
+				update_action_result(dialog, __("Could not refresh the bridge result. Your login is retained. Close and reopen this Action Run, or ask a Supervisor."), "red", __("Not refreshed"));
+			}
+		};
+		timer = setTimeout(tick, 1000);
 	}
 
 	function update_action_result(dialog, message, color, state_label) {

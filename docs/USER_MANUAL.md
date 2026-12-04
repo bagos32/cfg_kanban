@@ -7278,3 +7278,27 @@ Native Item Write permission is needed to maintain the preset; normal Item Read
 and Office Trip permissions apply to assignments. Deploy through the normal
 migration/build/reload workflow. See [setup and acceptance tests](TEST_ITEM_PACKED_WEIGHT_PRESET.md)
 for the exact checks and pending live-site verification.
+
+## Kanban-only ERP Role Bridge — DocType Action adapter
+
+A System Manager can reference existing ERPNext Roles in an Operator Profile's
+**Mirrored ERP Roles** table, scoped to a Company and optionally operation,
+workstation, responsibility and dates. Role Permission Manager supplies the
+permission definitions; no manager roles or Employee User Permissions are added
+to the terminal ERP User.
+
+The new **CFG Kanban Permission Bridge** uses a dedicated private execution User.
+It defaults off. An explicitly configured **DocType Action Profile** can choose
+**Mirrored ERP Roles**, retaining its approved target, field mappings and source
+checks. Save/Submit queues one audited private job, and the Service Task screen
+shows its recorded result. Native ERP forms, reports and APIs keep native rights.
+
+This first adapter serves generic DocType Action Cards and Service Task document
+actions. Dedicated Production/Stock/replenishment/Driver/printing integrations
+still use their current permissions and need separate bridge adapters. Do not
+remove ERP roles that those existing workflows require during this first rollout.
+Item packed-weight defaults and the earlier Driver-access rollback are preserved.
+
+See [setup and operator steps](USER_GUIDE_PERMISSION_BRIDGE.md) and
+[the native-site acceptance checklist](TEST_PERMISSION_BRIDGE.md). Migration,
+asset build and worker restart are required. Live ERPNext acceptance is pending.

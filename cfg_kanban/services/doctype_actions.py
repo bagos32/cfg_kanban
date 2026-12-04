@@ -78,6 +78,9 @@ def validate_target_policy(policy):
 
 
 def validate_profile_structure(profile):
+    if profile.get("permission_mode") == "Mirrored ERP Roles":
+        from cfg_kanban.services.permission_bridge import validate_action_profile
+        validate_action_profile(profile)
     if not profile.target_doctype:
         return
     policy, meta = get_target_policy(profile.target_doctype, "create")
@@ -206,7 +209,7 @@ def profile_configuration_signature(profile):
 
 
 def profile_configuration_payload(profile):
-    return {
+    result = {
         "company": profile.company,
         "target_doctype": profile.target_doctype,
         "action_mode": profile.action_mode,
@@ -232,6 +235,10 @@ def profile_configuration_payload(profile):
         "columns": [_mapping_snapshot(row, "child_fieldname", row.table_fieldname)
                     for row in profile.child_column_mappings or []],
     }
+
+    if profile.get("permission_mode") == "Mirrored ERP Roles":
+        result.update(permission_mode="Mirrored ERP Roles", permission_bridge=profile.get("permission_bridge"))
+    return result
 
 
 def executable_profile_snapshot(profile_name):

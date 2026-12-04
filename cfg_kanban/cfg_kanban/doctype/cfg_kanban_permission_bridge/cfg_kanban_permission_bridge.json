@@ -1,0 +1,65 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Permission Bridge",
+ "module": "CFG Kanban",
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "field_order": [
+  "company",
+  "enabled",
+  "execution_user",
+  "allow_doctype_actions",
+  "notes"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "enabled",
+   "label": "Enabled",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Opt in per Company. Native ERPNext permissions remain unchanged for browser users."
+  },
+  {
+   "fieldname": "execution_user",
+   "label": "Private ERP Execution User",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1,
+   "description": "Dedicated System User. All browser/API authentication is blocked for this identity while it is registered here. No roles or users are created automatically."
+  },
+  {
+   "fieldname": "allow_doctype_actions",
+   "label": "Enable Mirrored Roles for DocType Action Cards",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Only Action Profiles explicitly selecting this bridge can use it. Stock, manufacturing and accounting targets retain their dedicated integrations."
+  },
+  {
+   "fieldname": "notes",
+   "label": "Operational Scope / Setup Notes",
+   "fieldtype": "Small Text"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 0,
+   "report": 1
+  }
+ ],
+ "autoname": "field:company",
+ "title_field": "company"
+}

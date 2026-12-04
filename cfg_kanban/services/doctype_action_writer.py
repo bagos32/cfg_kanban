@@ -2,9 +2,10 @@
 
 The browser may supply values only for pinned Operator Input mappings.  Target
 selection, fixed/context values, task evidence, destination metadata and posting
-policy are all resolved again on the server.  Target writes use the authenticated
-terminal User's normal Frappe permissions and controller validations; this module
-never uses ``ignore_permissions`` for a destination document.
+policy are all resolved again on the server. Native-mode writes use the terminal
+User. Opt-in mirrored writes are queued for the private ERP execution User. Both
+paths retain normal destination permissions and controller validation; neither
+uses ``ignore_permissions`` for a destination document.
 """
 
 import hashlib
@@ -48,6 +49,10 @@ BLOCKED_RUN_STATES = {"Cancelled", "Skipped by Condition", "Needs Reconciliation
 def get_operator_form(run_name, operator_session_token):
     run = frappe.get_doc("CFG Kanban DocType Action Run", run_name)
     source, profile, _session = authorize_run_actor(run, operator_session_token)
+    bridge_info = None
+    if _bridge_requested(run):
+        from cfg_kanban.services.permission_bridge_actions import form_context
+        _actor, bridge_info = form_context(run, source, profile, _session)
     snapshot = assert_pinned_snapshot_compatible(run)
     meta = frappe.get_meta(run.target_doctype)
     configuration = snapshot["configuration"]
@@ -123,7 +128,8 @@ def get_operator_form(run_name, operator_session_token):
         ),
         "last_error_code": run.last_error_code,
         "last_error": run.last_error,
-        "target_link": _target_link(run),
+        "target_link": None if bridge_info else _target_link(run),
+        "permission_bridge": bridge_info,
         "evidence": evidence_for_operator_form(run, source),
         "evidence_controls": action_evidence_controls(run),
         "recovery": recovery_context(run, profile),
@@ -136,6 +142,9 @@ def post_action(run_name, operator_session_token, retry_token,
         frappe.throw(_("A fresh opaque posting token is required."))
     run = get_locked_run(run_name)
     source, profile, session = authorize_run_actor(run, operator_session_token)
+    if _bridge_requested(run):
+        from cfg_kanban.services.permission_bridge_actions import enqueue_action
+        return enqueue_action(run, source, profile, session, retry_token, operator_values, child_rows)
     request_state = run.state
 
     duplicate = get_attempt_for_retry_token(retry_token)
@@ -450,7 +459,11 @@ def _convert_value(field, value, operator_supplied):
     if field.fieldtype == "Link":
         if not frappe.db.exists(field.options, converted):
             frappe.throw(_("{0} does not exist in {1}.").format(converted, field.options))
-        if operator_supplied and not frappe.has_permission(
+        if _bridge_actor():
+            from cfg_kanban.services.permission_bridge import link_readable
+            if not link_readable(_bridge_actor(), field.options, converted, operator_supplied=operator_supplied):
+                frappe.throw(_("The Link selection is outside the approved bridge scope"), frappe.PermissionError)
+        elif operator_supplied and not frappe.has_permission(
             field.options, ptype="read", doc=converted, user=frappe.session.user
         ):
             frappe.throw(_("You are not permitted to select {0} {1}.").format(
@@ -479,8 +492,10 @@ def _new_target(target_doctype, payload, configuration):
 def _update_existing_draft(target, payload, configuration):
     if cint(target.docstatus) != 0:
         return target
+    _bridge_target_permission(target, "write")
     target.check_permission("write")
     _apply_payload(target, payload, configuration)
+    _bridge_target_permission(target, "write")
     target.save()
     return target
 
@@ -607,7 +622,7 @@ def _release_gate_or_reconcile(run, profile, session, retry_token):
             session,
             _phase_token(retry_token, "task-gate-release"),
             "The target was written but its Service Task document gate could not be released: "
-            + sanitize_error(exc),
+            + ("Supervisor review of the Bridge Job is required" if _bridge_actor() else sanitize_error(exc)),
         )
 
 
@@ -809,6 +824,10 @@ def _assert_required(mapping, field, value):
 
 
 def _assert_create_permission(target_doctype):
+    actor = _bridge_actor()
+    if actor:
+        from cfg_kanban.services.permission_bridge import check
+        check(actor, target_doctype, "create", doc=actor["target"])
     if not frappe.has_permission(
         target_doctype, ptype="create", user=frappe.session.user
     ):
@@ -821,6 +840,7 @@ def _assert_create_permission(target_doctype):
 def _form_field(field, mapping, current, visible=True):
     return {
         "fieldname": field.fieldname,
+        "table_fieldname": mapping.get("table_fieldname"),
         "label": mapping.get("operator_label") or field.label or field.fieldname,
         "fieldtype": field.fieldtype,
         "options": field.options,
@@ -904,3 +924,24 @@ def _target_link(run):
         return None
     return {"doctype": run.target_doctype, "name": run.target_name,
             "docstatus": cint(run.target_docstatus)}
+
+
+def _bridge_requested(run):
+    try:
+        config = json.loads(run.mapping_snapshot or "{}").get("configuration") or {}
+    except (ValueError, TypeError, AttributeError):
+        return False  # The normal pinned-snapshot integrity check rejects it.
+    return config.get("permission_mode") == "Mirrored ERP Roles"
+
+
+def _bridge_actor():
+    from cfg_kanban.services.permission_bridge_model import current_actor
+    return current_actor()
+
+
+def _bridge_target_permission(target, action):
+    actor = _bridge_actor()
+    if actor:
+        from cfg_kanban.services.permission_bridge import check, assert_mapping
+        check(actor, target.doctype, action, doc=target)
+        assert_mapping(actor, action)

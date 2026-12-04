@@ -452,6 +452,9 @@ def recover_run(run_name, resolution, reason, operator_session_token, retry_toke
     _require_retry_token(retry_token)
     run = _locked_run(run_name)
     profile, session = _authorized_supervisor(run, operator_session_token)
+    if _bridge_requested(run):
+        from cfg_kanban.services.permission_bridge_actions import assert_recovery_access
+        assert_recovery_access(run, profile, session, resolution)
 
     duplicate = _attempt_for_retry_token(retry_token)
     if duplicate:
@@ -460,6 +463,9 @@ def recover_run(run_name, resolution, reason, operator_session_token, retry_toke
         result = _public_run(run, deduplicated=True, attempt=duplicate.name)
         result.update({"ok": duplicate.outcome == "Succeeded",
                        "message": _("This recovery request was already processed.")})
+        if _bridge_requested(run):
+            from cfg_kanban.services.permission_bridge_actions import recovered
+            result = recovered(run, profile, session, result, reason)
         return result
     if run.state not in {"Posting", "Failed", "Needs Reconciliation"}:
         frappe.throw(_("Action Run does not require recovery while it is {0}.").format(
@@ -489,6 +495,9 @@ def recover_run(run_name, resolution, reason, operator_session_token, retry_toke
         result.update({"ok": True, "message": _(
             "The existing Action Run is ready for corrected operator input."
         )})
+        if _bridge_requested(run):
+            from cfg_kanban.services.permission_bridge_actions import recovered
+            result = recovered(run, profile, session, result, reason)
         return result
 
     if not run.target_name:
@@ -501,7 +510,11 @@ def recover_run(run_name, resolution, reason, operator_session_token, retry_toke
             "until the document identity is investigated."
         ))
     target = frappe.get_doc(run.target_doctype, run.target_name)
-    target.check_permission("read")
+    if _bridge_requested(run):
+        from cfg_kanban.services.permission_bridge_actions import bound_target_read
+        bound_target_read(run, target, profile, session)
+    else:
+        target.check_permission("read")
     if cint(target.docstatus) == 2:
         frappe.throw(_(
             "The linked target is cancelled. It cannot be accepted as a successful result."
@@ -541,9 +554,15 @@ def recover_run(run_name, resolution, reason, operator_session_token, retry_toke
         result.update({"ok": False, "message": _(
             "The target was reconciled, but the Service Task gate still requires review."
         )})
+        if _bridge_requested(run):
+            from cfg_kanban.services.permission_bridge_actions import recovered
+            result = recovered(run, profile, session, result, reason)
         return result
     result = _public_run(run)
     result.update({"ok": True, "message": message})
+    if _bridge_requested(run):
+        from cfg_kanban.services.permission_bridge_actions import recovered
+        result = recovered(run, profile, session, result, reason)
     return result
 
 
@@ -1005,3 +1024,11 @@ def assert_pinned_snapshot_compatible(run):
     if posting_policy == "Submit When Authorized":
         get_target_policy(run.target_doctype, "submit")
     return snapshot
+
+
+def _bridge_requested(run):
+    try:
+        config = json.loads(run.mapping_snapshot or "{}").get("configuration") or {}
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return config.get("permission_mode") == "Mirrored ERP Roles"
