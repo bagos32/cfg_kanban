@@ -23,10 +23,24 @@ class Missing(Exception):
     response={'Error':{'Code':'404'}}
 
 
+class StorageError(Exception):
+    def __init__(self, code, operation='HeadObject'):
+        self.response={'Error':{'Code':code}}
+        self.operation_name=operation
+        super().__init__('Private storage error must not leak a URL or credentials')
+
+
+class Hooks:
+    def __init__(self):self.handlers={}
+    def register(self,event,handler,unique_id):self.handlers[unique_id]=(event,handler)
+    def unregister(self,event,unique_id):self.handlers.pop(unique_id,None)
+
+
 class TestTaskVoice(AdHocFixture):
     def setUp(self):
         super().setUp()
-        self.queued=[];self.objects={};self.puts=0
+        self.queued=[];self.objects={};self.puts=0;self.missing_head_code='404';self.put_denied=False;self.heads=[]
+        self.meta=Row(events=Hooks())
         self.f.conf={'cfg_task_voice_python':'/tmp/cfg-voice-runtime/bin/python'}
         self.f.enqueue=lambda method,**kw:self.queued.append((method,kw))
         self.f.set_user=lambda user:setattr(self.f.session,'user',user)
@@ -50,13 +64,23 @@ class TestTaskVoice(AdHocFixture):
         self.media._s3_client=lambda conf:self
         self.media._get=lambda key:self.get_doc('CFG Kanban Media',key)
         self.data[self.tasks.CARD]['CARD'].update(adhoc_voice_enabled=1,adhoc_voice_seconds=45,adhoc_voice_max_mb=5)
-    def head_object(self,Bucket,Key):
-        if Key not in self.objects:raise Missing()
+    def head_object(self,Bucket,Key,VersionId=None):
+        self.heads.append((Key,VersionId))
+        if Key not in self.objects:raise StorageError(self.missing_head_code)
+        if VersionId:self.assertEqual(self.objects[Key]['VersionId'],VersionId)
         return {key:value for key,value in self.objects[Key].items() if key!='Body'}
     def get_object(self,Bucket,Key,VersionId):
         row=dict(self.objects[Key]);self.assertEqual(row['VersionId'],VersionId);row['Body']=io.BytesIO(row['Body']);return row
     def put_object(self,**kw):
+        request=Row(headers={})
+        for event,handler in list(self.meta.events.handlers.values()):
+            self.assertEqual(event,'before-sign.s3.PutObject');handler(request=request)
+        self.assertEqual(request.headers.get('If-None-Match'),'*')
+        self.assertNotIn('IfNoneMatch',kw)  # older SDK input-model compatibility
+        if self.put_denied:raise StorageError('AccessDenied','PutObject')
+        if kw['Key'] in self.objects:raise StorageError('PreconditionFailed','PutObject')
         self.puts+=1;self.objects[kw['Key']]=dict(Body=kw['Body'],Metadata=kw['Metadata'],VersionId='DERIVED-1',ETag='etag',ContentLength=len(kw['Body']),ContentType=kw['ContentType'])
+        return {'VersionId':'DERIVED-1','ETag':'etag'}
     def register(self,task,employee='Sara',stage='instruction',field='brief',report=None,key=None):
         with self.transaction():result=self.voice.create_upload_url(task.name,stage,field,'clip.wav','audio/wav',32044,key or ('voice-'+field+'-'*20),employee,report)
         identity=result['media_id'];row=self.data['CFG Kanban Media'][identity]
@@ -82,6 +106,60 @@ class TestTaskVoice(AdHocFixture):
         with patch.object(self.voice.runtime,'interpreter',self.actual_interpreter):self.worker(identity,actual_decode)
         self.assertEqual(self.voice.status(task.name,identity,'Sara')['duration_seconds'],1.0)
         self.assertNotIn('av',sys.modules)
+
+    def test_missing_object_masked_as_403_does_not_require_bucket_listing(self):
+        self.missing_head_code='403'
+        task=self.draft();identity=self.register(task);self.confirm_voice(task,identity)
+        self.worker(identity)
+        self.assertEqual(self.data['CFG Kanban Media'][identity].status,'available')
+        self.assertEqual(self.puts,1);self.assertFalse(self.meta.events.handlers)
+        self.assertTrue(all(version for key,version in self.heads if key.endswith('voice-playback.wav')))
+    def test_true_put_denial_is_reported_as_storage_error_and_keeps_clip(self):
+        task=self.draft();identity=self.register(task);self.confirm_voice(task,identity)
+        self.put_denied=True;self.worker(identity)
+        row=self.data['CFG Kanban Media'][identity];result=self.voice._validation(row)
+        self.assertEqual(row.status,'pending');self.assertEqual(result['state'],'Retryable')
+        self.assertEqual(result['code'],'STORAGE_ERROR');self.assertEqual(result['diagnostic']['operation'],'PutObject')
+        self.assertEqual(result['diagnostic']['aws_code'],'AccessDenied');self.assertIn('keep the clip',result['message'])
+        self.assertFalse(self.meta.events.handlers)
+    def test_retry_clears_old_failure_and_does_not_requeue_from_an_old_start_time(self):
+        task=self.draft();identity=self.register(task);self.confirm_voice(task,identity)
+        row=self.data['CFG Kanban Media'][identity];proof=self.voice._validation(row)
+        proof.update(state='Retryable',code='ACCESS_CHANGED',message='old error',started_on='2026-01-01 00:00:00',lease='old')
+        row.extensions_json=json.dumps({'cfg_kanban':dict(self.voice.details(row),voice_validation=proof)})
+        with self.transaction():self.voice.retry_validation(task.name,identity,'Sara')
+        result=self.voice._validation(self.data['CFG Kanban Media'][identity])
+        self.assertEqual(result['state'],'Queued')
+        for key in ('message','code','started_on','lease'):self.assertNotIn(key,result)
+        with self.transaction():self.voice.retry_validation(task.name,identity,'Sara')
+        self.assertEqual(len(self.queued),2)
+        self.worker(identity);self.assertEqual(self.data['CFG Kanban Media'][identity].status,'available')
+    def test_existing_playback_is_reused_after_lost_response_without_overwrite(self):
+        task=self.draft();identity=self.register(task);self.confirm_voice(task,identity)
+        original=self.voice._conditional_put
+        def lost(client,options):
+            original(client,options)
+            raise StorageError('RequestTimeout','PutObject')
+        with patch.object(self.voice,'_conditional_put',lost):self.worker(identity)
+        self.assertEqual(self.puts,1)
+        with self.transaction():self.voice.retry_validation(task.name,identity,'Sara')
+        self.worker(identity)
+        self.assertEqual(self.puts,1);self.assertEqual(len(self.data['CFG Kanban Media']),2)
+        self.assertEqual(self.data['CFG Kanban Media'][identity].status,'available')
+    def test_unknown_existing_object_is_never_overwritten(self):
+        task=self.draft();identity=self.register(task);self.confirm_voice(task,identity)
+        row=self.data['CFG Kanban Media'][identity]
+        derived=__import__('uuid').uuid5(__import__('uuid').NAMESPACE_URL,row.media_id+':'+row.version_id+':voice-v1').hex
+        key=row.object_key.rsplit('/',2)[0]+'/'+derived+'/voice-playback.wav'
+        self.objects[key]=dict(Body=b'original',VersionId='FOREIGN',Metadata={'sha256':'wrong'},ContentLength=8,ContentType='audio/wav')
+        self.worker(identity)
+        self.assertEqual(self.puts,0);self.assertEqual(self.objects[key]['Body'],b'original')
+        self.assertEqual(self.data['CFG Kanban Media'][identity].status,'quarantined')
+    def test_private_exception_text_is_not_exposed_in_diagnostics(self):
+        error=RuntimeError('https://secret.invalid/?token=PRIVATE database password text')
+        diagnostic=self.voice._diagnostic(error,'Create Playback')
+        self.assertNotIn('PRIVATE',json.dumps(diagnostic))
+        self.assertEqual(diagnostic['error_type'],'RuntimeError')
 
     def test_instruction_scope_slot_retry_and_pending_playback(self):
         task=self.draft();identity=self.register(task)
@@ -223,3 +301,15 @@ with av.open(source) as incoming, av.open(destination,'w',format=kind) as outgoi
     def test_inspection_is_network_free_and_requires_a_separate_venv(self):
         self.assertEqual(runtime.inspect(self.conf)['decoder_version'],'19.0.2')
         with self.assertRaises(runtime.VoiceError):runtime.inspect({'cfg_task_voice_python':sys.executable})
+
+
+@unittest.skipUnless(os.environ.get('CFG_S3_SDK_TEST_PYTHON'),'Set isolated older SDK interpreter for offline signing proof')
+class TestVoiceSDKCompatibility(unittest.TestCase):
+    def test_old_sdk_signs_the_conditional_header_and_removes_the_hook(self):
+        import subprocess
+        output=subprocess.check_output([os.environ['CFG_S3_SDK_TEST_PYTHON'],'-I','-B',
+            str(ROOT/'tests/fixtures/task_voice_sdk_check.py'),str(ROOT/'services/task_voice.py')],
+            env={'PATH':os.defpath},timeout=20,text=True)
+        result=json.loads(output)
+        self.assertEqual(result['sdk'],'1.28.85');self.assertTrue(result['signed_conditional_header'])
+        self.assertTrue(result['success_cleanup'] and result['error_cleanup']);self.assertEqual(result['network_requests'],0)

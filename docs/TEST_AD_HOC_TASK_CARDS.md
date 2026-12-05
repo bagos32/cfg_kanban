@@ -179,3 +179,25 @@ close the Linux/S3/mobile/scanner acceptance rows.
 The existing assignment, helper/owner, capacity, scanner and scheduled-task checks
 remain regression requirements. Use SETUP_AD_HOC_TASK_VOICE.md for actual microphone,
 S3/version/IAM, decoder worker, native REST and cross-device acceptance.
+
+## Voice playback recovery regression
+
+Base revision: `afdce5d`. Reproduce a missing playback object whose HEAD would return 403
+without bucket listing. Conditional creation must succeed with the same source/Task
+IDs. Test an existing valid object after a lost write response, a mismatched object
+that must never be overwritten, a real PutObject denial, old-start-time requeue
+protection, cleared stale retry messages and redacted diagnostics. Verify the signed
+conditional header and hook cleanup using an isolated boto3 1.28.85 without network.
+Retry validation must wait for its result before asking for the final Save/Publish;
+it does not automatically publish work.
+
+Local recovery results: 177 Python tests passed, including real synthetic audio
+decoding and the offline old-SDK signing check. All 23 Node regression cases passed,
+including 48 Service Task UI assertions. The isolated Chrome and Firefox voice
+fixtures each passed 21 checks, including retry-to-ready and preserving a denied
+clip. Storage, Task and permissions tests use doubles; microphone capture is
+simulated. No live ERPNext or S3 records were changed.
+
+Deployment/live retry acceptance remains pending. Keep the existing uploaded clip
+and its Task. No database migration, dependency upgrade, bucket listing grant or
+stock/document posting is part of this fix.

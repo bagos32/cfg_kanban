@@ -12,3 +12,11 @@ test('progress voice is captured under the existing report identity and disposed
  const source=fs.readFileSync(path.join(__dirname,'../cfg_kanban/page/kanban_tasks/kanban_tasks.js'),'utf8');
  assert(source.includes("dialog.__cfg_voice.upload(details.name,'progress',adhoc_report)"));assert(source.includes('adhoc_report_binding'));assert(source.includes('dialog.__cfg_voice.dispose()'));assert(source.includes('image.audio_url'));
 });
+
+test('retry validation polls before announcing readiness and does not submit the Task',()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../public/js/task_voice_recorder.js'),'utf8');
+ const handler=source.slice(source.indexOf("find('.voice-retry').onclick"));
+ assert(handler.includes('await wait(options.taskName())'));assert(!handler.includes('Save again to check the result'));
+ assert(handler.indexOf('await wait(options.taskName())')<handler.indexOf('Voice ready.'));
+ assert(!handler.includes("API+'publish'"));
+});

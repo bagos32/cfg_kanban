@@ -1,5 +1,7 @@
 """Task-owned audio staging and version-bound validation in a separate worker process."""
+import base64
 import hashlib
+import re
 import hmac
 import json
 from pathlib import Path
@@ -118,6 +120,8 @@ def owned(task_name, media_id, token, writing=False):
 
 def _queue(row, attempt=1):
     proof = _validation(row)
+    for key in ('message','code','stage','diagnostic','started_on','lease'):
+        proof.pop(key, None)
     proof.update(state='Queued', attempt=attempt, queued_on=str(now_datetime()))
     _set(row, voice_validation=proof)
     frappe.enqueue(METHOD, media_id=row.media_id, queue='long', timeout=90,
@@ -152,7 +156,8 @@ def status(task_name, media_id, operator_session_token):
     row, _task, _profile, _session = owned(task_name, media_id, operator_session_token)
     validation = _validation(row)
     return dict(media_id=row.media_id, status=row.status, validation_state=validation.get('state'),
-        duration_seconds=validation.get('duration_seconds'), message=validation.get('message'))
+        duration_seconds=validation.get('duration_seconds'), message=validation.get('message'),
+        code=validation.get('code'), stage=validation.get('stage'))
 
 
 @frappe.whitelist()
@@ -218,8 +223,8 @@ def _register_playback(row, identity, key, decoded):
                 or details(existing).get('voice_source') != row.media_id
                 or existing.checksum_value != decoded['playback_sha256']):
             raise runtime.VoiceError('PLAYBACK_IDENTITY')
-        return
-    frappe.get_doc(dict(doctype='CFG Kanban Media', media_id=identity, status='pending',
+        return existing
+    created = frappe.get_doc(dict(doctype='CFG Kanban Media', media_id=identity, status='pending',
         media_class=row.media_class, reference_doctype=row.reference_doctype, reference_name=row.reference_name,
         app_id=row.app_id, environment=row.environment, bucket=row.bucket, object_key=key,
         original_filename='voice-playback.wav', content_type='audio/wav', size_bytes=decoded['playback_bytes'],
@@ -232,29 +237,79 @@ def _register_playback(row, identity, key, decoded):
             'evidence_kind':'voice-playback','voice_source':row.media_id,'voice_validation':{'state':'Pending Storage'}}}))).insert(ignore_permissions=True)
     # Register before writing any derivative bytes, including worker crash/retry paths.
     frappe.db.commit()
+    return created
+
+
+def _conditional_put(client, options):
+    # Inject before signing: works with the deployed older SDK without adding a
+    # newer PutObject model parameter or weakening the conditional request.
+    event, identity = 'before-sign.s3.PutObject', 'cfg-voice-'+uuid.uuid4().hex
+    def conditional(request, **_kwargs):
+        request.headers['If-None-Match'] = '*'
+    client.meta.events.register(event, conditional, unique_id=identity)
+    try:
+        return client.put_object(**options)
+    finally:
+        client.meta.events.unregister(event, unique_id=identity)
 
 
 def _playback(client, row, output, decoded, config):
     identity = uuid.uuid5(uuid.NAMESPACE_URL, row.media_id+':'+row.version_id+':voice-v1').hex
     key = row.object_key.rsplit('/', 2)[0]+'/'+identity+'/voice-playback.wav'
-    _register_playback(row, identity, key, decoded)
+    rendered = _register_playback(row, identity, key, decoded)
     data = output.read_bytes()
-    try:
-        head = client.head_object(Bucket=row.bucket, Key=key)
-        if head.get('Metadata', {}).get('sha256') != decoded['playback_sha256']:
-            raise runtime.VoiceError('PLAYBACK_IDENTITY')
-    except Exception as error:
-        if getattr(error, 'response', {}).get('Error', {}).get('Code') not in ('404','NoSuchKey','NotFound'):raise
+    if rendered.version_id:
+        head = client.head_object(Bucket=row.bucket, Key=key, VersionId=rendered.version_id)
+    else:
+        # HEAD of a missing private object may be 403 without ListBucket. Create
+        # conditionally instead: 412 means an object exists and must be verified.
         options = dict(Bucket=row.bucket, Key=key, Body=data, ContentType='audio/wav',
-            Metadata={'media-id':identity, 'app-id':media.APP_ID, 'sha256':decoded['playback_sha256']}, CacheControl='private, no-store', ServerSideEncryption='AES256')
+            ContentMD5=base64.b64encode(hashlib.md5(data, usedforsecurity=False).digest()).decode('ascii'),
+            Metadata={'media-id':identity, 'app-id':media.APP_ID, 'sha256':decoded['playback_sha256']},
+            CacheControl='private, no-store', ServerSideEncryption='AES256')
         if config.get('kms_key_arn'):
             options.update(ServerSideEncryption='aws:kms', SSEKMSKeyId=config['kms_key_arn'])
-        client.put_object(**options)
-        head = client.head_object(Bucket=row.bucket, Key=key)
+        try:
+            reply = _conditional_put(client, options)
+        except Exception as error:
+            if str(getattr(error, 'response', {}).get('Error', {}).get('Code')) not in ('412','PreconditionFailed'):
+                raise
+            head = client.head_object(Bucket=row.bucket, Key=key)
+        else:
+            version = reply.get('VersionId')
+            if not version or version == 'null':
+                raise runtime.VoiceError('PLAYBACK_IDENTITY')
+            head = client.head_object(Bucket=row.bucket, Key=key, VersionId=version)
     if (not head.get('VersionId') or head['VersionId']=='null' or cint(head.get('ContentLength')) != len(data)
-            or head.get('ContentType') != 'audio/wav' or head.get('Metadata',{}).get('media-id') != identity):
+            or head.get('ContentType') != 'audio/wav' or head.get('Metadata',{}).get('media-id') != identity
+            or head.get('Metadata',{}).get('app-id') != media.APP_ID
+            or head.get('Metadata',{}).get('sha256') != decoded['playback_sha256']):
         raise runtime.VoiceError('PLAYBACK_IDENTITY')
+    # Persist the exact stored version while still pending. A later worker retry
+    # can verify it without writing a duplicate object version.
+    rendered.db_set({'version_id':head['VersionId'], 'etag':str(head.get('ETag') or '').strip('"')}, update_modified=True)
+    frappe.db.commit()
     return dict(identity=identity, key=key, head=head)
+
+
+def _diagnostic(error, stage):
+    def safe(value):
+        return str(value)[:80] if re.fullmatch(r'[A-Za-z0-9_.:-]{1,80}', str(value)) else ''
+    aws_code = safe(getattr(error, 'response', {}).get('Error', {}).get('Code', ''))
+    return dict(stage=stage, error_type=safe(type(error).__name__), aws_code=aws_code,
+        operation=safe(getattr(error, 'operation_name', '')))
+
+
+def _failure_message(error, stage, invalid, diagnostic):
+    if invalid:
+        return MESSAGES.get(str(error), 'The recording could not be validated. Remove it and record again.')
+    if diagnostic['aws_code'] in ('403','AccessDenied','AccessDeniedException','KMSAccessDeniedException'):
+        return 'Private audio storage access was denied during '+stage+'. Ask the administrator to check the media-prefix permissions; keep the clip.'
+    if diagnostic['aws_code'] in ('409','ConditionalRequestConflict'):
+        return 'Another playback write was in progress. Retry validation for this same clip.'
+    if stage == 'Decode Audio':
+        return 'The voice decoder could not finish. Ask the administrator to check the separate runtime; keep the clip.'
+    return 'Voice validation stopped during '+stage+'. Ask the administrator to inspect this clip status before retrying.'
 
 
 def validate_upload(media_id):
@@ -272,18 +327,23 @@ def validate_upload(media_id):
     _set(row, voice_validation=validation)
     frappe.db.commit()
     previous_user = frappe.session.user
+    stage = 'Storage Configuration'
     try:
         limits = policy(task); config = media._config(row)
         client = media._s3_client(dict(config, route_artifact=True))
         with tempfile.TemporaryDirectory(prefix='cfg-task-voice-') as directory:
             source, output = Path(directory)/'input', Path(directory)/'playback.wav'
+            stage = 'Read Source'
             _download(client, row, source, limits)
+            stage = 'Decode Audio'
             decoded = runtime.decode(frappe.conf, source, output, row.content_type, **limits)
+            stage = 'Create Playback'
             playback = _playback(client, row, output, decoded, config)
         task = frappe.get_doc(tasks.TASK, row.reference_name, for_update=True)
         row = frappe.get_doc('CFG Kanban Media', row.name, for_update=True)
         if (row.status != 'pending' or _validation(row).get('lease') != lease
                 or row.version_id != validation.get('source_version') or details(row).get('voice_policy') != policy(task)):return
+        stage = 'Authorize Assignment'
         frappe.set_user(row.created_by)
         profile_name = frappe.db.get_value('CFG Kanban Operator Profile', {'employee':row.operator_employee, 'active':1}, 'name')
         profile = frappe.get_doc('CFG Kanban Operator Profile', profile_name) if profile_name else None
@@ -291,6 +351,7 @@ def validate_upload(media_id):
         tasks.assert_action(task, profile, 'instructions' if details(row)['evidence_kind']=='instruction' else 'media')
         if details(row)['evidence_kind']=='progress' and task.status not in ('In Progress','Overdue','Correction Required'):
             raise runtime.VoiceError('ASSIGNMENT_CHANGED')
+        stage = 'Save Playback'
         rendered = frappe.get_doc('CFG Kanban Media', playback['identity'], for_update=True)
         head = playback['head']
         if rendered.status not in ('pending', 'available'):
@@ -310,8 +371,12 @@ def validate_upload(media_id):
             invalid = isinstance(error, frappe.PermissionError) or (isinstance(error, runtime.VoiceError) and str(error) in {
                 'FILE_POLICY','AUDIO_TYPE','AUDIO_CODEC','AUDIO_FRAME','AUDIO_TIMELINE','DURATION_LIMIT',
                 'EMPTY_AUDIO','INVALID_AUDIO','STORED_OBJECT_CHANGED','PLAYBACK_IDENTITY','ASSIGNMENT_CHANGED'})
-            validation.update(state='Rejected' if invalid else 'Retryable', code=str(error) if isinstance(error,runtime.VoiceError) else 'ACCESS_CHANGED',
-                message=MESSAGES.get(str(error),'The recording could not be validated. Remove it and record again.') if invalid else 'Validation service unavailable; retry validation or remove the clip')
+            diagnostic = _diagnostic(error, stage)
+            code = (str(error) if isinstance(error, runtime.VoiceError) and re.fullmatch(r'[A-Z_]{1,80}', str(error))
+                else 'ASSIGNMENT_CHANGED' if isinstance(error, frappe.PermissionError)
+                else 'STORAGE_ERROR' if diagnostic['aws_code'] else 'VALIDATION_ERROR')
+            validation.update(state='Rejected' if invalid else 'Retryable', code=code,
+                stage=stage, diagnostic=diagnostic, message=_failure_message(error, stage, invalid, diagnostic))
             _set(row, voice_validation=validation)
             if invalid:row.db_set({'status':'quarantined','quarantine_reason':validation['message']},update_modified=True)
             frappe.db.commit()

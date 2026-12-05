@@ -74,7 +74,12 @@
   }
   function dispose(){if(disposed)return;disposed=true;captureEpoch++;document.removeEventListener('visibilitychange',background);recording=requesting=uploading=false;chunks=[];blob=null;release();if(recorder&&recorder.state!=='inactive')recorder.stop();revoke();options.onState?.({recording:false,uploading:false});}
   find('.voice-record').onclick=record;find('.voice-stop').onclick=stop;find('.voice-remove').onclick=remove;
-  find('.voice-retry').onclick=async()=>{if(!mediaId||uploading)return;try{await call('retry_validation',{task_name:options.taskName(),media_id:mediaId});tell('Validation queued. Save again to check the result.');}catch(error){tell(error.message);}};
+  find('.voice-retry').onclick=async()=>{
+   if(!mediaId||uploading||!valid())return;uploading=true;render();
+   try{const result=await call('retry_validation',{task_name:options.taskName(),media_id:mediaId});validationState=result.validation_state||'Queued';tell('Validation queued. Checking the result…');await wait(options.taskName());tell('Voice ready. Save or Publish when you are ready to submit this form.');}
+   catch(error){tell(error.message||'Validation could not finish. Keep the clip and ask the administrator to inspect its status.');}
+   finally{uploading=false;render();}
+  };
   if(options.existing?.audio_url)audio.src=options.existing.audio_url;
   if(options.existing)tell(options.existing.voice_validation?.message||options.existing.status);
   render();return {record,stop,remove,upload,dispose,setLocked:value=>{locked=Boolean(value);render();},play:async()=>{if(!valid())return;try{if(mediaId&&uploaded){const result=await call('view',{task_name:options.taskName(),media_id:mediaId});audio.src=result.url;render();}if(audio.src)await audio.play();}catch(_){tell('Could not play this clip. Reopen the form to refresh its access, or tap Play to allow audio.');}},element:section,isBusy:()=>recording||requesting||uploading,hasClip:()=>Boolean(blob||mediaId)};

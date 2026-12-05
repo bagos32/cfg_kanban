@@ -162,3 +162,14 @@ Unrelated media and native ERP access keep their existing paths. Playback uses
 non-cacheable signed URLs and clears players on operator switch; already downloaded
 content cannot be recalled. See `SETUP_AD_HOC_TASK_VOICE.md` for optional runtime,
 MIME/IAM setup and the source/derivative acceptance checks.
+
+### Conditional voice playback creation and recovery
+
+Voice derivatives are created with a signed If-None-Match:* request. This avoids
+relying on an absent-object HEAD returning 404; private buckets can instead return 403
+without ListBucket. The application does not treat arbitrary 403 as proof of absence.
+412 requires verification of an existing registry-owned object's complete identity;
+no overwrite is attempted. Known playback VersionIds are reused on retry. The older
+SDK compatibility hook is scoped to one client's PutObject call and always removed.
+Source actor/Task scope, decoded-duration validation and private playback gates remain
+in force. Retry diagnostics expose only sanitized stage/class/AWS-code metadata.

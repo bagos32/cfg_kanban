@@ -123,7 +123,9 @@ be reviewed and saved again before publishing.
 - A browser can overshoot during suspension; the server rejects over-limit decoded
   audio instead of exposing it. Record a shorter clip when rejected.
 - For an incomplete upload, remove the unused clip and record again. For queued or
-  temporary validation failure, use **Retry validation**, then Save again to check it.
+  temporary validation failure, use **Retry validation** and wait for its result.
+  After **Voice ready**, Save/Publish once to submit the form. A failure names the
+  validation stage instead of repeatedly asking for another Save.
   A running/queued job is not duplicated; stuck work can be requeued after two minutes.
 - Rejected clips have no playback URL. Remove/replace them, or continue without voice.
 - Close/switch operator while permission, recording, upload or validation is pending.
@@ -168,3 +170,31 @@ Deployed revision: Pending. Actual S3, Linux worker, phone/tablet microphone/cod
 backgrounding and physical-scanner acceptance: Pending. The local decoder tests use
 real synthetic WAV/WebM/Ogg/MP4 clips; server tests use SQL/S3 doubles; browser tests
 use a simulated microphone. Record device versions and live outcomes before acceptance.
+
+## Recovery fix — private playback HEAD 403
+
+A source clip may upload and decode successfully while the old playback creation
+code fails on HeadObject. S3 can return 403 for a missing object when the role lacks
+ListBucket, as documented by [AWS HeadObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html).
+A 403 alone does not distinguish absence from a real read denial.
+
+Playback now uses an If-None-Match conditional PutObject, never an unconditional
+overwrite. An existing object produces 412 and must match registry ID, app ID, SHA-256,
+length and MIME before reuse. Newly created files are checked by exact returned
+VersionId, which is retained while pending for crash recovery. No bucket listing
+permission, bucket-policy broadening or SDK upgrade is required. Older SDKs receive
+the conditional header through a scoped before-sign hook; the header is signed and
+the hook is removed on success/failure. Content-MD5 protects the transfer bytes.
+
+After the owner deploys the fix, reopen the existing Task and voice clip, select
+Retry validation once and wait. Voice ready permits the final Save/Publish. The
+existing source ID/version, Task and author are reused; no recording replacement
+is needed for this storage-check failure. An archived clip remains archived.
+
+If validation still fails, inspect only the source registry's voice_validation
+state/code/stage/diagnostic. Sanitized diagnostics retain error class, AWS code and
+operation, without credentials, object keys, signed URLs, audio or raw tracebacks.
+Storage denials remain blocked and name the failing stage; fix only the registered
+prefix's actual GetObject/GetObjectVersion/PutObject or KMS permissions as indicated.
+A genuine storage denial never makes audio playable. Queueing a retry clears the
+old failure display and lease/start timestamp while preserving the uploaded version.
