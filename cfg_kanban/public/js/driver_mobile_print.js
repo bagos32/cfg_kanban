@@ -77,7 +77,7 @@
   }
   function returnedToBrowser(){if(valid()&&mode==='pair'&&!root.document?.hidden)queue(checkPairing);}
   function stopCamera(){cameraVersion++;try{camera?.stop_scan?.();camera?.dialog?.hide?.();}catch(_){}camera=null;}
-  function queue(work){tail=tail.then(async()=>{if(!valid())return;try{await work();}catch(error){if(valid()){message=options.error(error);attention=true;update();}}finally{focus();if(attention&&valid())host.find('.cfg-mobile-message')[0]?.scrollIntoView?.({block:'nearest'});attention=false;}});return tail;}
+  function queue(work){tail=tail.then(async()=>{if(!valid())return;try{await work();}catch(error){if(valid()){message=options.error(error);attention=true;update();}}finally{focus();if(attention&&valid())host.find(attention==='handoff'?'.cfg-mobile-handoff':'.cfg-mobile-message')[0]?.scrollIntoView?.({block:'nearest'});attention=false;}});return tail;}
   function field(df,target='.cfg-mobile-fields'){const node=$('<div class="mt-3"></div>').appendTo(host.find(target));const control=f.ui.form.make_control({parent:node,df,render_input:true});controls[df.fieldname]=control;fields.push({...df,name:df.fieldname,control});if(df.default!==undefined)control.set_value(df.default);if(df.fieldname==='signing_key')keyEntry.bind(control.$input?.[0]||node[0]?.querySelector('input'),options.nonce());return control;}
   function value(key){const control=controls[key];return control?.df.fieldtype==='Table'?(control.grid?.get_data?.()||control.get_value?.()||[]):control?.get_value?.();}
   function values(){return Object.fromEntries(fields.filter(row=>row.name!=='signing_key').map(row=>[row.name,value(row.name)]));}
@@ -176,7 +176,9 @@
    if(receipt.action==='Record Print Segment'){
     if(result.job_status==='Operator Confirmed'){message='All segments were confirmed by the operator. This is not a printer acknowledgement.';job=null;frames=[];jobName=null;await load();scheduleAutomatic();return;}
     await showJob(result.print_job);
-    if(result.outcome==='Awaiting Confirmation'&&frames.length){const page=nextPage(job,frames);prepared=await signer.prepare(frames[page-1].payload);handed=false;draw();
+    if(result.outcome==='Awaiting Confirmation'&&frames.length){const page=nextPage(job,frames);message='Preparing Label Bridge handoff…';update();
+     const signed=await signer.prepare(frames[page-1].payload);if(!valid())return;prepared=signed;handed=false;
+     message='Handoff ready. Tap Print below to open Label Bridge, then check the paper before confirming this segment.';attention='handoff';draw();
      if(autoCustody?.job===job.name){const expectedJob=job.name,expectedPrepared=prepared;autoCustody=null;
       setTimeout(()=>queue(async()=>{if(!valid()||job?.name!==expectedJob||prepared!==expectedPrepared||c.state.pending)return;
        if(root.navigator?.userActivation&&!root.navigator.userActivation.isActive){message='Custody label is ready. Tap Print to allow this browser to open Label Bridge.';update();return;}
@@ -193,8 +195,13 @@
    message=result.invoice?`Invoice ${result.invoice} · ${result.docstatus===1?'Submitted':'Draft'}${result.existing_draft?' · existing office draft reused':''}`:result.custody_label?`Custody label ${result.custody_label} created. Select it below to print.`:'Action recorded.';
    update();
   }
+  function recordedError(error,receipt){if(!valid())return;prepared=null;handed=false;
+   const name=receipt.result?.print_job||jobName;
+   message=(name?'Print job '+name+'. ':'')+'The action was recorded, but the next print step failed: '+options.error(error)+'. Review the original job and check the paper. If no paper was printed, enter a reason and prepare this segment again.';
+   attention=true;update();
+  }
   const c=root.cfg_driver_route_actions.controller({storage:options.storage,locks:options.locks,owner:options.owner,token:options.token,nonce:options.nonce,
-   rpc,render:update,success:recorded});
+   rpc,render:update,success:recorded,onRecordedError:recordedError});
   function formats(){selected=selectedEntry();if(!selected)return;
    const saved=prefs.formats[selected.doctype];const choices=selected.formats;
    const chosen=choices.includes(saved)?saved:selected.default_format;

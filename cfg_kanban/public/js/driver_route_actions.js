@@ -28,7 +28,11 @@
     const result=await env.rpc(prefix+'perform_driver_action',{...value.request,operator_session_token:env.token()});
     if(result.status!=='Recorded')fail('Driver result was not confirmed; reconcile the original request.');
     const saved=settled(value,'Recorded');write(saved);s.pending=null;s.baseline=mark(saved);
-    if(!s.closed&&value.actor===env.owner()){try{await env.success(result);}catch(error){s.message='Action recorded. Refresh the page to continue.';}}
+    if(!s.closed&&value.actor===env.owner()){try{await env.success(result);}catch(error){
+     s.message='Action recorded. Refresh the page to continue.';
+     // A browser follow-up failure must not change the recorded server receipt.
+     try{await env.onRecordedError?.(error,result);}catch(_){}
+    }}
     return result;
    }catch(error){
     const type=error?.exc_type||error?.responseJSON?.exc_type;

@@ -25,7 +25,9 @@ def record_print(doctype, name, print_format, reason=None):
            card=doc.name if doctype == "CFG Kanban Card" else doc.kanban_card,
            cycle=getattr(doc, "kanban_cycle", None), reference_doctype=doctype,
            reference_name=doc.name, notes=f"Format: {print_format}; Print #{count}; {reason or ''}",
-           system_generated=False)
+           # This service-generated audit follows the checked Print permission;
+           # it does not grant native Create rights on CFG Kanban Event.
+           system_generated=False, ignore_permissions=True)
     return {"print_count": count}
 
 

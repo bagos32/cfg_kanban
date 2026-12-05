@@ -144,6 +144,88 @@ class TestMobilePrinting(unittest.TestCase):
         args=dict(print_job=job.name,page=1,frame_hashes=['a'*64,'b'*64],outcome=outcome);args.update(values)
         return self.ns['_segment'](self.trip,args,self.operator)
 
+    def controlled_audit(self):
+        """Use the actual event recorder; the terminal/executor cannot create Events."""
+        audits=[];get_doc=self.frappe.get_doc
+        def document(doctype,*args,**kwargs):
+            if not isinstance(doctype,dict) or doctype.get('doctype')!='CFG Kanban Event':
+                return get_doc(doctype,*args,**kwargs)
+            event=Doc(**doctype)
+            def insert(ignore_permissions=False):
+                if not ignore_permissions:raise PermissionError('Create CFG Kanban Event denied')
+                audits.append(event);return event
+            event.insert=insert
+            return event
+        self.frappe.get_doc=document
+        record=load('services/events.py',dict(frappe=self.frappe,json=json,
+            now_datetime=lambda:datetime.datetime(2026,12,5,12)))['record']
+        self.ns['record']=record
+        return audits,record
+
+    def segment_action(self,job,outcome='Awaiting Confirmation',**values):
+        payload=dict(print_job=job.name,page=1,frame_hashes=['a'*64],outcome=outcome)
+        payload.update(values)
+        request=dict(action='Record Print Segment',dispatch_plan=None,stop_key='STOP',payload=payload)
+        module=types.ModuleType('cfg_kanban.services.mobile_invoicing')
+        with patch.dict(sys.modules,{module.__name__:module}):
+            return self.ns['action'](self.trip,request,self.operator,self.session,'TOKEN','SEGMENT')
+
+    def test_authorized_segment_audit_does_not_require_native_event_create(self):
+        job=self.prepare();audits,record=self.controlled_audit()
+        with self.assertRaisesRegex(PermissionError,'Create CFG Kanban Event denied'):
+            record('Unprivileged Event',system_generated=False)
+        result=self.segment_action(job)
+        self.assertEqual(result['outcome'],'Awaiting Confirmation');self.assertEqual(len(audits),1)
+        event=audits[0]
+        self.assertEqual((event.reference_doctype,event.reference_name),(self.ns['JOB'],job.name))
+        self.assertEqual((event.operator,event.operator_session,event.user),('DRIVER','SESSION','driver@example.com'))
+        self.assertFalse(event.system_generated);self.assertIsNone(job.confirmed_on)
+        self.assertEqual(json.loads(event.payload_json)['outcome'],'Awaiting Confirmation')
+        # This service append grants no native Event creation outside the checked print path.
+        with self.assertRaises(PermissionError):record('Still Unprivileged',system_generated=False)
+        self.assertEqual(len(self.inserts),1);self.assertEqual(self.source.docstatus,1)
+
+    def test_print_outcomes_keep_audit_and_retry_rules_without_event_create(self):
+        job=self.prepare();audits,_record=self.controlled_audit()
+        self.segment_action(job);self.segment_action(job,'Outcome Unknown')
+        before=job.segments_json
+        with self.assertRaisesRegex(ValueError,'give a reason'):self.segment_action(job)
+        self.assertEqual(job.segments_json,before);self.assertEqual(len(audits),2)
+        self.segment_action(job,reason='App did not open; checked the paper')
+        self.segment_action(job,'Operator Confirmed')
+        self.assertEqual(job.status,'Operator Confirmed');self.assertEqual(len(audits),4)
+        self.assertEqual(json.loads(job.segments_json)['pages']['1']['attempts'],2)
+        with self.assertRaisesRegex(ValueError,'ended'):self.segment_action(job,'Operator Confirmed')
+        self.assertEqual(len(audits),4);self.assertEqual(len(self.inserts),1)
+
+    def test_segment_authority_and_source_rejections_create_no_audit(self):
+        job=self.prepare();audits,_record=self.controlled_audit()
+        for rejection in ('operator','owner','job_read','source_print','company'):
+            with self.subTest(rejection=rejection):
+                if rejection=='operator':self.operator.can_complete=0
+                elif rejection=='owner':job.operator='OTHER'
+                elif rejection=='job_read':job.denied.add('read')
+                elif rejection=='source_print':self.source.denied.add('print')
+                else:job.company='OTHER'
+                with self.assertRaises(PermissionError):self.segment_action(job)
+                self.assertFalse(audits);self.assertEqual(job.status,'Prepared')
+                self.assertIsNone(job.segments_json);self.assertEqual(len(self.inserts),1)
+                self.operator.can_complete=1;job.operator='DRIVER';job.denied.clear()
+                self.source.denied.clear();job.company='A'
+
+    def test_stock_tag_print_audit_uses_checked_print_permission_without_event_create(self):
+        unit=self.add(self.ns['HU'],'TAG',print_count=0,kanban_card=None,kanban_cycle=None)
+        audits,record=self.controlled_audit()
+        printing=load('services/printing.py',dict(frappe=self.frappe,record=record,
+            now_datetime=lambda:datetime.datetime(2026,12,5,12)))
+        unit.denied.add('print')
+        with self.assertRaises(PermissionError):printing['record_print'](unit.doctype,unit.name,'CUSTOM')
+        self.assertFalse(audits);self.assertEqual(unit.print_count,0)
+        unit.denied.clear();printing['record_print'](unit.doctype,unit.name,'CUSTOM')
+        self.assertEqual(unit.print_count,1);self.assertEqual(len(audits),1)
+        self.assertEqual(audits[0].event_type,'Handling Unit Tag Printed')
+        self.assertFalse(audits[0].system_generated)
+
     def test_printer_dimensions_are_frozen_for_resuming_the_original_job(self):
         job=self.prepare(printer_settings={'dpi':203,'paper_width_mm':80,'printable_width':512})
         self.profile.printable_width=576

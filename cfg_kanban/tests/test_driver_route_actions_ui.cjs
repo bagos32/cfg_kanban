@@ -70,6 +70,20 @@ test('an unresolved request is masked from another operator and late result does
 test('a render/refresh failure after success does not turn a recorded action into an unknown mutation',async()=>{
  const h=harness({success:async()=>{throw new Error('read failed');}});await h.c.mutate(context,'Start Route');assert.equal(h.c.state.pending,null);assert.match(h.c.state.message,/Action recorded/);
 });
+test('recorded action reports its follow-up error separately without rejecting or repeating the server action',async()=>{
+ const error=new Error('Synthetic signing failure'),reported=[];
+ const h=harness({success:async()=>{throw error;},onRecordedError:async(...args)=>reported.push(args)});
+ const result=await h.c.mutate(context,'Record Print Segment',{page:1});
+ assert.equal(result.status,'Recorded');assert.equal(reported.length,1);assert.equal(reported[0][0],error);assert.equal(reported[0][1],result);
+ assert.equal(h.c.state.pending,null);assert.equal(h.calls.length,1);
+ assert.equal(JSON.parse(h.storage.getItem('cfg_driver_action:TRIP')).status,'Recorded');
+});
+test('a failed follow-up reporter cannot convert a recorded action to Rejected or Pending',async()=>{
+ const h=harness({success:async()=>{throw new Error('Signing failed');},onRecordedError:async()=>{throw Object.assign(new Error('UI failed'),{exc_type:'ValidationError'});}});
+ const result=await h.c.mutate(context,'Record Print Segment',{page:1});
+ assert.equal(result.status,'Recorded');assert.equal(h.c.state.pending,null);assert.equal(h.calls.length,1);
+ assert.equal(JSON.parse(h.storage.getItem('cfg_driver_action:TRIP')).status,'Recorded');
+});
 
 const tick=async()=>{for(let i=0;i<8;i++)await new Promise(resolve=>setTimeout(resolve,0));};
 function panel({step='Begin Delivery',requireScan=false,requirements=[],proof=null,fail=null,existingStorage=null,quantities=[],looseTags=[],selectedStock=[],stockPending=false,setup={conditions:['Unknown','Damaged']},previewFailure=null,sessionState=null,recoveryMessage=null,exception=null}={}){

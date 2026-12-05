@@ -4,6 +4,47 @@ Status: **development implementation; live ERPNext acceptance pending**.
 Use test Trips, customers and items. The reported KTRIP-2026-00007 is a reproduction
 reference; no live Trip, stock, role, permission or document was changed locally.
 
+## Print segment audit and handoff feedback — 5 December 2026
+
+The live DBJ-00017 diagnostic failed in `events.record` on native Event Create
+while executing Record Print Segment. The action had no ready handoff link.
+The `.css.map` warnings did not cause that permission denial. This identifier is
+reproduction evidence only; no live records were changed during development.
+
+The print service explicitly appends its controlled audit after its existing
+checks, keeping `system_generated=False` and actual operator/session/terminal
+attribution. No Event DocType permissions or roles change. The stock-tag print
+counter has the same audit correction after its native Print check. The Event
+helper's default permission behavior and unrelated Event callers are unchanged.
+
+The original segment-audit and tag-print tests reproduced native Create denials
+before the change. Actual segment/event functions now run through the offline
+queued bridge fixture with no Event Create permission for either identity.
+Coverage verifies one append on duplicate requests, preserved actor and job,
+revoked job Write rejection, and rollback/reconciliation on failed audit storage.
+Source, Company, owner, operator-complete, sequence and reason checks remain.
+No Movement Manifest, Stock Entry, Delivery Note or stock movement is created.
+
+A separate reproduced client issue hid errors from a post-success browser
+follow-up behind the preview message. The controller now reports those errors
+without changing its Recorded receipt or automatically resending. The print
+panel shows the error, preserves its job, and brings a successfully signed
+handoff into view after restoring scanner focus. Offline Chrome and Firefox
+cover signing failure, same-job reasoned recovery, visible feedback and separate
+copy handoffs. This client case is additional coverage, not the diagnosed cause
+of DBJ-00017.
+
+Local verification: **280 Python tests passed (12 skipped; 292 run)**, **146 Node test entries passed**, and **163 offline browser checks passed in each of Chrome and Firefox**..
+
+Development-site acceptance remains pending: deploy matching code/assets,
+restart workers, fully reload as Shah and resume the original unfinished KMP job.
+Verify preview signature, handoff preparation, Label Bridge launch and physical
+paper confirmation for each copy without granting Event Create or ERP manager
+roles. Repeat Invoice and stock-tag printing with test data, then verify a denied
+permission still blocks the operation. Check the recorded Event actor/outcome and
+that retry does not duplicate jobs or stock/accounting documents. No schema or
+custom-field migration is introduced; use the normal app deployment workflow.
+
 ## Bridge-authorized DN signature preview — 5 December 2026
 
 The reported native signature-image GET returned HTTP 403 after bridge print preparation.

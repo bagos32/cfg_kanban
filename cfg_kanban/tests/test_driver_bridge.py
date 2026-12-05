@@ -150,6 +150,77 @@ class DriverFixture(BridgeFixture):
         result.update(kw);return result
 
 
+class TestDriverPrintAudit(DriverFixture):
+    """Actual segment and event functions through the queued private worker."""
+    def setUp(self):
+        super().setUp()
+        self.metadata('CFG Kanban Event',[],[Row(role='Inspection Role',read=1)])
+        self.trip.modified='TRIP-V1'
+        self.print_job=self.add('CFG Kanban Mobile Print Job','PRINT',company='A',delivery_trip='TRIP',
+            operator='EMP',document_type=policy.TRIP,document_name='TRIP',status='Prepared',
+            stop_key=None,copies=1,source_modified='TRIP-V1',format_version='FORMAT',render_hash='HTML',
+            print_format='CUSTOM',segments_json=None)
+        record=load_functions('services/events.py',dict(frappe=self.f,json=json,now_datetime=lambda:NOW))['record']
+        self.audit=record
+        ns=load_functions('services/mobile_printing.py',dict(frappe=self.f,math=math,json=json,hashlib=hashlib,
+            cint=lambda v:int(v or 0),flt=lambda v:float(v or 0),now_datetime=lambda:NOW,
+            canonical_key=lambda *v:model.fingerprint(v),record=record))
+        ns['get_profile']=lambda company:Row(company=company)
+        ns['_catalog']=lambda *args:[dict(doctype=policy.TRIP,name='TRIP')]
+        ns['_render']=lambda *args:('<html>Test stock list</html>','FORMAT','HTML')
+        module=types.ModuleType('cfg_kanban.services.mobile_printing');module.__dict__.update(ns)
+        invoicing=types.ModuleType('cfg_kanban.services.mobile_invoicing')
+        import cfg_kanban.services as package
+        for value in (module,invoicing):
+            p=patch.dict(sys.modules,{value.__name__:value});p.start();self.addCleanup(p.stop)
+            p=patch.object(package,value.__name__.rsplit('.',1)[-1],value,create=True);p.start();self.addCleanup(p.stop)
+        self.commit()
+
+    def print_request(self):
+        return self.request('Record Print Segment',payload=dict(print_job='PRINT',page=1,
+            frame_hashes=['a'*64],outcome='Awaiting Confirmation'))
+
+    def test_checked_segment_and_audit_succeed_without_event_create_and_retry_once(self):
+        for user in ('terminal@example.com','private@example.com'):
+            self.assertFalse(self.f.has_permission('CFG Kanban Event','create',user=user))
+        with self.assertRaises(PermissionError):self.audit('Arbitrary Event',system_generated=False)
+        request=self.print_request();job=self.submit(POST,request);self.execute_driver(job)
+        result=self.result(job);self.assertEqual(result['state'],'Completed',self.job_row(job).get('private_error'))
+        self.assertEqual(result['value']['result']['outcome'],'Awaiting Confirmation')
+        self.assertEqual(self.print_job.status,'Awaiting Confirmation');self.assertFalse(self.print_job.confirmed_on)
+        event=next(iter(self.data['CFG Kanban Event'].values()))
+        self.assertEqual((event.user,event.operator,event.operator_session),('terminal@example.com','EMP','SESSION'))
+        self.assertEqual((event.reference_doctype,event.reference_name),(self.print_job.doctype,'PRINT'))
+        self.assertFalse(event.system_generated)
+        self.execute_driver(job)
+        again=self.submit(POST,request);self.assertEqual(again['job_name'],job['job_name'])
+        self.assertEqual(len(self.data['CFG Kanban Event']),1)
+        self.assertEqual(json.loads(self.print_job.segments_json)['pages']['1']['attempts'],1)
+        self.assertEqual(len(self.data[self.print_job.doctype]),1)
+        for doctype in ('CFG Kanban Movement Manifest','Stock Entry','Delivery Note','Stock Ledger Entry'):
+            self.assertFalse(self.data.get(doctype))
+        with self.assertRaises(PermissionError):self.audit('Still Arbitrary',system_generated=False)
+
+    def test_revoked_print_job_write_prevents_audit_append(self):
+        job=self.submit(POST,self.print_request())
+        self.meta[self.print_job.doctype].permissions[0].write=0
+        self.execute_driver(job);self.assertEqual(self.job_row(job).state,'Denied')
+        with self.assertRaises(PermissionError):self.result(job)
+        self.assertEqual(self.print_job.status,'Prepared');self.assertFalse(self.data.get('CFG Kanban Event'))
+
+    def test_audit_storage_failure_rolls_back_segment_and_keeps_request_for_reconciliation(self):
+        original=Record.insert
+        def insert(doc,**kwargs):
+            if doc.doctype=='CFG Kanban Event':raise RuntimeError('Synthetic audit storage unavailable')
+            return original(doc,**kwargs)
+        with patch.object(Record,'insert',insert):
+            job=self.submit(POST,self.print_request());self.execute_driver(job)
+        self.assertEqual(self.result(job)['state'],'Needs Reconciliation')
+        saved=self.data[self.print_job.doctype]['PRINT']
+        self.assertEqual(saved.status,'Prepared');self.assertIsNone(saved.segments_json)
+        self.assertFalse(self.data.get('CFG Kanban Event'));self.assertFalse(self.events)
+
+
 class TestDriverBridge(DriverFixture):
     def test_blank_cancelled_by_denies_native_but_assigned_bridge_can_open_real_route(self):
         with self.assertRaises(PermissionError):self.trip.check_permission('read')

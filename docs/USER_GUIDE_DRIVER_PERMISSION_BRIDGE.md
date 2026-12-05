@@ -143,6 +143,35 @@ and CORS setup. Ordinary ERPNext printing and its native signature endpoint reta
 permissions. Console warnings for `.css.map` source-map files are debugging-resource warnings;
 the receipt stylesheet is loaded separately, and the sandbox CSP is not relaxed for source maps.
 
+### Preparing a segment stops at the audit step
+
+The DBJ-00017 development diagnostic identified a denied Create on CFG Kanban
+Event while recording a print segment. The checked print service now appends
+that audit internally, retaining the actual terminal user, Employee, session,
+original print job and outcome. Stock-tag print-count audits use the same
+controlled append after their Print check. Native Event Create permission is
+not needed; do not add a manager role or broad Event access to the driver.
+Assignment, Company, source Read/Print, mirrored job Write, segment order and
+reasoned retry checks remain in force. Audit failures still fail the action and
+use the existing transactional rollback/reconciliation.
+
+After deploying matching code and assets and restarting workers:
+
+1. Reload Driver Route, open Documents and resume the original unfinished KMP
+   job. Keep the existing job and its history; do not clear browser storage.
+2. Review the receipt. Tap **Prepare This Segment for Handoff**. After a successful
+   response and signing, the screen says **Handoff ready** and scrolls the Print
+   link into view. This step has not sent paper to the printer.
+3. Tap **Print** to open Label Bridge. Check the paper, then confirm this segment.
+   Separate recipient/office copies still need separate handoffs.
+4. A failed browser follow-up now shows its error and original job while retaining
+   the recorded action. Check paper before any retry. A previously attempted
+   segment needs the existing reasoned retry; use **Retry original request** or
+   **Read back result** for an unresolved request.
+5. If the bridge still denies the action, retain the new DBJ number and let the
+   office inspect its private diagnostic. A `.css.map` CSP warning is unrelated
+   to Event creation and needs no relaxation of the print sandbox.
+
 ## Driver behavior
 
 - The trip list includes assigned lead/assistant work, filtered by the Role and

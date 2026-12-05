@@ -595,9 +595,11 @@ def _segment(trip, values, operator, session=None):
             from cfg_kanban.services.printing import record_print
             unit = _read(HU, job.document_name, current=True, printing=True)
             record_print(HU, unit.name, job.print_format, reason=job.reason)
+    # The checked print service appends its own audit. Operator attribution is
+    # separate from native permission to create arbitrary Event documents.
     record('Mobile Print Segment ' + status, reference_doctype=JOB, reference_name=job.name,
         operator=operator.employee, operator_session=session.name if session else None,
-        terminal_user=session.terminal_user if session else None, system_generated=False,
+        terminal_user=session.terminal_user if session else None, system_generated=False, ignore_permissions=True,
         notes=values.get('reason'), payload=dict(page=page, outcome=status,
             manifest_hash=canonical_key('print-frames', hashes), attempts=state['pages'][str(page)]['attempts'],
             **revalidation))
