@@ -199,6 +199,7 @@ def list_reference_media(reference_doctype, reference_name, permission_checked=F
         row["capture_timestamp"] = proof.get("capture_timestamp")
         row["geotag"] = proof.get("geotag")
         row["evidence_kind"] = proof.get("evidence_kind")
+        row["report_key"] = proof.get("report_key")
     return rows
 
 

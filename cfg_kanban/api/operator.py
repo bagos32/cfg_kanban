@@ -352,6 +352,16 @@ def _scanner_command_catalog(quantity_steps=None):
             ('Print','PRINT'),('Read Back','READBACK'),('Void Pending Create','VOID'),('Scan with Camera','CAMERA')]],
     ]))
     command_groups.extend([
+        ("Ad Hoc Service Tasks", [
+            ("New Ad Hoc Task", "CFG:CMD:ADHOC_TASK_NEW", ""),
+            ("Save Private Task Draft", "CFG:CMD:ADHOC_TASK_DRAFT", ""),
+            ("Publish Assigned Task", "CFG:CMD:ADHOC_TASK_PUBLISH", ""),
+            ("Clear Selected Task Input", "CFG:CMD:ADHOC_TASK_CLEAR_FIELD", ""),
+            ("Choose Task Input Field", "CFG:CMD:ADHOC_TASK_FIELDS", ""),
+            ("Start Selected Service Task", "CFG:CMD:SERVICE_TASK_START", ""),
+            ("Report Selected Service Task Progress", "CFG:CMD:SERVICE_TASK_PROGRESS", ""),
+            ("Complete Selected Service Task", "CFG:CMD:SERVICE_TASK_COMPLETE", ""),
+        ]),
         ("Numbered Selection", [
             (f"Select Option {number}", f"CFG:SELECT:{number}", "")
             for number in range(1, 11)
@@ -708,6 +718,8 @@ def get_card_context(token, operator_session_token=None):
             "service_identity_card": False, "workstation_queue_card": True,
             "workstation_queue": _workstation_queue_context(card, profile),
         }
+    if card.card_type == "Task Card" and card.get("adhoc_enabled"):
+        frappe.throw("Open this reusable Ad Hoc Task Card in the Service Task Panel; assignments are private and scoped there")
     if card.card_type in ("Asset Card", "Location Card", "Task Card"):
         task_filters = {"status": ["not in", ("Completed", "Cancelled")]}
         if card.card_type == "Asset Card":
@@ -1089,7 +1101,7 @@ def get_card_live_revision(token, operator_session_token=None):
     card = frappe.db.get_value(
         "CFG Kanban Card", card_name,
         ["name", "card_type", "current_state", "active_cycle", "current_station",
-         "task_schedule", "asset", "location_reference", "modified"],
+         "task_schedule", "asset", "location_reference", "adhoc_enabled", "modified"],
         as_dict=True,
     )
     markers = [
@@ -1155,6 +1167,9 @@ def get_card_live_revision(token, operator_session_token=None):
         )
         if modified:
             markers.append(f"queue:{modified}")
+    elif card.card_type == "Task Card" and card.get("adhoc_enabled"):
+        # The Service Task Panel owns assignment-scoped visibility and revisions.
+        pass
     elif card.card_type in ("Asset Card", "Location Card", "Task Card"):
         filters = {"status": ["not in", ("Completed", "Cancelled")]}
         if card.card_type == "Asset Card":

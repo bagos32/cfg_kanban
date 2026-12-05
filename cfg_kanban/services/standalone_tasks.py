@@ -232,11 +232,14 @@ def resolve_service_point(scan_value, session_token):
 
 
 def disposition_task(task_name, session_token, disposition, reason):
-    task = frappe.get_doc("CFG Kanban Task", task_name)
+    task = _locked_task(task_name)
     profile, session = require_operator(session_token, "task_verify", workstation=task.workstation)
     if profile.kanban_role not in ("Supervisor", "Development Proxy"):
         frappe.throw("Only a Supervisor can cancel or bypass a Service Task occurrence")
     assert_service_task_access(task, profile)
+    if task.get("adhoc_card"):
+        from cfg_kanban.services.adhoc_tasks import assert_action
+        assert_action(task, profile, "manage")
     if task.status in ("Completed", "Cancelled", "Bypassed"):
         frappe.throw(f"Task cannot be changed while it is {task.status}")
     if disposition not in ("Cancelled", "Bypassed"):
@@ -249,20 +252,19 @@ def disposition_task(task_name, session_token, disposition, reason):
     task.disposition_by = profile.employee
     task.disposition_on = now_datetime()
     task.disposition_reason = reason
-    task.save(ignore_permissions=True)
+    _save_task(task)
     _task_event(f"Standalone Task {disposition}", task, profile, session, notes=reason)
     return task
 
 
 def task_form(task_name, capture_on):
     task = frappe.get_doc("CFG Kanban Task", task_name)
-    rows = (standalone_definitions(task.task_schedule, capture_on)
-            if task.task_schedule else [])
+    rows = _task_definitions(task, capture_on)
     return {"task": task.as_dict(), "fields": rows}
 
 
 def start_task(task_name, session_token, values=None):
-    task = frappe.get_doc("CFG Kanban Task", task_name)
+    task = _locked_task(task_name)
     profile, session = require_operator(session_token, "task_start", workstation=task.workstation)
     _validate_assignment(task, profile)
     if task.status == "In Progress":
@@ -274,35 +276,49 @@ def start_task(task_name, session_token, values=None):
     task.assigned_employee = task.assigned_employee or profile.employee
     task.started_by = profile.employee
     task.started_on = now_datetime()
-    task.save(ignore_permissions=True)
+    _save_task(task)
     resolve_for_task_event(task, "On Task Start", session_token)
     _task_event("Standalone Task Started", task, profile, session)
     return task
 
 
-def progress_task(task_name, session_token, values=None, notes=None):
-    task = frappe.get_doc("CFG Kanban Task", task_name)
-    profile, session = require_operator(session_token, "task_complete",
+def progress_task(task_name, session_token, values=None, notes=None, event_token=None, media_ids=None):
+    task = _locked_task(task_name)
+    profile, session = require_operator(session_token, "task_start" if task.get('adhoc_card') else "task_complete",
                                         workstation=task.workstation)
     _validate_execution_assignment(task, profile)
     if task.status not in ("In Progress", "Overdue", "Correction Required"):
         frappe.throw(f"Task progress cannot be reported while it is {task.status}")
     if not task.started_on:
         frappe.throw("Start the Service Task before reporting progress")
+    update = None
+    if task.get('adhoc_card'):
+        from cfg_kanban.services import adhoc_tasks
+        update = adhoc_tasks.prepare_update(task, profile, event_token, values, notes, media_ids)
+        if update[3]:
+            return task
     captured = _apply_values(task, "Progress", values, profile.employee)
+    if update:
+        adhoc_tasks.record_update(task, profile, *update[:3], notes, captured)
     task.progress_count = cint(task.progress_count) + 1
     task.last_progress_by = profile.employee
     task.last_progress_on = now_datetime()
     task.last_progress_summary = _progress_summary(captured, notes)
-    task.save(ignore_permissions=True)
+    _save_task(task)
     _task_event("Standalone Task Progress Reported", task, profile, session, notes=notes)
     return task
 
 
 def complete_task(task_name, session_token, values=None, checklist_results=None, notes=None):
-    task = frappe.get_doc("CFG Kanban Task", task_name)
+    task = _locked_task(task_name)
     profile, session = require_operator(session_token, "task_complete", workstation=task.workstation)
-    _validate_execution_assignment(task, profile)
+    if task.get('adhoc_card'):
+        from cfg_kanban.services.adhoc_tasks import assert_action, member
+        assert_action(task, profile, 'complete')
+        if member(task, profile) != 'Owner' and not str(notes or '').strip():
+            frappe.throw('A supervisor completion-on-behalf reason is required')
+    else:
+        _validate_execution_assignment(task, profile)
     if not task.started_on:
         frappe.throw("Start the Service Task before completing it")
     if task.status == "Completed":
@@ -327,7 +343,7 @@ def complete_task(task_name, session_token, values=None, checklist_results=None,
     resolve_for_task_event(task, "On Task Complete", session_token)
     gate_now = task.doctype_action_trigger in ("On Task Start", "On Task Complete")
     apply_required_gate(task, desired_status, gate_now=gate_now)
-    task.save(ignore_permissions=True)
+    _save_task(task)
     event_type = (
         "Standalone Task Pending Document Posting"
         if task.status == "Pending Document Posting"
@@ -335,14 +351,17 @@ def complete_task(task_name, session_token, values=None, checklist_results=None,
         if task.status == "Completed"
         else "Standalone Task Awaiting Verification"
     )
-    _task_event(event_type, task, profile, session)
+    _task_event(event_type, task, profile, session, notes=notes if task.get('adhoc_card') else None)
     return task
 
 
 def verify_task(task_name, session_token, values=None, notes=None):
-    task = frappe.get_doc("CFG Kanban Task", task_name)
+    task = _locked_task(task_name)
     profile, session = require_operator(session_token, "task_verify", workstation=task.workstation)
     assert_service_task_access(task, profile)
+    if task.get('adhoc_card'):
+        from cfg_kanban.services.adhoc_tasks import assert_action
+        assert_action(task, profile, 'verify')
     if task.status == "Completed":
         return task
     if task.status != "Awaiting Verification":
@@ -356,7 +375,7 @@ def verify_task(task_name, session_token, values=None, notes=None):
     task.verification_notes = notes
     resolve_for_task_event(task, "After Supervisor Verification", session_token)
     apply_required_gate(task, "Completed", gate_now=True)
-    task.save(ignore_permissions=True)
+    _save_task(task)
     _task_event(
         "Standalone Task Pending Document Posting"
         if task.status == "Pending Document Posting"
@@ -367,9 +386,12 @@ def verify_task(task_name, session_token, values=None, notes=None):
 
 
 def reject_task(task_name, session_token, notes):
-    task = frappe.get_doc("CFG Kanban Task", task_name)
+    task = _locked_task(task_name)
     profile, session = require_operator(session_token, "task_verify", workstation=task.workstation)
     assert_service_task_access(task, profile)
+    if task.get('adhoc_card'):
+        from cfg_kanban.services.adhoc_tasks import assert_action
+        assert_action(task, profile, 'verify')
     if task.status != "Awaiting Verification":
         frappe.throw(f"Task cannot be rejected while it is {task.status}")
     if task.completed_by == profile.employee:
@@ -381,7 +403,7 @@ def reject_task(task_name, session_token, notes):
     task.verified_by = profile.employee
     task.verified_on = now_datetime()
     task.verification_notes = notes
-    task.save(ignore_permissions=True)
+    _save_task(task)
     _task_event("Standalone Task Verification Rejected", task, profile, session,
                 notes=notes)
     return task
@@ -400,7 +422,7 @@ def update_overdue_tasks():
 
 
 def _apply_values(task, capture_on, supplied, employee):
-    rows = standalone_definitions(task.task_schedule, capture_on) if task.task_schedule else []
+    rows = _task_definitions(task, capture_on)
     supplied = frappe.parse_json(supplied) if isinstance(supplied, str) else (supplied or [])
     validate_values(rows, supplied)
     existing = {row.field_key: row for row in task.execution_values
@@ -431,7 +453,7 @@ def _progress_summary(captured, notes=None):
 
 
 def _assert_required_progress(task):
-    rows = standalone_definitions(task.task_schedule, "Progress") if task.task_schedule else []
+    rows = _task_definitions(task, "Progress")
     progress = [row for row in task.execution_values if row.capture_on == "Progress"]
     # Progress evidence is append-only. Use the latest recorded controller answers
     # for visibility, retaining the existing at-least-one valid measurement rule.
@@ -510,8 +532,30 @@ def _task_event(event_type, task, profile, session, notes=None):
 
 
 def _validate_assignment(task, profile):
+    if task.get('adhoc_card'):
+        from cfg_kanban.services.adhoc_tasks import assert_action
+        return assert_action(task, profile, 'start')
     assert_service_task_access(task, profile)
 
 
 def _validate_execution_assignment(task, profile):
     assert_service_task_execution_access(task, profile)
+
+
+def _locked_task(name):
+    task = frappe.get_doc("CFG Kanban Task", name)
+    return frappe.get_doc("CFG Kanban Task", name, for_update=True) if task.get('adhoc_card') else task
+
+
+def _save_task(task):
+    if task.get('adhoc_card'):
+        from cfg_kanban.services.adhoc_tasks import save
+        return save(task)
+    return task.save(ignore_permissions=True)
+
+
+def _task_definitions(task, stage):
+    if task.get('adhoc_card'):
+        from cfg_kanban.services.adhoc_tasks import definitions
+        return definitions(task, stage)
+    return standalone_definitions(task.task_schedule, stage) if task.task_schedule else []

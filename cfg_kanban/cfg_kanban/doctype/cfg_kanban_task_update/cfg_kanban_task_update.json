@@ -1,0 +1,72 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Task Update",
+ "module": "CFG Kanban",
+ "istable": 1,
+ "editable_grid": 1,
+ "field_order": [
+  "report_key",
+  "request_hash",
+  "employee",
+  "employee_name",
+  "reported_on",
+  "notes",
+  "media_ids",
+  "values_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "report_key",
+   "label": "Report Identity",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_hash",
+   "label": "Request Hash",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "employee",
+   "label": "Reported By",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "employee_name",
+   "label": "Employee Name",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "reported_on",
+   "label": "Reported On",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "notes",
+   "label": "Notes",
+   "fieldtype": "Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "media_ids",
+   "label": "Media Registry IDs",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "values_json",
+   "label": "Reported Values",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  }
+ ],
+ "permissions": []
+}

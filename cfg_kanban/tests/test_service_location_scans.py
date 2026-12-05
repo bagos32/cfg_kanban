@@ -82,6 +82,8 @@ class TestServiceLocationScans(unittest.TestCase):
     def get_value(self, doctype, filters, fieldname, **kwargs):
         if fieldname == 'max(modified)':
             return self.profile_revision if doctype == 'CFG Kanban Operator Profile' else 'unchanged'
+        if doctype == 'CFG Kanban Task' and fieldname == 'adhoc_card':
+            return next((row.get(fieldname) for row in self.rows if row.name == filters), None)
         if doctype == 'CFG Kanban Card':
             return self.card.name if self.matches(self.card, filters) else None
         if doctype == 'CFG Kanban Operator Profile':
@@ -323,7 +325,7 @@ class TestServiceLocationScans(unittest.TestCase):
         self.profile.responsibilities = []
         row = self.task('OTHER-ROLE', assigned_employee=None, responsible_role='Maintenance')
         before = copy.deepcopy(row)
-        service = functions('services/standalone_tasks.py', {'start_task', '_validate_assignment'},
+        service = functions('services/standalone_tasks.py', {'start_task', '_validate_assignment', '_locked_task'},
                             dict(self.access, require_operator=self.require_operator))
         with self.assertRaisesRegex(ValueError, 'Task responsibility'):
             service['start_task'](row.name, 'SESSION')
@@ -333,7 +335,7 @@ class TestServiceLocationScans(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Task responsibility'):
             self.api['get_task_progress'](row.name, 'SESSION')
         ns = functions('services/standalone_tasks.py',
-                       {'progress_task', 'complete_task', '_validate_execution_assignment'},
+                       {'progress_task', 'complete_task', '_validate_execution_assignment', '_locked_task'},
                        dict(self.access, require_operator=self.require_operator))
         for method in ('progress_task', 'complete_task'):
             with self.subTest(method=method), self.assertRaisesRegex(ValueError, 'Task responsibility'):

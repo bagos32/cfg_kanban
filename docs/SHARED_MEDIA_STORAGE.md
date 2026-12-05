@@ -117,3 +117,26 @@ pending -> available -> archived
 Physical deletion is intentionally blocked until retention classes, holds, version-aware deletion,
 and operations approval are implemented. Pending-object cleanup, multipart video, malware scanning,
 derivatives, reconciliation, and physical deletion remain controlled follow-on work.
+
+
+## Ad Hoc Task instruction and progress pictures
+
+Ad Hoc assignments reuse `maintenance-evidence` owned by their exact
+`CFG Kanban Task`. The `cfg_kanban` extension identifies `evidence_kind` as
+`instruction` or `progress`; progress pictures also carry an immutable report key.
+The Task's progress child history stores media registry IDs and captured values,
+never S3 URLs. Views and inline thumbnails receive short-lived authorized URLs.
+Binary upload/download remains direct to the existing private bucket.
+
+Draft instruction uploads require the scoped supervisor. Published instruction
+pictures and recorded progress pictures are immutable. A named owner/helper may
+upload progress pictures only after Start and while work is open. Per-card count
+and size limits are snapshotted; current Task/Company/team access is checked on
+upload, confirmation, listing, preview and archival. Team-only readers receive no
+detailed evidence. Reassignment blocks fresh view requests; already-issued S3 URLs
+remain subject to the existing TTL and cannot recall downloaded content.
+
+This increment accepts JPEG/PNG/WebP pictures only. Audio is deliberately refused.
+The planned voice increment must validate actual stored type, size and decoded
+duration before availability or playback, using a bounded private media worker.
+See `AD_HOC_TASK_CARD_PLAN.md`; no audio MIME/dependency/runtime change is made here.

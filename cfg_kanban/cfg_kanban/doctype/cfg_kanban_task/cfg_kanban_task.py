@@ -17,6 +17,8 @@ class CFGKanbanTask(Document):
                 row.value = "1" if row.value is True else "0" if row.value is False else str(row.value)
 
     def validate(self):
+        from cfg_kanban.services.adhoc_tasks import validate_task
+        validate_task(self)
         if not self.is_new():
             original = frappe.db.get_value(
                 self.doctype,

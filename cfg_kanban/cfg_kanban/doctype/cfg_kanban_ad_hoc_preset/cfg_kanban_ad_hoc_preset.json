@@ -1,0 +1,21 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Ad Hoc Preset",
+ "module": "CFG Kanban",
+ "istable": 1,
+ "editable_grid": 1,
+ "field_order": [
+  "task_schedule"
+ ],
+ "fields": [
+  {
+   "fieldname": "task_schedule",
+   "label": "Reporting Task Schedule",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Task Schedule",
+   "reqd": 1,
+   "in_list_view": 1
+  }
+ ],
+ "permissions": []
+}

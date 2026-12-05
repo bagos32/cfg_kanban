@@ -2,6 +2,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Kanban Service Tasks"), single_column: true });
 	const session_key = "cfg_kanban_operator_session";
 	const live_poll_ms = 15000;
+	const adhoc_ready = frappe.require("/assets/cfg_kanban/js/adhoc_task_panel.js");
 	const state = { token: localStorage.getItem(session_key), operator: null, tasks: [],
 		live_timer: null, live_revision: null, live_request: false, task_filter: null,
 		interaction_epoch: 0, service_card: null, scanned_task: null };
@@ -16,6 +17,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 			<button class="btn btn-primary camera-service-task">${__("Scan Task / Action Card QR")}</button>
 			<button class="btn btn-default find-service-task">${__("Find Task / Card")}</button>
 			<button class="btn btn-default clear-service-filter">${__("Show All")}</button>
+			<button class="btn btn-default service-scanner-help">${__("Scanner Help")}</button>
 		</div><div class="text-muted scanner-message"><small>${__("Identify the operator, then scan a Service Task, General Service Point Location Card, or reusable DocType Action Card.")}</small></div>
 	</div>`).appendTo($sticky_header);
 	const $identity = $("<div class='mb-3'></div>").appendTo($sticky_header);
@@ -26,6 +28,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		<button class="btn btn-default refresh-tasks"><span class="octicon octicon-sync"></span> ${__("Refresh")}</button>
 		<button class="btn btn-primary identify-operator">${__("Scan / Switch Operator")}</button>
 		<button class="btn btn-success create-service-task">${__("Create Task")}</button>
+		<button class="btn btn-primary create-adhoc-task">${__("New Ad Hoc Task")}</button>
 	</div>`).appendTo(page.main);
 	const $root = $("<div class='cfg-kanban-tasks cfg-service-ready-work'></div>").appendTo(page.main);
 	page.set_primary_action(__("Refresh"), load, "refresh");
@@ -38,9 +41,11 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 	$mobile_actions.find(".refresh-tasks").on("click", load);
 	$mobile_actions.find(".identify-operator").on("click", identify_operator);
 	$mobile_actions.find(".create-service-task").on("click", create_task);
+	$mobile_actions.find(".create-adhoc-task").on("click", () => open_adhoc_task());
 	$scanner.find(".find-service-task").on("click", process_scanner_value);
 	$scanner.find(".camera-service-task").on("click", scan_service_code);
 	$scanner.find(".clear-service-filter").on("click", clear_task_filter);
+	$scanner.find(".service-scanner-help").on("click", service_scanner_help);
 	$scanner.find(".service-scan-input").on("keydown", (event) => {
 		if (event.key === "Enter") { event.preventDefault(); process_scanner_value(); }
 	});
@@ -209,7 +214,8 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 	function render_task_view() {
 		if (!state.task_filter) return render(state.tasks);
 		const selected_task = state.tasks.find((task) => task.name === state.task_filter);
-		render(selected_task ? [selected_task] : state.tasks);
+		const assigned = state.tasks.filter(task => task.adhoc_card && task.directly_assigned && task.name !== selected_task?.name);
+		render(selected_task ? [selected_task, ...assigned] : state.tasks);
 	}
 
 	async function confirm_session_failure(error, token, current) {
@@ -235,6 +241,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 			</div></div>`);
 		$identity.find(".switch-operator").on("click", identify_operator);
 		$identity.find(".end-session").on("click", confirm_end_session);
+		$mobile_actions.find('.create-adhoc-task').toggle(state.operator.kanban_role === 'Supervisor');
 		update_scanner_mode();
 	}
 
@@ -253,11 +260,19 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		focus_scanner();
 	}
 
+	function service_scanner_help() {
+		frappe.msgprint({title: __("Service Task Scanner Help"), message: __("Identify the operator first. Scan a reusable Ad Hoc Task Card or CFG:CMD:ADHOC_TASK_NEW to launch. Scan an exact Task ID before SERVICE_TASK_START, SERVICE_TASK_PROGRESS or SERVICE_TASK_COMPLETE. In the form, CFG:SELECT:1–10 selects a field, then a listed value for owner/helpers. Scan text values then Enter. ADHOC_TASK_FIELDS returns to field choices. NEXT_MATERIALS/PREVIOUS_MATERIALS changes field page. ADHOC_TASK_CLEAR_FIELD clears that field. CONFIRM publishes/submits, ADHOC_TASK_DRAFT saves privately, and CANCEL closes. Commands use the CFG:CMD: prefix. Photos use the camera/file picker. Print commands from the standard command-label catalogue."), onhide: focus_scanner});
+	}
+
 	async function process_scanner_value() {
 		const $input = $scanner.find(".service-scan-input");
 		const raw = String($input.val() || "").trim();
 		if (!raw) { focus_scanner(); return; }
 		$input.val("");
+		if (raw.toUpperCase() === "CFG:CMD:HELP") { service_scanner_help(); return; }
+		if (raw.toUpperCase() === 'CFG:CMD:ADHOC_TASK_NEW') { await open_adhoc_task(); return; }
+		const service_action = {'CFG:CMD:SERVICE_TASK_START':'Start','CFG:CMD:SERVICE_TASK_PROGRESS':'Progress','CFG:CMD:SERVICE_TASK_COMPLETE':'Complete'}[raw.toUpperCase()];
+		if (service_action) { const selected = state.tasks.find(task => task.name === state.task_filter); if (!selected) { restore_task_scanner(__('Scan one exact Task ID before choosing its action.')); return; } await task_dialog(selected, service_action); return; }
 		const operator = operator_token_from_url(raw);
 		if (!operator && await load_service_card(raw)) return;
 		if (!state.token || operator) {
@@ -327,6 +342,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 				scanner_error(__(result.message));
 				return true;
 			}
+			if (result.card.adhoc_enabled && state.operator?.kanban_role === 'Supervisor') { await open_adhoc_task(result.card.name); return true; }
 			state.service_card = result.card;
 			state.scanned_task = null;
 			state.task_filter = null;
@@ -579,6 +595,19 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		show_login_required(__("Operator session ended. Scan the next operator credential."));
 	}
 
+	function adhoc_environment() {
+		return { token: () => state.token, employee: () => state.operator?.employee,
+			focus: focus_scanner, refresh: load };
+	}
+
+	async function open_adhoc_task(card = null, task = null) {
+		if (!state.token || state.operator?.kanban_role !== 'Supervisor') {
+			restore_task_scanner(__('Identify an authorized supervisor to launch Ad Hoc work.')); return;
+		}
+		try { await adhoc_ready; await window.cfg_adhoc_tasks.open(adhoc_environment(), card, task); }
+		catch (error) { frappe.msgprint(error.message || __('Could not open Ad Hoc assignment')); }
+	}
+
 	async function create_task() {
 		if (!state.token) return show_login_required();
 		try {
@@ -620,17 +649,22 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		}
 		const employee = state.operator && state.operator.employee;
 		const active_statuses = ["In Progress", "Overdue", "Correction Required", "Pending Document Posting"];
+		const due_order = (a, b) => String(a.due_on || '9999').localeCompare(String(b.due_on || '9999')) || String(a.name).localeCompare(String(b.name));
+		if (tasks.some(task => task.adhoc_card)) tasks = [...tasks].sort((a,b) => Number(!a.directly_assigned && a.assigned_employee !== employee) - Number(!b.directly_assigned && b.assigned_employee !== employee) || due_order(a,b));
 		const references = tasks.filter((task) => task.scan_view_only);
-		const active = tasks.filter((task) => !task.scan_view_only && task.assigned_employee === employee && task.started_on &&
+		const active = tasks.filter((task) => !task.scan_view_only && (task.assigned_employee === employee || task.directly_assigned) && task.started_on &&
 			active_statuses.includes(task.status)).sort((a, b) => String(b.modified || b.started_on || "")
 				.localeCompare(String(a.modified || a.started_on || "")));
+		if (tasks.some(task => task.adhoc_card)) active.sort(due_order);
+		const team = tasks.filter(task => task.adhoc_card && task.assignment_role === 'Team member');
 		const supervisor = tasks.filter((task) => !task.scan_view_only && state.operator && ["Supervisor", "Development Proxy"].includes(state.operator.kanban_role) &&
-			task.assigned_employee && task.assigned_employee !== employee && !active.includes(task));
-		const ready = tasks.filter((task) => !task.scan_view_only && !active.includes(task) && !supervisor.includes(task));
+			task.assigned_employee && task.assigned_employee !== employee && !task.directly_assigned && !active.includes(task) && !team.includes(task));
+		const ready = tasks.filter((task) => !task.scan_view_only && !active.includes(task) && !supervisor.includes(task) && !team.includes(task));
 		render_task_section($active_root, active, __("Active Work"),
 			__("Tasks currently started by this operator."), "green", true);
 		render_task_section($root, ready, __("Ready / Open Tasks"),
 			__("Start a task to move it immediately into Active Work."), "blue", false);
+		if (team.length) render_task_section($root, team, __('Team Queue — Read Only'), __('Named operators and helpers carry out this work.'), 'blue', false);
 		if (supervisor.length) render_task_section($root, supervisor, __("Supervisor Attention"),
 			__("Monitor active operator work, verify submitted tasks, or control other assigned work when View All Service Tasks is enabled."), "orange", false);
 		if (references.length) render_task_section($root, references, __("Scanned Tasks — View Only"),
@@ -658,12 +692,13 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 			const e = frappe.utils.escape_html;
 			const $row = $(`<div class="frappe-card cfg-service-task-card ${priority_class(task.priority)} ${active_section ? "is-active" : ""}">
 				<div class="cfg-service-task-head"><div><h4><span class="cfg-task-state-chip">${chip_label}</span>${e(task.task_name)}</h4><small>${e(task.task_category)} · ${e(task.trigger_type)}</small></div>
-				<div class="text-right"><span class="indicator-pill ${indicator(task.status)}">${e(task.status)}</span>
+				<div class="text-right"><span class="indicator-pill ${indicator(task.status)}">${e(task.status)}</span>${task.overdue && task.status !== "Overdue" ? `<span class="indicator-pill red">${__("Overdue")}</span>` : ""}
 				${task.can_assist && !task.can_operate ? `<span class="indicator-pill blue ml-1">${__("Supervisor assist")}</span>` : ""}
 				${task.monitor_only ? `<span class="indicator-pill gray ml-1">${__("Monitor only")}</span>` : ""}<div class="cfg-priority">${e(task.priority)}</div></div></div>
 				<div class="cfg-service-task-meta">
 					${task.responsible_role ? `<div><small>${__("Responsible Role")}</small><strong>${e(task.responsible_role)}</strong></div>` : ""}
-					${task.assigned_employee ? `<div><small>${__("Assigned Employee")}</small><strong>${e(task.assigned_employee)}</strong></div>` : ""}
+					${task.assigned_employee ? `<div><small>${__("Assigned Employee")}</small><strong>${e(task.adhoc_owner_name || task.assigned_employee)}</strong></div>` : ""}
+					${task.adhoc_card ? `<div><small>${__("Helpers")}</small><strong>${e((task.adhoc_helpers || []).map(row => row.employee_name || row.employee).join(', ') || '—')}</strong></div><div><small>${__("Your Role")}</small><strong>${e(task.assignment_role)}</strong></div>` : ''}
 					${task.workstation ? `<div><small>${__("Workstation")}</small><strong>${e(task.workstation)}</strong></div>` : ""}
 					${task.asset ? `<div><small>${__("Asset")}</small><strong>${e(task.asset)}</strong></div>` : ""}
 					${task.started_on ? `<div><small>${__("Started")}</small><strong>${e(task.started_on)}</strong></div>` : ""}
@@ -684,19 +719,22 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 				<div class="actions cfg-service-task-actions"></div></div>`).appendTo($section);
 			const $actions = $row.find(".actions");
 			const can_execute = task.can_operate || task.can_assist;
-			if (task.progress_count && !task.scan_view_only) button($actions, __("View Progress"), "btn-default", () => progress_history_dialog(task));
+			if (task.progress_count && !task.scan_view_only && (!task.adhoc_card || task.can_view_detail)) button($actions, __("View Progress"), "btn-default", () => progress_history_dialog(task));
 			if (task.doctype_action_run && can_open_action(task, can_execute)) button(
 				$actions,
 				task.status === "Pending Document Posting" ? __("Complete Required Document") : __("Open Document Form"),
 				task.status === "Pending Document Posting" ? "btn-warning" : "btn-default",
 				() => open_action_form(task.doctype_action_run, task),
 			);
+			if (task.adhoc_card && task.can_view_detail) button($actions, __('Instructions / Pictures'), 'btn-default', async () => { await adhoc_ready; await window.cfg_adhoc_tasks.inspect(adhoc_environment(), task.name); });
+			if (task.adhoc_card && task.can_manage && task.status === 'Ad Hoc Draft') button($actions, __('Edit / Publish Draft'), 'btn-primary', () => open_adhoc_task(task.adhoc_card, task.name));
+			if (task.adhoc_card && task.can_manage) button($actions, __('Change Named Team'), 'btn-default', async () => { await adhoc_ready; await window.cfg_adhoc_tasks.reassign(adhoc_environment(), task); });
 			if (task.can_operate && !task.started_on && ["Planned", "Due", "Assigned", "Overdue"].includes(task.status)) button($actions, __("Start"), "btn-primary", () => task_dialog(task, "Start"));
 			if (can_execute && task.started_on && ["In Progress", "Overdue", "Correction Required"].includes(task.status)) button($actions, __("Report Progress"), "btn-info", () => task_dialog(task, "Progress"));
 			const start_action_ready = task.doctype_action_trigger !== "On Task Start" || task.doctype_action_run;
-			if (can_execute && task.started_on && start_action_ready && ["In Progress", "Overdue", "Correction Required"].includes(task.status)) button($actions, task.status === "Correction Required" ? __("Correct and Resubmit") : __("Complete"), "btn-success", () => task_dialog(task, "Complete"));
-			if (task.can_operate && task.status === "Awaiting Verification") button($actions, __("Verify"), "btn-warning", () => task_dialog(task, "Verify"));
-			if (task.can_operate && state.operator && state.operator.permissions.task_verify && !["Completed", "Cancelled", "Bypassed"].includes(task.status)) {
+			if ((task.adhoc_card ? task.can_complete : can_execute) && task.started_on && start_action_ready && ["In Progress", "Overdue", "Correction Required"].includes(task.status)) button($actions, task.status === "Correction Required" ? __("Correct and Resubmit") : __("Complete"), "btn-success", () => task_dialog(task, "Complete"));
+			if ((task.adhoc_card ? task.can_verify : task.can_operate) && task.status === "Awaiting Verification") button($actions, __("Verify"), "btn-warning", () => task_dialog(task, "Verify"));
+			if ((task.adhoc_card ? task.can_manage : task.can_operate) && state.operator && state.operator.permissions.task_verify && !["Completed", "Cancelled", "Bypassed"].includes(task.status)) {
 				button($actions, __("Cancel / Bypass"), "btn-default", () => disposition_dialog(task));
 			}
 		});
@@ -713,6 +751,8 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 			<td><strong>${e(row.value)}</strong> ${e(row.unit || "")}</td></tr>`).join("");
 		const event_rows = events.filter((row) => row.notes).map((row) => `<li><strong>${e(row.event_datetime || "-")}</strong>
 			· ${e(row.operator || "-")} — ${e(row.notes)}</li>`).join("");
+		const report_media = new Map((data.media || []).map(row => [row.media_id, row]));
+		const report_history = (data.updates || []).map(row => `<article><strong>${e(row.employee_name || row.employee)} · ${e(row.reported_on)}</strong><p>${e(row.notes)}</p>${JSON.parse(row.media_ids || '[]').map(id => report_media.get(id)).filter(Boolean).map(image => image.preview_url ? `<img src="${e(image.preview_url)}" alt="${e(image.original_filename)}" loading="lazy" style="max-width:180px;max-height:150px">` : '').join('')}</article>`).join('');
 		const dialog = new frappe.ui.Dialog({ title: __("Task Progress History"), size: "large", fields: [
 			{ fieldtype: "HTML", options: `<div class="cfg-progress-history">
 				<div class="alert alert-info"><strong>${e(task.task_name)}</strong><br>
@@ -720,8 +760,9 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 					${e(data.last_progress_summary || __("No progress summary"))}</div>
 				<h5>${__("Recorded measurements")}</h5>
 				${value_rows ? `<div class="table-responsive"><table class="table table-bordered"><thead><tr><th>${__("Time")}</th><th>${__("Operator")}</th><th>${__("Field")}</th><th>${__("Value")}</th></tr></thead><tbody>${value_rows}</tbody></table></div>` : `<p class="text-muted">${__("No dynamic Progress measurements were configured.")}</p>`}
-				${event_rows ? `<h5>${__("Progress notes")}</h5><ul>${event_rows}</ul>` : ""}</div>` },
+				${event_rows ? `<h5>${__("Progress notes")}</h5><ul>${event_rows}</ul>` : ""}${report_history ? `<h5>${__("Updates and Progress Pictures")}</h5>${report_history}` : ""}</div>` },
 		] });
+		if (task.adhoc_card) { await adhoc_ready; window.cfg_adhoc_tasks.guard(dialog, adhoc_environment()); }
 		dialog.show();
 	}
 
@@ -759,11 +800,24 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 	}
 
 	async function task_dialog(task, action) {
+		const adhoc_token = task.adhoc_card ? state.token : null;
+		if (task.adhoc_card) await adhoc_ready;
 		if (!task_started_for_action(task, action)) return;
 		const response = await frappe.call({ method: "cfg_kanban.api.task.get_task_form", args: {
 			task_name: task.name, capture_on: action, operator_session_token: state.token } });
+		if (adhoc_token && (state.token !== adhoc_token || localStorage.getItem(session_key) !== adhoc_token)) return;
 		const details = response.message.task;
 		if (!task_started_for_action(details, action)) return;
+		let adhoc_report = null, adhoc_report_key = null, adhoc_media_ids = [];
+		if (details.adhoc_card && action === 'Progress') {
+			adhoc_report_key = 'cfg_adhoc_progress:' + details.name + ':' + state.operator.employee;
+			adhoc_report = localStorage.getItem(adhoc_report_key) || frappe.utils.get_random(32);
+			localStorage.setItem(adhoc_report_key, adhoc_report);
+			const progress_context = await frappe.call({method:'cfg_kanban.services.adhoc_task_media.progress_context', args:{task_name:details.name,report_token:adhoc_report,operator_session_token:adhoc_token}});
+			if (state.token !== adhoc_token || localStorage.getItem(session_key) !== adhoc_token) return;
+			if (progress_context.message.recorded) { localStorage.removeItem(adhoc_report_key); frappe.msgprint(__('The previous progress update was recorded. Review Progress History, then open Report Progress for a new update.')); await load(); return; }
+			adhoc_media_ids = progress_context.message.media_ids || [];
+		}
 		const definitions = response.message.fields || [];
 		const checklist = (details.checklist || "").split("\n").map((row) => row.trim()).filter(Boolean);
 		const existing_checklist = details.checklist_evidence || [];
@@ -779,9 +833,9 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 			{ fieldtype: "Section Break", label: __("Work Instructions") },
 			{ fieldtype: "HTML", options: `<div class="frappe-card p-3">${safe_rich_text(details.instructions || __("No work instructions were provided."))}</div>` },
 			...(action === "Verify" ? verification_evidence(details, existing_checklist, existing_values) : []),
-			{ fieldtype: "Section Break", label: __("Photo, Video and Document Evidence") },
+			{ fieldtype: "Section Break", label: details.adhoc_card ? __("Instruction and Progress Pictures") : __("Photo, Video and Document Evidence") },
 			{ fieldname: "media_evidence", fieldtype: "HTML",
-				options: media_evidence_html(existing_media, action !== "Verify", details.status === "In Progress") },
+				options: media_evidence_html(existing_media, details.adhoc_card ? action === "Progress" : action !== "Verify", details.adhoc_card ? Boolean(details.started_on) : details.status === "In Progress", Boolean(details.adhoc_card)) },
 			...(action === "Complete" && checklist.length ? [{ fieldtype: "Section Break", label: __("Completion Checklist") }] : []),
 			...checklist.map((item, index) => ({ fieldname: `check_${index}`, label: item, fieldtype: "Check",
 				reqd: action === "Complete", hidden: action !== "Complete",
@@ -789,15 +843,20 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 			...(definitions.length ? [{ fieldtype: "Section Break", label: action === "Verify" ? __("Verification Measurements") : action === "Start" ? __("Start Checks") : __("Measurements and Evidence") }] : []),
 			...definitions.map((definition) => dialog_field(definition, existing_values, action)),
 			{ fieldtype: "Section Break", label: action === "Verify" ? __("Verification Decision") : __("Notes") },
-			{ fieldname: "notes", label: __("Notes"), fieldtype: "Small Text",
+			{ fieldname: "notes", label: details.adhoc_card && action === 'Complete' && details.assigned_employee !== state.operator.employee ? __('Supervisor completion-on-behalf reason') : __("Notes"), fieldtype: "Small Text",
+				reqd: Boolean(details.adhoc_card && action === 'Complete' && details.assigned_employee !== state.operator.employee),
 				default: action === "Complete" && details.status === "Correction Required" ? details.completion_notes : "" },
+			...(details.adhoc_card ? [{fieldname:'adhoc_scanner',label:__('Scanner'),fieldtype:'Data'}] : []),
 		];
 		const method = { Start: "start", Progress: "progress", Complete: "complete", Verify: "verify" }[action];
 		const dialog = new frappe.ui.Dialog({ title: __(`${action} Service Task`), fields,
 			primary_action_label: __(action), primary_action: async (values) => {
-				const args = { task_name: task.name, operator_session_token: state.token,
+				if (adhoc_token && !dialog.__cfg_adhoc_guard.valid()) return;
+				const args = { task_name: task.name, operator_session_token: adhoc_token || state.token,
 					values: visible_dynamic_definitions(definitions, values).map((definition) => ({ field_key: definition.field_key,
 						value: values[`dynamic_${definition.field_key}`] })), notes: values.notes };
+				if (details.adhoc_card && dialog.__cfg_adhoc_uploading) { frappe.msgprint(__('Wait for the current photo upload to finish.')); return; }
+				if (details.adhoc_card && action === 'Progress') { args.event_token = dialog.__cfg_adhoc_report; args.media_ids = dialog.__cfg_adhoc_media_ids || []; }
 				if (action === "Complete") args.checklist_results = checklist.map((item, index) => ({ item, completed: values[`check_${index}`] ? 1 : 0 }));
 				let result;
 				try {
@@ -811,6 +870,8 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 					dialog.hide();
 					return;
 				}
+				if (adhoc_token && !dialog.__cfg_adhoc_guard.valid()) return;
+				if (adhoc_report_key && localStorage.getItem(adhoc_report_key) === adhoc_report) localStorage.removeItem(adhoc_report_key);
 				const updated_task = result.message || {};
 				dialog.hide();
 				if (updated_task.doctype_action_run && should_open_action_after_event(updated_task, action)) {
@@ -835,7 +896,12 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		}
 		dialog.$wrapper.addClass("cfg-service-task-dialog");
 		dialog.show();
+		if (details.adhoc_card) {
+			dialog.__cfg_adhoc_guard = window.cfg_adhoc_tasks.guard(dialog, adhoc_environment());
+			dialog.__cfg_adhoc_report = adhoc_report; dialog.__cfg_adhoc_media_ids = adhoc_media_ids;
+		}
 		configure_dynamic_visibility(dialog, definitions);
+		if (details.adhoc_card) window.cfg_adhoc_tasks.bindScan(dialog, dialog.__cfg_adhoc_guard, () => dialog.get_primary_btn().trigger('click'));
 		bind_media_evidence(dialog, task, action, existing_media);
 	}
 
@@ -1458,13 +1524,13 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		return String(actual ?? "") === String(expected);
 	}
 
-	function media_evidence_html(rows, can_upload, can_camera) {
+	function media_evidence_html(rows, can_upload, can_camera, photos_only = false) {
 		return `<div class="cfg-task-media-evidence">
 			${can_upload ? `<div class="cfg-media-actions">
 				${can_camera ? `<label class="btn btn-primary btn-lg cfg-camera-picker">${__("Take Timestamped Photo")}
 					<input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden></label>` : ""}
-				<label class="btn btn-default btn-lg cfg-file-picker">${__("Upload Photo / PDF / File")}
-					<input type="file" accept="image/jpeg,image/png,image/webp,video/mp4,application/pdf" multiple hidden></label>
+				<label class="btn btn-default btn-lg cfg-file-picker">${photos_only ? __("Upload Photos") : __("Upload Photo / PDF / File")}
+					<input type="file" accept="${photos_only ? "image/jpeg,image/png,image/webp" : "image/jpeg,image/png,image/webp,video/mp4,application/pdf"}" multiple hidden></label>
 			</div><div class="text-muted mt-2"><small>${can_camera ? __("Camera photos receive visible server time and GPS. Uploaded files remain unchanged.") : __("Start the task to enable timestamped camera capture. Existing files can still be uploaded.")}</small></div>` : ""}
 			<div class="cfg-media-upload-status mt-2"></div>
 			<div class="cfg-media-list mt-3">${media_rows_html(rows)}</div>
@@ -1475,83 +1541,95 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		const e = frappe.utils.escape_html;
 		if (!rows.length) return `<div class="text-muted">${__("No media evidence attached yet.")}</div>`;
 		return rows.map((row) => `<div class="cfg-media-row" data-media-id="${e(row.media_id)}">
-			<span><strong>${e(row.original_filename)}</strong><small>${e(row.content_type)} · ${format_bytes(row.size_bytes)}</small></span>
+			<span><strong>${e(row.original_filename)}</strong>${row.preview_url ? `<img src="${e(row.preview_url)}" alt="${e(row.original_filename)}" loading="lazy" style="max-width:180px;max-height:150px">` : ""}${row.evidence_kind ? `<small>${row.evidence_kind === "instruction" ? __("Supervisor instruction") : __("Operator progress")}</small>` : ""}<small>${e(row.content_type)} · ${format_bytes(row.size_bytes)}</small></span>
 			<span><span class="indicator-pill green">${e(row.status)}</span>
 			<button type="button" class="btn btn-default btn-sm cfg-open-media">${__("Open")}</button>
-			<button type="button" class="btn btn-danger btn-sm cfg-remove-media">${__("Remove")}</button></span>
+			${(row.can_remove ?? row.evidence_kind !== 'instruction') ? `<button type="button" class="btn btn-danger btn-sm cfg-remove-media">${__("Remove")}</button>` : ''}</span>
 		</div>`).join("");
 	}
 
 	function bind_media_evidence(dialog, task, action, initial_rows) {
 		const $field = dialog.get_field("media_evidence").$wrapper;
 		let rows = initial_rows || [];
+		const token = () => task.adhoc_card ? dialog.__cfg_adhoc_guard.scope.token : state.token;
+		const current = () => !task.adhoc_card || dialog.__cfg_adhoc_guard.valid();
 		const refresh_rows = () => {
 			$field.find(".cfg-media-list").html(media_rows_html(rows));
 			$field.find(".cfg-open-media").off("click").on("click", async function () {
 				const response = await frappe.call({ method: "cfg_kanban.api.media.create_task_view_url", args: {
 					task_name: task.name, media_id: $(this).closest(".cfg-media-row").data("media-id"),
-					operator_session_token: state.token,
+					operator_session_token: token(),
 				} });
-				window.open(response.message.url, "_blank", "noopener");
+				if (current()) window.open(response.message.url, "_blank", "noopener,noreferrer");
 			});
 			$field.find(".cfg-remove-media").off("click").on("click", function () {
 				const media_id = $(this).closest(".cfg-media-row").data("media-id");
 				frappe.confirm(__("Remove this accidental attachment? The audit record will be retained."), async () => {
 					await frappe.call({ method: "cfg_kanban.api.media.archive_task_media", args: {
-						task_name: task.name, media_id, operator_session_token: state.token,
+						task_name: task.name, media_id, operator_session_token: token(),
 					}, freeze: true });
+					if (!current()) return;
+					if (task.adhoc_card) dialog.__cfg_adhoc_media_ids = dialog.__cfg_adhoc_media_ids.filter(id => id !== media_id);
 					rows = rows.filter((row) => row.media_id !== media_id);
 					refresh_rows();
 				});
 			});
 		};
 		refresh_rows();
-		if (action === "Verify") return;
+		if (action === "Verify" || (task.adhoc_card && action !== 'Progress')) return;
 		const handle_upload = async (input, camera_capture) => {
+			if (!current() || dialog.__cfg_adhoc_uploading) return;
 			let files = Array.from(input.files || []);
 			if (!files.length) return;
 			const $status = $field.find(".cfg-media-upload-status");
 			const $pickers = $field.find(".cfg-camera-picker,.cfg-file-picker").addClass("disabled");
+			if (task.adhoc_card) { dialog.__cfg_adhoc_uploading = true; dialog.get_primary_btn().prop('disabled', true); }
 			try {
 				let capture_timestamp = null;
 				let geotag = null;
 				if (camera_capture) {
 					geotag = await get_execution_geotag();
 					const stamp = await frappe.call({ method: "cfg_kanban.api.media.get_task_camera_stamp", args: {
-						task_name: task.name, operator_session_token: state.token,
+						task_name: task.name, operator_session_token: token(),
 					} });
 					capture_timestamp = stamp.message.captured_at;
 					files = [await stamp_execution_photo(files[0], capture_timestamp, task.name, geotag)];
 				}
 				for (let index = 0; index < files.length; index += 1) {
+					if (!current()) return;
 					const file = files[index];
 					$status.html(`<div class="alert alert-info">${__("Uploading {0} of {1}: {2}", [index + 1, files.length, frappe.utils.escape_html(file.name)])}</div>`);
 					const authorization = await frappe.call({ method: "cfg_kanban.api.media.create_task_upload_url", args: {
 						task_name: task.name, original_filename: file.name, content_type: file.type,
 						size_bytes: file.size, idempotency_key: frappe.utils.get_random(32),
-						operator_session_token: state.token,
+						operator_session_token: token(),
+						report_token: task.adhoc_card ? dialog.__cfg_adhoc_report : null,
 						capture_source: camera_capture ? "timestamped-camera" : "file-upload",
 						capture_timestamp,
 						latitude: geotag && geotag.latitude,
 						longitude: geotag && geotag.longitude,
 						location_accuracy: geotag && geotag.accuracy,
 					} });
-					if (authorization.message.already_available) continue;
+					if (authorization.message.already_available) { if (task.adhoc_card) dialog.__cfg_adhoc_media_ids.push(authorization.message.media.media_id); continue; }
+					if (!current()) return;
 					const upload = authorization.message;
 					const form = new FormData();
 					Object.entries(upload.fields || {}).forEach(([key, value]) => form.append(key, value));
 					form.append("file", file);
 					const result = await fetch(upload.url, { method: upload.method, body: form });
 					if (!result.ok) throw new Error(__("Private media upload failed with HTTP {0}", [result.status]));
+					if (!current()) return;
 					await frappe.call({ method: "cfg_kanban.api.media.confirm_task_upload", args: {
 						task_name: task.name, media_id: upload.media_id,
 						confirmation_token: upload.confirmation_token,
-						operator_session_token: state.token,
+						operator_session_token: token(),
 					} });
+					if (task.adhoc_card) { if (!dialog.__cfg_adhoc_guard.valid()) return; dialog.__cfg_adhoc_media_ids.push(upload.media_id); }
 				}
 				const response = await frappe.call({ method: "cfg_kanban.api.media.list_task_media", args: {
-					task_name: task.name, operator_session_token: state.token,
+					task_name: task.name, operator_session_token: token(),
 				} });
+				if (!current()) return;
 				rows = response.message || [];
 				refresh_rows();
 				$status.html(`<div class="alert alert-success">${__("Media evidence uploaded and verified")}</div>`);
@@ -1560,6 +1638,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 				$status.html(`<div class="alert alert-danger"><strong>${__("Media upload was not completed.")}</strong><br>${detail}</div>`);
 				console.error("CFG Kanban media upload failed", error);
 			} finally {
+				if (task.adhoc_card) { dialog.__cfg_adhoc_uploading = false; if (current()) dialog.get_primary_btn().prop('disabled', false); }
 				$pickers.removeClass("disabled");
 				input.value = "";
 			}

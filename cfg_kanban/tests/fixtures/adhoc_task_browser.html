@@ -1,0 +1,71 @@
+<!doctype html><meta charset="utf-8"><title>Offline Ad Hoc Task fixture</title>
+<style>body{font:15px Arial;padding:20px}.modal{padding:20px;margin:10px;background:#f4f5f6;border:1px solid #ccc}.field{margin:10px 0}label{display:block}input,textarea,select{padding:8px;max-width:100%;box-sizing:border-box}.btn{padding:8px;margin:4px}img{border:1px solid #aaa}details{margin:10px 0}</style>
+<h2>Offline Ad Hoc Task fixture</h2><p>Simulated documents and media only. No ERPNext or S3 is connected.</p><pre id="result">Running…</pre>
+<script>
+class Wrap{constructor(nodes){this.nodes=nodes;nodes.forEach((node,index)=>this[index]=node);this.length=nodes.length;}find(selector){return new Wrap(this.nodes.flatMap(node=>[...node.querySelectorAll(selector)]));}html(value){this.nodes.forEach(node=>node.innerHTML=value);return this;}text(value){this.nodes.forEach(node=>node.textContent=value);return this;}empty(){return this.html('');}prop(key,value){this.nodes.forEach(node=>node[key]=value);return this;}removeAttr(key){this.nodes.forEach(node=>node.removeAttribute(key));return this;}trigger(name){this.nodes.forEach(node=>node.dispatchEvent(new Event(name,{bubbles:true})));return this;}on(type,selector,callback){if(typeof selector==='function'){callback=selector;selector=null;}for(const node of this.nodes)node.addEventListener(type.split('.')[0],event=>{const target=selector?event.target.closest(selector):node;if(target&&node.contains(target))callback({currentTarget:target,target:event.target,key:event.key,preventDefault:()=>event.preventDefault()});});return this;}one(type,callback){for(const node of this.nodes)node.addEventListener(type.split('.')[0],callback,{once:true});return this;}}
+window.$=node=>new Wrap(typeof node==='string'?[...document.querySelectorAll(node)]:[node]);
+const checks=[],calls=[],tasks=new Map(),photos=new Map(),dialogs=[],realFetch=fetch;
+let employee='Sara',focuses=0,refreshes=0,taskSerial=0,mediaSerial=0,publishLoss=false,blockedUpload=false;
+localStorage.setItem('cfg_kanban_operator_session','Sara');
+const check=(value,text)=>{if(!value)throw new Error(text);checks.push(text);},pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function until(test){for(let n=0;n<200;n++){if(test())return;await pause(20);}throw new Error('Timed out: '+test);}
+class Dialog{
+ constructor(options){this.options=options;this.fields=options.fields;this.fields_dict={};this.wrapper=document.createElement('section');this.wrapper.className='modal';this.$wrapper=$(this.wrapper);document.body.append(this.wrapper);this.wrapper.innerHTML='<h3></h3>';this.wrapper.querySelector('h3').textContent=options.title;let target=this.wrapper;
+  for(const df of this.fields){if(df.fieldtype==='Section Break'){if(df.collapsible){const details=document.createElement('details');details.innerHTML='<summary></summary>';details.querySelector('summary').textContent=df.label;this.wrapper.append(details);target=details;}else target=this.wrapper;continue;}
+   const wrapper=document.createElement('div');wrapper.className='field';target.append(wrapper);if(df.fieldtype==='HTML'){wrapper.innerHTML=df.options||'';this.fields_dict[df.fieldname]={df,$wrapper:$(wrapper)};continue;}const label=document.createElement('label');label.textContent=df.label;wrapper.append(label);const input=document.createElement(df.fieldtype==='Select'?'select':df.fieldtype==='Small Text'?'textarea':'input');input.dataset.field=df.fieldname;wrapper.append(input);if(df.fieldtype==='Select')for(const choice of df.options||[]){const option=document.createElement('option');option.value=typeof choice==='string'?choice:choice.value;option.textContent=typeof choice==='string'?choice:choice.label;input.append(option);}let multiple=[];
+   const control={df,$wrapper:$(wrapper),$input:$(input),get_value:()=>df.fieldtype==='MultiSelectList'?multiple:input.value,set_value:value=>{if(df.fieldtype==='MultiSelectList')multiple=value||[];else input.value=value||'';return Promise.resolve();},refresh:()=>{input.title=df.description||'';}};this.fields_dict[df.fieldname]=control;if(df.default)control.set_value(df.default);
+  }
+  this.primary=document.createElement('button');this.primary.className='primary';this.primary.textContent=options.primary_action_label||'OK';this.wrapper.append(this.primary);this.primary.addEventListener('click',()=>{const values=this.get_values();if(values)Promise.resolve(options.primary_action?.(values)).catch(error=>window.fixtureError=error);});this.secondary=document.createElement('button');this.secondary.className='secondary';this.wrapper.append(this.secondary);dialogs.push(this);
+ }
+ get_field(name){return this.fields_dict[name];}get_value(name){return this.fields_dict[name]?.get_value?.();}set_value(name,value){return this.fields_dict[name].set_value(value);}set_values(values){for(const [name,value]of Object.entries(values))if(this.fields_dict[name])this.set_value(name,value);}get_values(){const values={};for(const df of this.fields){if(!df.fieldname||df.fieldtype==='HTML')continue;const value=this.get_value(df.fieldname);if(df.reqd&&!value)return null;values[df.fieldname]=value;}return values;}get_primary_btn(){return $(this.primary);}set_secondary_action_label(text){this.secondary.textContent=text;}set_secondary_action(callback){this.secondary.onclick=callback;}show(){this.wrapper.hidden=false;}hide(){this.wrapper.hidden=true;this.wrapper.dispatchEvent(new Event('hidden'));}
+}
+const people=['Sara','Ahmad','Mei','Ali'].map(name=>({employee:name,name:name+' Name'}));
+window.frappe={utils:{escape_html:value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),get_random:()=>crypto.randomUUID()},ui:{Dialog},msgprint:message=>checks.push('Message: '+message),async call({method,args}){
+ calls.push({method,args});if(args.operator_session_token!==employee)throw new Error('Old operator request');const fn=method.split('.').at(-1);
+ if(fn==='launch_context')return {message:{cards:[{name:'CARD',label:'ADHOC-01',company:'A',active_count:0,limit:2,remaining:2,instruction_photos:2,photo_max_mb:5,default_responsibility:'Floor',presets:['Progress Fields']}],people,responsibilities:['Floor']}};
+ if(fn==='save_draft'){let task=args.task_name?tasks.get(args.task_name):[...tasks.values()].find(task=>task.token===args.event_token);if(!task){task={name:'KTASK-'+(++taskSerial),status:'Ad Hoc Draft',adhoc_card:'CARD',token:args.event_token};tasks.set(task.name,task);}Object.assign(task,args.values);return {message:{task:task.name,status:task.status,modified:'V1'}};}
+ if(fn==='create_upload_url'){const id='MEDIA-'+(++mediaSerial);photos.set(id,{media_id:id,task:args.task_name,status:'pending'});return {message:{media_id:id,url:'https://s3.invalid/upload',method:'POST',fields:{},confirmation_token:'token'}};}
+ if(fn==='confirm_upload'){photos.get(args.media_id).status='available';return {message:{}};}
+ if(fn==='publish'){const task=tasks.get(args.task_name);task.status='Assigned';if(publishLoss){publishLoss=false;throw new Error('Response lost; retry original request');}return {message:{task:task.name,status:task.status}};}
+ if(fn==='get_assignment'){const task=tasks.get(args.task_name);return {message:{task:{...task,task_name:task.task_name,adhoc_brief:task.brief,adhoc_helpers:[],adhoc_reporting_preset:'',modified:'V1'},media:[]}};}
+ if(fn==='archive'){photos.get(args.media_id).status='archived';return {message:{}};}
+ throw new Error(fn);
+}};
+window.fetch=async(url,options)=>{if(url==='https://s3.invalid/upload'){check(options.credentials==='omit','Instruction upload sends no ERP cookies to S3');if(blockedUpload)throw new Error('Synthetic upload failure');return new Response('',{status:200});}return realFetch(url,options);};
+</script>
+<script src="../../public/js/adhoc_task_panel.js"></script>
+<script>
+window.runAdhocTests=async()=>{try{
+ const env={token:()=>employee,employee:()=>employee,focus:()=>focuses++,refresh:async()=>refreshes++};
+ await cfg_adhoc_tasks.open(env,'CARD');let dialog=dialogs.at(-1);
+ check(dialog.fields_dict.assigned_employee.df.fieldtype==='Select','Owner choices need no native Employee lookup or Desk account');
+ check(dialog.wrapper.textContent.includes('2 slots available'),'Launch form shows active count and remaining slots');
+ check(dialog.wrapper.querySelectorAll('details').length>=4,'Optional instructions and photos use expandable sections');
+ dialog.set_values({task_name:'Task A',brief:'Prepare 20 crates',assigned_employee:'Ahmad',helpers:['Mei'],due_on:'2026-12-05 15:00:00',responsible_role:'Floor'});
+ const canvas=document.createElement('canvas');canvas.width=8;canvas.height=8;canvas.getContext('2d').fillRect(1,1,6,6);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+ const choose=async()=>{const transfer=new DataTransfer();transfer.items.add(new File([blob],'instruction.png',{type:'image/png'}));const input=dialog.wrapper.querySelector('.cfg-adhoc-photo-picker');input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));await until(()=>!!dialog.wrapper.querySelector('.cfg-adhoc-photo img'));};
+ await choose();await until(()=>dialog.wrapper.querySelector('.cfg-adhoc-photo img').naturalWidth===8);
+ check(!tasks.size,'Photo preview before publishing creates no Task or stock document');
+ dialog.wrapper.querySelector('.cfg-adhoc-remove').click();check(!dialog.wrapper.querySelector('.cfg-adhoc-photo img'),'Mistaken local instruction picture can be removed before saving');
+ await choose();const before=calls.length;await cfg_adhoc_tasks.open(env,'CARD');check(dialogs.at(-1)===dialog&&calls.length===before,'Repeated Card scan reuses the current launch form');
+ publishLoss=true;dialog.primary.click();await until(()=>dialog.get_field('launch_status').$wrapper[0].textContent.includes('Response lost'));
+ check(tasks.size===1&&photos.size===1&&tasks.get('KTASK-1').status==='Assigned','Lost publication response keeps one assigned Task and one instruction picture');
+ dialog.primary.click();await until(()=>dialog.wrapper.hidden);check(tasks.size===1&&photos.size===1,'Retry of lost publication response creates no duplicate Task or upload');
+ check(!localStorage.getItem('cfg_adhoc_launch:Sara:CARD'),'Acknowledged publication clears only the original launch identity');
+ await cfg_adhoc_tasks.open(env,'CARD');dialog=dialogs.at(-1);dialog.set_values({task_name:'Task B',brief:'Prepare next load',assigned_employee:'Ahmad',helpers:['Mei'],responsible_role:'Floor'});dialog.primary.click();await until(()=>dialog.wrapper.hidden);
+ check(tasks.size===2&&tasks.get('KTASK-1').assigned_employee===tasks.get('KTASK-2').assigned_employee,'Same reusable Card launches separate jobs for the same operator and helpers');
+ await cfg_adhoc_tasks.open(env,'CARD');dialog=dialogs.at(-1);dialog.set_values({task_name:'Private',brief:'Do not publish',assigned_employee:'Ahmad',responsible_role:'Floor'});dialog.secondary.click();await until(()=>dialog.get_field('launch_status').$wrapper[0].textContent.includes('Private draft saved'));
+ check(tasks.get('KTASK-3').status==='Ad Hoc Draft','Save Private Draft leaves the assignment unpublished');
+ const scan=async text=>{await dialog.set_value('adhoc_scanner',text);dialog.fields_dict.adhoc_scanner.$input[0].dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await pause(20);};
+ await scan('CFG:SELECT:3');await scan('CFG:SELECT:2');check(dialog.get_value('assigned_employee')==='Ahmad','Scanner chooses the named owner from numbered employees');
+ await scan('CFG:SELECT:6');await scan('CFG:SELECT:3');check(dialog.get_value('helpers').includes('Mei'),'Scanner chooses helpers from numbered employees');
+ await scan('CFG:CMD:NEXT_MATERIALS');await scan('CFG:SELECT:1');await scan('Leave empty crates in bay two');
+ check(dialog.get_value('handover')==='Leave empty crates in bay two','Scanner pages beyond ten inputs to fill handover instructions');
+ await scan('CFG:CMD:ADHOC_TASK_CLEAR_FIELD');check(!dialog.get_value('handover'),'Scanner can clear a mistaken selected field');
+ employee='Mei';localStorage.setItem('cfg_kanban_operator_session','Mei');await until(()=>dialog.wrapper.hidden);
+ check(!dialog.wrapper.textContent.includes('Do not publish'),'Operator switch closes and scrubs the supervisor draft');
+ check(refreshes===3&&focuses>=2,'Successful publication and private save refresh safely and restore scanner focus');
+ if(window.fixtureError)throw window.fixtureError;
+ const result={passed:checks.length,results:checks};document.querySelector('#result').textContent=JSON.stringify(result);return result;
+ }catch(error){document.querySelector('#result').textContent=String(error.stack||error);throw error;}};
+</script>

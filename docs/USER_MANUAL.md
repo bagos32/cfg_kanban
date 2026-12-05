@@ -7326,3 +7326,27 @@ with a short-lived source-specific approval ticket.
 See [Driver bridge setup and required rights](USER_GUIDE_DRIVER_PERMISSION_BRIDGE.md)
 and [live acceptance](TEST_DRIVER_PERMISSION_BRIDGE.md). Migration, asset build,
 worker restart and development-site verification are required. Default is off.
+
+
+## Ad Hoc Task Cards — one-off named assignments
+
+Enable **Ad Hoc Assignments** on a Task Card to launch separate one-off jobs from
+its permanent QR or the Service Task Panel's **New Ad Hoc Task** button. Every job
+has a required name, brief, named operator in charge and responsibility, plus
+optional helpers, due date/time, reporting preset and instruction pictures.
+Private drafts use no slot; publication creates Assigned work under the Card's
+server-enforced active-assignment limit. Several jobs for the same team are allowed.
+
+Names and owner/helper roles appear before Start. Direct assignments appear on
+login and safe refresh ahead of the read-only team queue, ordered by due time.
+A helper can start and report progress; the owner remains unchanged. Only the owner
+or an authorized supervisor can close/resubmit. Supervisor completion on behalf
+requires a reason. Existing independent verification and correction remain in use.
+Instruction pictures and per-update progress evidence use the existing private S3
+Task registry. Scheduled Task Cards with Ad Hoc mode off retain their workflow.
+
+See [Ad Hoc setup and operator guide](USER_GUIDE_AD_HOC_TASK_CARDS.md),
+[shareable acceptance checklist](TEST_AD_HOC_TASK_CARDS.md), and
+[delivery increments including voice](AD_HOC_TASK_CARD_PLAN.md).
+This increment supports text, dynamic forms and pictures. Voice recording is not
+yet enabled; it needs separate stored-audio validation and device acceptance.

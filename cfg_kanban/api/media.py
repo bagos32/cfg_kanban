@@ -55,7 +55,11 @@ def get_reference_gallery(reference_doctype, reference_name):
 def create_task_upload_url(task_name, original_filename, content_type, size_bytes,
                            idempotency_key, operator_session_token,
                            capture_source="file-upload", capture_timestamp=None,
-                           latitude=None, longitude=None, location_accuracy=None):
+                           latitude=None, longitude=None, location_accuracy=None, report_token=None):
+    if frappe.db.get_value("CFG Kanban Task", task_name, "adhoc_card"):
+        from cfg_kanban.services.adhoc_task_media import create_upload_url as upload
+        return upload(task_name, "progress", original_filename, content_type, size_bytes,
+            idempotency_key, operator_session_token, report_token)
     _task, profile, session = _authorize_task(
         task_name, operator_session_token, "task_complete"
     )
@@ -70,6 +74,9 @@ def create_task_upload_url(task_name, original_filename, content_type, size_byte
 
 @frappe.whitelist()
 def confirm_task_upload(task_name, media_id, confirmation_token, operator_session_token):
+    if frappe.db.get_value("CFG Kanban Task", task_name, "adhoc_card"):
+        from cfg_kanban.services.adhoc_task_media import confirm_upload as operation
+        return operation(task_name, media_id, confirmation_token, operator_session_token)
     _authorize_task(task_name, operator_session_token, "task_complete")
     _assert_task_media(task_name, media_id)
     return media.confirm_upload(media_id, confirmation_token, permission_checked=True)
@@ -77,12 +84,18 @@ def confirm_task_upload(task_name, media_id, confirmation_token, operator_sessio
 
 @frappe.whitelist()
 def list_task_media(task_name, operator_session_token):
+    if frappe.db.get_value('CFG Kanban Task', task_name, 'adhoc_card'):
+        from cfg_kanban.services.adhoc_task_media import gallery
+        return gallery(task_name, operator_session_token)
     _authorize_task(task_name, operator_session_token)
     return media.list_reference_media("CFG Kanban Task", task_name, permission_checked=True)
 
 
 @frappe.whitelist()
 def create_task_view_url(task_name, media_id, operator_session_token, disposition="inline"):
+    if frappe.db.get_value("CFG Kanban Task", task_name, "adhoc_card"):
+        from cfg_kanban.services.adhoc_task_media import view as operation
+        return operation(task_name, media_id, operator_session_token)
     _authorize_task(task_name, operator_session_token)
     _assert_task_media(task_name, media_id)
     return media.create_view_url(media_id, disposition, permission_checked=True)
@@ -101,6 +114,9 @@ def get_task_camera_stamp(task_name, operator_session_token):
 
 @frappe.whitelist()
 def archive_task_media(task_name, media_id, operator_session_token):
+    if frappe.db.get_value("CFG Kanban Task", task_name, "adhoc_card"):
+        from cfg_kanban.services.adhoc_task_media import archive as operation
+        return operation(task_name, media_id, operator_session_token)
     _authorize_task(task_name, operator_session_token, "task_complete")
     _assert_task_media(task_name, media_id)
     return media.delete_object(media_id, permission_checked=True)
@@ -391,9 +407,14 @@ def get_return_case_camera_stamp(return_case, operator_session_token):
 def _authorize_task(task_name, operator_session_token, action=None):
     task = frappe.get_doc("CFG Kanban Task", task_name)
     profile, session = require_operator(
-        operator_session_token, action, workstation=task.workstation
+        operator_session_token, 'task_start' if task.get('adhoc_card') and action else action, workstation=task.workstation
     )
-    if action == "task_complete":
+    if task.get('adhoc_card'):
+        from cfg_kanban.services.adhoc_tasks import assert_action
+        assert_action(task, profile, 'media' if action else 'view')
+        if action and (not task.started_on or task.status not in ('In Progress', 'Overdue', 'Correction Required')):
+            frappe.throw('Start the Ad Hoc Task before adding progress evidence')
+    elif action == "task_complete":
         assert_service_task_execution_access(task, profile)
     elif not can_view_service_task(task, profile):
         assert_service_task_access(task, profile)

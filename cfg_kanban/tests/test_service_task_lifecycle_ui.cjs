@@ -13,7 +13,7 @@ function extract(name) {
   const next = rest.search(/\n\t(?:async )?function /);
   return source.slice(start, next < 0 ? source.lastIndexOf('\tinstall_live_updates();') : start + 1 + next);
 }
-const names = ['confirm_session_failure', 'is_current_panel', 'load_is_current', 'task_list_args', 'process_scanner_value', 'load_service_card', 'clear_task_filter',
+const names = ['adhoc_environment', 'confirm_session_failure', 'is_current_panel', 'load_is_current', 'task_list_args', 'process_scanner_value', 'load_service_card', 'clear_task_filter',
   'operator_token_from_url', 'service_task_token', 'check_live_updates', 'live_refresh_safe', 'login_operator',
   'scan_service_code', 'sync_session_from_storage', 'clear_session', 'operator_session_expired', 'load', 'render_task_view', 'render', 'render_task_section', 'button', 'priority_class', 'indicator',
   'task_start_message', 'task_started_for_action', 'restore_task_scanner', 'task_dialog',
@@ -61,7 +61,7 @@ function fixture(initial = task()) {
   }
   s.active = new Element(); s.ready = new Element(); s.scanner = new Element();
   class Scanner { constructor(options) { s.camera = options; } }
-  const frappe = { get_route: () => ['kanban-tasks'], dom: { freeze_count: 0 }, ui: { Dialog, Scanner }, utils: { escape_html: value => String(value ?? '') },
+  const frappe = { get_route: () => ['kanban-tasks'], dom: { freeze_count: 0 }, ui: { Dialog, Scanner }, utils: { escape_html: value => String(value ?? ''), get_random: () => 'REPORT-1234567890123456' },
     show_alert: alert => s.alerts.push(alert), msgprint() {},
     call: async ({ method, args }) => {
       s.calls.push({ method, args });
@@ -93,7 +93,8 @@ function fixture(initial = task()) {
   const context = vm.createContext({ $, frappe, URL, URLSearchParams, page: { main: {} }, wrapper: {}, document: { hidden: false }, __: value => value, state: s.state, session_key: 'SESSION',
     $active_root: s.active, $root: s.ready, $scanner: s.scanner,
     localStorage: { getItem: () => s.storedToken, setItem: (_key, value) => { s.storedToken = value; }, removeItem: () => { s.storedToken = null; } }, setTimeout: fn => s.timers.push(fn),
-    window: { matchMedia: () => ({ matches: true }) },
+    window: { matchMedia: () => ({ matches: true }), cfg_adhoc_tasks: { guard: () => ({valid: () => true, scope: {token: 'TOKEN'}}) } },
+    adhoc_ready: Promise.resolve(),
     sync_session_from_storage() {}, render_identity() {}, show_login_required() {}, clear_session() {},
     find_service_task(value) { s.foundTask = value; }, open_action_card_selector(value) { s.selectedAction = value; },
     task_identity: () => '', safe_rich_text: value => value, media_evidence_html: () => '',
@@ -314,5 +315,25 @@ for (const card_type of ['Task Card', 'Asset Card']) test(`${card_type} scan ope
 
 // Keep cross-context async callbacks alive; an unfinished test must fail, never silently exit.
 const deadline = setTimeout(() => { console.error('Service Task UI checks timed out'); process.exitCode = 1; }, 5000);
-(async () => { for (const [name, run] of tests) { await run(); console.log('ok ' + name); } console.log(`${tests.length} Service Task UI checks passed`); })()
+(async () => { test('ad hoc helper sees names and role before actions and can progress without completion', () => {
+  const s=fixture(task({adhoc_card:'CARD',status:'In Progress',started_on:'2026-12-05',assigned_employee:'AHMAD',adhoc_owner_name:'Ahmad Name',
+    adhoc_helpers:[{employee:'OP',employee_name:'Mei Name'}],directly_assigned:true,assignment_role:'Helper',can_complete:false,can_view_detail:true}));
+  s.render();const text=s.text(s.active),labels=s.buttons(s.active).map(row=>row.label);
+  assert(text.includes('Ahmad Name')&&text.includes('Mei Name')&&text.includes('Helper'));
+  assert(labels.includes('Report Progress'));assert(!labels.includes('Complete'));assert(!labels.includes('Correct and Resubmit'));
+});
+test('ad hoc team-only cards have no execution or detailed evidence controls', () => {
+  const s=fixture(task({adhoc_card:'CARD',assigned_employee:'AHMAD',assignment_role:'Team member',can_operate:false,can_assist:false,can_complete:false,can_view_detail:false,progress_count:1}));
+  s.render();const labels=s.buttons().map(row=>row.label);
+  assert(s.text(s.ready).includes('Team Queue — Read Only'));assert(!labels.some(value=>['Start','Report Progress','Complete','View Progress','Instructions / Pictures'].includes(value)));
+});
+test('direct ad hoc assignments sort by due time before earlier team-only work and undated last', () => {
+  const s=fixture();s.state.tasks=[task({name:'C',task_name:'TeamTwoPM',adhoc_card:'CARD',assigned_employee:'ALI',assignment_role:'Team member',can_operate:false,due_on:'2026-12-05 14:00:00'}),
+    task({name:'B',task_name:'DirectFivePM',adhoc_card:'CARD',directly_assigned:true,due_on:'2026-12-05 17:00:00'}),
+    task({name:'N',task_name:'DirectUndated',adhoc_card:'CARD',directly_assigned:true,due_on:null}),
+    task({name:'A',task_name:'DirectThreePM',adhoc_card:'CARD',directly_assigned:true,due_on:'2026-12-05 15:00:00'})];
+  s.render();const text=s.text(s.ready);assert(text.indexOf('DirectThreePM')<text.indexOf('DirectFivePM'));assert(text.indexOf('DirectFivePM')<text.indexOf('DirectUndated'));assert(text.indexOf('DirectUndated')<text.indexOf('TeamTwoPM'));
+});
+
+for (const [name, run] of tests) { await run(); console.log('ok ' + name); } console.log(`${tests.length} Service Task UI checks passed`); })()
   .catch(error => { console.error(error); process.exitCode = 1; }).finally(() => clearTimeout(deadline));

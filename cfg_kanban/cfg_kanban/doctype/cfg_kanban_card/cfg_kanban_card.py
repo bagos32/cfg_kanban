@@ -78,10 +78,13 @@ class CFGKanbanCard(Document):
                 frappe.throw("Current Station is required for a Workstation Queue Card")
         else:
             self.queue_company = None
-        if self.card_type == "Task Card" and not self.task_schedule:
+        if self.card_type == "Task Card" and not self.get('adhoc_enabled') and not self.task_schedule:
             frappe.throw("Task Schedule is required for a Task Card")
         if self.card_type != "Task Card":
             self.task_schedule = None
+        if self.get('adhoc_enabled'):
+            from cfg_kanban.services.adhoc_tasks import validate_card
+            validate_card(self)
 
     def _validate_job_owner_policy(self, production_types):
         before = None if self.is_new() else self.get_doc_before_save()

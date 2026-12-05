@@ -1,68 +1,594 @@
 {
- "doctype":"DocType","name":"CFG Kanban Task","module":"CFG Kanban","autoname":"KTASK-.YYYY.-.#####","title_field":"task_name","track_changes":1,
- "field_order":["task_name","task_category","task_schedule","company","trigger_type","request_source","generation_key","status","priority","requested_on","due_on","assigned_employee","responsible_role","workstation","asset","location","started_by","started_on","completed_by","completed_on","instructions","evidence_section","checklist","checklist_evidence","checklist_results","execution_values","progress_audit_section","progress_count","last_progress_by","last_progress_on","last_progress_summary","media_evidence_section","media_evidence_html","completion_notes","verification_section","verification_required","verification_status","verified_by","verified_on","verification_notes","supervisor_disposition","disposition_by","disposition_on","disposition_reason","blocked_reason","exception","doctype_action_section","doctype_action_profile","doctype_action_trigger","doctype_action_required","doctype_action_run","doctype_action_pending_status","production_boundary_section","kanban_cycle","process_execution","work_order","job_card"],
- "fields":[
-  {"fieldname":"task_name","label":"Task Name","fieldtype":"Data","reqd":1,"in_list_view":1},
-  {"fieldname":"task_category","label":"Category","fieldtype":"Data","reqd":1,"in_list_view":1,"in_standard_filter":1},
-  {"fieldname":"task_schedule","label":"Task Schedule","fieldtype":"Link","options":"CFG Kanban Task Schedule","in_standard_filter":1},
-  {"fieldname":"company","label":"Company","fieldtype":"Link","options":"Company","reqd":1,"in_standard_filter":1},
-  {"fieldname":"trigger_type","label":"Trigger Type","fieldtype":"Data","reqd":1,"in_standard_filter":1},
-  {"fieldname":"request_source","label":"Request Source","fieldtype":"Data"},
-  {"fieldname":"generation_key","label":"Generation Key","fieldtype":"Data","unique":1,"read_only":1,"hidden":1},
-  {"fieldname":"status","label":"Status","fieldtype":"Select","options":"Planned\nDue\nAssigned\nIn Progress\nAwaiting Verification\nPending Document Posting\nCorrection Required\nCompleted\nOverdue\nBlocked\nBypassed\nCancelled\nEscalated","default":"Planned","reqd":1,"in_list_view":1,"in_standard_filter":1},
-  {"fieldname":"priority","label":"Priority","fieldtype":"Select","options":"Low\nNormal\nHigh\nUrgent","default":"Normal","in_list_view":1,"in_standard_filter":1},
-  {"fieldname":"requested_on","label":"Requested On","fieldtype":"Datetime","reqd":1,"in_list_view":1},
-  {"fieldname":"due_on","label":"Due On","fieldtype":"Datetime","in_list_view":1,"in_standard_filter":1},
-  {"fieldname":"assigned_employee","label":"Assigned Employee","fieldtype":"Link","options":"Employee","in_list_view":1,"in_standard_filter":1},
-  {"fieldname":"responsible_role","label":"Responsible Kanban Role","fieldtype":"Link","options":"CFG Kanban Responsibility","in_standard_filter":1},
-  {"fieldname":"workstation","label":"Workstation","fieldtype":"Link","options":"Workstation","in_standard_filter":1},
-  {"fieldname":"asset","label":"Asset","fieldtype":"Link","options":"Asset","in_standard_filter":1},
-  {"fieldname":"location","label":"Location","fieldtype":"Data","in_standard_filter":1},
-  {"fieldname":"started_by","label":"Started By","fieldtype":"Link","options":"Employee","read_only":1},
-  {"fieldname":"started_on","label":"Started On","fieldtype":"Datetime","read_only":1},
-  {"fieldname":"completed_by","label":"Completed By","fieldtype":"Link","options":"Employee","read_only":1},
-  {"fieldname":"completed_on","label":"Completed On","fieldtype":"Datetime","read_only":1},
-  {"fieldname":"instructions","label":"Work Instructions","fieldtype":"Text Editor","read_only":1},
-  {"fieldname":"evidence_section","label":"Completion Evidence","fieldtype":"Section Break"},
-  {"fieldname":"checklist","label":"Checklist Definition","fieldtype":"Small Text","read_only":1},
-  {"fieldname":"checklist_evidence","label":"Structured Checklist Evidence","fieldtype":"Table","options":"CFG Kanban Checklist Result","read_only":1},
-  {"fieldname":"checklist_results","label":"Legacy Checklist Results","fieldtype":"Long Text","read_only":1,"hidden":1,"description":"Retained for compatibility with records completed before structured checklist evidence was introduced."},
-  {"fieldname":"execution_values","label":"Dynamic Form Values","fieldtype":"Table","options":"CFG Kanban Execution Value","read_only":1},
-  {"fieldname":"progress_audit_section","label":"Latest Operator Progress","fieldtype":"Section Break","collapsible":1},
-  {"fieldname":"progress_count","label":"Progress Reports","fieldtype":"Int","default":"0","read_only":1,"in_list_view":1},
-  {"fieldname":"last_progress_by","label":"Last Progress By","fieldtype":"Link","options":"Employee","read_only":1},
-  {"fieldname":"last_progress_on","label":"Last Progress On","fieldtype":"Datetime","read_only":1,"in_list_view":1},
-  {"fieldname":"last_progress_summary","label":"Last Progress Summary","fieldtype":"Small Text","read_only":1},
-  {"fieldname":"media_evidence_section","label":"Private Media Evidence","fieldtype":"Section Break"},
-  {"fieldname":"media_evidence_html","label":"Media Gallery","fieldtype":"HTML","read_only":1},
-  {"fieldname":"completion_notes","label":"Completion Notes","fieldtype":"Text","read_only":1},
-  {"fieldname":"verification_section","label":"Independent Verification","fieldtype":"Section Break"},
-  {"fieldname":"verification_required","label":"Verification Required","fieldtype":"Check","read_only":1},
-  {"fieldname":"verification_status","label":"Verification Status","fieldtype":"Select","options":"Not Required\nPending\nApproved\nRejected","default":"Not Required","read_only":1,"in_list_view":1,"in_standard_filter":1},
-  {"fieldname":"verified_by","label":"Verified By","fieldtype":"Link","options":"Employee","read_only":1},
-  {"fieldname":"verified_on","label":"Verified On","fieldtype":"Datetime","read_only":1},
-  {"fieldname":"verification_notes","label":"Verification Remarks","fieldtype":"Text","read_only":1},
-  {"fieldname":"supervisor_disposition","label":"Supervisor Disposition","fieldtype":"Select","options":"\nCancelled\nBypassed","read_only":1,"in_standard_filter":1},
-  {"fieldname":"disposition_by","label":"Disposition By","fieldtype":"Link","options":"Employee","read_only":1},
-  {"fieldname":"disposition_on","label":"Disposition On","fieldtype":"Datetime","read_only":1},
-  {"fieldname":"disposition_reason","label":"Disposition Reason","fieldtype":"Text","read_only":1},
-  {"fieldname":"blocked_reason","label":"Blocked Reason","fieldtype":"Small Text"},
-  {"fieldname":"exception","label":"Exception","fieldtype":"Link","options":"CFG Kanban Exception","read_only":1},
-  {"fieldname":"doctype_action_section","label":"DocType Action","fieldtype":"Section Break","collapsible":1},
-  {"fieldname":"doctype_action_profile","label":"Effective Action Profile","fieldtype":"Link","options":"CFG Kanban DocType Action Profile","read_only":1,"in_standard_filter":1,"description":"Schedule selection snapshotted when this task occurrence was generated."},
-  {"fieldname":"doctype_action_trigger","label":"Effective Action Trigger","fieldtype":"Data","read_only":1},
-  {"fieldname":"doctype_action_required","label":"Action Required for Closure","fieldtype":"Check","read_only":1},
-  {"fieldname":"doctype_action_run","label":"DocType Action Run","fieldtype":"Link","options":"CFG Kanban DocType Action Run","read_only":1,"in_standard_filter":1},
-  {"fieldname":"doctype_action_pending_status","label":"Status After Document Posting","fieldtype":"Data","read_only":1,"hidden":1},
-  {"fieldname":"production_boundary_section","label":"Production Boundary Guard","fieldtype":"Section Break","hidden":1},
-  {"fieldname":"kanban_cycle","label":"Kanban Cycle","fieldtype":"Link","options":"CFG Kanban Cycle","hidden":1,"read_only":1},
-  {"fieldname":"process_execution","label":"Process Execution","fieldtype":"Link","options":"CFG Kanban Process Execution","hidden":1,"read_only":1},
-  {"fieldname":"work_order","label":"Work Order","fieldtype":"Link","options":"Work Order","hidden":1,"read_only":1},
-  {"fieldname":"job_card","label":"Job Card","fieldtype":"Link","options":"Job Card","hidden":1,"read_only":1}
+ "doctype": "DocType",
+ "name": "CFG Kanban Task",
+ "module": "CFG Kanban",
+ "autoname": "KTASK-.YYYY.-.#####",
+ "title_field": "task_name",
+ "track_changes": 1,
+ "field_order": [
+  "task_name",
+  "task_category",
+  "task_schedule",
+  "company",
+  "trigger_type",
+  "request_source",
+  "generation_key",
+  "status",
+  "priority",
+  "requested_on",
+  "due_on",
+  "assigned_employee",
+  "responsible_role",
+  "workstation",
+  "asset",
+  "location",
+  "started_by",
+  "started_on",
+  "completed_by",
+  "completed_on",
+  "instructions",
+  "evidence_section",
+  "checklist",
+  "checklist_evidence",
+  "checklist_results",
+  "execution_values",
+  "progress_audit_section",
+  "progress_count",
+  "last_progress_by",
+  "last_progress_on",
+  "last_progress_summary",
+  "media_evidence_section",
+  "media_evidence_html",
+  "completion_notes",
+  "verification_section",
+  "verification_required",
+  "verification_status",
+  "verified_by",
+  "verified_on",
+  "verification_notes",
+  "supervisor_disposition",
+  "disposition_by",
+  "disposition_on",
+  "disposition_reason",
+  "blocked_reason",
+  "exception",
+  "doctype_action_section",
+  "doctype_action_profile",
+  "doctype_action_trigger",
+  "doctype_action_required",
+  "doctype_action_run",
+  "doctype_action_pending_status",
+  "production_boundary_section",
+  "kanban_cycle",
+  "process_execution",
+  "work_order",
+  "job_card",
+  "adhoc_section",
+  "adhoc_card",
+  "adhoc_created_by",
+  "adhoc_published_by",
+  "adhoc_published_on",
+  "adhoc_owner_name",
+  "adhoc_helpers",
+  "adhoc_brief",
+  "adhoc_prerequisites",
+  "adhoc_safety",
+  "adhoc_handover",
+  "adhoc_reporting_preset",
+  "adhoc_snapshot",
+  "adhoc_request_hash",
+  "adhoc_updates"
  ],
- "permissions":[
-  {"role":"Manufacturing User","read":1},
-  {"role":"Manufacturing Manager","read":1,"write":1,"create":1},
-  {"role":"System Manager","read":1,"write":1,"create":1}
+ "fields": [
+  {
+   "fieldname": "task_name",
+   "label": "Task Name",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "task_category",
+   "label": "Category",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "task_schedule",
+   "label": "Task Schedule",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Task Schedule",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "trigger_type",
+   "label": "Trigger Type",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "request_source",
+   "label": "Request Source",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "generation_key",
+   "label": "Generation Key",
+   "fieldtype": "Data",
+   "unique": 1,
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "Status",
+   "fieldtype": "Select",
+   "options": "Planned\nDue\nAssigned\nIn Progress\nAwaiting Verification\nPending Document Posting\nCorrection Required\nCompleted\nOverdue\nBlocked\nBypassed\nCancelled\nEscalated\nAd Hoc Draft",
+   "default": "Planned",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "priority",
+   "label": "Priority",
+   "fieldtype": "Select",
+   "options": "Low\nNormal\nHigh\nUrgent",
+   "default": "Normal",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "requested_on",
+   "label": "Requested On",
+   "fieldtype": "Datetime",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "due_on",
+   "label": "Due On",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "assigned_employee",
+   "label": "Assigned Employee",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "responsible_role",
+   "label": "Responsible Kanban Role",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Responsibility",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "workstation",
+   "label": "Workstation",
+   "fieldtype": "Link",
+   "options": "Workstation",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "asset",
+   "label": "Asset",
+   "fieldtype": "Link",
+   "options": "Asset",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "location",
+   "label": "Location",
+   "fieldtype": "Data",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "started_by",
+   "label": "Started By",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "started_on",
+   "label": "Started On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "completed_by",
+   "label": "Completed By",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "completed_on",
+   "label": "Completed On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "instructions",
+   "label": "Work Instructions",
+   "fieldtype": "Text Editor",
+   "read_only": 1
+  },
+  {
+   "fieldname": "evidence_section",
+   "label": "Completion Evidence",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "checklist",
+   "label": "Checklist Definition",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "checklist_evidence",
+   "label": "Structured Checklist Evidence",
+   "fieldtype": "Table",
+   "options": "CFG Kanban Checklist Result",
+   "read_only": 1
+  },
+  {
+   "fieldname": "checklist_results",
+   "label": "Legacy Checklist Results",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "hidden": 1,
+   "description": "Retained for compatibility with records completed before structured checklist evidence was introduced."
+  },
+  {
+   "fieldname": "execution_values",
+   "label": "Dynamic Form Values",
+   "fieldtype": "Table",
+   "options": "CFG Kanban Execution Value",
+   "read_only": 1
+  },
+  {
+   "fieldname": "progress_audit_section",
+   "label": "Latest Operator Progress",
+   "fieldtype": "Section Break",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "progress_count",
+   "label": "Progress Reports",
+   "fieldtype": "Int",
+   "default": "0",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "last_progress_by",
+   "label": "Last Progress By",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_progress_on",
+   "label": "Last Progress On",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "last_progress_summary",
+   "label": "Last Progress Summary",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "media_evidence_section",
+   "label": "Private Media Evidence",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "media_evidence_html",
+   "label": "Media Gallery",
+   "fieldtype": "HTML",
+   "read_only": 1
+  },
+  {
+   "fieldname": "completion_notes",
+   "label": "Completion Notes",
+   "fieldtype": "Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "verification_section",
+   "label": "Independent Verification",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "verification_required",
+   "label": "Verification Required",
+   "fieldtype": "Check",
+   "read_only": 1
+  },
+  {
+   "fieldname": "verification_status",
+   "label": "Verification Status",
+   "fieldtype": "Select",
+   "options": "Not Required\nPending\nApproved\nRejected",
+   "default": "Not Required",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "verified_by",
+   "label": "Verified By",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "verified_on",
+   "label": "Verified On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "verification_notes",
+   "label": "Verification Remarks",
+   "fieldtype": "Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "supervisor_disposition",
+   "label": "Supervisor Disposition",
+   "fieldtype": "Select",
+   "options": "\nCancelled\nBypassed",
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "disposition_by",
+   "label": "Disposition By",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "disposition_on",
+   "label": "Disposition On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "disposition_reason",
+   "label": "Disposition Reason",
+   "fieldtype": "Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "blocked_reason",
+   "label": "Blocked Reason",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "exception",
+   "label": "Exception",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Exception",
+   "read_only": 1
+  },
+  {
+   "fieldname": "doctype_action_section",
+   "label": "DocType Action",
+   "fieldtype": "Section Break",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "doctype_action_profile",
+   "label": "Effective Action Profile",
+   "fieldtype": "Link",
+   "options": "CFG Kanban DocType Action Profile",
+   "read_only": 1,
+   "in_standard_filter": 1,
+   "description": "Schedule selection snapshotted when this task occurrence was generated."
+  },
+  {
+   "fieldname": "doctype_action_trigger",
+   "label": "Effective Action Trigger",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "doctype_action_required",
+   "label": "Action Required for Closure",
+   "fieldtype": "Check",
+   "read_only": 1
+  },
+  {
+   "fieldname": "doctype_action_run",
+   "label": "DocType Action Run",
+   "fieldtype": "Link",
+   "options": "CFG Kanban DocType Action Run",
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "doctype_action_pending_status",
+   "label": "Status After Document Posting",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "production_boundary_section",
+   "label": "Production Boundary Guard",
+   "fieldtype": "Section Break",
+   "hidden": 1
+  },
+  {
+   "fieldname": "kanban_cycle",
+   "label": "Kanban Cycle",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Cycle",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "process_execution",
+   "label": "Process Execution",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Process Execution",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "work_order",
+   "label": "Work Order",
+   "fieldtype": "Link",
+   "options": "Work Order",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "job_card",
+   "label": "Job Card",
+   "fieldtype": "Link",
+   "options": "Job Card",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "adhoc_section",
+   "label": "Ad Hoc Assignment",
+   "fieldtype": "Section Break",
+   "depends_on": "eval:doc.adhoc_card"
+  },
+  {
+   "fieldname": "adhoc_card",
+   "label": "Reusable Ad Hoc Card",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Card",
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "adhoc_created_by",
+   "label": "Launched By",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "adhoc_published_by",
+   "label": "Published By",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "adhoc_published_on",
+   "label": "Published On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "adhoc_owner_name",
+   "label": "Operator in Charge",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "adhoc_helpers",
+   "label": "Named Helpers",
+   "fieldtype": "Table",
+   "options": "CFG Kanban Task Helper",
+   "read_only": 1
+  },
+  {
+   "fieldname": "adhoc_brief",
+   "label": "Brief / Expected Result",
+   "fieldtype": "Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "adhoc_prerequisites",
+   "label": "Prerequisites",
+   "fieldtype": "Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "adhoc_safety",
+   "label": "Safety Instructions",
+   "fieldtype": "Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "adhoc_handover",
+   "label": "Handover / Post-work Instructions",
+   "fieldtype": "Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "adhoc_reporting_preset",
+   "label": "Reporting Preset",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Task Schedule",
+   "read_only": 1
+  },
+  {
+   "fieldname": "adhoc_snapshot",
+   "label": "Effective Reporting and Media Policy",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "adhoc_request_hash",
+   "label": "Launch Request Hash",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "adhoc_updates",
+   "label": "Ad Hoc Progress History",
+   "fieldtype": "Table",
+   "options": "CFG Kanban Task Update",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Manufacturing User",
+   "read": 1
+  },
+  {
+   "role": "Manufacturing Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  }
  ]
 }
