@@ -2,7 +2,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Kanban Service Tasks"), single_column: true });
 	const session_key = "cfg_kanban_operator_session";
 	const live_poll_ms = 15000;
-	const adhoc_ready = frappe.require("/assets/cfg_kanban/js/adhoc_task_panel.js");
+	const adhoc_ready = frappe.require(["/assets/cfg_kanban/js/adhoc_task_panel.js", "/assets/cfg_kanban/js/task_voice_recorder.js"]);
 	const state = { token: localStorage.getItem(session_key), operator: null, tasks: [],
 		live_timer: null, live_revision: null, live_request: false, task_filter: null,
 		interaction_epoch: 0, service_card: null, scanned_task: null };
@@ -261,7 +261,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 	}
 
 	function service_scanner_help() {
-		frappe.msgprint({title: __("Service Task Scanner Help"), message: __("Identify the operator first. Scan a reusable Ad Hoc Task Card or CFG:CMD:ADHOC_TASK_NEW to launch. Scan an exact Task ID before SERVICE_TASK_START, SERVICE_TASK_PROGRESS or SERVICE_TASK_COMPLETE. In the form, CFG:SELECT:1–10 selects a field, then a listed value for owner/helpers. Scan text values then Enter. ADHOC_TASK_FIELDS returns to field choices. NEXT_MATERIALS/PREVIOUS_MATERIALS changes field page. ADHOC_TASK_CLEAR_FIELD clears that field. CONFIRM publishes/submits, ADHOC_TASK_DRAFT saves privately, and CANCEL closes. Commands use the CFG:CMD: prefix. Photos use the camera/file picker. Print commands from the standard command-label catalogue."), onhide: focus_scanner});
+		frappe.msgprint({title: __("Service Task Scanner Help"), message: __("Identify the operator first. Scan a reusable Ad Hoc Task Card or CFG:CMD:ADHOC_TASK_NEW to launch. Scan an exact Task ID before SERVICE_TASK_START, SERVICE_TASK_PROGRESS or SERVICE_TASK_COMPLETE. In the form, CFG:SELECT:1–10 selects a field, then a listed value for owner/helpers. Scan text values then Enter. ADHOC_TASK_FIELDS returns to field choices. NEXT_MATERIALS/PREVIOUS_MATERIALS changes field page. ADHOC_TASK_CLEAR_FIELD clears that field. CONFIRM publishes/submits, ADHOC_TASK_DRAFT saves privately, and CANCEL closes. Commands use the CFG:CMD: prefix. Select an instruction or Notes field before VOICE_RECORD, VOICE_STOP, VOICE_PLAY or VOICE_REMOVE. Photos use the camera/file picker. Print commands from the standard command-label catalogue."), onhide: focus_scanner});
 	}
 
 	async function process_scanner_value() {
@@ -752,7 +752,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		const event_rows = events.filter((row) => row.notes).map((row) => `<li><strong>${e(row.event_datetime || "-")}</strong>
 			· ${e(row.operator || "-")} — ${e(row.notes)}</li>`).join("");
 		const report_media = new Map((data.media || []).map(row => [row.media_id, row]));
-		const report_history = (data.updates || []).map(row => `<article><strong>${e(row.employee_name || row.employee)} · ${e(row.reported_on)}</strong><p>${e(row.notes)}</p>${JSON.parse(row.media_ids || '[]').map(id => report_media.get(id)).filter(Boolean).map(image => image.preview_url ? `<img src="${e(image.preview_url)}" alt="${e(image.original_filename)}" loading="lazy" style="max-width:180px;max-height:150px">` : '').join('')}</article>`).join('');
+		const report_history = (data.updates || []).map(row => `<article><strong>${e(row.employee_name || row.employee)} · ${e(row.reported_on)}</strong><p>${e(row.notes)}</p>${JSON.parse(row.media_ids || '[]').map(id => report_media.get(id)).filter(Boolean).map(image => image.audio_url ? `<audio controls preload="none" src="${e(image.audio_url)}"></audio>` : image.preview_url ? `<img src="${e(image.preview_url)}" alt="${e(image.original_filename)}" loading="lazy" style="max-width:180px;max-height:150px">` : '').join('')}</article>`).join('');
 		const dialog = new frappe.ui.Dialog({ title: __("Task Progress History"), size: "large", fields: [
 			{ fieldtype: "HTML", options: `<div class="cfg-progress-history">
 				<div class="alert alert-info"><strong>${e(task.task_name)}</strong><br>
@@ -808,7 +808,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		if (adhoc_token && (state.token !== adhoc_token || localStorage.getItem(session_key) !== adhoc_token)) return;
 		const details = response.message.task;
 		if (!task_started_for_action(details, action)) return;
-		let adhoc_report = null, adhoc_report_key = null, adhoc_media_ids = [];
+		let adhoc_report = null, adhoc_report_key = null, adhoc_media_ids = [], adhoc_report_binding = null;
 		if (details.adhoc_card && action === 'Progress') {
 			adhoc_report_key = 'cfg_adhoc_progress:' + details.name + ':' + state.operator.employee;
 			adhoc_report = localStorage.getItem(adhoc_report_key) || frappe.utils.get_random(32);
@@ -816,7 +816,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 			const progress_context = await frappe.call({method:'cfg_kanban.services.adhoc_task_media.progress_context', args:{task_name:details.name,report_token:adhoc_report,operator_session_token:adhoc_token}});
 			if (state.token !== adhoc_token || localStorage.getItem(session_key) !== adhoc_token) return;
 			if (progress_context.message.recorded) { localStorage.removeItem(adhoc_report_key); frappe.msgprint(__('The previous progress update was recorded. Review Progress History, then open Report Progress for a new update.')); await load(); return; }
-			adhoc_media_ids = progress_context.message.media_ids || [];
+			adhoc_media_ids = progress_context.message.media_ids || []; adhoc_report_binding=progress_context.message.report_key;
 		}
 		const definitions = response.message.fields || [];
 		const checklist = (details.checklist || "").split("\n").map((row) => row.trim()).filter(Boolean);
@@ -855,7 +855,8 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 				const args = { task_name: task.name, operator_session_token: adhoc_token || state.token,
 					values: visible_dynamic_definitions(definitions, values).map((definition) => ({ field_key: definition.field_key,
 						value: values[`dynamic_${definition.field_key}`] })), notes: values.notes };
-				if (details.adhoc_card && dialog.__cfg_adhoc_uploading) { frappe.msgprint(__('Wait for the current photo upload to finish.')); return; }
+				if (details.adhoc_card && (dialog.__cfg_adhoc_uploading || dialog.__cfg_voice?.isBusy())) { frappe.msgprint(__('Stop recording or wait for the current media upload to finish.')); return; }
+				if (details.adhoc_card && action === 'Progress' && dialog.__cfg_voice) {try{const id=await dialog.__cfg_voice.upload(details.name,'progress',adhoc_report);if(id)dialog.__cfg_adhoc_media_ids=[...new Set([...dialog.__cfg_adhoc_media_ids,id])];}catch(error){frappe.msgprint(error.message||__('Voice could not be saved. Remove it to continue without voice.'));return;}}
 				if (details.adhoc_card && action === 'Progress') { args.event_token = dialog.__cfg_adhoc_report; args.media_ids = dialog.__cfg_adhoc_media_ids || []; }
 				if (action === "Complete") args.checklist_results = checklist.map((item, index) => ({ item, completed: values[`check_${index}`] ? 1 : 0 }));
 				let result;
@@ -902,6 +903,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		}
 		configure_dynamic_visibility(dialog, definitions);
 		if (details.adhoc_card) window.cfg_adhoc_tasks.bindScan(dialog, dialog.__cfg_adhoc_guard, () => dialog.get_primary_btn().trigger('click'));
+		if(details.adhoc_card && action==='Progress'){const policy=JSON.parse(details.adhoc_snapshot||'{}');if(policy.adhoc_voice_enabled){dialog.__cfg_voice=window.cfg_task_voice.mount(dialog.get_field('notes').$wrapper,{scope:dialog.__cfg_adhoc_guard.scope,field:'report',seconds:policy.adhoc_voice_seconds,maximumBytes:policy.adhoc_voice_max_mb*1024*1024,existing:existing_media.find(row=>row.voice_field==='report'&&row.report_key===adhoc_report_binding&&row.operator_employee===state.operator.employee),taskName:()=>details.name,remove:async id=>{await frappe.call({method:'cfg_kanban.services.task_voice.archive',args:{task_name:details.name,media_id:id,operator_session_token:adhoc_token}});dialog.__cfg_adhoc_media_ids=dialog.__cfg_adhoc_media_ids.filter(value=>value!==id);}});dialog.__cfg_voice_controls={notes:dialog.__cfg_voice};dialog.$wrapper.one('hidden.bs.modal.cfg_voice',()=>dialog.__cfg_voice.dispose());}}
 		bind_media_evidence(dialog, task, action, existing_media);
 	}
 
@@ -1541,7 +1543,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		const e = frappe.utils.escape_html;
 		if (!rows.length) return `<div class="text-muted">${__("No media evidence attached yet.")}</div>`;
 		return rows.map((row) => `<div class="cfg-media-row" data-media-id="${e(row.media_id)}">
-			<span><strong>${e(row.original_filename)}</strong>${row.preview_url ? `<img src="${e(row.preview_url)}" alt="${e(row.original_filename)}" loading="lazy" style="max-width:180px;max-height:150px">` : ""}${row.evidence_kind ? `<small>${row.evidence_kind === "instruction" ? __("Supervisor instruction") : __("Operator progress")}</small>` : ""}<small>${e(row.content_type)} · ${format_bytes(row.size_bytes)}</small></span>
+			<span><strong>${e(row.original_filename)}</strong>${row.audio_url ? `<audio controls preload="none" src="${e(row.audio_url)}"></audio>` : ''}${row.preview_url ? `<img src="${e(row.preview_url)}" alt="${e(row.original_filename)}" loading="lazy" style="max-width:180px;max-height:150px">` : ""}${row.evidence_kind ? `<small>${row.evidence_kind === "instruction" ? __("Supervisor instruction") : __("Operator progress")}</small>` : ""}<small>${e(row.content_type)} · ${format_bytes(row.size_bytes)}</small></span>
 			<span><span class="indicator-pill green">${e(row.status)}</span>
 			<button type="button" class="btn btn-default btn-sm cfg-open-media">${__("Open")}</button>
 			${(row.can_remove ?? row.evidence_kind !== 'instruction') ? `<button type="button" class="btn btn-danger btn-sm cfg-remove-media">${__("Remove")}</button>` : ''}</span>

@@ -1,0 +1,14 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const voice=require('../public/js/task_voice_recorder.js');
+test('recorder negotiates only supported audio containers and preserves the fallback',()=>{
+ assert.equal(voice.chooseType({isTypeSupported:type=>type==='audio/mp4'}),'audio/mp4');
+ assert.equal(voice.chooseType(undefined),null);assert.equal(voice.chooseType({isTypeSupported:()=>false}),null);
+});
+test('voice controls are available through the scanner catalogue and shared dialog dispatch',()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../api/operator.py'),'utf8'),form=fs.readFileSync(path.join(__dirname,'../public/js/adhoc_task_panel.js'),'utf8');
+ for(const command of ['VOICE_RECORD','VOICE_STOP','VOICE_PLAY','VOICE_REMOVE']){assert(source.includes('CFG:CMD:'+command));assert(form.includes('CFG:CMD:'+command));}
+});
+test('progress voice is captured under the existing report identity and disposed with its dialog',()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../cfg_kanban/page/kanban_tasks/kanban_tasks.js'),'utf8');
+ assert(source.includes("dialog.__cfg_voice.upload(details.name,'progress',adhoc_report)"));assert(source.includes('adhoc_report_binding'));assert(source.includes('dialog.__cfg_voice.dispose()'));assert(source.includes('image.audio_url'));
+});

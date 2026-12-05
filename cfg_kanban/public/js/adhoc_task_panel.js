@@ -13,7 +13,7 @@
   const changed=event=>{if(event.key==='cfg_kanban_operator_session')check();};
   root.addEventListener('storage',changed);
   const timer=root.setInterval(check,1000);
-  dialog.$wrapper.one('hidden.bs.modal.cfg_adhoc',()=>{if(ended)return;ended=true;root.clearInterval(timer);root.removeEventListener('storage',changed);dialog.$wrapper.find('img').removeAttr('src');if(s.valid())env.focus();else dialog.$wrapper.empty();});
+  dialog.$wrapper.one('hidden.bs.modal.cfg_adhoc',()=>{if(ended)return;ended=true;root.clearInterval(timer);root.removeEventListener('storage',changed);dialog.$wrapper[0]?.querySelectorAll('audio').forEach(audio=>{audio.pause();audio.removeAttribute('src');audio.load();});dialog.$wrapper.find('img').removeAttr('src');if(s.valid())env.focus();else dialog.$wrapper.empty();});
   return {valid:()=>!ended&&check(),scope:s};
  }
  function peopleField(people,name,label,required=false){return {fieldname:name,label,fieldtype:'Select',reqd:required,
@@ -36,7 +36,7 @@
    const g=guard(selector,env,s);selector.show();bindScan(selector,g,()=>selector.get_primary_btn().trigger('click'));return;
   }
   const card=result.cards[0];if(!card)throw new Error('Ad Hoc Card is no longer available.');
-  const originalTask=original?.task,photos=[],urls=new Set();let serverPhotos=original?.media||[],saved=originalTask?{task:taskName,modified:originalTask.modified}:null,busy=false;
+  const originalTask=original?.task,photos=[],urls=new Set();let serverPhotos=(original?.media||[]).filter(row=>!row.content_type?.startsWith('audio/')),saved=originalTask?{task:taskName,modified:originalTask.modified}:null,busy=false;
   const launchId=intent(root.localStorage,s.employee,cardName,()=>root.frappe.utils.get_random(32));
   const fields=[{fieldtype:'HTML',options:`<div class="alert alert-info">${e(card.label)} · ${e(card.company)}<br><b>${card.active_count} / ${card.limit} active · ${card.remaining} slots available</b></div>`},
    {fieldname:'task_name',label:'Task / Operation Name',fieldtype:'Data',reqd:1},
@@ -56,6 +56,7 @@
    {fieldname:'adhoc_scanner',label:'Scanner',fieldtype:'Data',description:'CFG:SELECT:1–10 selects an input. CONFIRM publishes; ADHOC_TASK_DRAFT saves privately; CANCEL closes.'}];
   const dialog=new root.frappe.ui.Dialog({title:originalTask?'Edit Private Ad Hoc Draft':'New Ad Hoc Task',fields,primary_action_label:'Publish Assigned',primary_action:()=>submit(true)});
   const g=guard(dialog,env,s);pending.set(key,dialog);
+  const voices=[];dialog.__cfg_voice_controls={};if(card.voice_enabled){for(const field of ['brief','prerequisites','safety','handover']){const voice=root.cfg_task_voice.mount(dialog.get_field(field).$wrapper,{scope:s,field,seconds:card.voice_seconds,maximumBytes:card.voice_max_mb*1024*1024,existing:(original?.media||[]).find(row=>row.voice_field===field),taskName:()=>saved?.task,remove:id=>call(MEDIA+'archive',{task_name:saved.task,media_id:id},s)});voices.push(voice);dialog.__cfg_voice_controls[field]=voice;}}
   const status=message=>{if(g.valid())dialog.get_field('launch_status').$wrapper.text(message);};
   const pictureHost=dialog.get_field('pictures').$wrapper;
   function paint(){if(!g.valid())return;pictureHost.find('.cfg-adhoc-photos').html([
@@ -65,19 +66,20 @@
   pictureHost.on('click','.cfg-adhoc-remove',async event=>{if(busy||!g.valid())return;const index=Number(event.currentTarget.dataset.index),photo=photos[index];if(photo.media_id)await call(MEDIA+'archive',{task_name:saved.task,media_id:photo.media_id},s);URL.revokeObjectURL(photo.url);urls.delete(photo.url);photos.splice(index,1);paint();});
   pictureHost.on('click','.cfg-adhoc-preview',async event=>{const view=await call(MEDIA+'view',{task_name:saved.task,media_id:event.currentTarget.dataset.media},s);if(g.valid())root.open(view.url,'_blank','noopener,noreferrer');});
   pictureHost.on('click','.cfg-adhoc-remove-server',async event=>{if(busy||!g.valid())return;const id=event.currentTarget.dataset.media;await call(MEDIA+'archive',{task_name:saved.task,media_id:id},s);serverPhotos=serverPhotos.filter(row=>row.media_id!==id);paint();});
-  async function submit(publish){if(busy||!g.valid())return;const values=dialog.get_values();if(!values)return;busy=true;dialog.get_primary_btn().prop('disabled',true);
-   try{status('Saving private draft…');saved=await call(API+'save_draft',{card_name:cardName,values:payload(values),event_token:launchId,expected_modified:saved?.modified,task_name:saved?.task},s);
+  async function submit(publish){if(busy||!g.valid())return;const values=dialog.get_values();if(!values)return;busy=true;voices.forEach(voice=>voice.setLocked(true));dialog.get_primary_btn().prop('disabled',true);
+   try{if(voices.some(voice=>voice.isBusy()))throw new Error('Stop the recording before saving.');status('Saving private draft…');saved=await call(API+'save_draft',{card_name:cardName,values:payload(values),event_token:launchId,expected_modified:saved?.modified,task_name:saved?.task},s);
     if(saved.status!=='Ad Hoc Draft'){status('Existing assignment: '+saved.task+' · '+saved.status);root.localStorage.removeItem(intentKey(s.employee,cardName));dialog.hide();if(['Cancelled','Bypassed'].includes(saved.status))root.frappe.msgprint('The previous assignment was closed. Open New Ad Hoc Task again for a fresh assignment.');await env.refresh();return;}
     for(const photo of photos){if(photo.media_id)continue;status('Uploading instruction picture '+photo.file.name+'…');const upload=await call(MEDIA+'create_upload_url',{task_name:saved.task,stage:'instruction',original_filename:photo.file.name,content_type:photo.file.type,size_bytes:photo.file.size,idempotency_key:photo.key},s);
      if(upload.already_available){photo.media_id=upload.media.media_id;continue;}const body=new FormData();Object.entries(upload.fields||{}).forEach(([k,v])=>body.append(k,v));body.append('file',photo.file);const response=await fetch(upload.url,{method:upload.method,body,credentials:'omit'});if(!response.ok)throw new Error('Private photo upload failed. Retry this draft.');if(!g.valid())return;
      await call(MEDIA+'confirm_upload',{task_name:saved.task,media_id:upload.media_id,confirmation_token:upload.confirmation_token},s);photo.media_id=upload.media_id;}
+    for(const voice of voices){status('Saving and validating voice…');await voice.upload(saved.task,'instruction',null);}
     if(publish){const done=await call(API+'publish',{task_name:saved.task,expected_modified:saved.modified},s);status('Assigned: '+done.task);root.localStorage.removeItem(intentKey(s.employee,cardName));dialog.hide();await env.refresh();}
     else{status('Private draft saved: '+saved.task+'. It occupies no active slot.');await env.refresh();}
    }catch(error){if(g.valid())status(error.message||'Could not save. Keep this draft and retry the original request.');}
-   finally{busy=false;if(g.valid())dialog.get_primary_btn().prop('disabled',false);}
+   finally{busy=false;voices.forEach(voice=>voice.setLocked(false));if(g.valid())dialog.get_primary_btn().prop('disabled',false);}
   }
   dialog.set_secondary_action_label('Save Private Draft');dialog.set_secondary_action(()=>submit(false));
-  dialog.$wrapper.one('hidden.bs.modal.cfg_adhoc_files',()=>{pending.delete(key);for(const url of urls)URL.revokeObjectURL(url);photos.length=0;});
+  dialog.$wrapper.one('hidden.bs.modal.cfg_adhoc_files',()=>{pending.delete(key);voices.forEach(voice=>voice.dispose());for(const url of urls)URL.revokeObjectURL(url);photos.length=0;});
   dialog.show();if(originalTask)dialog.set_values({task_name:originalTask.task_name,brief:originalTask.adhoc_brief,assigned_employee:originalTask.assigned_employee,
    helpers:originalTask.adhoc_helpers.map(row=>row.employee),due_on:originalTask.due_on,responsible_role:originalTask.responsible_role,priority:originalTask.priority,
    prerequisites:originalTask.adhoc_prerequisites,safety:originalTask.adhoc_safety,handover:originalTask.adhoc_handover,reporting_preset:originalTask.adhoc_reporting_preset});
@@ -99,6 +101,8 @@
    try{
     const command=raw.toUpperCase();
     if(command==='CFG:CMD:HELP'){help();return;}
+    const voiceAction={'CFG:CMD:VOICE_RECORD':'record','CFG:CMD:VOICE_STOP':'stop','CFG:CMD:VOICE_PLAY':'play','CFG:CMD:VOICE_REMOVE':'remove'}[command];
+    if(voiceAction){const control=dialog.__cfg_voice_controls?.[selected];if(!control)throw new Error('Select the instruction or Notes field that has voice controls first.');await control[voiceAction]();return;}
     if(command==='CFG:CMD:CANCEL'){dialog.hide();return;}
     if(['CFG:CMD:CONFIRM','CFG:CMD:ADHOC_TASK_PUBLISH'].includes(command))return await confirm();
     if(command==='CFG:CMD:ADHOC_TASK_DRAFT'&&draft)return await draft();
@@ -116,7 +120,7 @@
  async function inspect(env,name){const s=scope(env),data=await call(API+'get_assignment',{task_name:name},s),task=data.task;
   const actors=data.actors||{},history=[['Started',task.started_by,task.started_on],['Completed / Submitted',task.completed_by,task.completed_on],['Verified',task.verified_by,task.verified_on]].filter(row=>row[1]).map(row=>`<div><b>${row[0]}</b>: ${e(actors[row[1]]||row[1])} · ${e(row[2])}</div>`).join('');
   const fields=[{fieldtype:'HTML',options:`<h4>${e(task.task_name)}</h4><p><b>${e(task.status)}</b> · ${e(task.adhoc_owner_name)} · Due: ${e(task.due_on||'Undated')}</p>${history}<p>${e(task.adhoc_brief)}</p>${[['Prerequisites',task.adhoc_prerequisites],['Safety',task.adhoc_safety],['Handover',task.adhoc_handover]].filter(row=>row[1]).map(row=>`<h5>${row[0]}</h5><p>${e(row[1])}</p>`).join('')}`},
-   {fieldname:'pictures',fieldtype:'HTML',options:data.media.map(row=>`<div><b>${row.evidence_kind==='instruction'?'Supervisor instruction':'Operator progress'}</b> · ${e(row.original_filename)} · ${e(row.operator_employee)}${row.preview_url?`<br><img src="${e(row.preview_url)}" alt="${e(row.original_filename)}" loading="lazy" style="max-width:240px;max-height:180px">`:''} <button type="button" class="btn btn-default cfg-adhoc-view" data-media="${e(row.media_id)}">View</button></div>`).join('')}];
+   {fieldname:'pictures',fieldtype:'HTML',options:data.media.map(row=>`<div><b>${row.evidence_kind==='instruction'?'Supervisor instruction':'Operator progress'}</b> · ${e(row.original_filename)} · ${e(row.operator_employee)}${row.audio_url?`<audio controls preload="none" src="${e(row.audio_url)}"></audio>`:''}${row.preview_url?`<br><img src="${e(row.preview_url)}" alt="${e(row.original_filename)}" loading="lazy" style="max-width:240px;max-height:180px">`:''} <button type="button" class="btn btn-default cfg-adhoc-view" data-media="${e(row.media_id)}">View</button></div>`).join('')}];
   const dialog=new root.frappe.ui.Dialog({title:'Task Instructions and Evidence',fields});const g=guard(dialog,env,s);dialog.show();
   dialog.get_field('pictures').$wrapper.on('click','.cfg-adhoc-view',async event=>{const result=await call(MEDIA+'view',{task_name:name,media_id:event.currentTarget.dataset.media},s);if(g.valid())root.open(result.url,'_blank','noopener,noreferrer');});
  }

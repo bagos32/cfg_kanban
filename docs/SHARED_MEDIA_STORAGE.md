@@ -136,7 +136,29 @@ upload, confirmation, listing, preview and archival. Team-only readers receive n
 detailed evidence. Reassignment blocks fresh view requests; already-issued S3 URLs
 remain subject to the existing TTL and cannot recall downloaded content.
 
-This increment accepts JPEG/PNG/WebP pictures only. Audio is deliberately refused.
-The planned voice increment must validate actual stored type, size and decoded
-duration before availability or playback, using a bounded private media worker.
-See `AD_HOC_TASK_CARD_PLAN.md`; no audio MIME/dependency/runtime change is made here.
+Optional Ad Hoc voice uses the same maintenance-evidence ownership. In addition to
+`evidence_kind`/`report_key`, source extensions retain `voice_field`, frozen
+`voice_policy` and `voice_validation`. A pending source is pinned to its exact S3
+VersionId. The long-queue worker fetches bounded input and invokes the separate
+`python -I` PyAV runtime; no decoder library is imported into Bench. Actual container,
+stream count, codec, decoded duration, timeline and size are validated. HTTP metadata
+or browser-reported duration alone cannot authorize playback.
+
+A deterministic PCM WAV derivative has its own registry ID and `voice_source` parent
+ID. Its pending registry record is committed before any derivative byte is written.
+Successful validation stores measured duration/source hash/playback registry ID and
+makes both records available atomically. Decode rejection quarantines the source;
+transient infrastructure errors remain pending and can be explicitly retried.
+Source and derivative versions/IDs, never presigned URLs, remain metadata. Decoder
+files live only in a bounded temporary directory. Normal client binary uploads and
+playback are direct to S3; the worker alone reads source bytes/writes derivatives.
+
+Published instructions and recorded progress audio are immutable. Current Task
+scope/actor checks govern upload, confirm, status, preview, retry and removal.
+Native Ad Hoc media reads inherit Task scope; native Ad Hoc registry writes are
+denied, preventing an ordinary metadata edit from marking unvalidated audio playable.
+Generic audio upload/confirmation cannot bypass the dedicated policy/validator.
+Unrelated media and native ERP access keep their existing paths. Playback uses
+non-cacheable signed URLs and clears players on operator switch; already downloaded
+content cannot be recalled. See `SETUP_AD_HOC_TASK_VOICE.md` for optional runtime,
+MIME/IAM setup and the source/derivative acceptance checks.

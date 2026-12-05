@@ -97,6 +97,7 @@ frappe.ui.form.on("CFG Kanban Card", {
 		frm.trigger("card_type");
 		refresh_owner_policy_visibility(frm);
 		if (frm.is_new()) return;
+		if(frm.doc.adhoc_enabled)frm.add_custom_button(__("Check Voice Runtime"),async()=>{const result=await frappe.call({method:"cfg_kanban.services.task_voice.inspect_runtime"});frappe.msgprint(__("Voice decoder ready: {0}; isolated: {1}",[result.message.decoder_version,result.message.isolated]));});
 		frm.add_custom_button(__("Open Operator Console"), () => {
 			frappe.set_route("kanban-operator");
 		});

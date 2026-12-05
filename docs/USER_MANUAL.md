@@ -7350,3 +7350,16 @@ See [Ad Hoc setup and operator guide](USER_GUIDE_AD_HOC_TASK_CARDS.md),
 [delivery increments including voice](AD_HOC_TASK_CARD_PLAN.md).
 This increment supports text, dynamic forms and pictures. Voice recording is not
 yet enabled; it needs separate stored-audio validation and device acceptance.
+
+### Optional Ad Hoc voice instructions and progress
+
+Ad Hoc Task Cards can enable optional voice alongside text and photos. Default
+maximum is 45 seconds (application ceiling 60), with one clip per instruction field
+and per Progress report. The separate decoder validates exact stored files before
+playback and uses the existing private S3 registry. Old published Tasks keep their
+saved policy. Text/photos remain usable after microphone denial.
+
+Administrator setup and sample acceptance:
+[SETUP_AD_HOC_TASK_VOICE.md](SETUP_AD_HOC_TASK_VOICE.md). No Bench/ERPNext dependency
+upgrade or Google configuration is needed. Initial microphone consent and phone/
+tablet/scanner acceptance are recorded separately from local tests.

@@ -1,7 +1,8 @@
 # Ad Hoc Task Cards — supervisor and floor guide
 
-This guide covers increment 1: one-off assignments, notes, dynamic forms and photos.
-Voice recording is the next increment and is not enabled in this release.
+Ad Hoc assignments support notes, dynamic forms, photos and optional voice. Voice
+is off by default and requires the separate setup described in
+[SETUP_AD_HOC_TASK_VOICE.md](SETUP_AD_HOC_TASK_VOICE.md).
 
 ## Office setup
 
@@ -129,3 +130,23 @@ Scanner selection has two levels: choose an input with CFG:SELECT:1–10, then
 choose a displayed value for owner, helper, Card or other selection inputs. Paging
 applies at both levels. CFG:CMD:ADHOC_TASK_FIELDS returns to input choices. Each
 helper selection appends one named helper; Clear Selected Task Input clears the list.
+
+## Optional voice notes
+
+After the administrator checks the separate runtime, enable Voice Notes on the Card.
+Use 45 seconds and 5 MB for the first test; application ceilings are 60 seconds and
+10 MB. New assignments capture these settings. Each instruction text field has its
+own Record voice / Stop / preview / Remove controls. Keep the written brief and
+visible safety text. Save Private Draft uploads and validates selected clips; only
+validated instruction clips can be published. On Report Progress, use the voice
+control beside Notes. Its registry ID is saved with that exact report, actor and time.
+
+A microphone denial or unsupported recorder leaves text/photos usable. A rejected
+clip can be removed/replaced; a temporary validation outage offers Retry validation.
+If upload was incomplete and the original browser recording is lost, remove it and
+record again. Published instructions and reported progress clips remain immutable.
+
+For a scanner, select the instruction or Notes input first, then use the printed
+CFG:CMD:VOICE_RECORD, VOICE_STOP, VOICE_PLAY or VOICE_REMOVE labels. The initial
+browser microphone consent remains a device action. Follow the dedicated setup and
+acceptance guide for S3, cross-device playback and full-screen testing.

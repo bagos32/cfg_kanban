@@ -25,7 +25,8 @@ MAX_PHOTO_BYTES = 10 * 1024 * 1024
 POLICY_FIELDS = ('company', 'workstation', 'adhoc_default_responsibility',
                  'adhoc_launch_responsibility', 'adhoc_launch_authority', 'adhoc_active_limit',
                  'adhoc_instruction_photos', 'adhoc_progress_photos',
-                 'adhoc_photo_max_mb', 'adhoc_verification_required')
+                 'adhoc_photo_max_mb', 'adhoc_verification_required',
+                 'adhoc_voice_enabled', 'adhoc_voice_seconds', 'adhoc_voice_max_mb')
 
 
 def deny(message):
@@ -227,7 +228,9 @@ def launch_context(operator_session_token, card_name=None):
             default_responsibility=card.adhoc_default_responsibility, active_count=count,
             limit=card.adhoc_active_limit, remaining=max(0, cint(card.adhoc_active_limit)-count),
             instruction_photos=card.adhoc_instruction_photos, photo_max_mb=card.adhoc_photo_max_mb,
-            presets=[row.task_schedule for row in card.adhoc_reporting_presets]))
+            presets=[row.task_schedule for row in card.adhoc_reporting_presets],
+            voice_enabled=bool(card.get('adhoc_voice_enabled')), voice_seconds=cint(card.get('adhoc_voice_seconds') or 45),
+            voice_max_mb=cint(card.get('adhoc_voice_max_mb') or 5)))
     people = []
     if card_name and cards:
         card = _card(card_name, profile)
@@ -359,6 +362,13 @@ def validate_card(card):
         if not value.is_integer() or not 1 <= value <= ceiling:
             frappe.throw(key+' must be a whole number from 1 to '+str(ceiling))
         card.set(key, int(value))
+    if card.get('adhoc_voice_enabled'):
+        for key, ceiling in [('adhoc_voice_seconds', 60), ('adhoc_voice_max_mb', 10)]:
+            try:value = float(card.get(key) or 0)
+            except (TypeError, ValueError):value = 0.0
+            if not value.is_integer() or not 1 <= value <= ceiling:
+                frappe.throw(key+' must be a whole number from 1 to '+str(ceiling))
+            card.set(key, int(value))
     if not (card.adhoc_launch_responsibility or card.adhoc_default_responsibility):
         frappe.throw('Set a default Team or launch responsibility on the Ad Hoc Card')
     presets = [row.task_schedule for row in card.adhoc_reporting_presets]

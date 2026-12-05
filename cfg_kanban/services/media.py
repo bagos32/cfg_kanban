@@ -33,14 +33,14 @@ DEFAULT_MIME_TYPES = {"image/jpeg", "image/png", "image/webp", "video/mp4", "app
 def create_upload_url(reference_doctype, reference_name, original_filename, content_type,
                       size_bytes, media_class, idempotency_key, checksum_value=None,
                       permission_checked=False, extensions=None, operator_employee=None,
-                      operator_session=None):
+                      operator_session=None, audio_policy=None):
     config = _config()
     _validate_reference(reference_doctype, reference_name, media_class, "write",
                         permission_checked)
     filename = _safe_filename(original_filename)
     content_type = (content_type or "").lower().strip()
     size_bytes = cint(size_bytes)
-    _validate_file(filename, content_type, size_bytes, config)
+    _validate_file(filename, content_type, size_bytes, config, audio_policy)
     if not idempotency_key:
         frappe.throw("Upload idempotency key is required")
     existing = frappe.db.get_value(
@@ -101,6 +101,8 @@ def confirm_upload(media_id, confirmation_token, permission_checked=False):
         return _metadata(media)
     if media.status != "pending":
         frappe.throw(f"Media cannot be confirmed while it is {media.status}")
+    if media.content_type.startswith("audio/"):
+        frappe.throw("Confirm voice through the Task validation workflow")
     config = _config(media)
     # A transient AWS/network failure leaves the record pending so confirmation can be retried.
     head = _s3_client(config).head_object(Bucket=media.bucket, Key=media.object_key)
@@ -136,10 +138,16 @@ def create_view_url(media_id, disposition="inline", permission_checked=False):
                         "read", permission_checked)
     if media.status != "available":
         frappe.throw(f"Media is not available while it is {media.status}")
+    if media.content_type.startswith("audio/"):
+        validation = json.loads(media.extensions_json or "{}").get("cfg_kanban", {}).get("voice_validation", {})
+        if validation.get("state") != "Passed" or (validation.get("source_version") and validation["source_version"] != media.version_id):
+            frappe.throw("Voice playback requires successful stored-file validation")
     config = _config(media)
     filename = media.original_filename.replace('"', "")
     params = {"Bucket": media.bucket, "Key": media.object_key,
               "ResponseContentDisposition": f'{disposition}; filename="{filename}"'}
+    if media.content_type.startswith("audio/"):
+        params["ResponseCacheControl"] = "private, no-store"
     if media.version_id:
         params["VersionId"] = media.version_id
     url = _s3_client(config).generate_presigned_url(
@@ -200,6 +208,8 @@ def list_reference_media(reference_doctype, reference_name, permission_checked=F
         row["geotag"] = proof.get("geotag")
         row["evidence_kind"] = proof.get("evidence_kind")
         row["report_key"] = proof.get("report_key")
+        row["voice_field"] = proof.get("voice_field")
+        row["voice_validation"] = proof.get("voice_validation") or {}
     return rows
 
 
@@ -346,7 +356,12 @@ def _validate_reference(doctype, name, media_class, permission_type, permission_
         frappe.get_doc(doctype, name).check_permission(permission_type)
 
 
-def _validate_file(filename, content_type, size_bytes, config):
+def _validate_file(filename, content_type, size_bytes, config, audio_policy=None):
+    if content_type.startswith("audio/"):
+        from cfg_kanban.services.task_voice import AUDIO
+        if (not audio_policy or content_type not in AUDIO or not 1 <= audio_policy.get("seconds", 0) <= 60
+                or not 0 < size_bytes <= min(audio_policy.get("maximum_bytes", 0), 10*1024*1024)):
+            frappe.throw("Voice uploads require the controlled Task audio policy")
     if content_type not in config["allowed_mime_types"]:
         frappe.throw("This media content type is not allowed")
     if size_bytes <= 0 or size_bytes > config["max_size"]:
@@ -354,7 +369,8 @@ def _validate_file(filename, content_type, size_bytes, config):
     extension = PurePath(filename).suffix.lower()
     expected = {"image/jpeg": {".jpg", ".jpeg"}, "image/png": {".png"},
                 "image/webp": {".webp"}, "video/mp4": {".mp4"},
-                "application/pdf": {".pdf"}}
+                "application/pdf": {".pdf"}, "audio/webm": {".webm"}, "audio/ogg": {".ogg"},
+                "audio/mp4": {".m4a", ".mp4"}, "audio/wav": {".wav"}}
     if content_type in expected and extension not in expected[content_type]:
         frappe.throw("Filename extension does not match the declared content type")
 

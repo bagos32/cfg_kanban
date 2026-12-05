@@ -1,7 +1,8 @@
 # Ad Hoc Task Card delivery plan
 
-Base revision: `b586f9a` on `codex/build-initial-cfgkanban-appmain`.
-Implementation changes are uncommitted until the owner runs the repository Git workflow.
+Initial design base: `b586f9a` on `codex/build-initial-cfgkanban-appmain`.
+Increment 1 was committed as `4509f30`. Voice changes are based on that revision and
+remain uncommitted until the owner runs the repository Git workflow.
 
 ## Increment 1 — assignments, execution and supervisor pictures
 
@@ -24,31 +25,30 @@ Acceptance: [TEST_AD_HOC_TASK_CARDS.md](TEST_AD_HOC_TASK_CARDS.md).
 Operator setup: [USER_GUIDE_AD_HOC_TASK_CARDS.md](USER_GUIDE_AD_HOC_TASK_CARDS.md).
 Local implementation is not production or physical-device acceptance.
 
-## Increment 2 — voice notes (planned; not enabled)
+## Increment 2 — optional voice notes (implemented; live/device acceptance pending)
 
-The current shared media service has no trusted stored-audio duration validator.
-Increment 1 refuses audio for Ad Hoc Tasks. It does not expose a recorder, add an
-unvalidated audio MIME allowance, or treat browser-reported duration as proof.
+Voice implementation base: `4509f30`. Card voice defaults off; the saved assignment
+policy fixes the duration (default 45 seconds, ceiling 60) and file-size limits. Brief,
+Prerequisites, Safety and Handover each have one optional clip, and each progress
+update has one clip. Text remains available and the written brief is still mandatory.
 
-Implement voice as a separate shared-media change:
+Capture supplies countdown, auto-stop, preview, remove/replace, permission-denial
+fallback and scanner controls. Dialog closure/operator switching stops tracks and
+clears players. Submissions cannot race a recording begun during another field's
+upload. Existing safe refresh guards remain in use.
 
-1. Add per-card optional voice policy: proposed default 45 seconds, application
-   ceiling 60 seconds, one clip per instruction field and one per progress update.
-   Freeze effective limits and policy on each assignment; do not change old jobs.
-2. Provide explicit microphone consent, countdown, auto-stop, preview, replacement
-   and discard. Keep text and visible safety instructions available, including after
-   microphone denial. Freeze safe refresh while capture, preview/edit or upload is open.
-3. Upload through the existing private S3 registry, bound to the exact Task,
-   instruction field or immutable progress identity. Store registry IDs only.
-4. Validate bounded file size, actual decoded type and duration from the exact stored
-   S3 version in an isolated media worker. Quarantine failures and expose no playback
-   URL before validation. Do not add audio processing to the ERP web request or
-   upgrade Bench/Frappe dependencies as part of this increment.
-5. Enforce current Task Company, named team and supervisor access at every upload,
-   confirmation, preview and playback. Team-only readers receive no detailed audio.
-6. Test >limit recordings, false MIME/duration metadata, malformed/truncated files,
-   revoked access, replaced clips, duplicate confirmations, microphone denial,
-   user switching and Android/iOS/browser codec combinations. Complete the voice
-   rows in the acceptance guide before calling the full requested feature accepted.
+The existing private S3 registry owns sources and deterministic playback derivatives.
+Stored VersionId, type, size and actual decoded duration are checked by a queued
+worker through a separate, pinned PyAV process. Pending/rejected audio has no playback.
+Canonical mono PCM WAV supports cross-browser listening. Retryable infrastructure
+failures retain their original record; immutable published/reported evidence and
+Company/team/author checks are enforced at every access. Native Ad Hoc registry
+writes cannot bypass validation; unrelated native media keeps its previous path.
 
+No Bench dependency or Google integration is changed. Configure the separate
+runtime and allowed MIME types before enabling voice on a Card. Existing published
+Tasks retain their original snapshots and do not gain voice automatically.
+
+Setup and acceptance: [SETUP_AD_HOC_TASK_VOICE.md](SETUP_AD_HOC_TASK_VOICE.md).
+Real S3/Linux, microphone, mobile/background and scanner acceptance remain pending.
 No Google routing or driver-print changes are part of either increment.

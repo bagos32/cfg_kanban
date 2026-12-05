@@ -3,7 +3,8 @@
 Base working revision: `b586f9a`, branch `codex/build-initial-cfgkanban-appmain`.
 The owner must record the final deployed commit below after their commit/deploy.
 Status: increment 1 implemented locally; native ERPNext/device acceptance pending.
-Voice is increment 2 and has not been accepted or enabled.
+Voice increment 2 is implemented as an opt-in extension; runtime/S3/mobile acceptance
+is separate and remains pending. See SETUP_AD_HOC_TASK_VOICE.md.
 
 | Acceptance record | Value |
 | --- | --- |
@@ -153,13 +154,28 @@ three child DocTypes, then build the app, clear cache and restart workers/web co
 There is no data conversion, stock posting, Google setup or dependency upgrade.
 Record the deployed Git revision and all live/device observations before acceptance.
 
-**Voice rows — not implemented in increment 1:** 45-second proposed default and
+**Voice rows — implemented in increment 2, site/device acceptance pending:** 45-second proposed default and
 configurable ceiling, one clip per instruction field/progress update, countdown and
 auto-stop, preview/replacement, microphone denial fallback, actual stored type/size/
 duration validation, oversized clip rejection and scoped playback. Complete these
-with increment 2; do not mark the full voice acceptance scenario passed from photo tests.
+using the voice setup guide; do not mark the voice scenario passed from photo tests.
 
 Scanner selection has two levels: choose an input with CFG:SELECT:1–10, then
 choose a displayed value for owner, helper, Card or other selection inputs. Paging
 applies at both levels. CFG:CMD:ADHOC_TASK_FIELDS returns to input choices. Each
 helper selection appends one named helper; Clear Selected Task Input clears the list.
+
+## Voice increment local verification
+
+Voice increment checks on 5 December 2026: 170 combined Python tests passed (17
+voice tests plus the existing 153); 22 Node test cases passed, including 48 existing
+Service Task UI checks. Isolated Chrome and Firefox each passed 19 voice-browser
+checks and18 existing assignment/photo checks. The decoder tests use real synthetic
+WAV, WebM/Opus, Ogg/Opus and MP4/AAC, including a complete worker flow with synthetic
+S3 and real decoding. No live Task, stock, S3 bucket or physical microphone was used.
+Syntax, schema and source consistency checks also pass. These local results do not
+close the Linux/S3/mobile/scanner acceptance rows.
+
+The existing assignment, helper/owner, capacity, scanner and scheduled-task checks
+remain regression requirements. Use SETUP_AD_HOC_TASK_VOICE.md for actual microphone,
+S3/version/IAM, decoder worker, native REST and cross-device acceptance.

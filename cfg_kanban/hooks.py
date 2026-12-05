@@ -15,6 +15,7 @@ app_include_js = [
 
 # Planner history inherits its Trip/source access; these hooks grant no new ERP rights.
 has_permission = {
+    "CFG Kanban Media": "cfg_kanban.services.adhoc_task_media.native_has_permission",
     "CFG Kanban Task": "cfg_kanban.services.adhoc_tasks.native_has_permission",
     "CFG Kanban Journey Stop": "cfg_kanban.services.journey_monitoring.journey_has_permission",
     "CFG Kanban Journey ETA": "cfg_kanban.services.journey_monitoring.journey_has_permission",
@@ -24,6 +25,7 @@ has_permission = {
     "CFG Kanban Google Preview": "cfg_kanban.services.google_route_preview.preview_has_permission",
 }
 permission_query_conditions = {
+    "CFG Kanban Media": "cfg_kanban.services.adhoc_task_media.native_query_conditions",
     "CFG Kanban Task": "cfg_kanban.services.adhoc_tasks.native_query_conditions",
     "CFG Kanban Journey Stop": "cfg_kanban.services.journey_monitoring.timing_query_conditions",
     "CFG Kanban Journey ETA": "cfg_kanban.services.journey_monitoring.eta_query_conditions",

@@ -16,9 +16,9 @@ IMAGES = ('image/jpeg', 'image/png', 'image/webp')
 
 def _rows(task):
     return frappe.get_all('CFG Kanban Media', filters={'reference_doctype': tasks.TASK,
-        'reference_name': task.name, 'status': ['in', ['pending', 'available', 'failed']]},
+        'reference_name': task.name, 'status': ['in', ['pending', 'available', 'failed', 'quarantined']]},
         fields=['media_id', 'status', 'content_type', 'extensions_json', 'operator_employee',
-                'upload_idempotency_key', 'size_bytes'])
+                'upload_idempotency_key', 'size_bytes', 'version_id'])
 
 
 def _kind(row):
@@ -60,7 +60,7 @@ def create_upload_url(task_name, stage, original_filename, content_type, size_by
         if any(row.report_key == report for row in task.adhoc_updates):
             frappe.throw('This progress update has already been recorded')
     key = canonical_key('adhoc-photo', task.name, profile.employee, stage, idempotency_key)
-    rows = _rows(task)
+    rows = [row for row in _rows(task) if row.content_type in IMAGES]
     same = next((row for row in rows if row.upload_idempotency_key == key), None)
     relevant = [row for row in rows if _kind(row).get('evidence_kind') == stage
         and (stage == 'instruction' or _kind(row).get('report_key') == report)]
@@ -90,18 +90,27 @@ def _owned(task_name, media_id, token, writing=False):
 
 @frappe.whitelist()
 def confirm_upload(task_name, media_id, confirmation_token, operator_session_token):
+    if media._get(media_id).content_type.startswith('audio/'):
+        from cfg_kanban.services.task_voice import confirm_upload as operation
+        return operation(task_name, media_id, confirmation_token, operator_session_token)
     _owned(task_name, media_id, operator_session_token, writing=True)
     return media.confirm_upload(media_id, confirmation_token, permission_checked=True)
 
 
 @frappe.whitelist()
 def archive(task_name, media_id, operator_session_token):
+    if media._get(media_id).content_type.startswith('audio/'):
+        from cfg_kanban.services.task_voice import archive as operation
+        return operation(task_name, media_id, operator_session_token)
     _owned(task_name, media_id, operator_session_token, writing=True)
     return media.delete_object(media_id, permission_checked=True)
 
 
 @frappe.whitelist()
 def view(task_name, media_id, operator_session_token):
+    if media._get(media_id).content_type.startswith('audio/'):
+        from cfg_kanban.services.task_voice import view as operation
+        return operation(task_name, media_id, operator_session_token)
     _owned(task_name, media_id, operator_session_token)
     return media.create_view_url(media_id, permission_checked=True)
 
@@ -110,20 +119,26 @@ def assert_instructions_ready(task):
     rows = [row for row in _rows(task) if _kind(row).get('evidence_kind') == 'instruction']
     if any(row.status != 'available' for row in rows):
         frappe.throw('Finish or remove every instruction picture before publishing')
-    if len(rows) > cint(json.loads(task.adhoc_snapshot)['adhoc_instruction_photos']):
+    if any(row.content_type.startswith('audio/') and not _validated_voice(row, task) for row in rows):
+        frappe.throw('Finish stored voice validation or remove the clip before publishing')
+    if len([row for row in rows if row.content_type in IMAGES]) > cint(json.loads(task.adhoc_snapshot)['adhoc_instruction_photos']):
         frappe.throw('Instruction picture limit exceeded')
 
 
 def validate_progress_media(task, profile, report_key, media_ids):
     if len(media_ids) != len(set(media_ids)):
         frappe.throw('Select each progress picture once')
-    if len(media_ids) > cint(json.loads(task.adhoc_snapshot)['adhoc_progress_photos']):
+    selected = [media._get(identity) for identity in media_ids]
+    audio = [row for row in selected if row.content_type.startswith('audio/')]
+    if len(audio) > 1:
+        frappe.throw('One voice clip is allowed per progress update')
+    if len([row for row in selected if row.content_type in IMAGES]) > cint(json.loads(task.adhoc_snapshot)['adhoc_progress_photos']):
         frappe.throw('Progress picture limit exceeded')
     for media_id in media_ids:
         row = media._get(media_id)
         if (row.reference_doctype != tasks.TASK or row.reference_name != task.name
                 or row.operator_employee != profile.employee or row.status != 'available'
-                or row.content_type not in IMAGES or _kind(row).get('report_key') != report_key
+                or (row.content_type not in IMAGES and not _validated_voice(row, task)) or _kind(row).get('report_key') != report_key
                 or _kind(row).get('evidence_kind') != 'progress'):
             tasks.deny('Progress picture is outside this Task, author or update')
 
@@ -132,7 +147,8 @@ def validate_progress_media(task, profile, report_key, media_ids):
 def gallery(task_name, operator_session_token):
     task, profile, _session = _authorize(task_name, operator_session_token)
     rows = media.list_reference_media(tasks.TASK, task.name, permission_checked=True,
-        statuses=['pending', 'available', 'failed'])
+        statuses=['pending', 'available', 'failed', 'quarantined'])
+    rows = [row for row in rows if row.evidence_kind in ('instruction', 'progress')]
     recorded = {row.report_key for row in task.adhoc_updates}
     for row in rows:
         row['can_remove'] = bool((row.evidence_kind == 'instruction' and task.status == tasks.DRAFT and tasks.supervisor(task, profile))
@@ -140,7 +156,18 @@ def gallery(task_name, operator_session_token):
                 and row.report_key not in recorded and task.status in ('In Progress', 'Overdue', 'Correction Required')))
         if row.status == 'available' and row.content_type in IMAGES:
             row['preview_url'] = media.create_view_url(row.media_id, permission_checked=True)['url']
+        if row.status == 'available' and row.content_type.startswith('audio/'):
+            from cfg_kanban.services.task_voice import view
+            row['audio_url'] = view(task.name, row.media_id, operator_session_token)['url']
     return rows
+
+
+def _validated_voice(row, task):
+    from cfg_kanban.services.task_voice import AUDIO, details, policy
+    proof = details(row)
+    return (row.content_type in AUDIO and proof.get('voice_policy') == policy(task)
+        and proof.get('voice_validation', {}).get('state') == 'Passed'
+        and proof['voice_validation'].get('source_version') == row.version_id)
 
 
 @frappe.whitelist()
@@ -153,3 +180,18 @@ def progress_context(task_name, report_token, operator_session_token):
     return dict(recorded=bool(recorded), report_key=key,
         media_ids=[row.media_id for row in _rows(task) if row.status == 'available'
             and row.operator_employee == profile.employee and _kind(row).get('report_key') == key])
+
+
+def native_has_permission(doc, ptype=None, user=None, **kwargs):
+    if (not doc or doc.get('reference_doctype') != tasks.TASK
+            or not frappe.db.get_value(tasks.TASK, doc.get('reference_name'), 'adhoc_card')):
+        return None
+    if ptype not in (None, 'read', 'print', 'report', 'export'):
+        return False
+    return tasks.native_has_permission(frappe.get_doc(tasks.TASK, doc.reference_name), ptype, user)
+
+
+def native_query_conditions(user=None):
+    condition = tasks.native_query_conditions(user)
+    if not condition:return None
+    return "(`tabCFG Kanban Media`.reference_doctype!='CFG Kanban Task' OR `tabCFG Kanban Media`.reference_name IN (SELECT `tabCFG Kanban Task`.name FROM `tabCFG Kanban Task` WHERE "+condition+"))"
