@@ -21,7 +21,7 @@
     } catch (_) { return { kind: /^KTRIP-[A-Za-z0-9-]+$/i.test(text) ? 'trip' : 'credential', value: text }; }
   }
   function expired(error) {
-    return /operator session|scan your operator QR|operator profile is inactive|terminal login/i.test(message(error));
+    return /operator session (?:expired|is not active|belongs to a different terminal login)|scan your operator QR (?:before using Kanban|again)|(?:this kanban )?operator profile is inactive|an authenticated kanban terminal user is required|ERP user is not authorized as a Kanban terminal/i.test(message(error));
   }
   function message(error) {
     const value = error?.responseJSON || error;
@@ -83,7 +83,7 @@
         state.error = message(error); state.stale = true;
         // Denied ownership/permission must remove already displayed customer information.
         const rejected = Boolean(error?.exc_type || error?.responseJSON?.exc_type || error?._server_messages || error?.responseJSON?._server_messages);
-        if (rejected && !listRead) { state.trips = []; state.operator = null; }
+        if (rejected && !listRead) { state.trips = []; /* Retain the signed-in identity; actions stay blocked by stale. */ }
         if (expired(error) || rejected || manual) {
           state.detail = null;
           if (expired(error)) rejectSession(error, token);

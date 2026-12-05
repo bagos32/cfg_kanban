@@ -79,7 +79,17 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 	page.set_primary_action(__("Refresh"), load, "refresh");
 	page.add_inner_button(__("Identify Operator"), identify_operator);
 
+	function is_current_panel() {
+		return frappe.get_route?.()?.[0] === "kanban-logistics";
+	}
+
+	function load_is_current(token, epoch) {
+		return is_current_panel() && state.load_epoch === epoch &&
+			state.token === token && localStorage.getItem(session_key) === token;
+	}
+
 	async function load() {
+		const load_epoch = state.load_epoch = (state.load_epoch || 0) + 1;
 		state.interaction_epoch += 1;
 		sync_session_from_storage();
 		if (!state.token) return show_login();
@@ -93,8 +103,10 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 					error: () => {} });
 				live_revision = live.message?.revision || null;
 			} catch (_live_error) { /* The console remains usable while the next live check retries. */ }
+			if (!load_is_current(requested_token, load_epoch)) return;
 			const response = await frappe.call({ method: "cfg_kanban.api.logistics.get_logistics_console",
 				args: { operator_session_token: state.token } });
+			if (!load_is_current(requested_token, load_epoch)) return;
 			state.operator = response.message.operator;
 			state.routes = response.message.routes || [];
 			state.manifests = response.message.manifests || [];
@@ -118,18 +130,40 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 			if (state.lookup?.warehouse_operations?.location_card) {
 				const card=state.lookup.warehouse_operations.location_card;
 				const fresh=await frappe.call({method:"cfg_kanban.api.logistics.lookup_logistics_tag",args:{scan_value:card,operator_session_token:requested_token}});
-				if (state.token!==requested_token) return;
+				if (!load_is_current(requested_token, load_epoch)) return;
 				state.lookup=fresh.message;
 			}
+			if (!load_is_current(requested_token, load_epoch)) return;
 			render_lookup();
 			render_list();
 			focus_scanner();
 		} catch (error) {
-			const latest_token = localStorage.getItem(session_key);
-			if (latest_token && latest_token !== requested_token) return load();
-			clear_session(requested_token);
-			show_login(__("Operator session expired. Scan the operator credential again."));
+			if (!load_is_current(requested_token, load_epoch)) return;
+			if (operator_session_expired(error)) {
+				clear_session(requested_token);
+				show_login(__("Operator session expired. Scan the operator credential again."));
+				return;
+			}
+			show_load_error(error);
 		}
+	}
+
+	function clear_work_view() {
+		state.loose_tag_action?.close();
+		state.routes = []; state.manifests = []; state.recent_manifests = []; state.internal_transfers = [];
+		state.delivery_sessions = []; state.return_cases = []; state.vehicle_warehouses = [];
+		state.open_reconciliations = []; state.recent_reconciliations = []; state.can_reconcile = false;
+		state.manifest = null; state.reconciliation = null; state.lookup = null;
+		state.scan_mode = "lookup"; state.dispatch_plan_line = null; state.live_revision = null;
+		$lookup.empty(); $active.empty(); $reconciliation.empty(); $list.empty();
+	}
+
+	function show_load_error(error) {
+		clear_work_view();
+		if (state.operator) render_identity();
+		else $identity.text(__("Operator credential retained. Access to this panel could not be verified."));
+		scanner_error(server_error_message(error, __("Could not refresh Logistics.")) + " " +
+			__("Your operator login is retained. Retry this panel or open Driver Route."));
 	}
 
 	function sync_session_from_storage() {
@@ -168,7 +202,8 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 	}
 
 	async function check_live_updates() {
-		if (state.live_request) return;
+		// Do not synchronize a different panel's new login from a hidden Desk page.
+		if (!is_current_panel() || document.hidden || !$(wrapper).is(":visible") || state.live_request) return;
 		if (sync_session_from_storage()) return load();
 		if (!state.token || !state.operator) return;
 		const requested_token = state.token;
@@ -199,6 +234,7 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 			frappe.show_alert({ message: __("Logistics work updated by a supervisor or another operator"),
 				indicator: "blue" }, 7);
 		} catch (error) {
+			if (!live_refresh_safe(requested_token, requested_epoch)) return;
 			if (operator_session_expired(error)) {
 				clear_session(state.token);
 				show_login(__("Operator session expired. Scan the operator credential again."));
@@ -216,7 +252,7 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 		const stored_token = localStorage.getItem(session_key);
 		const frozen = Number(frappe.dom?.freeze_count || 0) > 0 ||
 			$("#freeze:visible, .freeze-message:visible").length > 0;
-		return !document.hidden && $(wrapper).is(":visible") && !$(".modal:visible").length &&
+		return is_current_panel() && !document.hidden && $(wrapper).is(":visible") && !$(".modal:visible").length &&
 			!frozen && state.token === requested_token && stored_token === requested_token &&
 			state.interaction_epoch === requested_epoch;
 	}
@@ -308,10 +344,10 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 	}
 
 	function operator_session_expired(error) {
-		const response = error?.responseJSON || {};
+		const response = error?.responseJSON || error || {};
 		const detail = [error?.message, response.exception, response.exc, response._server_messages]
 			.filter(Boolean).join(" ");
-		return /operator session (?:expired|is not active)/i.test(detail);
+		return /operator session (?:expired|is not active|belongs to a different terminal login)|(?:this kanban )?operator profile is inactive|an authenticated kanban terminal user is required|ERP user is not authorized as a Kanban terminal/i.test(detail);
 	}
 
 	function show_login(message) {
@@ -3572,9 +3608,11 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 
 	const initial_scan = route_scan_value();
 	install_live_updates();
-	const initial_load = load().then(() => { if (initial_scan && state.token) return lookup_tag(initial_scan); });
+	const initial_load = load().then(() => { if (is_current_panel() && initial_scan && state.token) return lookup_tag(initial_scan); });
 	frappe.pages["kanban-logistics"].on_page_show = async () => {
 		await initial_load;
+		if (!is_current_panel()) return;
+		if (sync_session_from_storage() || (state.token && !state.operator)) await load();
         if(frappe.route_options?.cfg_route_count_cmd){
             const command=frappe.route_options.cfg_route_count_cmd;delete frappe.route_options.cfg_route_count_cmd;
             if(sync_session_from_storage())await load();return process_scan(command);

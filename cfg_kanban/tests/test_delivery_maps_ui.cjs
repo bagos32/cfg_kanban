@@ -173,3 +173,24 @@ test('the first lorry fix joins existing customer bounds once, while normal move
  const data=state({vehicle_locations:[{trip:{name:'TRIP'},gps:{state:'Live',position:{latitude:4,longitude:102,accuracy:10},age_seconds:0}}]});await h.update(data);assert.equal(h.maps[0].fit,2);
  data.detail.vehicle_locations[0].gps.position.latitude=4.5;await h.update(data);assert.equal(h.maps[0].fit,2);
 });
+
+test('pending Leaflet wheel/zoom callbacks are inert after clear and cannot touch removed panes',async()=>{
+ const h=mapHarness(lib=>{
+  const make=lib.L.map;lib.L.map=canvas=>{
+   const map=make(canvas);map.wheel=0;map.transitions=0;map.stops=0;
+   map.getPane=()=>map.removed?undefined:{};map.stop=()=>{map.stops++;};
+   map.scrollWheelZoom={disable(){map.disabled=true;},_performZoom(){if(map.removed)throw new TypeError('_leaflet_pos');map.wheel++;}};
+   map._onZoomTransitionEnd=function(){if(this.removed)throw new TypeError('classList');this.transitions++;};return map;
+  };return Promise.resolve(lib.L);
+ });
+ await h.update();const map=h.maps[0],wheel=map.scrollWheelZoom._performZoom.bind(map.scrollWheelZoom),zoom=map._onZoomTransitionEnd.bind(map);
+ wheel();zoom();assert.equal(map.wheel,1);assert.equal(map.transitions,1);
+ h.map.clear();assert(map.removed);assert(map.disabled);assert(map.stops>0);
+ assert.doesNotThrow(()=>{wheel();zoom();});assert.equal(map.wheel,1);assert.equal(map.transitions,1);
+ await h.update();assert.equal(h.maps.length,2);wheel();zoom();assert(!h.maps[1].removed);
+});
+test('permission identity loss suppresses pending map callbacks before disposal',async()=>{
+ const h=mapHarness(lib=>{
+  const make=lib.L.map;lib.L.map=canvas=>{const map=make(canvas);map.calls=0;map.scrollWheelZoom={_performZoom(){map.calls++;}};return map;};return Promise.resolve(lib.L);
+ });await h.update();const map=h.maps[0];h.identity.value=null;map.scrollWheelZoom._performZoom();assert.equal(map.calls,0);
+});

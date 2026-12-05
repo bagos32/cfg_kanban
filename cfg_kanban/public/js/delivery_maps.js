@@ -116,10 +116,27 @@
   const f=options.frappe,doc=options.document||root.document;
   let approved=null;
   function clear(){approved?.clear();clearNative();}
+  let retireMap=null;
   let node=null,map=null,markers=null,latest=null,ticket=0,owner=null,trip=null,signature=null,failed=false,tileError=false,locations=null,follow=false,hadPositions=false,hadVehicles=false,selectedFit=false;
   const valid=()=>latest&&owner&&owner===options.identity();
   function detach(){approved?.detach();if(node?.parentNode)node.parentNode.removeChild(node);}
-  function clearNative(){ticket++;try{map?.remove();}catch(_){}map=null;markers=null;detach();node=null;latest=null;owner=null;trip=null;signature=null;locations=null;failed=false;tileError=false;follow=false;hadPositions=false;hadVehicles=false;selectedFit=false;}
+  function clearNative(){ticket++;try{retireMap?.();map?.remove();}catch(_){}retireMap=null;map=null;markers=null;detach();node=null;latest=null;owner=null;trip=null;signature=null;locations=null;failed=false;tileError=false;follow=false;hadPositions=false;hadVehicles=false;selectedFit=false;}
+  function protectLeaflet(instance){
+   let retired=false;
+   // Leaflet 1.x wheel debounce and zoom-transition callbacks can outlive
+   // Map.remove(). Guard this instance only; do not patch the vendor prototype.
+   // https://github.com/Leaflet/Leaflet/blob/v1.9.4/src/map/handler/Map.ScrollWheelZoom.js
+   function guard(target,name){
+    const original=target?.[name];if(typeof original!=='function')return;
+    target[name]=function(...args){
+     if(retired||!valid()||(instance.getPane&&!instance.getPane('mapPane')))return;
+     return original.apply(this,args);
+    };
+   }
+   guard(instance.scrollWheelZoom,'_performZoom');
+   guard(instance,'_onZoomTransitionEnd');
+   return ()=>{retired=true;instance.scrollWheelZoom?.disable?.();instance.stop?.();};
+  }
   function fit(){if(map&&markers&&(markers._cfgCount||0))map.fitBounds(markers.getBounds(),{padding:[28,28],maxZoom:16});else if(map){const d=defaults(f);map.setView(d.center,d.zoom);}}
   function selectedStop(){return latest?.detail?.stops?.find(row=>row.stop_key===(latest.stop||latest.detail.current_stop_key||latest.detail.next_stop_key));}
   function fitSelected(){
@@ -176,7 +193,7 @@
     const canvas=node.querySelector('.cfg-driver-map-canvas');
     const first=!map;
     if(!map){
-     const d=defaults(f);map=L.map(canvas);map.setView(d.center,d.zoom);
+     const d=defaults(f);map=L.map(canvas);retireMap=protectLeaflet(map);map.setView(d.center,d.zoom);
      const provider=f.utils.map_defaults,tileMap=map;
      L.tileLayer(provider.tiles,provider.options).on('tileerror',()=>{if(valid()&&map===tileMap){tileError=true;status();}}).on('tileload',()=>{if(valid()&&map===tileMap){tileError=false;status();}}).addTo(map);
     }

@@ -101,3 +101,48 @@ role renaming, session changes, ERP posting or migration are part of this fix.
 Local verification: **280 Python regression tests passed**, plus **10 Driver bridge**
 and **9 generic bridge** client checks. The original Document-row TypeError was
 reproduced before the correction. Live-site result: **Pending**.
+
+## Shared login / map refresh regression — 5 December 2026
+
+A hidden native Logistics or Service Task poll previously synchronized a newly
+scanned Driver credential before checking page visibility. Its native permission
+failure could then delete the shared credential. Local tests reproduce that loss
+and the late-load variant under native document read denial. The correction moves the page/visibility gate ahead of synchronization,
+checks route/token/load identity before accepting late results, and separates
+permission/read errors from real authentication failures. No ERP permission,
+operator timeout, session schema or stock logic is changed.
+
+Repeat on the development site using the limited Shah ERP account:
+
+1. Open Logistics and Service Tasks, then Driver Route in the same Desk browser.
+2. Scan HR-EMP-00089 once and open an assigned lead/assistant Trip.
+3. Leave Driver Route visible for 45 seconds (below the minimum one-minute idle
+   timeout) and verify that the operator and permitted route remain available.
+4. Switch between the three pages. A native panel permission rejection must not
+   sign out Driver Route; no cached unauthorized work is shown.
+5. Zoom using the mouse wheel, refresh, select another customer, and switch Trip
+   or operator. No `_leaflet_pos` or `classList` error should occur from a removed
+   map; an ordinary refresh keeps the current map viewport.
+6. Remove Trip assignment or mirrored Read: data/actions are rejected without a
+   new native permission grant. Actual expiry/profile deactivation and explicit
+   logout must still reject the next active request and require identification.
+7. Verify scanner focus, unchanged pending-action identity, Company scope and
+   direct ERP document denials. Do not post or move stock to test login retention.
+
+Local Node tests use actual panel/controller/map functions with offline adapters.
+The optional `run_delivery_map_lifecycle_browser.mjs` uses an existing local
+Playwright/Chrome installation and installed Leaflet JS/CSS selected by
+`CFG_LEAFLET_JS` / `CFG_LEAFLET_CSS`; `CFG_PLAYWRIGHT_PACKAGE` can select an existing
+Playwright package path. It installs/upgrades nothing and blocks browser network
+requests. A local pre-fix map source can be selected with
+`CFG_BASELINE_MAP_SOURCE` to compare the original callback errors. Vendor files
+are test inputs only and are not shipped as a new dependency.
+
+Local verification: **185 Python regression tests passed** and **51 UI files /
+479 Node test entries passed**, excluding the two unchanged baseline UI failures
+listed in TEST_PERMISSION_BRIDGE.md. The Chrome fixture passed eight real map
+zoom/refresh/teardown cycles with Leaflet 1.6.0 and 1.9.4; the original source
+reproduced `_leaflet_pos` errors, and the corrected source reported none. Native
+map and fixture callback tests cover the removed-pane/zoom-transition case.
+
+Live-site result after deployment: **Pending**.

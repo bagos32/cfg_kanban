@@ -50,7 +50,17 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 			service_card: state.service_card?.name || null, scanned_task: state.scanned_task || null };
 	}
 
+	function is_current_panel() {
+		return frappe.get_route?.()?.[0] === "kanban-tasks";
+	}
+
+	function load_is_current(token, epoch) {
+		return is_current_panel() && state.load_epoch === epoch &&
+			state.token === token && localStorage.getItem(session_key) === token;
+	}
+
 	async function load() {
+		const load_epoch = state.load_epoch = (state.load_epoch || 0) + 1;
 		state.interaction_epoch += 1;
 		sync_session_from_storage();
 		if (!state.token) return show_login_required();
@@ -61,6 +71,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		try {
 			const session = await frappe.call({ method: "cfg_kanban.api.operator.operator_session_status",
 				args: { operator_session_token: state.token } });
+			if (!load_is_current(requested_token, load_epoch)) return;
 			if (state.token !== requested_token || (state.service_card?.name || null) !== requested_args.service_card || (state.scanned_task || null) !== requested_args.scanned_task) return;
 			state.operator = session.message;
 			render_identity();
@@ -70,8 +81,10 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 					args: { operator_session_token: state.token }, error: () => {} });
 				live_revision = live.message?.revision || null;
 			} catch (_live_error) { /* The task list remains usable while the next live check retries. */ }
+			if (!load_is_current(requested_token, load_epoch)) return;
 			const response = await frappe.call({ method: "cfg_kanban.api.task.get_open_tasks",
 				args: requested_args });
+			if (!load_is_current(requested_token, load_epoch)) return;
 			if (state.token !== requested_token || (state.service_card?.name || null) !== requested_args.service_card || (state.scanned_task || null) !== requested_args.scanned_task) return;
 			state.tasks = response.message || [];
 			state.live_revision = live_revision;
@@ -82,8 +95,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 			update_scanner_mode();
 			focus_scanner();
 		} catch (error) {
-			const latest_token = localStorage.getItem(session_key);
-			if (latest_token && latest_token !== requested_token) return load();
+			if (!load_is_current(requested_token, load_epoch)) return;
 			if ((state.service_card?.name || null) !== requested_args.service_card || (state.scanned_task || null) !== requested_args.scanned_task) return;
 			if ((state.service_card || state.scanned_task) && !operator_session_expired(error)) {
 				state.tasks = [];
@@ -91,8 +103,16 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 				restore_task_scanner(__("Could not refresh this Service Point. Retry or select Show All."));
 				return;
 			}
-			clear_session(requested_token);
-			show_login_required(__("The operator session expired. Identify the operator again on this page."));
+			if (operator_session_expired(error)) {
+				clear_session(requested_token);
+				show_login_required(__("The operator session expired. Identify the operator again on this page."));
+				return;
+			}
+			state.tasks = []; state.live_revision = null;
+			render_task_view();
+			if (state.operator) render_identity();
+			else $identity.text(__("Operator credential retained. Access to this panel could not be verified."));
+			restore_task_scanner(__("Could not refresh Service Tasks. Your operator login is retained. Retry or return to Driver Route."));
 		}
 	}
 
@@ -121,7 +141,8 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 	}
 
 	async function check_live_updates() {
-		if (state.live_request) return;
+		// Do not synchronize a different panel's new login from a hidden Desk page.
+		if (!is_current_panel() || document.hidden || !$(wrapper).is(":visible") || state.live_request) return;
 		if (sync_session_from_storage()) return load();
 		if (!state.token || !state.operator) return;
 		const requested_token = state.token;
@@ -154,6 +175,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 			frappe.show_alert({ message: __("Service Tasks updated by a supervisor or another operator"),
 				indicator: "blue" }, 7);
 		} catch (error) {
+			if (!live_refresh_safe(requested_token, requested_epoch)) return;
 			if (operator_session_expired(error)) {
 				clear_session(state.token);
 				show_login_required(__("The operator session expired. Identify the operator again on this page."));
@@ -171,7 +193,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		const stored_token = localStorage.getItem(session_key);
 		const frozen = Number(frappe.dom?.freeze_count || 0) > 0 ||
 			$("#freeze:visible, .freeze-message:visible").length > 0;
-		return !document.hidden && $(wrapper).is(":visible") && !$(".modal:visible").length &&
+		return is_current_panel() && !document.hidden && $(wrapper).is(":visible") && !$(".modal:visible").length &&
 			!frozen && state.token === requested_token && stored_token === requested_token &&
 			state.interaction_epoch === requested_epoch;
 	}
@@ -183,10 +205,10 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 	}
 
 	function operator_session_expired(error) {
-		const response = error?.responseJSON || {};
+		const response = error?.responseJSON || error || {};
 		const detail = [error?.message, response.exception, response.exc, response._server_messages]
 			.filter(Boolean).join(" ");
-		return /operator session (?:expired|is not active)/i.test(detail);
+		return /operator session (?:expired|is not active|belongs to a different terminal login)|(?:this kanban )?operator profile is inactive|an authenticated kanban terminal user is required|ERP user is not authorized as a Kanban terminal/i.test(detail);
 	}
 
 	function render_identity() {
@@ -1727,5 +1749,10 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		return "orange";
 	}
 	install_live_updates();
-	load();
+	const initial_load = load();
+	frappe.pages["kanban-tasks"].on_page_show = async () => {
+		await initial_load;
+		if (!is_current_panel()) return;
+		if (sync_session_from_storage() || (state.token && !state.operator)) await load();
+	};
 };

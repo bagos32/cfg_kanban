@@ -362,3 +362,11 @@ test('customer shortcuts share global and dialog scanner dispatch and printable 
  for(const code of ['DRIVER_CURRENT_CUSTOMER','PRINT_STOP_DOCUMENTS']){assert(driver.includes('CFG:CMD:'+code));assert(panel.includes(code));assert(catalog.includes('CFG:CMD:'+code));}
  assert(actions.includes('CFG:CMD:DRIVER_CURRENT_CUSTOMER'));assert(driver.includes('pendingDocuments'));
 });
+
+test('record permission messages mentioning Operator Session cannot sign out the driver',async()=>{
+ const h=harness();await h.app.show(trip);
+ const error={exc_type:'PermissionError',message:'You need Read on CFG Kanban Operator Session; terminal login has no permission'};
+ assert.equal(ui.expired(error),false);assert.equal(h.app.rejectSession(error,'TOKEN'),false);
+ h.respond(()=>{throw error;});await h.app.refresh(trip,false);
+ assert.equal(h.data.get(SESSION),'TOKEN');assert.equal(h.app.state.operator.employee,'EMP');assert.equal(h.app.state.detail,null);assert(h.app.state.stale);
+});

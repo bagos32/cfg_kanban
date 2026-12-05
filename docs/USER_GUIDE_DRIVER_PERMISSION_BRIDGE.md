@@ -118,6 +118,23 @@ ERP templates; review their data access before exposing them to operators.
   current authority before/after provider work. Existing Google policy and budget
   controls remain unchanged; installing this adapter makes no paid Google call.
 
+## Refresh and operator login
+
+The ERPNext login and the shared Kanban operator credential are separate. Native
+Logistics and Service Task panels must not read or synchronize that credential
+while another Desk page is active. Their late responses cannot clear a newly
+scanned operator or restart a hidden page's loading flow. A panel load permission
+or network error clears affected work data and reports the access/read failure;
+it does not delete the shared operator credential. Driver Route retains its
+signed-in identity on a route-read denial, marks the view stale and blocks work.
+Actual session expiry, profile deactivation and explicit operator switching keep
+their existing sign-in requirements. No timeout or server permission is extended.
+
+Leaflet maps retain their map instance and viewport during ordinary refresh.
+When a map is destroyed, callbacks already queued by wheel zoom or zoom animation
+cannot operate on its removed panes. This is an instance lifecycle safeguard;
+it does not change Google route geometry, navigation or the installed Leaflet.
+
 ## Audit, storage and recovery
 
 Routine reads and frequent GPS telemetry use short-lived Redis receipts/results (five minutes),
