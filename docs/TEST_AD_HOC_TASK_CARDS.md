@@ -44,7 +44,7 @@ a conditional mandatory field and independent verification. No stock setup is ne
 1. Sara opens New Ad Hoc Task on a phone/tablet or scans the reusable QR. Check
    active count and remaining slots. Enter Task A, “Prepare 20 crates of RW Noodle
    at loading bay”, owner Ahmad, helper Mei, due at 15:00 on the test day. Add brief,
-   safety and handover text. Preview two instruction pictures; remove a mistaken one.
+   safety, prerequisites and handover text. Preview two instruction pictures; remove a mistaken one.
 2. Save privately. Confirm Ahmad, Mei, Ali and Outsider cannot find or open the draft,
    including exact KTASK and direct task/media requests. An authorized supervisor can
    reopen it. Confirm slot count remains zero. Publish Assigned after reviewing.
@@ -201,3 +201,47 @@ simulated. No live ERPNext or S3 records were changed.
 Deployment/live retry acceptance remains pending. Keep the existing uploaded clip
 and its Task. No database migration, dependency upgrade, bucket listing grant or
 stock/document posting is part of this fix.
+
+## Required publication briefing and helpers outside the responsibility team
+
+Base revision: `482ca28`; changes pending owner commit/deployment.
+
+1. As Sara, save an assignment with title, owner and team selected but all four
+   written instruction fields empty. It must remain a private draft. For each
+   field, try Publish with that field empty or whitespace-only: Task & Briefing,
+   Visible Safety Instructions, Prerequisites and Handover / Post-work Instructions.
+   Both the UI and a direct Publish request must refuse without publishing or
+   consuming a slot. Save Private Draft must remain usable.
+2. Complete the text, save/reopen and publish. Check that Task & Briefing prompts
+   for why, what and the expected result. Confirm all four saved Task fields and
+   effective instructions retain the written values for reports. Audio alone
+   must not satisfy these required text fields.
+3. Remove Floor responsibility and Start permission from Mei's test profile while
+   keeping her active and in the same Company/workstation scope. Assign her as
+   helper to Ahmad. Also check Change Named Team can select her on an existing job.
+   Mei must see the direct assignment and instructions. Before Start, deny her
+   Start, Progress/upload and Complete requests. Even granting Start alone must
+   not let her Start without the task responsibility.
+4. Ahmad starts the Task. Mei can open Report Progress, upload her own report-bound
+   picture/voice clip, and record progress. Check actor/time/history and playback.
+   She still cannot Complete or resubmit. Team-only members cannot report or upload.
+   Removing Mei revokes fresh Task/media/voice access on the next request.
+5. Refuse an owner outside the selected responsibility, inactive helper, duplicate
+   helper, owner-as-helper, or a helper outside Company/workstation restrictions.
+   Retest scheduled Service Task progress, dynamic mandatory fields and verification.
+6. Test both touch and the existing Draft/Publish/scanner commands. An incomplete
+   Publish must retain text and the open form, show the missing fields, and allow
+   scanner selection/correction or private Save. Refresh/operator-switch safeguards
+   and in-progress recording protection must remain in place.
+
+Local results: 182 Python tests passed across Ad Hoc assignments, private media,
+voice validation, dynamic mandatory fields, scheduling, task lifecycle and ERP
+action regressions. All 24 Node cases passed, including 49 Service Task UI checks.
+Isolated Chrome and Firefox each passed 25 Ad Hoc browser checks with simulated
+Tasks/media. No live ERPNext/S3 record, permission assignment or stock was changed.
+Live role/profile, phone/tablet, actual Frappe collapsed sections and physical scanner
+acceptance remain pending after deployment.
+
+Only Task field labels/descriptions change in schema; use the normal migration and
+asset build. There is no data backfill or live record change. Existing published
+Tasks do not become uncompletable because their older instructions were optional.

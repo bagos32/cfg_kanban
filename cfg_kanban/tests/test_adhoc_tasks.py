@@ -156,7 +156,10 @@ class AdHocFixture(unittest.TestCase):
         if action and not profile.get({'task_start':'can_start','task_complete':'can_complete','task_verify':'can_verify_tasks'}[action]):raise PermissionError('Action flag denied')
         return profile,Row(name='SESSION-'+token,terminal_user='terminal@example.test')
     def draft(self,title='Task A',owner='Ahmad',helpers=None,due='2026-12-05 15:00:00',token=None,**values):
-        data=dict(task_name=title,brief='Prepare 20 crates',assigned_employee=owner,helpers=['Mei'] if helpers is None else helpers,responsible_role='Floor',due_on=due)
+        data=dict(task_name=title,brief='Prepare 20 crates for loading; leave counted crates ready at bay two.',
+            safety='Wear safety shoes and keep the loading lane clear.',prerequisites='Check clean crates and the picking list.',
+            handover='Leave counted crates in bay two and notify the supervisor.',
+            assigned_employee=owner,helpers=['Mei'] if helpers is None else helpers,responsible_role='Floor',due_on=due)
         data.update(values)
         with self.transaction():result=self.tasks.save_draft('CARD',data,token or (title+'-'*20),'Sara')
         return self.get_doc('CFG Kanban Task',result['task'])
@@ -179,6 +182,81 @@ class AdHocFixture(unittest.TestCase):
 
 
 class TestAdHocTasks(AdHocFixture):
+    def test_incomplete_briefing_saves_privately_but_each_field_blocks_publication(self):
+        mapping={'brief':'adhoc_brief','safety':'adhoc_safety','prerequisites':'adhoc_prerequisites','handover':'adhoc_handover'}
+        for field,stored in mapping.items():
+            with self.subTest(field=field):
+                task=self.draft('Missing '+field,**{field:'  \n '})
+                self.assertEqual(task.get(stored),'');self.assertEqual(task.status,self.tasks.DRAFT)
+                before=len(self.events)
+                with self.assertRaisesRegex(ValueError,'Complete before publishing'):self.publish(task)
+                self.assertEqual(len(self.events),before)
+                self.assertEqual(self.get_doc(self.tasks.TASK,task.name).status,self.tasks.DRAFT)
+                self.assertFalse(self.api['get_open_tasks']('Ahmad'))
+        all_blank=self.draft('Incomplete',brief='',safety='',prerequisites='',handover='')
+        data=dict(task_name=all_blank.task_name,brief='Why: meet the order. What: pack 20 crates. Result: checked crates ready.',
+            safety='Keep the lane clear.',prerequisites='Confirm the picking list.',handover='Notify dispatch.',
+            assigned_employee='Ahmad',helpers=['Mei'],responsible_role='Floor')
+        with self.transaction():self.tasks.save_draft('CARD',data,'edit-'+'x'*20,'Sara',str(all_blank.modified),all_blank.name)
+        published=self.publish(self.get_doc(self.tasks.TASK,all_blank.name))
+        self.assertEqual(published.status,'Assigned')
+        self.assertIn('<h4>Task & Briefing</h4>',published.instructions)
+        for field,stored in mapping.items():self.assertEqual(published.get(stored),data[field])
+
+    def test_named_helper_without_team_or_start_right_can_only_view_and_report_after_start(self):
+        helper=self.data['CFG Kanban Operator Profile']['Mei'];helper.responsibilities=[];helper.can_start=0
+        task=self.publish(self.draft());profile=self.auth('Mei')[0]
+        row=self.tasks.projection(task,profile)
+        self.assertEqual(row.assignment_role,'Helper');self.assertTrue(row.directly_assigned)
+        self.assertTrue(row.can_view_detail);self.assertTrue(row.can_progress)
+        self.assertFalse(row.can_operate);self.assertFalse(row.can_complete)
+        self.assertEqual(self.api['get_open_tasks']('Mei')[0].name,task.name)
+        self.assertEqual(self.tasks.get_assignment(task.name,'Mei')['task']['name'],task.name)
+        for action in ('start','complete'):
+            with self.subTest(action=action),self.assertRaises(PermissionError):self.act(action,task,'Mei')
+        with self.assertRaisesRegex(ValueError,'progress cannot'):self.act('progress',task,'Mei',event_token='early-'+'x'*20)
+        helper.can_start=1
+        with self.assertRaises(PermissionError):self.act('start',task,'Mei')
+        helper.can_start=0
+        task=self.act('start',task,'Ahmad');token='helper-report-'+'x'*20
+        self.assertEqual(self.api['get_task_form'](task.name,'Progress','Mei')['task']['name'],task.name)
+        photo=self.picture(task,'Mei','progress',token)
+        with self.transaction():self.pictures.confirm_upload(task.name,photo['media_id'],'CONFIRM','Mei')
+        task=self.act('progress',task,'Mei',notes='Ten crates prepared',event_token=token,media_ids=[photo['media_id']])
+        self.assertEqual(task.assigned_employee,'Ahmad');self.assertEqual(task.adhoc_updates[0].employee,'Mei')
+        self.assertIn(photo['media_id'],self.pictures.view(task.name,photo['media_id'],'Mei')['url'])
+        generic=load('api/media.py',dict(frappe=self.f,require_operator=self.auth))['_authorize_task']
+        self.assertEqual(generic(task.name,'Mei','task_complete')[1].employee,'Mei')
+        for stage in ('Start','Complete'):
+            with self.subTest(stage=stage),self.assertRaises(PermissionError):self.api['get_task_form'](task.name,stage,'Mei')
+        with self.transaction():self.tasks.reassign(task.name,'Ahmad',[],'Helper reassigned',str(task.modified),'Sara')
+        self.assertFalse(self.api['get_open_tasks']('Mei'))
+        for action in ('view','progress','media'):
+            with self.subTest(action=action),self.assertRaises(PermissionError):self.tasks.assert_action(self.get_doc(self.tasks.TASK,task.name),profile,action)
+        with self.assertRaises(PermissionError):self.pictures.view(task.name,photo['media_id'],'Mei')
+
+    def test_helper_choices_allow_another_team_but_preserve_owner_company_and_workstation_scope(self):
+        self.data['CFG Kanban Operator Profile']['Mei'].responsibilities=[]
+        task=self.publish(self.draft(helpers=[]))
+        choices=self.tasks.team_context(task.name,'Sara')
+        self.assertIn('Mei',[person['employee'] for person in choices['people']])
+        with self.transaction():self.tasks.reassign(task.name,'Ahmad',['Mei'],'Add loading helper',str(task.modified),'Sara')
+        self.assertEqual(self.tasks.member(self.get_doc(self.tasks.TASK,task.name),self.auth('Mei')[0]),'Helper')
+        with self.assertRaisesRegex(PermissionError,'operator in charge'):self.draft('Invalid owner',owner='Mei',helpers=[])
+        self.data['CFG Kanban Operator Profile']['Mei'].allowed_workstations=[Row(workstation='OTHER')]
+        self.data[self.tasks.CARD]['CARD'].workstation='BAY'
+        with self.assertRaisesRegex(PermissionError,'workstation'):self.draft('Wrong workstation')
+        self.assertFalse(self.tasks.access(self.get_doc(self.tasks.TASK,task.name),self.auth('Outsider')[0]))
+
+    def test_older_published_task_with_optional_instructions_keeps_its_lifecycle(self):
+        task=self.publish(self.draft())
+        for field in ('adhoc_brief','adhoc_safety','adhoc_prerequisites','adhoc_handover'):
+            self.data[self.tasks.TASK][task.name][field]=''
+        before=len(self.events)
+        self.assertEqual(self.publish(task).status,'Assigned');self.assertEqual(len(self.events),before)
+        task=self.act('start',task,'Ahmad')
+        self.assertEqual(self.act('complete',task,'Ahmad').status,'Completed')
+
     def test_card_limits_accept_native_numeric_defaults_and_reject_invalid_values(self):
         card=self.get_doc(self.tasks.CARD,'CARD');card.adhoc_company='A';card.adhoc_workstation=None
         for key in ('adhoc_active_limit','adhoc_instruction_photos','adhoc_progress_photos','adhoc_photo_max_mb'):

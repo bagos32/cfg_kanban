@@ -11,6 +11,12 @@ test('launch payload has only editable form values, never Company, state or audi
  const payload=ui.payload({task_name:'Box prep',brief:'20 crates',assigned_employee:'Ahmad',helpers:['Mei'],company:'OTHER',status:'Completed',started_by:'Mei'});
  assert(!('company'in payload));assert(!('status'in payload));assert(!('started_by'in payload));assert.deepEqual(payload.helpers,['Mei']);
 });
+test('Publish requires all four written briefings while the draft payload permits blanks',()=>{
+ const values={brief:'Why, work and expected result',safety:'Keep lane clear',prerequisites:'Picking list checked',handover:'Notify dispatch'};
+ assert.deepEqual(ui.missingBriefing(values),[]);
+ for(const name of Object.keys(values))assert.deepEqual(ui.missingBriefing({...values,[name]:'  \n'}).map(row=>row[0]),[name]);
+ assert.equal(ui.payload({task_name:'Draft'}).brief,null);
+});
 function fixture(){let token='TOKEN',employee='Sara',stored='TOKEN',focus=0,closed=0,scrubbed=0,removed=0,timer;const listeners={},hidden=[];
  const root={frappe:{utils:{escape_html:String}},localStorage:{getItem:()=>stored},addEventListener:(name,fn)=>listeners[name]=fn,removeEventListener:name=>delete listeners[name],setInterval:fn=>(timer=fn,1),clearInterval:()=>{timer=null;}};
  const dialog={$wrapper:{one:(_name,fn)=>hidden.push(fn),find:()=>({removeAttr:()=>removed++}),empty:()=>scrubbed++},hide(){closed++;hidden.forEach(fn=>fn());}};

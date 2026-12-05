@@ -27,7 +27,7 @@ def _kind(row):
 
 def _authorize(task_name, token, stage=None):
     task = frappe.get_doc(tasks.TASK, task_name, for_update=bool(stage))
-    profile, session = require_operator(token, 'task_start' if stage else None, workstation=task.workstation)
+    profile, session = require_operator(token, 'task_start' if stage == 'instruction' else None, workstation=task.workstation)
     if not task.adhoc_card:
         tasks.deny('Use this endpoint only for an Ad Hoc Task')
     if stage == 'instruction':

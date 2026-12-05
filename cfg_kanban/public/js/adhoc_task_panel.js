@@ -18,9 +18,11 @@
  }
  function peopleField(people,name,label,required=false){return {fieldname:name,label,fieldtype:'Select',reqd:required,
   options:[{label:'Choose an employee',value:''},...people.map(row=>({label:row.name+' ('+row.employee+')',value:row.employee}))]};}
- function helpersField(people){return {fieldname:'helpers',label:'Named Helpers (optional)',fieldtype:'MultiSelectList',
+ function helpersField(people){return {fieldname:'helpers',label:'Named Helpers (optional)',fieldtype:'MultiSelectList',description:'Helpers may be outside this responsibility team. They can view and report after Start; starting requires the team role and Start permission. Only the owner or an authorized supervisor can complete.',
   get_data:text=>people.filter(row=>(row.name+' '+row.employee).toLowerCase().includes(String(text||'').toLowerCase())).map(row=>({value:row.employee,label:row.name,description:row.employee}))};}
  function payload(values){return Object.fromEntries(['task_name','brief','assigned_employee','helpers','responsible_role','due_on','priority','prerequisites','safety','handover','reporting_preset'].map(key=>[key,key==='helpers'?(values[key]||[]):values[key]||null]));}
+ const publishFields=[['brief','Task & Briefing'],['safety','Visible Safety Instructions'],['prerequisites','Prerequisites'],['handover','Handover / Post-work Instructions']];
+ function missingBriefing(values){return publishFields.filter(([name])=>!String(values[name]||'').trim());}
  function intentKey(employee,card){return 'cfg_adhoc_launch:'+employee+':'+card;}
  function intent(storage,employee,card,nonce){const key=intentKey(employee,card),old=storage.getItem(key);if(old)return old;const token=nonce();storage.setItem(key,token);return token;}
  async function open(env,cardName=null,taskName=null){
@@ -40,16 +42,16 @@
   const launchId=intent(root.localStorage,s.employee,cardName,()=>root.frappe.utils.get_random(32));
   const fields=[{fieldtype:'HTML',options:`<div class="alert alert-info">${e(card.label)} · ${e(card.company)}<br><b>${card.active_count} / ${card.limit} active · ${card.remaining} slots available</b></div>`},
    {fieldname:'task_name',label:'Task / Operation Name',fieldtype:'Data',reqd:1},
-   {fieldname:'brief',label:'Brief / Expected Result',fieldtype:'Small Text',reqd:1},
+   {fieldname:'brief',label:'Task & Briefing',fieldtype:'Small Text',description:'Required before Publish: why we do this task, what we are going to do, and what the expected result is. Drafts may be saved incomplete.'},
    peopleField(result.people,'assigned_employee','Operator in Charge',true),
    {fieldname:'due_on',label:'Due By',fieldtype:'Datetime'},
    {fieldname:'responsible_role',label:'Team / Kanban Responsibility',fieldtype:'Select',options:result.responsibilities,default:card.default_responsibility,reqd:1},
    helpersField(result.people),{fieldname:'priority',label:'Priority',fieldtype:'Select',options:['Low','Normal','High','Urgent'],default:'Normal'},
    {fieldtype:'Section Break',label:'Reporting (optional)',collapsible:1},
    {fieldname:'reporting_preset',label:'Reporting Preset',fieldtype:'Select',options:['',...card.presets],description:'Blank uses notes and photos. The selected dynamic fields are saved on this assignment.'},
-   {fieldtype:'Section Break',label:'Prerequisites',collapsible:1},{fieldname:'prerequisites',label:'Prerequisites',fieldtype:'Small Text'},
-   {fieldtype:'Section Break',label:'Safety Instructions',collapsible:1},{fieldname:'safety',label:'Visible Safety Instructions',fieldtype:'Small Text'},
-   {fieldtype:'Section Break',label:'Handover / Post-work',collapsible:1},{fieldname:'handover',label:'Handover / Post-work Instructions',fieldtype:'Small Text'},
+   {fieldtype:'Section Break',label:'Prerequisites · required before Publish',collapsible:1},{fieldname:'prerequisites',label:'Prerequisites',fieldtype:'Small Text',description:'Required before Publish: materials, tools, checks or conditions needed before work starts. State explicitly if none are needed.'},
+   {fieldtype:'Section Break',label:'Visible Safety Instructions · required before Publish',collapsible:1},{fieldname:'safety',label:'Visible Safety Instructions',fieldtype:'Small Text',description:'Required before Publish: hazards, PPE and safe working instructions. Voice is optional and does not replace this visible text.'},
+   {fieldtype:'Section Break',label:'Handover / Post-work · required before Publish',collapsible:1},{fieldname:'handover',label:'Handover / Post-work Instructions',fieldtype:'Small Text',description:'Required before Publish: where to leave the finished work, who to notify, and any cleanup or handover checks.'},
    {fieldtype:'Section Break',label:'Instruction Pictures',collapsible:1},
    {fieldname:'pictures',fieldtype:'HTML',options:`<p>Up to ${card.instruction_photos} pictures, ${card.photo_max_mb} MB each. These are supervisor instructions.</p><label class="btn btn-default">Take / Choose Photos<input class="cfg-adhoc-photo-picker" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple hidden></label><div class="cfg-adhoc-photos"></div>`},
    {fieldname:'launch_status',fieldtype:'HTML'},
@@ -66,7 +68,11 @@
   pictureHost.on('click','.cfg-adhoc-remove',async event=>{if(busy||!g.valid())return;const index=Number(event.currentTarget.dataset.index),photo=photos[index];if(photo.media_id)await call(MEDIA+'archive',{task_name:saved.task,media_id:photo.media_id},s);URL.revokeObjectURL(photo.url);urls.delete(photo.url);photos.splice(index,1);paint();});
   pictureHost.on('click','.cfg-adhoc-preview',async event=>{const view=await call(MEDIA+'view',{task_name:saved.task,media_id:event.currentTarget.dataset.media},s);if(g.valid())root.open(view.url,'_blank','noopener,noreferrer');});
   pictureHost.on('click','.cfg-adhoc-remove-server',async event=>{if(busy||!g.valid())return;const id=event.currentTarget.dataset.media;await call(MEDIA+'archive',{task_name:saved.task,media_id:id},s);serverPhotos=serverPhotos.filter(row=>row.media_id!==id);paint();});
-  async function submit(publish){if(busy||!g.valid())return;const values=dialog.get_values();if(!values)return;busy=true;voices.forEach(voice=>voice.setLocked(true));dialog.get_primary_btn().prop('disabled',true);
+  async function submit(publish){if(busy||!g.valid())return;const values=dialog.get_values();if(!values)return;
+   const missing=publish?missingBriefing(values):[];
+   if(missing.length){status('Complete before publishing: '+missing.map(row=>row[1]).join(', ')+'. You can still Save Private Draft.');const control=dialog.get_field(missing[0][0]),wrapper=control.$wrapper[0];
+    const details=wrapper?.closest('details');if(details)details.open=true;const section=wrapper?.closest('.form-section');if(section?.classList.contains('collapsed'))section.querySelector('.section-head')?.click();control.$input?.[0]?.focus({preventScroll:true});return;}
+   busy=true;voices.forEach(voice=>voice.setLocked(true));dialog.get_primary_btn().prop('disabled',true);
    try{if(voices.some(voice=>voice.isBusy()))throw new Error('Stop recording or wait for voice validation to finish before saving.');status('Saving private draft…');saved=await call(API+'save_draft',{card_name:cardName,values:payload(values),event_token:launchId,expected_modified:saved?.modified,task_name:saved?.task},s);
     if(saved.status!=='Ad Hoc Draft'){status('Existing assignment: '+saved.task+' · '+saved.status);root.localStorage.removeItem(intentKey(s.employee,cardName));dialog.hide();if(['Cancelled','Bypassed'].includes(saved.status))root.frappe.msgprint('The previous assignment was closed. Open New Ad Hoc Task again for a fresh assignment.');await env.refresh();return;}
     for(const photo of photos){if(photo.media_id)continue;status('Uploading instruction picture '+photo.file.name+'…');const upload=await call(MEDIA+'create_upload_url',{task_name:saved.task,stage:'instruction',original_filename:photo.file.name,content_type:photo.file.type,size_bytes:photo.file.size,idempotency_key:photo.key},s);
@@ -119,12 +125,12 @@
  }
  async function inspect(env,name){const s=scope(env),data=await call(API+'get_assignment',{task_name:name},s),task=data.task;
   const actors=data.actors||{},history=[['Started',task.started_by,task.started_on],['Completed / Submitted',task.completed_by,task.completed_on],['Verified',task.verified_by,task.verified_on]].filter(row=>row[1]).map(row=>`<div><b>${row[0]}</b>: ${e(actors[row[1]]||row[1])} · ${e(row[2])}</div>`).join('');
-  const fields=[{fieldtype:'HTML',options:`<h4>${e(task.task_name)}</h4><p><b>${e(task.status)}</b> · ${e(task.adhoc_owner_name)} · Due: ${e(task.due_on||'Undated')}</p>${history}<p>${e(task.adhoc_brief)}</p>${[['Prerequisites',task.adhoc_prerequisites],['Safety',task.adhoc_safety],['Handover',task.adhoc_handover]].filter(row=>row[1]).map(row=>`<h5>${row[0]}</h5><p>${e(row[1])}</p>`).join('')}`},
+  const fields=[{fieldtype:'HTML',options:`<h4>${e(task.task_name)}</h4><p><b>${e(task.status)}</b> · ${e(task.adhoc_owner_name)} · Due: ${e(task.due_on||'Undated')}</p>${history}<h5>Task &amp; Briefing</h5><p>${e(task.adhoc_brief)}</p>${[['Prerequisites',task.adhoc_prerequisites],['Visible Safety Instructions',task.adhoc_safety],['Handover / Post-work Instructions',task.adhoc_handover]].filter(row=>row[1]).map(row=>`<h5>${row[0]}</h5><p>${e(row[1])}</p>`).join('')}`},
    {fieldname:'pictures',fieldtype:'HTML',options:data.media.map(row=>`<div><b>${row.evidence_kind==='instruction'?'Supervisor instruction':'Operator progress'}</b> · ${e(row.original_filename)} · ${e(row.operator_employee)}${row.audio_url?`<audio controls preload="none" src="${e(row.audio_url)}"></audio>`:''}${row.preview_url?`<br><img src="${e(row.preview_url)}" alt="${e(row.original_filename)}" loading="lazy" style="max-width:240px;max-height:180px">`:''} <button type="button" class="btn btn-default cfg-adhoc-view" data-media="${e(row.media_id)}">View</button></div>`).join('')}];
   const dialog=new root.frappe.ui.Dialog({title:'Task Instructions and Evidence',fields});const g=guard(dialog,env,s);dialog.show();
   dialog.get_field('pictures').$wrapper.on('click','.cfg-adhoc-view',async event=>{const result=await call(MEDIA+'view',{task_name:name,media_id:event.currentTarget.dataset.media},s);if(g.valid())root.open(result.url,'_blank','noopener,noreferrer');});
  }
  async function reassign(env,task){const s=scope(env),data=await call(API+'team_context',{task_name:task.name},s);const dialog=new root.frappe.ui.Dialog({title:'Change Named Task Team',fields:[peopleField(data.people,'assigned_employee','Operator in Charge',true),helpersField(data.people),{fieldname:'reason',label:'Reassignment Reason',fieldtype:'Small Text',reqd:1},{fieldname:'adhoc_scanner',label:'Scanner',fieldtype:'Data'}],primary_action_label:'Confirm Reassignment',primary_action:async values=>{if(!g.valid())return;await call(API+'reassign',{task_name:task.name,...values,expected_modified:data.modified},s);dialog.hide();await env.refresh();}});const g=guard(dialog,env,s);dialog.show();dialog.set_values({assigned_employee:data.assigned_employee,helpers:data.helpers});bindScan(dialog,g,()=>dialog.get_primary_btn().trigger('click'));}
- const api={open,inspect,reassign,guard,scope,payload,intent,bindScan};
+ const api={open,inspect,reassign,guard,scope,payload,intent,bindScan,missingBriefing};
  root.cfg_adhoc_tasks=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(typeof window==='undefined'?globalThis:window);

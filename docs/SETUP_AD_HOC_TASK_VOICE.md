@@ -73,7 +73,7 @@ On that Card set:
 | Maximum Voice Clip Size (MB) | 5 |
 
 Application ceilings are 60 seconds and 10 MB; the global private-media size limit
-also applies. There is one clip per Brief, Prerequisites, Safety or Handover field,
+also applies. There is one clip per Task & Briefing, Prerequisites, Safety or Handover field,
 and one clip per Progress update. Existing photo limits count pictures separately.
 Save the Card, then create a **new** test assignment. Old published Tasks do not
 inherit new voice settings. An unpublished draft affected by settings changes must
@@ -82,9 +82,10 @@ be reviewed and saved again before publishing.
 ## 4. Supervisor instruction test
 
 1. Identify Sara's real Supervisor profile. Open New Ad Hoc Task and select the Card.
-2. Enter a title, written brief, owner Ahmad and helper Mei. Keep visible safety
-   information in the text fields. Voice is supplemental; the written brief remains required.
-3. Beside Brief, select **Record voice** and allow microphone access. Check the
+2. Enter a title, owner Ahmad and helper Mei. Before Publish, fill the written
+   Task & Briefing, Visible Safety Instructions, Prerequisites and Handover / Post-work
+   Instructions. Voice supplements this text; private drafts may omit the written fields.
+3. Beside Task & Briefing, select **Record voice** and allow microphone access. Check the
    countdown. Stop, play the local preview, then Remove / replace once.
 4. Record a short replacement. Add a separate safety or handover clip. Each field
    permits one clip. Add an instruction picture too.

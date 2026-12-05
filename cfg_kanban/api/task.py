@@ -258,7 +258,7 @@ def get_task_form(task_name, capture_on="Complete", operator_session_token=None)
     task = frappe.get_doc("CFG Kanban Task", task_name)
     action = {"Start": "task_start", "Verify": "task_verify"}.get(capture_on, "task_complete")
     if task.get('adhoc_card'):
-        action = 'task_start' if capture_on in ('Start', 'Progress') else action
+        action = None if capture_on == 'Progress' else action
     profile, _session = require_operator(
         operator_session_token, action, workstation=task.workstation
     )

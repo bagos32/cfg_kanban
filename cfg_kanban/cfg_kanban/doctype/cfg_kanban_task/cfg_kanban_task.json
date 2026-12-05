@@ -522,7 +522,8 @@
   },
   {
    "fieldname": "adhoc_brief",
-   "label": "Brief / Expected Result",
+   "label": "Task & Briefing",
+   "description": "Why we do this task, what we are going to do, and the expected result. Required before publishing an Ad Hoc assignment.",
    "fieldtype": "Text",
    "read_only": 1
   },
@@ -534,7 +535,7 @@
   },
   {
    "fieldname": "adhoc_safety",
-   "label": "Safety Instructions",
+   "label": "Visible Safety Instructions",
    "fieldtype": "Text",
    "read_only": 1
   },

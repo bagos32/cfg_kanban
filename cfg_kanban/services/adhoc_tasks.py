@@ -63,6 +63,12 @@ def company_allowed(profile, company, responsibility=None):
     return not allowed or company in allowed
 
 
+def assignment_scope(profile, company, responsibility, workstation=None):
+    """Named helpers need Company/workstation scope, independently of team membership."""
+    from cfg_kanban.services.task_access import workstation_allowed
+    return bool(company_allowed(profile, company, responsibility) and workstation_allowed(workstation, profile))
+
+
 def scoped(profile, company, responsibility, workstation=None):
     from cfg_kanban.services.task_access import workstation_allowed, responsibility_names, can_view_all_service_tasks
     return bool(company_allowed(profile, company, responsibility)
@@ -76,12 +82,9 @@ def supervisor(task, profile):
 
 
 def member(task, profile):
-    if not scoped(profile, task.company, task.responsible_role, task.workstation):
+    if not assignment_scope(profile, task.company, task.responsible_role, task.workstation):
         return None
-    from cfg_kanban.services.task_access import workstation_allowed
-    if not workstation_allowed(task.workstation, profile):
-        return None
-    if task.assigned_employee == profile.employee:
+    if task.assigned_employee == profile.employee and scoped(profile, task.company, task.responsible_role, task.workstation):
         return 'Owner'
     if any(row.employee == profile.employee for row in task.get('adhoc_helpers') or []):
         return 'Helper'
@@ -103,11 +106,13 @@ def assert_action(task, profile, action):
         deny('This unpublished Ad Hoc Task is private to its authorized supervisors')
     direct = member(task, profile)
     chief = supervisor(task, profile)
+    can_start = bool(direct and profile.get('can_start') and scoped(profile, task.company, task.responsible_role, task.workstation))
+    can_report = direct == 'Helper' or bool(direct == 'Owner' and profile.get('can_start'))
     allowed = {
         'view': bool(direct or chief),
-        'start': bool(direct),
-        'progress': bool(direct),
-        'media': bool(direct),
+        'start': can_start,
+        'progress': can_report,
+        'media': can_report,
         'complete': direct == 'Owner' or chief,
         'verify': chief,
         'manage': chief,
@@ -177,8 +182,10 @@ def _team(card, values):
         if not employee or not profile_name:
             frappe.throw('Every owner/helper needs an active Kanban Operator Profile')
         profile = frappe.get_doc('CFG Kanban Operator Profile', profile_name)
-        if not scoped(profile, card.company, role, card.workstation):
-            deny('Owner/helper '+employee+' is outside the Task company, workstation or responsibility')
+        if not assignment_scope(profile, card.company, role, card.workstation):
+            deny('Owner/helper '+employee+' is outside the Task company or workstation')
+        if employee == owner and not scoped(profile, card.company, role, card.workstation):
+            deny('The operator in charge must belong to the Task responsibility')
         names[employee] = frappe.db.get_value('Employee', employee, 'employee_name') or employee
     return owner, helpers, role, names
 
@@ -193,7 +200,7 @@ def _values(card, raw):
         frappe.throw('Unsupported Ad Hoc Task fields')
     for key, limit in [('task_name', 140), ('brief', 2000), ('prerequisites', 4000), ('safety', 4000), ('handover', 4000)]:
         values[key] = str(values.get(key) or '').strip()
-        if len(values[key]) > limit or (key in ('task_name', 'brief') and not values[key]):
+        if len(values[key]) > limit or (key == 'task_name' and not values[key]):
             frappe.throw('Enter '+key.replace('_', ' ')+' within '+str(limit)+' characters')
     values['priority'] = values.get('priority') or 'Normal'
     if values['priority'] not in ('Low', 'Normal', 'High', 'Urgent'):
@@ -278,8 +285,8 @@ def save_draft(card_name, values, event_token, operator_session_token, expected_
         verification_required=snapshot['adhoc_verification_required'], verification_status='Not Required'))
     task.set('adhoc_helpers', [dict(employee=person, employee_name=names[person]) for person in helpers])
     task.instructions = ''.join('<h4>'+label+'</h4><p>'+escape(values[key]).replace('\n', '<br>')+'</p>'
-        for key, label in [('brief', 'Brief / Expected Result'), ('prerequisites', 'Prerequisites'),
-                           ('safety', 'Safety Instructions'), ('handover', 'Handover / Post-work')]
+        for key, label in [('brief', 'Task & Briefing'), ('prerequisites', 'Prerequisites'),
+                           ('safety', 'Visible Safety Instructions'), ('handover', 'Handover / Post-work Instructions')]
         if values[key])
     with controlled_write():
         task.save(ignore_permissions=True)
@@ -301,6 +308,11 @@ def publish(task_name, operator_session_token, expected_modified=None):
         return dict(task=task.name, status=task.status, already_published=True)
     if not expected_modified or str(task.modified) != str(expected_modified):
         frappe.throw('Draft changed; review the current assignment before publishing')
+    missing = [label for field, label in [('adhoc_brief', 'Task & Briefing'),
+        ('adhoc_safety', 'Visible Safety Instructions'), ('adhoc_prerequisites', 'Prerequisites'),
+        ('adhoc_handover', 'Handover / Post-work Instructions')] if not str(task.get(field) or '').strip()]
+    if missing:
+        frappe.throw('Complete before publishing: '+', '.join(missing)+'. You can still Save Private Draft.')
     _team(card, dict(assigned_employee=task.assigned_employee, helpers=[row.employee for row in task.adhoc_helpers], responsible_role=task.responsible_role))
     if canonical_key('snapshot', _snapshot(card, task.adhoc_reporting_preset)) != canonical_key('snapshot', json.loads(task.adhoc_snapshot)):
         frappe.throw('Card or reporting preset changed; review and save the draft again')
@@ -389,8 +401,8 @@ def projection(row, profile):
     summary.update(adhoc_card=task.adhoc_card, adhoc_owner_name=task.adhoc_owner_name,
         adhoc_helpers=[dict(employee=r.employee, employee_name=r.employee_name) for r in task.adhoc_helpers],
         assignment_role=direct or ('Supervisor' if supervisor(task, profile) else 'Team member'),
-        directly_assigned=bool(direct), can_operate=bool(direct and profile.get('can_start')), can_assist=False,
-        can_progress=bool(direct and profile.get('can_start')),
+        directly_assigned=bool(direct), can_operate=bool(direct and profile.get('can_start') and scoped(profile, task.company, task.responsible_role, task.workstation)), can_assist=False,
+        can_progress=bool(direct == 'Helper' or (direct == 'Owner' and profile.get('can_start'))),
         can_complete=bool((direct == 'Owner' or supervisor(task, profile)) and profile.get('can_complete')),
         can_verify=supervisor(task, profile) and bool(profile.get('can_verify_tasks')),
         can_manage=supervisor(task, profile) and task.status not in TERMINAL, can_view_detail=detail,
@@ -469,7 +481,7 @@ def team_context(task_name, operator_session_token):
     people = []
     for row in frappe.get_all('CFG Kanban Operator Profile', filters={'active': 1}, fields=['name', 'employee']):
         person = frappe.get_doc('CFG Kanban Operator Profile', row.name)
-        if scoped(person, task.company, task.responsible_role, task.workstation):
+        if assignment_scope(person, task.company, task.responsible_role, task.workstation):
             people.append(dict(employee=person.employee, name=frappe.db.get_value('Employee', person.employee, 'employee_name')))
     return dict(people=people, modified=str(task.modified), assigned_employee=task.assigned_employee,
         helpers=[row.employee for row in task.adhoc_helpers])

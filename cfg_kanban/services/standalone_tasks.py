@@ -284,7 +284,7 @@ def start_task(task_name, session_token, values=None):
 
 def progress_task(task_name, session_token, values=None, notes=None, event_token=None, media_ids=None):
     task = _locked_task(task_name)
-    profile, session = require_operator(session_token, "task_start" if task.get('adhoc_card') else "task_complete",
+    profile, session = require_operator(session_token, None if task.get('adhoc_card') else "task_complete",
                                         workstation=task.workstation)
     _validate_execution_assignment(task, profile)
     if task.status not in ("In Progress", "Overdue", "Correction Required"):

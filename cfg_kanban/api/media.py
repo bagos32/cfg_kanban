@@ -407,7 +407,7 @@ def get_return_case_camera_stamp(return_case, operator_session_token):
 def _authorize_task(task_name, operator_session_token, action=None):
     task = frappe.get_doc("CFG Kanban Task", task_name)
     profile, session = require_operator(
-        operator_session_token, 'task_start' if task.get('adhoc_card') and action else action, workstation=task.workstation
+        operator_session_token, None if task.get('adhoc_card') else action, workstation=task.workstation
     )
     if task.get('adhoc_card'):
         from cfg_kanban.services.adhoc_tasks import assert_action

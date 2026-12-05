@@ -26,7 +26,8 @@ is off by default and requires the separate setup described in
 5. Print the existing Card QR using the normal CFG Kanban Card print workflow. This
    permanent QR identifies the launcher; each actual assignment has its own KTASK ID.
 6. Configure active Kanban Operator Profiles for the supervisor, owner and helpers.
-   Set the responsibility and workstation scopes. Employee Company supplies the
+   The operator in charge needs the task responsibility; helpers may belong to
+   another team. All need valid Company and workstation scope. Employee Company supplies the
    default Company scope; cross-company work needs an explicit, effective scoped
    Kanban authority assignment. Native terminal Company restrictions still apply.
    Assigned employees can work through a shared authenticated Kanban terminal without
@@ -40,17 +41,31 @@ is off by default and requires the separate setup described in
 1. Identify the supervisor in **Kanban Service Tasks**. Tap **New Ad Hoc Task** or scan
    the reusable Card. Choose an authorized Card if more than one is available.
 2. Check its active count and remaining slots. Fill **Task / Operation Name**,
-   **Brief / Expected Result**, exactly one **Operator in Charge**, and a valid
+   **Task & Briefing**, exactly one **Operator in Charge**, and a valid
    **Team / Kanban Responsibility**. Due By includes date and time. Helpers and
-   priority are optional. Helpers must be distinct active operators in scope.
-3. Expand prerequisites, safety and handover/post-work sections as needed. Take or
-   choose instruction pictures, inspect their previews, and remove mistakes.
+   priority are optional. Helpers must be distinct active operators in Company and
+   workstation scope; their own responsibility team can differ from this Task.
+3. Before publishing, complete all four written instruction fields:
+
+   | Field | What to enter |
+   | --- | --- |
+   | Task & Briefing | Why we do this task, what we are going to do, and the expected result. |
+   | Visible Safety Instructions | Hazards, PPE and safe working steps. Voice does not replace visible text. |
+   | Prerequisites | Materials, tools, checks and conditions needed before starting. If none, state that explicitly. |
+   | Handover / Post-work Instructions | Where the finished work goes, who to notify, cleanup and handover checks. |
+
+   Expand the instruction sections to enter the text. Take or choose instruction
+   pictures, inspect their previews, and remove mistakes.
 4. **Save Private Draft** saves instructions and pictures without publishing or using
-   a slot. Authorized supervisors can reopen the draft from the panel. The owner,
+   a slot. The four written fields may still be incomplete in a private draft.
+   Authorized supervisors can reopen the draft from the panel. The owner,
    helpers and team cannot see the draft. Keep the browser's pending launch identity
    when recovering a lost response; do not clear site storage to create a replacement.
 5. Tap **Publish Assigned** after reviewing. Photo uploads must finish first. The
-   server checks the current draft revision, scope and capacity in one transaction.
+   server checks all four written fields, current draft revision, scope and capacity
+   in one transaction. Blank or whitespace-only fields block Publish and identify
+   what is missing. Text is retained in the Task's existing briefing, safety,
+   prerequisites and handover fields and effective instructions for reporting.
    A full card leaves the job as a private draft. A retry returns the original Task.
 6. Scan the same reusable Card to assign a different job, including to the same
    owner/helpers. A new launch is distinct; closing one job leaves other jobs alone.
@@ -64,8 +79,11 @@ remain visible alongside a scanned Service Point/Task filter. An overdue deadlin
 adds an Overdue indication and does not remove or close the job.
 
 Names and your role appear on each card before Start. The owner or a named helper
-can Start; Started By records the actual employee while ownership stays unchanged.
-Either can Report Progress with notes, configured fields and photos after Start.
+with the task responsibility and Start permission can Start; Started By records the
+actual employee while ownership stays unchanged. A named helper outside that team,
+or without Start permission, can view the assigned Task and Report Progress after
+someone authorized starts it, but cannot Start or Complete it. Progress supports
+notes, configured fields, photos and enabled voice without granting Start permission.
 Each update keeps its actor, time, values and media IDs. The owner/supervisor can
 review instruction pictures and per-update progress pictures in the Task/history.
 
@@ -113,6 +131,10 @@ it was recorded and resumes its original unreported pictures. If recorded, revie
 Progress History before explicitly starting another update. A task must be started
 before progress or completion. User switching closes protected ad hoc dialogs;
 safe live refresh does not replace an open form or active upload.
+
+Save Draft and Publish keep their existing scanner commands. Publish checks the
+same four written fields for scanner and touch users; Save Draft may omit them.
+Already-published assignments retain their saved instructions and lifecycle.
 
 Deployment, device checks and sample acceptance: [TEST_AD_HOC_TASK_CARDS.md](TEST_AD_HOC_TASK_CARDS.md).
 

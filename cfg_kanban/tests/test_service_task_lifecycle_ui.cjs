@@ -317,10 +317,16 @@ for (const card_type of ['Task Card', 'Asset Card']) test(`${card_type} scan ope
 const deadline = setTimeout(() => { console.error('Service Task UI checks timed out'); process.exitCode = 1; }, 5000);
 (async () => { test('ad hoc helper sees names and role before actions and can progress without completion', () => {
   const s=fixture(task({adhoc_card:'CARD',status:'In Progress',started_on:'2026-12-05',assigned_employee:'AHMAD',adhoc_owner_name:'Ahmad Name',
-    adhoc_helpers:[{employee:'OP',employee_name:'Mei Name'}],directly_assigned:true,assignment_role:'Helper',can_complete:false,can_view_detail:true}));
+    adhoc_helpers:[{employee:'OP',employee_name:'Mei Name'}],directly_assigned:true,assignment_role:'Helper',can_operate:false,can_progress:true,can_complete:false,can_view_detail:true}));
   s.render();const text=s.text(s.active),labels=s.buttons(s.active).map(row=>row.label);
   assert(text.includes('Ahmad Name')&&text.includes('Mei Name')&&text.includes('Helper'));
   assert(labels.includes('Report Progress'));assert(!labels.includes('Complete'));assert(!labels.includes('Correct and Resubmit'));
+});
+test('report-only ad hoc helper cannot start a not-yet-started assignment', () => {
+  const s=fixture(task({adhoc_card:'CARD',status:'Assigned',started_on:null,assigned_employee:'AHMAD',assignment_role:'Helper',
+    directly_assigned:true,can_operate:false,can_progress:true,can_complete:false,can_view_detail:true}));
+  s.render();const labels=s.buttons().map(row=>row.label);
+  assert(labels.includes('Instructions / Pictures'));assert(!labels.some(label=>['Start','Report Progress','Complete'].includes(label)));
 });
 test('ad hoc team-only cards have no execution or detailed evidence controls', () => {
   const s=fixture(task({adhoc_card:'CARD',assigned_employee:'AHMAD',assignment_role:'Team member',can_operate:false,can_assist:false,can_complete:false,can_view_detail:false,progress_count:1}));

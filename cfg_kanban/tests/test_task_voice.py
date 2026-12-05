@@ -209,6 +209,19 @@ class TestTaskVoice(AdHocFixture):
         
         with self.transaction():self.tasks.reassign(task.name,'Ahmad',[],'Different helper',str(task.modified),'Sara')
         with self.assertRaises(PermissionError):self.voice.view(task.name,identity,'Mei')
+    def test_helper_without_team_or_start_permission_can_record_report_and_play_voice(self):
+        helper=self.data['CFG Kanban Operator Profile']['Mei'];helper.responsibilities=[];helper.can_start=0
+        task=self.act('start',self.publish(self.draft()),'Ahmad');report='helper-voice-'+'x'*20
+        identity=self.register(task,'Mei','progress','report',report)
+        self.confirm_voice(task,identity,'Mei');self.worker(identity)
+        self.assertEqual(self.voice.status(task.name,identity,'Mei')['validation_state'],'Passed')
+        self.assertTrue(self.voice.view(task.name,identity,'Mei')['url'])
+        task=self.act('progress',task,'Mei',notes='Ten crates ready',event_token=report,media_ids=[identity])
+        self.assertEqual(task.adhoc_updates[0].employee,'Mei')
+        self.assertEqual(json.loads(task.adhoc_updates[0].media_ids),[identity])
+        with self.assertRaises(PermissionError):self.act('complete',task,'Mei')
+        with self.transaction():self.tasks.reassign(task.name,'Ahmad',[],'Helper removed',str(task.modified),'Sara')
+        with self.assertRaises(PermissionError):self.voice.view(task.name,identity,'Mei')
     def test_instruction_fields_have_independent_voice_slots_without_consuming_photo_slots(self):
         task=self.draft()
         ids=[self.register(task,field=field) for field in self.voice.FIELDS]
