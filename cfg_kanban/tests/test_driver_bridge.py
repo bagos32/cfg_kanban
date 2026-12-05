@@ -162,6 +162,16 @@ class TestDriverBridge(DriverFixture):
         self.trip.driver='LEAD';self.trip.assistant_drivers=[Row(employee='EMP')]
         job=self.submit();self.execute_driver(job)
         self.assertEqual(self.result(job)['value']['trip']['driver'],'LEAD')
+    def test_driver_role_scope_is_customer_delivery_not_display_role_name(self):
+        self.profile.erp_bridge_roles[0].responsibility='Logistic / Driver'
+        with self.assertRaises(PermissionError):self.submit()
+        self.assertFalse(self.queued)
+        self.profile.erp_bridge_roles[0].responsibility='Customer Delivery'
+        self.assertEqual([row['name'] for row in self.d.list_trips(self.profile,self.session)['trips']],['TRIP'])
+        job=self.submit();self.execute_driver(job)
+        self.assertEqual(self.result(job)['value']['trip']['name'],'TRIP')
+        self.assertEqual(self.roles,self.initial_roles)
+
     def test_unassigned_driver_cannot_queue_or_list_trip(self):
         self.trip.driver='OTHER'
         with self.assertRaises(PermissionError):self.submit()

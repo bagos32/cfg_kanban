@@ -29,6 +29,15 @@ class Row(dict):
     def __setattr__(self,k,v):self[k]=v
 
 
+class ChildDocument:
+    """Frappe child-row contract: attributes and .get(), no dict subscription."""
+    def __init__(self, **values):
+        self.__dict__.update(values)
+
+    def get(self, key, default=None):
+        return getattr(self, key, default)
+
+
 class Record(Row):
     def __init__(self,fixture,**values):
         super().__init__(values);object.__setattr__(self,'fixture',fixture);self.flags=Row()
@@ -122,7 +131,7 @@ class BridgeFixture(unittest.TestCase):
         self.add('User','private@example.com',enabled=1,user_type='System User')
         self.add('Employee','EMP',status='Active')
         self.profile=self.add('CFG Kanban Operator Profile','OP',employee='EMP',active=1,can_start=1,
-            erp_bridge_roles=[Row(erp_role='Inspection Role',company='A')],allowed_workstations=[],allowed_operations=[])
+            erp_bridge_roles=[ChildDocument(erp_role='Inspection Role',company='A')],allowed_workstations=[],allowed_operations=[])
         self.session=self.add('CFG Kanban Operator Session','SESSION',employee='EMP',active=1,operator_profile='OP',terminal_user=self.user,expires_on=NOW+dt.timedelta(hours=1),development_proxy=0)
         self.setup=self.add(self.bridge.BRIDGE,'BRIDGE',company='A',enabled=1,allow_doctype_actions=1,execution_user='private@example.com',modified='SETUP-1')
         self.source=self.add('CFG Kanban Card','CARD',company='A',card_type='DocType Action Card',operation=None,workstation=None)
@@ -201,6 +210,30 @@ class TestMirroredRoleModel(unittest.TestCase):
         for context,active,day in [(dict(company='B',workstation='LINE1'),{'Custom Inspector 42'},'2026-12-04'),(dict(company='A'),{'Custom Inspector 42'},'2026-12-04'),(dict(company='A',workstation='LINE1'),set(),'2026-12-04'),(dict(company='A',workstation='LINE1'),{'Custom Inspector 42'},'2026-12-11')]:
             self.assertEqual(model.selected_roles(rows,context,active,day),[])
         self.assertEqual(model.selected_roles([dict(erp_role='Administrator',company='A')],dict(company='A'),{'Administrator'},'2026-12-04'),[])
+    def test_document_rows_apply_company_every_scope_and_inclusive_validity(self):
+        values=dict(erp_role='Trip Role',company='A',operation='Delivery',workstation='Lorry',
+            responsibility='Customer Delivery',effective_from=dt.date(2026,12,5),effective_until=dt.date(2026,12,6))
+        context=dict(company='A',operation='Delivery',workstation='Lorry',responsibility='Customer Delivery')
+        for factory in (dict, ChildDocument):
+            row=factory(**values)
+            for day in ('2026-12-05','2026-12-06'):
+                with self.subTest(row_type=factory.__name__,day=day):
+                    self.assertEqual(model.selected_roles([row],context,{'Trip Role'},day),['Trip Role'])
+            for key in ('company','operation','workstation','responsibility'):
+                for wrong in ('Other',None):
+                    with self.subTest(row_type=factory.__name__,scope=key,value=wrong):
+                        self.assertEqual(model.selected_roles([row],dict(context,**{key:wrong}),{'Trip Role'},'2026-12-05'),[])
+            for day in ('2026-12-04','2026-12-07'):
+                self.assertEqual(model.selected_roles([row],context,{'Trip Role'},day),[])
+            self.assertEqual(model.selected_roles([row],context,set(),'2026-12-05'),[])
+            self.assertEqual(model.selected_roles([factory(erp_role='Trip Role')],context,{'Trip Role'},'2026-12-05'),[])
+            self.assertEqual(model.selected_roles([factory(erp_role='Administrator',company='A')],context,{'Administrator'},'2026-12-05'),[])
+
+    def test_unscoped_document_assignment_combines_with_dict_without_duplicate_role(self):
+        rows=[ChildDocument(erp_role='Trip Role',company='A'),dict(erp_role='Trip Role',company='A'),
+            ChildDocument(erp_role='Another Role',company='A')]
+        self.assertEqual(model.selected_roles(rows,dict(company='A'),{'Trip Role','Another Role'},'2026-12-05'),['Another Role','Trip Role'])
+
     def test_role_union_field_levels_and_owner_conditions(self):
         perms=[dict(role='ReadOnly',read=1),dict(role='Owner',read=1,write=1,create=1,submit=1,if_owner=1),dict(role='Cost',read=1,write=1,permlevel=1)]
         self.assertTrue(model.allowed(perms,['ReadOnly'],'read'));self.assertFalse(model.allowed(perms,['ReadOnly'],'write'))
@@ -223,6 +256,20 @@ class TestPermissionBridge(BridgeFixture):
         self.assertEqual(self.user,'terminal@example.com')
         with self.assertRaises(PermissionError):target.check_permission('read')
         self.assertEqual(self.run.state,'Submitted')
+    def test_permission_inspector_accepts_native_child_rows_and_keeps_exact_responsibility(self):
+        self.policies.PILOT_TARGETS=set()
+        self.profile.erp_bridge_roles[0].responsibility='Customer Delivery'
+        api=load_functions('api/permission_bridge.py',dict(frappe=self.f,model=model,bridge=self.bridge,
+            getdate=lambda:dt.date(2026,12,5)))
+        with self.assertRaises(PermissionError):
+            api['inspect_permissions']('OP','A',TARGET,responsibility='Customer Delivery')
+        with patch.dict(self.roles,{self.user:['System Manager']}):
+            result=api['inspect_permissions']('OP','A',TARGET,responsibility='Customer Delivery')
+            self.assertIn('Inspection Role',result['roles']);self.assertTrue(result['permissions']['read'])
+            wrong=api['inspect_permissions']('OP','A',TARGET,responsibility='Logistic / Driver')
+            self.assertEqual(wrong['roles'],[]);self.assertFalse(wrong['permissions']['read'])
+        self.assertFalse(self.writes);self.assertFalse(self.queued)
+
     def test_role_definition_edit_is_live_without_changing_native_user_assignments(self):
         self.meta[TARGET].permissions[0].create=0
         with self.assertRaises(PermissionError):self.enqueue()

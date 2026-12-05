@@ -17,16 +17,31 @@ def fingerprint(value):
 
 
 def selected_roles(assignments, context, active_roles, on_date):
-    """An empty/missing Company never means unrestricted bridge authority."""
-    today=date.fromisoformat(str(on_date)[:10]);result=set()
-    if not context.get('company'):return []
+    """Select scoped roles from mapping rows or native Frappe child documents.
+
+    An empty/missing Company never means unrestricted bridge authority.
+    Child documents expose .get() and attributes, not dictionary subscription.
+    """
+    today = date.fromisoformat(str(on_date)[:10])
+    result = set()
+    if not context.get('company'):
+        return []
     for row in assignments:
-        role=row.get('erp_role')
-        if not role or role in RESERVED_ROLES or role not in active_roles:continue
-        if not row.get('company') or row['company']!=context['company']:continue
-        if any(row.get(k) and row[k]!=context.get(k) for k in ('operation','workstation','responsibility')):continue
-        if row.get('effective_from') and date.fromisoformat(str(row['effective_from'])[:10])>today:continue
-        if row.get('effective_until') and date.fromisoformat(str(row['effective_until'])[:10])<today:continue
+        role = row.get('erp_role')
+        if not role or role in RESERVED_ROLES or role not in active_roles:
+            continue
+        company = row.get('company')
+        if not company or company != context['company']:
+            continue
+        if any(row.get(key) and row.get(key) != context.get(key)
+               for key in ('operation', 'workstation', 'responsibility')):
+            continue
+        effective_from = row.get('effective_from')
+        effective_until = row.get('effective_until')
+        if effective_from and date.fromisoformat(str(effective_from)[:10]) > today:
+            continue
+        if effective_until and date.fromisoformat(str(effective_until)[:10]) < today:
+            continue
         result.add(role)
     return sorted(result)
 

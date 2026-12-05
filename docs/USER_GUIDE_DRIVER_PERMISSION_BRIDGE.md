@@ -49,6 +49,16 @@ changed. Ordinary ERP Trip access therefore retains its existing behavior.
    open **Driver Route**. Test listing and opening first. Enable additional action
    rights only after those pass. Repeat the test with an assigned assistant.
 
+### Responsibility names during setup
+
+Driver Route supplies the exact responsibility context **Customer Delivery**.
+In **Check Mirrored Permissions**, select **Customer Delivery**. On the Profile's
+**Mirrored ERP Roles** row, select **Customer Delivery** as Responsibility Scope,
+or leave that optional scope blank to cover the configured Company. A scope such
+as **Logistic / Driver** is a different value; it does not match automatically.
+Keep **Customer Delivery** in the Profile's **Responsible Roles** as well. Other
+responsibilities can coexist and are not renamed or granted by this adapter.
+
 ### Configure the Role by operation
 
 Child-table rights follow the parent DocType; do not make unrestricted child-table

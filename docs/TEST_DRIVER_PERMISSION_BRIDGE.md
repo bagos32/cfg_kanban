@@ -84,3 +84,20 @@ Formats for external side effects/data access before enabling production use.
 - Trip / Plan / Session / native ERP / Job / event evidence: —
 - Accepted exceptions / remaining blockers: —
 - Acceptance decision: **Pending**
+
+## Child-document regression — 5 December 2026
+
+The production-style role selector now receives fixture child objects supporting
+attributes and `.get()` only, with no dictionary subscription, rather than only
+dict subclasses. Both the administrator permission inspector and the shared
+Driver/DocType Action paths must accept these rows. Company, all optional scopes,
+active Roles, reserved Roles and inclusive validity dates remain enforced.
+
+Verify on the development site: **Check Mirrored Permissions** for HR-EMP-00089,
+IJVALAI SDN. BHD., CFG Kanban Delivery Trip and **Customer Delivery** returns a
+permission preview without TypeError. A role row scoped to **Logistic / Driver**
+must not match the Driver's **Customer Delivery** context. No permission grants,
+role renaming, session changes, ERP posting or migration are part of this fix.
+Local verification: **280 Python regression tests passed**, plus **10 Driver bridge**
+and **9 generic bridge** client checks. The original Document-row TypeError was
+reproduced before the correction. Live-site result: **Pending**.
