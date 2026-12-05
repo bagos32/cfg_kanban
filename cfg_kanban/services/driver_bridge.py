@@ -19,6 +19,25 @@ from cfg_kanban.services import permission_bridge_model as model
 
 TTL = 300
 TERMINAL = {'Completed', 'Denied', 'Failed', 'Needs Reconciliation'}
+PRINT_FIELD_MESSAGE = ('Printing is blocked by field-level Read permissions in the mirrored ERP roles. '
+    'Ask the office to review the restricted fields and permission levels in this Job diagnostic. '
+    'This request did not prepare a new print job.')
+
+
+class DriverPrintFieldPermissionError(frappe.PermissionError):
+    """Fixed public guidance; restricted field definitions remain office-only."""
+    def __init__(self, fields):
+        super().__init__(PRINT_FIELD_MESSAGE)
+        self.restricted_fields = tuple(sorted(set(fields)))
+
+
+def _diagnostic(error):
+    diagnostic = frappe.get_traceback()
+    if isinstance(error, DriverPrintFieldPermissionError):
+        diagnostic += '\nRestricted field definitions (no values):\n' + '\n'.join(
+            f'{doctype}.{fieldname} (permission level {level})'
+            for doctype, fieldname, level in error.restricted_fields)
+    return diagnostic
 
 
 def _deny(message):
@@ -357,7 +376,7 @@ def execute_job(bridge_job):
         job.db_set(dict(state='Completed', finished_on=now_datetime(), message='Driver Route result recorded'))
         frappe.db.commit()
     except Exception as error:
-        diagnostic = frappe.get_traceback()
+        diagnostic = _diagnostic(error)
         frappe.db.rollback()
         frappe.db.sql('SELECT name FROM `tabCFG Kanban Delivery Trip` WHERE name=%s FOR UPDATE', (initial.delivery_trip,))
         job = frappe.get_doc(policy.JOB, bridge_job, for_update=True)
@@ -367,7 +386,9 @@ def execute_job(bridge_job):
                 if isinstance(error, DriverActionConflict) or (job.operation.endswith('.perform_driver_action')
                     and not isinstance(error, frappe.ValidationError)) else 'Failed')
             message = 'Driver operation was not completed. Review Company, assignment, mirrored permissions and this Job.'
-            if isinstance(error, frappe.ValidationError) and not isinstance(error, frappe.PermissionError):
+            if isinstance(error, DriverPrintFieldPermissionError):
+                message = PRINT_FIELD_MESSAGE
+            elif isinstance(error, frappe.ValidationError) and not isinstance(error, frappe.PermissionError):
                 message = str(error)[:1000] or message
             job.db_set(dict(state=state,
                 message=message,
@@ -588,8 +609,9 @@ def _execute_read(name):
     except Exception as error:
         frappe.db.rollback()
         row.update(state='Denied' if isinstance(error,frappe.PermissionError) else 'Failed',
-            message='Could not read this Driver Route. Check assignment, Company and mirrored Read permissions.',
-            private_error=frappe.get_traceback())
+            message=PRINT_FIELD_MESSAGE if isinstance(error,DriverPrintFieldPermissionError) else
+                'Could not read this Driver Route. Check assignment, Company and mirrored Read permissions.',
+            private_error=_diagnostic(error))
     frappe.cache.set_value(_meta_key(name),dict(row),expires_in_sec=TTL)
     return _envelope(row)
 
@@ -660,14 +682,17 @@ def assert_print_fields(doc):
     actor=policy.ACTOR.get()
     if not actor:
         return
+    restricted = set()
     def check_fields(row,permission_meta):
         for field in frappe.get_meta(row.doctype).fields:
             if cint(field.get('permlevel')) and row.get(field.fieldname) not in (None,''):
                 if not model.field_allowed(permission_meta.permissions,actor['roles'],field,'read',
                         is_owner=doc.get('owner')==actor['session'].terminal_user):
-                    _deny('Mirrored roles cannot print a document containing restricted fields')
+                    restricted.add((row.doctype, field.fieldname, cint(field.get('permlevel'))))
     meta=frappe.get_meta(doc.doctype)
     permissions.require(actor,doc.doctype,'print',doc)
     check_fields(doc,meta)
     for row in doc.get_all_children():
         check_fields(row,meta)
+    if restricted:
+        raise DriverPrintFieldPermissionError(restricted)

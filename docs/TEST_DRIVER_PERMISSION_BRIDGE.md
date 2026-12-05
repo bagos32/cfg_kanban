@@ -4,6 +4,36 @@ Status: **development implementation; live ERPNext acceptance pending**.
 Use test Trips, customers and items. The reported KTRIP-2026-00007 is a reproduction
 reference; no live Trip, stock, role, permission or document was changed locally.
 
+## Field-level print denial — 5 December 2026
+
+The development-site diagnostic for DBJ-00003 reported a denied Prepare Mobile
+Print for a Delivery Note because `ignore_pricing_rule` lacked mirrored Read at
+permission level 1. The failed attempt prepared no new KMP record. Existing
+Operator Confirmed jobs remain historical records, not resumable unfinished jobs.
+These IDs are reproduction references only; local verification uses test data.
+
+The targeted correction retains the field gate, including unchecked/zero values.
+It gives the driver fixed guidance about field-level Read and the existing Job
+reference. The private diagnostic includes restricted DocType/field definitions
+and levels without values. Arbitrary permission errors retain their existing
+generic public message, and normal ERP permissions remain unchanged.
+
+Focused regression coverage checks parent and child restrictions, a level-1
+Read-only grant without Write, native terminal denial, public/private diagnostic
+separation, and prepare/preview rejections without a print job or ERP movement.
+Local verification: **186 Python tests run successfully (12 skipped)** and
+**91 Node test entries passed**, including the existing bridge facade, printing,
+driver action and operator-session checks. The facade script additionally reports
+its ten individual checks. Python syntax checks passed. No live-site mutation,
+physical printer, Google request or stock/accounting movement was used.
+
+Development-site follow-up: review every field at Delivery Note level 1 before
+authorizing that Read scope on the mirrored Role/private execution user. Refresh
+Driver Documents and verify a fresh preparation succeeds with the intended native
+format and proof signature. Repeat a denied print using an unapproved level and
+confirm the actionable message, office-only field definitions and absence of a
+new KMP job. Live field-permission correction and successful printing: **pending**.
+
 ## Local verification
 
 The real bridge/route/action functions run against offline Frappe/permission/cache

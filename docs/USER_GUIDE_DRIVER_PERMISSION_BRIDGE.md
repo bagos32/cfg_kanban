@@ -91,6 +91,33 @@ mirror permission. Printing rejects a source containing populated higher-level
 fields the mirrored Role cannot read. Print Formats remain trusted office-managed
 ERP templates; review their data access before exposing them to operators.
 
+### Printing blocked by field-level Read permissions
+
+Read/Print at permission level 0 does not grant Read at higher field levels.
+For example, the reported Delivery Note blocked on **Ignore Pricing Rule**
+(`ignore_pricing_rule`, level 1), including when its saved value is unchecked.
+The guard checks the source document before rendering and preparing a print job.
+
+As Administrator, review the private Driver Bridge Job diagnostic. A field-level
+print denial now names each restricted DocType/field and permission level there,
+without recording its value. The Driver Route message identifies field-level
+Read as the cause and retains the Job reference; it does not reveal the restricted
+field definitions or contents.
+
+If the office authorizes that Read scope, use **Role Permission Manager** to add a
+rule for the exact source DocType, the existing mirrored driver Role and the
+reported permission level. Grant **Read** only at that level; leave **Write**
+disabled. Review all fields assigned
+to the same level because a level grant covers them together. Keep the existing
+level-0 Read/Print rules and ensure the private execution user has the reviewed
+Role. Do not add the Role to the driver's ERPNext User.
+
+Refresh Driver Route and reopen Documents after saving the rule. A denied Prepare
+Print request has not prepared a new KMP job. Submit a fresh reviewed preparation
+after correcting the permission; retain existing confirmed print history. A
+previously prepared/uncertain job still requires its normal Resume/Read Back or
+reasoned office recovery, and must not be replaced by clearing browser storage.
+
 ## Driver behavior
 
 - The trip list includes assigned lead/assistant work, filtered by the Role and

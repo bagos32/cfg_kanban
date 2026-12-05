@@ -352,6 +352,12 @@ class TestDriverBridgeBoundaries(DriverFixture):
 
 
 class TestDriverBridgePrintAndRecovery(DriverFixture):
+    def setUp(self):
+        super().setUp()
+        children = patch.object(Record, 'get_all_children', lambda row: row.get('_print_children') or [], create=True)
+        children.start()
+        self.addCleanup(children.stop)
+
     def ticket(self):
         self.f.session.sid='BROWSER-SID'
         actor=self.d._actor(self.trip,self.profile,self.session)
@@ -382,6 +388,70 @@ class TestDriverBridgePrintAndRecovery(DriverFixture):
         self.trip.private_cost=991234
         actor=self.d._actor(self.trip,self.profile,self.session)
         with self.d._private(actor),self.assertRaises(PermissionError):self.d.assert_print_fields(self.trip)
+
+    def test_unchecked_level_one_field_still_requires_read_and_no_write_grant(self):
+        field = Row(fieldname='ignore_pricing_rule', permlevel=1)
+        self.meta[policy.TRIP].fields.append(field)
+        self.trip.ignore_pricing_rule = 0
+        actor = self.d._actor(self.trip,self.profile,self.session)
+        with self.d._private(actor), self.assertRaises(self.d.DriverPrintFieldPermissionError):
+            self.d.assert_print_fields(self.trip)
+        self.meta[policy.TRIP].permissions.append(Row(role='Inspection Role', permlevel=1, read=1, write=0))
+        with self.d._private(actor):
+            self.d.assert_print_fields(self.trip)
+        self.assertFalse(model.field_allowed(self.meta[policy.TRIP].permissions,actor['roles'],field,'write'))
+        self.assertEqual(self.trip.ignore_pricing_rule,0)
+        with self.assertRaises(PermissionError):
+            self.trip.check_permission('read')
+
+    def test_parent_and_child_diagnostic_contains_definitions_and_never_field_values(self):
+        self.meta[policy.TRIP].fields.append(Row(fieldname='private_cost', permlevel=1))
+        self.trip.private_cost = 991234
+        self.metadata('Test Print Item', [Row(fieldname='private_line_cost', permlevel=2)], [])
+        self.trip._print_children = [Row(doctype='Test Print Item',private_line_cost=883322)]
+        actor = self.d._actor(self.trip,self.profile,self.session)
+        with self.d._private(actor):
+            try:
+                self.d.assert_print_fields(self.trip)
+            except self.d.DriverPrintFieldPermissionError as error:
+                diagnostic = self.d._diagnostic(error)
+                public = str(error)
+            else:
+                self.fail('Restricted print was permitted')
+        self.assertIn('CFG Kanban Delivery Trip.private_cost (permission level 1)',diagnostic)
+        self.assertIn('Test Print Item.private_line_cost (permission level 2)',diagnostic)
+        for value in ('991234','883322'):
+            self.assertNotIn(value,diagnostic)
+            self.assertNotIn(value,public)
+        self.assertNotIn('private_cost',public)
+        self.assertNotIn('private_line_cost',public)
+
+    def _denied_field_print(self, method):
+        self.meta[policy.TRIP].fields.append(Row(fieldname='ignore_pricing_rule',permlevel=1))
+        self.trip.ignore_pricing_rule = 0
+        request = self.request('Prepare Mobile Print',payload={'doctype':policy.TRIP,'name':'TRIP'}) if method==POST else None
+        job = self.submit(method,request)
+        def render(**kwargs):
+            self.d.assert_print_fields(self.trip)
+            self.fail('Restricted source reached rendering')
+        self.functions[method] = render
+        self.execute_driver(job)
+        result = self.result(job)
+        self.assertEqual(result['state'],'Denied')
+        self.assertEqual(result['message'],self.d.PRINT_FIELD_MESSAGE)
+        self.assertIn('ignore_pricing_rule (permission level 1)',self.job_row(job).private_error)
+        self.assertNotIn('ignore_pricing_rule',json.dumps(result))
+        self.assertNotIn('private_error',result)
+        self.assertFalse(self.data.get('CFG Kanban Mobile Print Job'))
+        for doctype in ('Stock Entry','Delivery Note','Stock Ledger Entry'):
+            self.assertFalse(self.data.get(doctype))
+        self.assertEqual(self.user,'terminal@example.com')
+
+    def test_prepare_denial_surfaces_safe_field_guidance_without_a_print_or_stock_job(self):
+        self._denied_field_print(POST)
+
+    def test_preview_denial_surfaces_same_guidance_without_creating_a_new_job(self):
+        self._denied_field_print(GET)
 
     def test_queued_action_blocks_another_device_from_creating_fresh_action_identity(self):
         first=self.submit(POST,self.request())
