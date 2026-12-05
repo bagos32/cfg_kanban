@@ -24,6 +24,7 @@ class SalesEnv(Env):
             getdate=lambda x=None:(x.date() if isinstance(x,dt.datetime) else x if isinstance(x,dt.date) else dt.date.fromisoformat(str(x or self.tick.date())[:10])),
             now_datetime=lambda:self.tick,today=lambda:str(self.tick.date()),defaultdict=defaultdict,
             get_permitted_fields=self.fields_for,readable_rows=self.read)
+        common['lists']=Row(**load('services/dashboard_lists.py',dict(frappe=self.frappe)))
         self.sales=load('services/sales_delivery_queue.py',dict(common))
         self.supply=load('services/sales_queue_supply.py',dict(common,QueueScopeTooLarge=self.sales['QueueScopeTooLarge']))
         mod=types.ModuleType('cfg_kanban.services.sales_queue_supply');mod.__dict__.update(self.supply)

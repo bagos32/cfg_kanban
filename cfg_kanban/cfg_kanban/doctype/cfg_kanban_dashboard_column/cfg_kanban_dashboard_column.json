@@ -7,7 +7,9 @@
  "field_order": [
   "enabled",
   "column",
-  "width_weight"
+  "width_weight",
+  "alignment",
+  "display_format"
  ],
  "fields": [
   {
@@ -22,7 +24,7 @@
    "fieldname": "column",
    "label": "Column",
    "fieldtype": "Select",
-   "options": "Sales Order\nCustomer\nItem\nDelivery Date\nOrdered\nDelivered\nOutstanding\nUOM\nDelivered %\nPosted Production %\nLinked Work Orders\nWarehouse\nOrder Status\nProduction / Dispatch Supply\nIn Production\nAllocated Ready",
+   "options": "Sales Order\nCustomer\nItem\nDelivery Date\nOrdered\nDelivered\nOutstanding\nUOM\nDelivered %\nPosted Production %\nLinked Work Orders\nWarehouse\nOrder Status\nProduction / Dispatch Supply\nIn Production\nAllocated Ready\nTask Name\nTask Reference\nCard Number\nTask Schedule\nTask Category\nLocation\nAsset\nWorkstation\nAssigned Operator\nActual Performing Operator\nAssigned Supervisor\nVerified By\nScheduled Date and Time\nRequested Date and Time\nDue Date and Time\nActual Start Time\nActual Completion Time\nTask Priority\nActual Task Status\nChecklist Progress\nOverdue Duration\nVerification Requirement and Status\nRecurrence Type\nEvidence Count\nTask Instructions\nDeadline Indicator\nElapsed Duration\nProgress Reports\nLast Progress Time\nLast Reporting Operator\nCompleted By\nOriginal Assigned Operator\nKanban Responsibility\nNamed Helpers",
    "reqd": 1,
    "in_list_view": 1,
    "columns": 6
@@ -35,6 +37,20 @@
    "reqd": 1,
    "in_list_view": 1,
    "columns": 3
+  },
+  {
+   "fieldname": "alignment",
+   "label": "Alignment",
+   "fieldtype": "Select",
+   "options": "Auto\nLeft\nCenter\nRight",
+   "default": "Auto"
+  },
+  {
+   "fieldname": "display_format",
+   "label": "Format",
+   "fieldtype": "Select",
+   "options": "Auto\nText\nDate Only\nDate and Time\nWhole Number\nOne Decimal",
+   "default": "Auto"
   }
  ],
  "permissions": []

@@ -5,6 +5,11 @@ from frappe.utils import cint
 
 class CFGKanbanDashboardProfile(Document):
     def validate(self):
+        if self.view_type == "Service Task Floor":
+            from cfg_kanban.services.service_task_floor import configuration
+            configuration(self)
+            if self.access_mode != 'Read Only':
+                frappe.throw('Service Task Floor is a read-only monitoring view')
         if self.view_type == "Sales Order Delivery Queue":
             from cfg_kanban.services.sales_delivery_queue import configuration
             configuration(self)

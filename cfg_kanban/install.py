@@ -35,6 +35,7 @@ def after_install():
     create_custom_fields(fields_by_doctype, update=True)
     _ensure_logistics_audit_user_permissions()
     _ensure_responsibilities()
+    _ensure_service_task_display_indexes()
 
 
 def after_migrate():
@@ -42,6 +43,14 @@ def after_migrate():
     # The native dimension adds Custom Fields to system ledgers with hidden,
     # mandatory keys. Frappe validates that metadata in its migration context.
     _ensure_process_certificate_inventory_dimension()
+
+
+def _ensure_service_task_display_indexes():
+    """Idempotent native indexes for bounded occurrence reads, never Task data writes."""
+    if not frappe.db.exists('DocType', 'CFG Kanban Task'):
+        return
+    for suffix, field in [('due', 'due_on'), ('completed', 'completed_on'), ('requested', 'requested_on')]:
+        frappe.db.add_index('CFG Kanban Task', ['company', 'status', field], 'cfg_task_floor_'+suffix)
 
 
 def _require_custom_field_schema(fields_by_doctype):

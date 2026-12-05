@@ -37,7 +37,45 @@
   "delivery_show_production",
   "delivery_kanban_only",
   "delivery_columns",
-  "delivery_layout_preview"
+  "delivery_layout_preview",
+  "service_task_section",
+  "service_layout",
+  "service_sort_by",
+  "service_task_category",
+  "service_location",
+  "service_asset",
+  "service_workstation",
+  "service_assigned_operator",
+  "service_assigned_supervisor",
+  "service_task_schedule",
+  "service_priority",
+  "service_status",
+  "service_verification_status",
+  "service_assignment_filter",
+  "service_date_from",
+  "service_date_to",
+  "service_horizon_hours",
+  "service_include_overdue",
+  "service_only_overdue",
+  "service_due_soon_minutes",
+  "service_include_completed",
+  "service_completed_retention",
+  "service_completed_hours",
+  "service_include_cancelled",
+  "service_page_rows",
+  "service_max_rows",
+  "service_columns",
+  "service_layout_preview",
+  "service_highlight",
+  "service_color_urgent",
+  "service_color_overdue",
+  "service_color_due_soon",
+  "service_color_correction",
+  "service_color_verification",
+  "service_color_in_progress",
+  "service_color_waiting",
+  "service_color_completed",
+  "service_color_unassigned"
  ],
  "fields": [
   {
@@ -61,7 +99,7 @@
    "fieldname": "view_type",
    "label": "View Type",
    "fieldtype": "Select",
-   "options": "Management Overview\nPlant Queue\nSupervisor Sequence Control\nStation Display\nWarehouse Response\nLogistics and Delivery\nSales Progress\nSales Order Delivery Queue",
+   "options": "Management Overview\nPlant Queue\nSupervisor Sequence Control\nStation Display\nWarehouse Response\nLogistics and Delivery\nSales Progress\nSales Order Delivery Queue\nService Task Floor",
    "default": "Station Display",
    "reqd": 1,
    "in_list_view": 1,
@@ -256,6 +294,242 @@
    "fieldname": "delivery_layout_preview",
    "label": "Relative Column Width Preview",
    "fieldtype": "HTML"
+  },
+  {
+   "fieldname": "service_task_section",
+   "label": "Service Task Floor",
+   "fieldtype": "Section Break",
+   "depends_on": "eval:doc.view_type == \"Service Task Floor\"",
+   "description": "Read-only Task occurrences. Private Ad Hoc drafts are never displayed. Assigned Supervisor and scheduled slot show Not Configured / Not Recorded when absent from actual Task metadata."
+  },
+  {
+   "fieldname": "service_layout",
+   "label": "Layout",
+   "fieldtype": "Select",
+   "options": "Service Task List\nOperator Responsibility Board\nSupervisor Responsibility Board\nLocation Board\nCategory Board",
+   "default": "Service Task List"
+  },
+  {
+   "fieldname": "service_sort_by",
+   "label": "Task Sort",
+   "fieldtype": "Select",
+   "options": "Urgency then Due Date\nDue Date\nPriority\nTask Reference",
+   "default": "Urgency then Due Date"
+  },
+  {
+   "fieldname": "service_task_category",
+   "label": "Task Category",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "service_location",
+   "label": "Task Location / Service Area",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "service_asset",
+   "label": "Task Asset",
+   "fieldtype": "Link",
+   "options": "Asset"
+  },
+  {
+   "fieldname": "service_workstation",
+   "label": "Task Workstation",
+   "fieldtype": "Link",
+   "options": "Workstation"
+  },
+  {
+   "fieldname": "service_assigned_operator",
+   "label": "Assigned Operator",
+   "fieldtype": "Link",
+   "options": "Employee"
+  },
+  {
+   "fieldname": "service_assigned_supervisor",
+   "label": "Assigned Supervisor",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "description": "Available only if actual Task metadata has an Employee Link named assigned_supervisor. Never inferred from publisher or verifier."
+  },
+  {
+   "fieldname": "service_task_schedule",
+   "label": "Task Schedule",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Task Schedule"
+  },
+  {
+   "fieldname": "service_priority",
+   "label": "Task Priority",
+   "fieldtype": "Select",
+   "options": "All\nLow\nNormal\nHigh\nUrgent",
+   "default": "All"
+  },
+  {
+   "fieldname": "service_status",
+   "label": "Actual Task Status",
+   "fieldtype": "Select",
+   "options": "All\nPlanned\nDue\nAssigned\nIn Progress\nAwaiting Verification\nPending Document Posting\nCorrection Required\nCompleted\nOverdue\nBlocked\nBypassed\nCancelled\nEscalated",
+   "default": "All"
+  },
+  {
+   "fieldname": "service_verification_status",
+   "label": "Verification Status",
+   "fieldtype": "Select",
+   "options": "\nNot Required\nPending\nApproved\nRejected"
+  },
+  {
+   "fieldname": "service_assignment_filter",
+   "label": "Assignment Filter",
+   "fieldtype": "Select",
+   "options": "All\nUnassigned Only\nAssigned Only",
+   "default": "All"
+  },
+  {
+   "fieldname": "service_date_from",
+   "label": "Occurrence Date From",
+   "fieldtype": "Datetime",
+   "description": "Uses saved scheduled_for where available; currently uses requested_on. Old actionable overdue tasks are included separately when enabled."
+  },
+  {
+   "fieldname": "service_date_to",
+   "label": "Occurrence Date To",
+   "fieldtype": "Datetime"
+  },
+  {
+   "fieldname": "service_horizon_hours",
+   "label": "Upcoming Task Horizon (hours)",
+   "fieldtype": "Int",
+   "default": "24"
+  },
+  {
+   "fieldname": "service_include_overdue",
+   "label": "Include All Actionable Overdue Tasks",
+   "fieldtype": "Check",
+   "default": "1",
+   "description": "Includes older deadlines even outside the occurrence date range."
+  },
+  {
+   "fieldname": "service_only_overdue",
+   "label": "Only Overdue Tasks",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "service_due_soon_minutes",
+   "label": "Due Soon (minutes)",
+   "fieldtype": "Int",
+   "default": "60"
+  },
+  {
+   "fieldname": "service_include_completed",
+   "label": "Include Completed Tasks",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "service_completed_retention",
+   "label": "Completed Task Retention",
+   "fieldtype": "Select",
+   "options": "Current Day\nCurrent Shift\nHours",
+   "default": "Current Day"
+  },
+  {
+   "fieldname": "service_completed_hours",
+   "label": "Completed / Cancelled Retention (hours)",
+   "fieldtype": "Int",
+   "default": "24",
+   "description": "Completed uses this with Hours retention. Cancelled / Bypassed always uses these hours and is counted separately."
+  },
+  {
+   "fieldname": "service_include_cancelled",
+   "label": "Include Cancelled / Bypassed (separate)",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "service_page_rows",
+   "label": "Task Rows per Page",
+   "fieldtype": "Int",
+   "default": "8"
+  },
+  {
+   "fieldname": "service_max_rows",
+   "label": "Maximum Displayed Tasks",
+   "fieldtype": "Int",
+   "default": "200",
+   "description": "10\u2013500. Counts cover all matching permitted Tasks; a warning identifies truncated rows."
+  },
+  {
+   "fieldname": "service_columns",
+   "label": "Service Task Dashboard Columns",
+   "fieldtype": "Table",
+   "options": "CFG Kanban Dashboard Column",
+   "description": "Approved display fields only. Child row order, width, alignment and format control the shared Floor/TV layout."
+  },
+  {
+   "fieldname": "service_layout_preview",
+   "label": "Service Task Relative Column Width Preview",
+   "fieldtype": "HTML"
+  },
+  {
+   "fieldname": "service_highlight",
+   "label": "Highlight Task Follow-up",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "service_color_urgent",
+   "label": "Urgent / Emergency Color",
+   "fieldtype": "Color",
+   "default": "#be185d"
+  },
+  {
+   "fieldname": "service_color_overdue",
+   "label": "Overdue Color",
+   "fieldtype": "Color",
+   "default": "#b91c1c"
+  },
+  {
+   "fieldname": "service_color_due_soon",
+   "label": "Due Soon Color",
+   "fieldtype": "Color",
+   "default": "#b45309"
+  },
+  {
+   "fieldname": "service_color_correction",
+   "label": "Correction Required Color",
+   "fieldtype": "Color",
+   "default": "#c2410c"
+  },
+  {
+   "fieldname": "service_color_verification",
+   "label": "Awaiting Verification Color",
+   "fieldtype": "Color",
+   "default": "#7e22ce"
+  },
+  {
+   "fieldname": "service_color_in_progress",
+   "label": "In Progress Color",
+   "fieldtype": "Color",
+   "default": "#0369a1"
+  },
+  {
+   "fieldname": "service_color_waiting",
+   "label": "Waiting / Ready Color",
+   "fieldtype": "Color",
+   "default": "#64748b"
+  },
+  {
+   "fieldname": "service_color_completed",
+   "label": "Completed Color",
+   "fieldtype": "Color",
+   "default": "#15803d"
+  },
+  {
+   "fieldname": "service_color_unassigned",
+   "label": "Unassigned Color",
+   "fieldtype": "Color",
+   "default": "#a16207"
   }
  ],
  "permissions": [

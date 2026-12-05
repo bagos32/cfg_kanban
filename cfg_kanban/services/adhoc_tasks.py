@@ -48,9 +48,9 @@ def save(task):
     return task
 
 
-def company_allowed(profile, company, responsibility=None):
+def company_allowed(profile, company, responsibility=None, _facts=None):
     """Employee company or an explicit current cross-company Kanban authority."""
-    employee = frappe.db.get_value('Employee', profile.employee, ['company', 'status'], as_dict=True)
+    employee = _facts['employee'] if _facts is not None else frappe.db.get_value('Employee', profile.employee, ['company', 'status'], as_dict=True)
     if not profile.active or not employee or employee.status != 'Active':
         return False
     if employee.company != company:
@@ -58,7 +58,7 @@ def company_allowed(profile, company, responsibility=None):
         authority = resolve_authorities(profile, dict(company=company, responsibility=responsibility), include_legacy=False)
         if not any(row['company'] == company and row['capabilities'] for row in authority['roles']):
             return False
-    allowed = frappe.permissions.get_allowed_docs_for_doctype(
+    allowed = _facts['allowed'] if _facts is not None else frappe.permissions.get_allowed_docs_for_doctype(
         frappe.permissions.get_user_permissions(frappe.session.user).get('Company', []), TASK)
     return not allowed or company in allowed
 
@@ -432,8 +432,32 @@ def native_query_conditions(user=None):
     employee = frappe.db.get_value('Employee', {'user_id': user or frappe.session.user, 'status': 'Active'}, 'name')
     name = frappe.db.get_value('CFG Kanban Operator Profile', {'employee': employee, 'active': 1}, 'name') if employee else None
     profile = frappe.get_doc('CFG Kanban Operator Profile', name) if name else None
-    names = [row.name for row in frappe.get_all(TASK, filters={'adhoc_card': ['is', 'set']}, fields=['name'])
-        if profile and access(frappe.get_doc(TASK, row.name), profile, detail=True)]
+    names = []
+    if profile:
+        # Same detail-access policy as access(); batch the Task/helper facts rather
+        # than loading every Task and its children for each Floor/TV refresh.
+        from cfg_kanban.services.task_access import responsibility_names, can_view_all_service_tasks, workstation_allowed
+        rows = frappe.get_all(TASK, filters={'adhoc_card': ['is', 'set']},
+            fields=['name', 'company', 'responsible_role', 'workstation', 'status', 'assigned_employee'])
+        helpers = {row.parent for row in frappe.get_all('CFG Kanban Task Helper', filters={
+            'parent': ['in', [row.name for row in rows] or ['__none__']], 'parenttype': TASK,
+            'parentfield': 'adhoc_helpers', 'employee': profile.employee}, fields=['parent'])}
+        companies = {}
+        facts = dict(employee=frappe.db.get_value('Employee', profile.employee, ['company', 'status'], as_dict=True),
+            allowed=frappe.permissions.get_allowed_docs_for_doctype(
+                frappe.permissions.get_user_permissions(frappe.session.user).get('Company', []), TASK))
+        roles, all_roles = responsibility_names(profile), can_view_all_service_tasks(profile)
+        for row in rows:
+            key = (row.company, row.responsible_role)
+            if key not in companies:
+                companies[key] = company_allowed(profile, *key, _facts=facts)
+            if not companies[key] or not workstation_allowed(row.workstation, profile):
+                continue
+            scope = row.responsible_role in roles or all_roles
+            chief = profile.kanban_role == 'Supervisor' and scope
+            direct = (row.assigned_employee == profile.employee and scope) or row.name in helpers
+            if chief or row.status != DRAFT and direct:
+                names.append(row.name)
     suffix = (' OR `tabCFG Kanban Task`.name IN ('+', '.join(frappe.db.escape(x) for x in names)+')') if names else ''
     return "(COALESCE(`tabCFG Kanban Task`.adhoc_card,'')=''"+suffix+')'
 

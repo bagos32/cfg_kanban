@@ -151,8 +151,12 @@ def profile_scope(name, company, user):
     _readable('CFG Kanban Dashboard Profile', name, user)
     profile = frappe.get_doc('CFG Kanban Dashboard Profile', name)
     if not profile.active or profile.company != company or profile.view_type not in (
-            'Station Display', 'Plant Queue', 'Supervisor Sequence Control', 'Sales Order Delivery Queue'):
+            'Station Display', 'Plant Queue', 'Supervisor Sequence Control', 'Sales Order Delivery Queue', 'Service Task Floor'):
         frappe.throw('Use an active supported Dashboard Profile with this exact Company', frappe.PermissionError)
+    if profile.view_type == 'Service Task Floor':
+        from cfg_kanban.services.service_task_floor import validate_scope
+        validate_scope(profile, user)
+        return profile
     if profile.view_type == 'Sales Order Delivery Queue':
         from cfg_kanban.services.sales_delivery_queue import validate_scope
         validate_scope(profile, user)
@@ -400,7 +404,10 @@ def display_data(render_receipt=None):
         profile = profile_scope(device.dashboard_profile, device.company, device.authorized_by)
         if render_receipt:
             acknowledged = health.acknowledge(device, profile, render_receipt)
-        if profile.view_type == 'Sales Order Delivery Queue':
+        if profile.view_type == 'Service Task Floor':
+            from cfg_kanban.services.service_task_floor import snapshot as task_snapshot
+            result = task_snapshot(profile, device.authorized_by)
+        elif profile.view_type == 'Sales Order Delivery Queue':
             from cfg_kanban.services.sales_delivery_queue import snapshot as sales_snapshot
             result = sales_snapshot(profile, device.authorized_by)
         else:

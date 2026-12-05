@@ -41,13 +41,13 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 			freeze: !state.timer, freeze_message: __("Loading production floor..."),
 		}); } catch(error) {
             if(state.profile!==requested_profile)return;
-            if(state.data?.mode==='sales_order_delivery' || state.profiles.find(p=>p.name===requested_profile)?.view_type==='Sales Order Delivery Queue'){
-                state.data=null;$root.empty().text(__('Sales Order Queue could not refresh. Review access or profile scope, then Refresh.'));schedule(30);return;
+            if(['sales_order_delivery','service_task_floor'].includes(state.data?.mode) || ['Sales Order Delivery Queue','Service Task Floor'].includes(state.profiles.find(p=>p.name===requested_profile)?.view_type)){
+                state.data=null;$root.empty().text(__('Dashboard list could not refresh. Review access or profile scope, then Refresh.'));schedule(30);return;
             }
             throw error;
         }
 		if (state.profile!==requested_profile) return;
-		if (response.message.mode === "sales_order_delivery") {
+		if (["sales_order_delivery", "service_task_floor"].includes(response.message.mode)) {
             await frappe.require("cfg_sales_delivery_queue.bundle.js");
             if(state.profile!==requested_profile)return;
             state.data=response.message;render_sales();
@@ -66,7 +66,7 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 	}
 
     function render_sales(){
-        const queue=window.CFGSalesDeliveryQueue.render(state.data,{page:state.salesPage});
+        const queue=window.CFGDashboardList.render(state.data,{page:state.salesPage});
         state.salesPage=queue.page;$root.empty().removeClass("cfg-supervisor");$root[0].appendChild(queue.element);
         const nav=$("<div class='d-flex my-3' style='gap:8px'></div>").appendTo($root);
         $("<button class='btn btn-default btn-sm'></button>").text(__("Previous Page")).prop('disabled',queue.page===0).appendTo(nav).on('click',()=>{state.salesPage--;render_sales();});

@@ -104,6 +104,22 @@ window.runNetworkDisplayTests = async function () {
     await control({state:'Active'});fresh.poll();await wait(()=>document.querySelector('.cfg-soq-row'));
     tests.push('sales permission loss clears customer/order content');
     await control({sales:false});fresh.poll();await wait(()=>document.querySelector('.job'));
+    await control({service:true});fresh.poll();await wait(()=>document.querySelector('.cfg-service-row'));
+    assert(fresh.data.mode==='service_task_floor','Service Task provider selected');
+    assert(document.querySelector('.cfg-service-floor').textContent.includes('Assigned Operator'),'assigned operator column is prominent');
+    assert(document.querySelector('.cfg-service-floor').textContent.includes('Assigned Supervisor'),'supervisor absence is explicit');
+    assert(!document.querySelector('.cfg-service-floor button,.cfg-service-floor a,.cfg-service-floor img,.cfg-service-floor audio'),'Service Task TV has no write controls or private media');
+    const taskSeen=new Set(),taskPages=CFGDashboardList.render(fresh.data,{network:true,scale:100}).pages;
+    for(let i=0;i<taskPages+1;i++){
+        document.querySelectorAll('.cfg-service-row[data-line]').forEach(row=>taskSeen.add(row.getAttribute('data-line')));
+        fresh.turned-=16000;fresh.tick();
+    }
+    assert(taskSeen.size===fresh.data.rows.length,'every Task occurrence survives TV rotation');
+    tests.push('Service Task grouping, names, separate statuses and independent occurrences');
+    await control({state:'Authorization Required'});fresh.poll();await wait(()=>!document.querySelector('.cfg-service-floor'));
+    assert(!document.body.textContent.includes('Ahmad Name'),'Service Task permission loss clears personnel');
+    tests.push('Service Task authorization loss clears all Task/person content');
+    await control({state:'Active',service:false});fresh.poll();await wait(()=>document.querySelector('.job'));
     window.fixtureDisplay=fresh;
     return {passed:tests.length,tests};
 };

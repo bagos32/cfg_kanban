@@ -182,6 +182,43 @@ class AdHocFixture(unittest.TestCase):
 
 
 class TestAdHocTasks(AdHocFixture):
+    def test_batched_native_list_scope_matches_detail_access_without_per_task_loads(self):
+        a=self.publish(self.draft());b=self.publish(self.draft('Other owner',owner='Ali',helpers=[]));draft=self.draft('Private')
+        self.data['Employee']['Mei'].user_id='mei@example.test'
+        self.data['CFG Kanban Operator Profile']['Mei'].responsibilities=[]
+        for task in (a,b,draft):
+            for i,helper in enumerate(task.adhoc_helpers):
+                self.add('CFG Kanban Task Helper',task.name+'-'+str(i),parent=task.name,parenttype=self.tasks.TASK,parentfield='adhoc_helpers',employee=helper.employee)
+        profile=self.auth('Mei')[0]
+        expected={task.name for task in (a,b,draft)if self.tasks.access(task,profile,detail=True)}
+        reads=[];original=self.f.get_doc
+        def read(doctype,*args,**kwargs):
+            reads.append(doctype);return original(doctype,*args,**kwargs)
+        self.f.get_doc=read
+        condition=self.tasks.native_query_conditions('mei@example.test')
+        actual={task.name for task in (a,b,draft)if "'"+task.name+"'"in condition}
+        self.assertEqual(actual,expected);self.assertNotIn(self.tasks.TASK,reads)
+    def test_batched_native_scope_preserves_supervisor_company_workstation_and_draft_rules(self):
+        tasks=[self.publish(self.draft()),self.publish(self.draft('Team only',owner='Ali',helpers=[])),self.draft('Private')]
+        foreign=self.add(self.tasks.TASK,'FOREIGN',adhoc_card='CARD',company='B',responsible_role='Floor',workstation='BAY',status='Assigned',assigned_employee='Outsider',adhoc_helpers=[])
+        tasks.append(foreign)
+        for task in tasks:
+            for i,helper in enumerate(task.adhoc_helpers):
+                self.add('CFG Kanban Task Helper',task.name+'-'+str(i),parent=task.name,parenttype=self.tasks.TASK,parentfield='adhoc_helpers',employee=helper.employee)
+        for employee in ('Sara','Ahmad','Mei','Outsider'):
+            self.data['Employee'][employee].user_id=employee+'@example.test'
+            for restricted in (False,True):
+                with self.subTest(employee=employee,restricted=restricted):
+                    self.f.permissions.get_user_permissions=lambda user:{'Company':['B']if restricted else[]}
+                    profile=self.auth(employee)[0]
+                    expected={t.name for t in tasks if self.tasks.access(t,profile,detail=True)}
+                    condition=self.tasks.native_query_conditions(employee+'@example.test')
+                    self.assertEqual({t.name for t in tasks if "'"+t.name+"'"in condition},expected)
+        self.f.permissions.get_user_permissions=lambda user:{'Company':[]}
+        self.data['CFG Kanban Operator Profile']['Mei'].allowed_workstations=[Row(workstation='OTHER')]
+        self.data[self.tasks.TASK][tasks[0].name].workstation='BAY'
+        self.assertNotIn("'"+tasks[0].name+"'",self.tasks.native_query_conditions('Mei@example.test'))
+
     def test_incomplete_briefing_saves_privately_but_each_field_blocks_publication(self):
         mapping={'brief':'adhoc_brief','safety':'adhoc_safety','prerequisites':'adhoc_prerequisites','handover':'adhoc_handover'}
         for field,stored in mapping.items():

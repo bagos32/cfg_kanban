@@ -3,4 +3,6 @@
 
 .cfg-soq-supply-hint{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:.68em;color:var(--text-muted,var(--muted));padding-top:5px}
 
+.cfg-service-row{border-left:5px solid transparent}.cfg-service-group td{background:#8198b818;border-top:2px solid #8198b855;padding:9px}.cfg-service-group small{display:block;font-size:.75em;padding-top:4px}.cfg-service-floor .cfg-soq-due{font-weight:600}.cfg-service-floor .cfg-soq-value{white-space:pre-line}
+
 @media(orientation:portrait){.cfg-soq-network .cfg-soq-table{font-size:1em}.cfg-soq-network .cfg-soq-value{font-size:1em}.cfg-soq-network .cfg-soq-row.overdue{border-left-color:#db5959}.cfg-soq-network .cfg-soq-row.due-today{border-left-color:#38a779}.cfg-soq-network .cfg-soq-row.due-tomorrow{border-left-color:#3c92d5}.cfg-soq-network .cfg-soq-row.on-hold,.cfg-soq-network .cfg-soq-row.missing-date{border-left-color:#db9442}}

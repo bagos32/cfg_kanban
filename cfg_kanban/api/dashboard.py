@@ -20,8 +20,12 @@ def get_profiles():
     _require_dashboard_role()
     filters = {"active": 1}
     if not set(frappe.get_roles()).intersection({"Manufacturing User", "Manufacturing Manager", "System Manager"}):
-        filters["view_type"] = (["in", ["Logistics and Delivery", "Sales Order Delivery Queue"]]
-            if frappe.has_permission("Sales Order", "read") else "Logistics and Delivery")
+        views = ["Logistics and Delivery"]
+        if frappe.has_permission("Sales Order", "read"):
+            views.append("Sales Order Delivery Queue")
+        if frappe.has_permission("CFG Kanban Task", "read"):
+            views.append("Service Task Floor")
+        filters["view_type"] = ["in", views]
     elif not set(frappe.get_roles()).intersection({"Stock User", "Stock Manager", "Sales User", "Sales Manager", "System Manager"}):
         filters["view_type"] = ["!=", "Logistics and Delivery"]
     return frappe.get_list(
@@ -40,6 +44,9 @@ def get_dashboard(profile_name):
     profile.check_permission("read")
     if not profile.active:
         frappe.throw("Dashboard Profile is inactive")
+    if profile.view_type == "Service Task Floor":
+        from cfg_kanban.services.service_task_floor import snapshot
+        return snapshot(profile, frappe.session.user)
     if profile.view_type == "Sales Order Delivery Queue":
         from cfg_kanban.services.sales_delivery_queue import snapshot
         return snapshot(profile, frappe.session.user)
@@ -209,3 +216,22 @@ def _statistics(rows):
         "good_qty": sum(flt(row.good_qty) for row in rows),
         "reject_qty": sum(flt(row.reject_qty) for row in rows),
     }
+
+
+@frappe.whitelist()
+def get_view_columns(view_type):
+    """Only the approved view catalogue, never arbitrary DocType field discovery."""
+    _require_dashboard_role()
+    frappe.has_permission('CFG Kanban Dashboard Profile', 'read', throw=True)
+    if view_type == 'Service Task Floor':
+        from cfg_kanban.services.service_task_floor import COLUMNS, DEFAULT_COLUMNS, metadata
+        info = metadata()
+        availability = {'assigned_supervisor': bool(info['supervisor']), 'scheduled_time': bool(info['scheduled'])}
+        return dict(columns=[dict(key=key, label=value[0], kind=value[1], available=availability.get(key, True))
+            for key, value in COLUMNS.items()], defaults=DEFAULT_COLUMNS,
+            assigned_supervisor_field=info['supervisor'], scheduled_field=info['scheduled'],
+            statuses=[s for s in info['statuses'] if s != 'Ad Hoc Draft'], priorities=info['priorities'])
+    if view_type == 'Sales Order Delivery Queue':
+        from cfg_kanban.services.sales_delivery_queue import COLUMNS, DEFAULT_COLUMNS
+        return dict(columns=[dict(key=key, label=value[0], kind=value[1], available=True) for key, value in COLUMNS.items()], defaults=DEFAULT_COLUMNS)
+    frappe.throw('Select a supported configurable list view')

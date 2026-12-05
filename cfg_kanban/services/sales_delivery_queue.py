@@ -13,6 +13,7 @@ import frappe
 from frappe.utils import getdate, now_datetime, today
 from frappe.model import get_permitted_fields
 from cfg_kanban.services.display_read_access import readable_rows
+from cfg_kanban.services import dashboard_lists as lists
 
 class QueueScopeTooLarge(frappe.ValidationError):
     pass
@@ -45,33 +46,12 @@ WO_FIELDS = ['name', 'company', 'docstatus', 'status', 'sales_order', 'sales_ord
 
 
 def integer(value, default, low, high, label):
-    try:
-        result = int(default if value in (None, '') else value)
-        if float(value if value not in (None, '') else default) != result:
-            raise ValueError()
-    except (TypeError, ValueError, OverflowError):
-        frappe.throw(label + ' must be a whole number')
-    if not low <= result <= high:
-        frappe.throw(f'{label} must be between {low} and {high}')
-    return result
+    return lists.integer(value, default, low, high, label)
 
 
 def columns(profile):
-    rows = profile.get('delivery_columns') or [dict(column=COLUMNS[k][0], width_weight=w, enabled=1) for k, w in DEFAULT_COLUMNS]
-    enabled, seen = [], set()
-    for row in rows:
-        value = row.get('column')
-        key = value if value in COLUMNS else next((k for k,v in COLUMNS.items() if v[0] == value), None)
-        if key not in COLUMNS or key in seen:
-            frappe.throw('Choose unique supported Sales Order Queue columns')
-        seen.add(key)
-        weight = integer(row.get('width_weight'), 10, 1, 100, 'Column width weight')
-        if row.get('enabled'):
-            label, kind = COLUMNS[key]
-            enabled.append(dict(key=key, label=label, kind=kind, weight=weight))
-    if not 1 <= len(enabled) <= 10:
-        frappe.throw('Enable between 1 and 10 Sales Order Queue columns')
-    return enabled
+    return lists.columns(profile.get('delivery_columns'), COLUMNS, DEFAULT_COLUMNS, VIEW, maximum=10)
+
 
 
 def configuration(profile):
@@ -265,13 +245,7 @@ def snapshot(profile, user):
     basis = json.dumps(dict(site=frappe.local.site, company=profile.company, user=user,
         profile=profile.as_dict(), day=str(day), version=1), sort_keys=True, default=str)
     key = 'cfg-sales-delivery:'+hashlib.sha256(basis.encode()).hexdigest()
-    cached = frappe.cache.get_value(key, expires=True)
-    if not cached:
-        with frappe.cache.lock(frappe.cache.make_key(key + ':build'), timeout=15, blocking_timeout=2):
-            cached = frappe.cache.get_value(key, expires=True)
-            if not cached:
-                cached = _build(profile, user, config, day)
-                frappe.cache.set_value(key, cached, expires_in_sec=30)
+    cached = lists.cached(key, lambda: _build(profile, user, config, day), ttl=30)
     _revalidate(cached, profile, user)
     return dict(mode=MODE, stations=[], rows=cached['rows'], columns=config['columns'], statistics=cached['statistics'],
         total_matching=cached['total_matching'], warnings=cached['warnings'], updated_at=cached['updated_at'],

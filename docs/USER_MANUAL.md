@@ -3,7 +3,7 @@
 **Application:** CFG Kanban for ERPNext/Frappe v15  
 **Guide version:** 2.45
 
-**Updated:** 20 November 2026
+**Updated:** 5 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
@@ -7234,6 +7234,133 @@ and [verification / live acceptance](TEST_SALES_ORDER_DELIVERY_QUEUE.md). Deploy
 migration/build/restart for the new Profile fields and Dashboard Column child table;
 keep the current Browser Pairing and reload the TV assets.
 
+## Service Task Floor — shared configurable Dashboard lists
+
+**Service Task Floor** and **Sales Order Delivery Queue** use the same configurable
+**CFG Kanban Dashboard Column** table, relative-width preview, formatting, pagination,
+TV scaling and shared cache helpers. They have separate approved data providers;
+Service Task layouts all use `cfg_kanban.services.service_task_floor.snapshot`.
+Neither view creates transaction records or changes operational sequencing.
+
+### Configure a Service Task screen
+
+1. Open **CFG Kanban Dashboard Profile**, create a profile, set **View Type**
+   (`view_type`) to **Service Task Floor**, choose **Company** (`company`), keep
+   **Access Mode** (`access_mode`) at **Read Only**, and enable **Active** (`active`).
+2. Choose **Layout** (`service_layout`): **Service Task List**, **Operator
+   Responsibility Board**, **Supervisor Responsibility Board**, **Location Board**
+   or **Category Board**. The boards group the same Task occurrences; they do not
+   create queues or assignments. Employee groups use Employee IDs, so people with
+   identical names remain separate. Group counts cover all matching permitted Tasks.
+3. Configure filters below. Start with **Refresh Interval**
+   (`refresh_interval_seconds`) = **30**, **Upcoming Task Horizon** = **24** hours,
+   **Include All Actionable Overdue Tasks** enabled, and **Task Rows per Page** = **8**.
+4. In **Service Task Dashboard Columns** (`service_columns`), select approved
+   columns. **Assigned Operator** and **Assigned Supervisor** are on by default.
+   Drag child rows to change display order, enable/disable **Show** (`enabled`),
+   and set **Width Weight** (`width_weight`, 1–100). Open a column row for
+   **Alignment** (`alignment`: Auto/Left/Center/Right) and **Format**
+   (`display_format`: Auto/Text/Date Only/Date and Time/Whole Number/One Decimal).
+   Date/number formats require a compatible column. Use 1–15 visible columns;
+   choose fewer for portrait TVs or large text. **Reset Default Columns** restores
+   this view's defaults. The column selector comes from the approved provider
+   catalogue and actual Task metadata, not arbitrary DocType fields.
+5. Set **Highlight Task Follow-up** (`service_highlight`) and the `service_color_*`
+   Color fields for urgent/emergency, overdue, due soon, correction, verification,
+   in-progress, waiting, completed and unassigned work. Colours do not change status,
+   priority or assignment. The stored priorities are Low/Normal/High/Urgent;
+   Emergency category work is also highlighted as urgent. No new Critical status
+   or priority is invented.
+6. Save and choose **Open Saved Screen** for `/app/kanban-floor?profile=...`.
+   All task actions remain in **Kanban Service Tasks** and existing supervisor
+   interfaces. The monitor has no Start, Complete, Verify, Reject or Assign action.
+
+| Filter / setting | Internal field(s) and behavior |
+| --- | --- |
+| Company | `company`, required; native reader Company permissions also apply. |
+| Category / location | `service_task_category`, `service_location`; exact saved Task values. |
+| Asset / workstation | `service_asset`, `service_workstation`; exact links. Blank means all in scope. |
+| Assigned operator | `service_assigned_operator` filters `CFG Kanban Task.assigned_employee`. |
+| Assigned supervisor | `service_assigned_supervisor`; disabled while actual Task metadata lacks `assigned_supervisor` (Employee Link). Never substitutes publisher or verifier. |
+| Schedule | `service_task_schedule` filters the actual occurrence's `task_schedule`. |
+| Priority / lifecycle status | `service_priority`, `service_status`; All or an actual stored value. Private **Ad Hoc Draft** is always excluded. |
+| Verification status | `service_verification_status`: blank, Not Required, Pending, Approved or Rejected. |
+| Assigned/unassigned | `service_assignment_filter`: All, Unassigned Only or Assigned Only. |
+| Occurrence date range | `service_date_from`, `service_date_to`, inclusive datetimes. Current schema uses `requested_on`; an actual `scheduled_for` Datetime field is recognized if provided by later preassignment/scheduling development. It never uses a Schedule's moving `next_due_on` as historical fact. |
+| Upcoming horizon | `service_horizon_hours` (0–8760); upcoming due times within this horizon, plus undated Tasks within the selected occurrence period. It does not generate future occurrences. |
+| Older overdue work | `service_include_overdue` includes all actionable overdue Tasks matching other filters, even outside the date range. `service_only_overdue` shows just these Tasks. |
+| Due Soon | `service_due_soon_minutes` (0–1440); independent of stored lifecycle status. |
+| Completed | `service_include_completed`; `service_completed_retention` = Current Day, Current Shift or Hours. Uses actual `completed_on`, even when the Task was requested earlier. Current Shift uses the readable `default_shift` Shift Type start/end times, including overnight shifts. Outside that shift no completed Tasks are retained. Hours uses `service_completed_hours` (1–720). |
+| Cancelled / bypassed | `service_include_cancelled`; retained by `modified` within `service_completed_hours`. Counted separately, never as successful completion. |
+| Sorting | `service_sort_by`: Urgency then Due Date, Due Date, Priority or Task Reference. Undated Tasks sort last within the relevant urgency/priority bucket; Task ID breaks ties. Board grouping does not alter execution sequence. |
+| Pagination / bounds | `service_page_rows` (1–15), `service_max_rows` (10–500). TVs reduce rows for portrait/text size and rotate pages. A warning identifies truncation; statistics/group counts still cover all matches. Source reads are bounded; narrow an oversized scope rather than silently hiding additional Tasks. |
+
+### What each row means
+
+The row is one **CFG Kanban Task** occurrence (`name`), not a permanent Card or
+Task Schedule. Multiple occurrences from one reusable Card remain independent.
+The provider does not run recurrence generation or repair readiness on read.
+
+| Approved display fact | Authoritative source / limit |
+| --- | --- |
+| Assigned Operator | `assigned_employee`; Employee `employee_name` when readable, otherwise the already-readable Employee ID. No Desk User account is required for the assigned employee. |
+| Actual Performing Operator | `started_by`; the employee who actually started, not a claim that this is the only/current worker. Separate Last Reporting Operator (`last_progress_by`) and Completed By (`completed_by`) columns are available. |
+| Assigned Supervisor | **Not Configured** in the current Task schema. If later implementation supplies an actual `assigned_supervisor` Employee Link, that field is used; an empty real assignment shows Unassigned. `adhoc_published_by` and `verified_by` are never substituted. |
+| Verified By | `verified_by`, the actual recorded reviewer, independently of assignment. |
+| Original Assigned Operator | Owner in the immutable **Ad Hoc Task Published** Event `payload_json`. If that publication evidence is absent/unreadable, shows **Not Recorded**. A later reassignment's previous owner cannot prove the original owner. Existing reassignment audit remains unchanged. |
+| Named Helpers | `adhoc_helpers` / **CFG Kanban Task Helper.employee**, read in one batch when selected. |
+| Card Number | **CFG Kanban Card.card_number** via the exact occurrence `adhoc_card`. Scheduled tasks currently do not retain which permanent Card was scanned, so this shows **Not Recorded** rather than guessing a Card from the Schedule. |
+| Task Schedule / recurrence | Actual `task_schedule` ID and occurrence `trigger_type`. Does not apply a Schedule's subsequently edited trigger to history. |
+| Scheduled Date and Time | **Not Recorded** in current metadata; Requested Date and Time (`requested_on`) is separately selectable. The hashed `generation_key` cannot recover an original scheduled slot. |
+| Task/category/location/asset/workstation/priority/status | Actual Task `task_name`, `task_category`, `location`, `asset`, `workstation`, `priority`, `status`. |
+| Due/start/completion | Actual `due_on`, `started_on`, `completed_on`; displayed in site time, without a travel/completion prediction. |
+| Checklist Progress | Persisted **CFG Kanban Checklist Result** items under `checklist_evidence`, compared with the occurrence's `checklist`. Counts recorded Pass/Fail/Not Applicable items, not success from elapsed time. Current workflow normally saves these at completion; before that, shows no intermediate checklist saved. A full checklist never converts Awaiting Verification to Completed. |
+| Progress / elapsed | `progress_count`, `last_progress_on`, and elapsed minutes from `started_on` to `completed_on` or snapshot time. No time-derived percentage is invented. |
+| Verification | `verification_required` and actual `verification_status`. |
+| Evidence Count | Readable available original **CFG Kanban Media** registry rows for this Task. Voice playback derivatives, pending, archived and quarantined files are excluded. A denied/invalid read is **Unknown** with a warning, not a fabricated zero. No IDs, file keys, signed URLs, pictures, audio or private progress values are returned. |
+| Task Instructions | Optional approved `instructions`, reduced to plain text (up to 1,200 characters). No embedded images, links, scripts or evidence playback. Use the Service Task Panel for complete instructions/evidence. |
+
+Lifecycle totals and deadline totals are separate: an Awaiting Verification Task
+can also be Overdue. Do not add overlapping totals. Waiting aggregates stored
+Planned, Due, Blocked, Escalated, Pending Document Posting and Overdue states;
+Assigned, In Progress, Awaiting Verification, Correction Required and terminal
+outcomes remain separate. Supervisor board Follow-up counts nonterminal verification,
+correction, deadline, unassigned and urgent-unstarted work. A Task is not successfully
+performed merely because it is Cancelled, Bypassed or fully checked but unverified.
+
+### Paired television and permissions
+
+Use the existing `/kanban-display` URL and **CFG Kanban Display Manager**. Pair the
+browser, then authorize its exact Company and Service Task Dashboard Profile. Existing
+Device registration, revocation, heartbeat, render receipts, scale, theme, page timing
+and stale-data clearing continue unchanged. There is no new TV authentication scheme.
+MAC verification, certificates and USB authentication remain deferred.
+
+The approving office user's current native Read/field/Company permissions on Profile
+and Task determine the display scope. Employee names, optional checklist, Event and
+media counts also use native readable rows; unavailable optional data stays unknown.
+Do not add HR manager roles or broad confidential-field rights merely for a monitor.
+No Employee contact, User login, credentials, pay or personal master fields are read.
+Only configured columns, required row indicators and chosen group identity are sent.
+TV credentials grant no Task writes and cannot replace a valid terminal/operator
+session required by operational endpoints. Private Ad Hoc drafts never appear.
+
+The same Company/profile/reader scope shares one cached build for up to 30 seconds
+(shorter for a faster configured refresh); each request rechecks native source access.
+The key includes site, Company, full Profile/columns/revision, reader and site date.
+Different authorities or profiles never share content accidentally. Related records
+are batched; the existing Ad Hoc native list policy now batches identical access
+checks instead of loading each Task. No lifecycle or assignment permission is widened.
+
+Deploy with the normal owner-run migration, asset build, cache clear and restart.
+Migration adds Profile settings, shared column formatting fields and native Task
+indexes on Company/status plus due, completion and requested timestamps. No Task,
+assignment, Schedule, stock or S3 data is backfilled or changed. Reload Floor/TV assets;
+existing browser pairing remains valid. Record actual native SQL/permissions,
+phone/tablet and Smart TV outcomes in [Service Task Floor acceptance](TEST_SERVICE_TASK_FLOOR.md).
+Supervisor preassignment and historical scheduled-slot capture remain separate
+limitations; do not mark those acceptance rows passed from simulated metadata tests.
+
 ## Replenishment approval: ERP permissions and visible purchase outcomes
 
 A Kanban manager or Operator QR does not grant ERPNext document permissions. The
@@ -7332,14 +7459,18 @@ worker restart and development-site verification are required. Default is off.
 
 Enable **Ad Hoc Assignments** on a Task Card to launch separate one-off jobs from
 its permanent QR or the Service Task Panel's **New Ad Hoc Task** button. Every job
-has a required name, brief, named operator in charge and responsibility, plus
-optional helpers, due date/time, reporting preset and instruction pictures.
+has a required name, named operator in charge and responsibility, plus optional
+helpers, due date/time, reporting preset and instruction pictures. Publish requires
+written Task & Briefing (why, what and expected result), Visible Safety Instructions,
+Prerequisites and Handover / Post-work Instructions. Private drafts may omit this text.
 Private drafts use no slot; publication creates Assigned work under the Card's
 server-enforced active-assignment limit. Several jobs for the same team are allowed.
 
 Names and owner/helper roles appear before Start. Direct assignments appear on
 login and safe refresh ahead of the read-only team queue, ordered by due time.
-A helper can start and report progress; the owner remains unchanged. Only the owner
+A helper with the Task responsibility and Start permission can start. Named helpers
+outside that team may view and report progress after an authorized start; they cannot
+start or close. The owner remains unchanged. Only the owner
 or an authorized supervisor can close/resubmit. Supervisor completion on behalf
 requires a reason. Existing independent verification and correction remain in use.
 Instruction pictures and per-update progress evidence use the existing private S3
@@ -7348,8 +7479,8 @@ Task registry. Scheduled Task Cards with Ad Hoc mode off retain their workflow.
 See [Ad Hoc setup and operator guide](USER_GUIDE_AD_HOC_TASK_CARDS.md),
 [shareable acceptance checklist](TEST_AD_HOC_TASK_CARDS.md), and
 [delivery increments including voice](AD_HOC_TASK_CARD_PLAN.md).
-This increment supports text, dynamic forms and pictures. Voice recording is not
-yet enabled; it needs separate stored-audio validation and device acceptance.
+Text, dynamic forms and pictures are available; optional voice requires the separate
+stored-audio validation/runtime setup and device acceptance described below.
 
 ### Optional Ad Hoc voice instructions and progress
 

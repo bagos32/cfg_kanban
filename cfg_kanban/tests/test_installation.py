@@ -29,7 +29,7 @@ class TestInstallation(unittest.TestCase):
         self.frappe = Row(local=self.local, cache=Row(delete_value=self.delete_cache),
             setup_module_map=self.setup_module_map, get_module_list=lambda app:self.modules,
             scrub=lambda value:value.lower().replace(' ', '_'), throw=self.throw,
-            db=Row(exists=self.exists), flags=Row(in_migrate=False),
+            db=Row(exists=self.exists, add_index=Mock()), flags=Row(in_migrate=False),
             get_meta=self.get_meta,
             get_doc=Mock(side_effect=AssertionError('Unexpected insert')))
         self.install = load('install.py', dict(frappe=self.frappe))
@@ -43,6 +43,15 @@ class TestInstallation(unittest.TestCase):
         patcher = patch.dict(sys.modules, {
             native_fields.__name__:native_fields, native_properties.__name__:native_properties})
         patcher.start(); self.addCleanup(patcher.stop)
+
+    def test_service_floor_indexes_use_native_idempotent_index_api_only_after_schema(self):
+        self.install['_ensure_service_task_display_indexes']()
+        self.frappe.db.add_index.assert_not_called()
+        self.doctypes.add('CFG Kanban Task')
+        self.install['_ensure_service_task_display_indexes']()
+        self.assertEqual(self.frappe.db.add_index.call_count,3)
+        self.assertEqual(self.frappe.db.add_index.call_args_list[0].args,
+            ('CFG Kanban Task',['company','status','due_on'],'cfg_task_floor_due'))
 
     @staticmethod
     def throw(message):

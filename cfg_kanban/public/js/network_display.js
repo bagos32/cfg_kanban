@@ -235,8 +235,8 @@
     Display.prototype.render = function () {
         var data = this.data;
         if (!data) { return; }
-        if (data.mode === 'sales_order_delivery') {
-            var queue = root.CFGSalesDeliveryQueue.render(data, {network:true, page:this.page, scale:data.device.display_scale});
+        if (data.mode === 'sales_order_delivery' || data.mode === 'service_task_floor') {
+            var queue = root.CFGDashboardList.render(data, {network:true, page:this.page, scale:data.device.display_scale});
             this.page = queue.page;
             while (this.main.firstChild) { this.main.removeChild(this.main.firstChild); }
             document.body.classList.toggle('light', data.device.display_theme === 'Light');
