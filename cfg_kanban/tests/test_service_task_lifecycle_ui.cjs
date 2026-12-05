@@ -13,7 +13,7 @@ function extract(name) {
   const next = rest.search(/\n\t(?:async )?function /);
   return source.slice(start, next < 0 ? source.lastIndexOf('\tinstall_live_updates();') : start + 1 + next);
 }
-const names = ['is_current_panel', 'load_is_current', 'task_list_args', 'process_scanner_value', 'load_service_card', 'clear_task_filter',
+const names = ['confirm_session_failure', 'is_current_panel', 'load_is_current', 'task_list_args', 'process_scanner_value', 'load_service_card', 'clear_task_filter',
   'operator_token_from_url', 'service_task_token', 'check_live_updates', 'live_refresh_safe', 'login_operator',
   'scan_service_code', 'sync_session_from_storage', 'clear_session', 'operator_session_expired', 'load', 'render_task_view', 'render', 'render_task_section', 'button', 'priority_class', 'indicator',
   'task_start_message', 'task_started_for_action', 'restore_task_scanner', 'task_dialog',

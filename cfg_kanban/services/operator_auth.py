@@ -172,6 +172,45 @@ def get_session(session_token):
     return public_operator(profile, session)
 
 
+def session_health(session_token):
+    """Inspect only this terminal's credential; do not renew or close any session.
+
+    No document/Company/bridge permission is inferred from an active credential.
+    Unknown errors propagate so clients cannot mistake a failed check for expiry.
+    """
+    _require_terminal_user()
+
+    def result(active, code):
+        return {"kind": "cfg_operator_session_health", "version": 1,
+                "active": active, "code": code}
+
+    if not session_token:
+        return result(False, "MISSING")
+    name = frappe.db.get_value("CFG Kanban Operator Session",
+        {"session_token_hash": credential_hash(session_token)}, "name")
+    if not name:
+        return result(False, "INACTIVE")
+    session = frappe.get_doc("CFG Kanban Operator Session", name)
+    if session.terminal_user != frappe.session.user:
+        return result(False, "WRONG_TERMINAL")
+    if not cint(session.active):
+        code = "SWITCHED" if session.end_reason in (
+            "Operator Switched", "Development Proxy Switched") else "INACTIVE"
+        return result(False, code)
+    if session.expires_on and get_datetime(session.expires_on) <= now_datetime():
+        return result(False, "EXPIRED")
+    if session.development_proxy:
+        if (frappe.session.user != "Administrator" or not cint(
+                frappe.db.get_single_value("CFG Kanban Settings",
+                                          "enable_administrator_operator_bypass"))):
+            return result(False, "DEVELOPMENT_DISABLED")
+    else:
+        profile = frappe.get_doc("CFG Kanban Operator Profile", session.operator_profile)
+        if not cint(profile.active):
+            return result(False, "PROFILE_INACTIVE")
+    return result(True, "ACTIVE")
+
+
 def close_session(session_token, reason="Operator Logout"):
     _require_terminal_user()
     session_name = frappe.db.get_value(

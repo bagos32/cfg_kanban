@@ -56,7 +56,7 @@
   let tail=Promise.resolve();const inputLocks=new WeakMap(),keyEntry=pairingEntry();
   const valid=()=>!closed&&options.active()&&options.owner()===owner&&options.token()===token&&erpUser()===openedUser;
   const rpc=async(method,args)=>{try{const answer=(await f.call({method,args:{...args,operator_session_token:token}})).message;if(!valid())throw new Error('Operator or page changed.');return answer;}
-   catch(error){if(valid())options.onSessionError?.(error,token);throw error;}};
+   catch(error){if(valid())await options.onSessionError?.(error,token);throw error;}};
   const focus=()=>{if(valid())host.find('.cfg-mobile-scan').trigger('focus');};
   function stopPairPoll(){clearTimeout(pairTimer);pairTimer=null;}
   function pairSource(){const source=job?{doctype:job.document_type,name:job.document_name,driver_print_ticket:job.driver_print_ticket}:(selected||context?.documents?.find(row=>row.doctype==='CFG Kanban Delivery Trip')||context?.documents?.[0]);if(!source)throw new Error('Choose an authorized printable document first.');return source;}

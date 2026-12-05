@@ -146,3 +146,86 @@ reproduced `_leaflet_pos` errors, and the corrected source reported none. Native
 map and fixture callback tests cover the removed-pane/zoom-transition case.
 
 Live-site result after deployment: **Pending**.
+
+
+## Server-confirmed automatic sign-out — 5 December 2026
+
+The live report persisted after `539be66`. The affected browser confirmed the
+updated Driver controller was loaded and the shared credential was absent. A
+`storage` event reported a deletion originating from `/app/cfg-kanban`; the
+operator reported only one visible tab, so the exact script/document context is
+not claimed as identified. The navigation toggle itself only uses Desk routing.
+The server inspection then showed KOS-01525 still **active**, with no end reason
+and a one-hour expiry. Older sessions ended as **Operator Switched** at subsequent
+sign-ins. This confirms a browser-side loss of a valid credential, not the
+server's inactivity timeout. No live records were edited during diagnosis.
+
+The remaining native/shared panels had unsafe sign-out handlers: ordinary
+permission errors could delete the global credential, and inactive/late requests
+could affect a newer login. Those guards remain part of this correction.
+Automatic sign-out now also requires a separate, authenticated server health
+response confirming a known inactive condition. Driver Route, Logistics, Service
+Tasks, Production restoration, Trip Handover, Follow-on Trip and Customer Return
+QC use the same helper delivered in the existing content-hashed field UI bundle.
+Missing assets, an older server endpoint, malformed responses, network failure or
+a denied health check never count as proof of an invalid login. No valid token is
+restored after deletion; explicit logout/operator changes remain immediate.
+
+`operator_session_health` reads only the supplied credential's state under the
+real terminal user, using a hashed lookup and terminal ownership checks. It
+requires existing Kanban terminal authorization and does not return tokens,
+Employee identities, roles or document data. It neither renews activity nor
+closes/creates a session. An active response grants no action/Company/document
+permission. Every normal operation retains its native/bridge checks. Expiry,
+profile deactivation, terminal mismatch, disabled development bypass and closed
+or switched sessions remain invalid. A delayed result is discarded after a
+page/operator change. Pending posting/reconciliation identities are preserved.
+
+The browser keeps only a recent informational end code, fixed panel name and
+time to explain a confirmed sign-out on another Driver page. No credential,
+request payload or customer information is stored in this note. It is never an
+authorization source. Denied work is scrubbed and actions remain blocked while
+a read is stale, even when the operator identity is retained.
+
+Local verification:
+
+- **193 Python tests passed**, including eight executable health-service cases.
+- **53 relevant UI files / 528 Node test entries passed**; the two unchanged
+  baseline failures documented above remain excluded.
+- The isolated Chrome runner `run_operator_session_browser.mjs` passed with two
+  same-origin localhost pages. An expiry-like workspace rejection retained an
+  active login; confirmed deactivation emitted the real cross-document storage
+  event and readable reason; explicit operator change remained effective.
+- The Chrome fixture uses synthetic credentials, a fresh test browser profile,
+  local simulated read services and blocked external traffic. It installs
+  nothing and never connects to an ERPNext site. An existing Playwright package
+  can be selected using `CFG_PLAYWRIGHT_PACKAGE`; `CFG_CHROME` selects Chrome.
+- JavaScript/Python syntax checked. No permissions, stock, Google requests,
+  private S3 objects, printers or live documents changed.
+
+Development-site acceptance after normal deployment/build/restart:
+
+1. Reload every open page/window of this development site once, so old in-memory
+   panel handlers are replaced. Keep Shah's ERP roles and mirrored permissions
+   unchanged for this test.
+2. Sign in to ERPNext as Shah and scan the HR-EMP-00089 operator once. Wait 45
+   seconds in Driver Route and Logistics; switch using the existing toggle and
+   visit the workspace. The same valid credential must remain available.
+3. Repeat a permitted lead/assistant Trip read and a denied native panel read.
+   The denied panel must show its error without deleting the valid login.
+4. Check the new health method as the same logged-in terminal: an active result
+   contains only the versioned health protocol/status, does not change session
+   activity/expiry, and grants no native DocType access.
+5. On disposable test sessions only, verify real expiry/deactivation and explicit
+   Change Operator. A delayed read/health response cannot clear the replacement
+   login; unknown pending deliveries/prints/follow-ons retain their original
+   request identities. Record source IDs, deployed revision and scanner results.
+
+No new DocType, custom field or schema migration is required. The existing app
+build must publish the updated hashed bundle and the web/worker code must be
+restarted together. A stale third-party/unupdated page can still delete browser
+storage; the helper deliberately does not override Storage or resurrect a login.
+If the issue persists after all pages reload, capture that exact caller rather
+than adding broad ERP/mirrored roles.
+
+Live-site result for this correction: **Pending deployment and repeat test**.

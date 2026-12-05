@@ -3,7 +3,9 @@
  'use strict';
  const PREFIX='cfg_kanban.services.trip_continuation.',SESSION='cfg_kanban_operator_session';
  const fields=[['warehouse','Receiving lorry','Link','Warehouse'],['lorry_scan','Physical lorry Warehouse Card','Data'],['driver','Receiving lead driver','Link','Employee'],['assistants','Assistant Employee IDs (one per line)','Small Text'],['trip_date','Departure date','Date'],['expected_return_date','Expected return date','Date'],['reason','Supervisor reason','Small Text']];
- function errorText(error){try{const rows=JSON.parse(error._server_messages||'[]');if(rows.length)return rows.map(x=>JSON.parse(x).message).join(' ');}catch(_){}return error.message||error.exc_type||'Request failed. Read back the original outcome before changing it.';}
+ function errorText(error){const value=error?.responseJSON||error||{};try{const rows=JSON.parse(value._server_messages||'[]');if(rows.length)return rows.map(x=>typeof x==='string'?JSON.parse(x).message:x.message).filter(Boolean).join(' ');}catch(_){}return value.message||value.exception||error?.message||value.exc_type||'Request failed. Read back the original outcome before changing it.';}
+ function sessionExpired(error){const value=error?.responseJSON||error||{},detail=[errorText(error),value.message,value.exception,value.exc,value._server_messages].filter(Boolean).join(' ');return /operator session (?:expired|is not active|belongs to a different terminal login)|scan your operator QR (?:before using Kanban|again)|(?:this kanban )?operator profile is inactive|an authenticated kanban terminal user is required|ERP user is not authorized as a Kanban terminal/i.test(detail);}
+ const sessionGuard=()=>root.cfg_operator_session||(typeof require==='function'?require('./operator_session.js'):null);
  function controller(env){
   const s={source:env.source,operator:null,token:env.storage.getItem(SESSION),context:null,inputs:{warehouse:env.warehouse||'',lorry_scan:'',driver:'',assistants:'',trip_date:env.today,expected_return_date:env.today,reason:''},orders:[],visits:[],returns:[],confirmed_returns:[],stock:[],stockInput:{kind:'Tagged Stock',scan_value:'',item_code:'',batch_no:'',qty:''},stockSource:null,view:'inputs',page:0,arm:null,review:false,pending:null,busy:false,message:'',result:null};
   let epoch=0;
@@ -13,7 +15,30 @@
   function restore(){s.pending=stored();if(s.pending&&(s.pending.user!==env.user||s.pending.source!==s.source))throw new Error('Pending request owner/source mismatch.');}
   function save(){if(s.pending)env.storage.setItem(key,JSON.stringify(s.pending));else env.storage.removeItem(key);}
   function owner(){if(env.storage.getItem(SESSION)!==s.token)throw new Error('Operator session changed in another tab. Refresh and sign in again.');if(!s.operator)throw new Error('Sign in with a Supervisor operator first.');if(s.pending&&s.pending.operator!==s.operator.employee)throw new Error('This pending request belongs to another operator. Sign in as its owner.');}
-  async function rpc(method,args){const version=epoch,token=s.token;try{const result=await env.rpc(PREFIX+method,{...args,operator_session_token:token});if(version!==epoch||env.storage.getItem(SESSION)!==token){clearSensitive();s.token=env.storage.getItem(SESSION);emit();throw new Error('Operator changed during this request. Reopen as its original owner and Read Back.');}return result;}catch(error){const body=error.responseJSON||error,text=errorText(body);if(['PermissionError','AuthenticationError'].includes(body.exc_type)||/Operator session is not active/i.test(text)){clearSensitive();if(env.storage.getItem(SESSION)===token)env.storage.removeItem(SESSION);s.token=null;emit();}throw error;}}
+  async function rpc(method,args){
+   const version=epoch,token=s.token;
+   const current=()=>version===epoch&&env.storage.getItem(SESSION)===token&&s.token===token&&env.active?.()!==false;
+   try{
+    const result=await env.rpc(PREFIX+method,{...args,operator_session_token:token});
+    if(!current()){if(version===epoch){clearSensitive();s.token=env.storage.getItem(SESSION);emit();}throw new Error('Operator changed during this request. Reopen as its original owner and Read Back.');}
+    return result;
+   }catch(error){
+    if(current()){
+     const body=error?.responseJSON||error||{};
+     const expired=sessionExpired(error);
+     if(expired||['PermissionError','AuthenticationError'].includes(body.exc_type)){
+      const previous=s.operator;
+      const verdict=await sessionGuard()?.confirmInvalid({error,token,current,call:env.rpc});
+      if(!current())throw error;
+      clearSensitive();
+      if(verdict){sessionGuard().recordEnd(env.storage,verdict,'Follow-on Trip');env.storage.removeItem(SESSION);s.token=null;}
+      else s.operator=previous;
+      s.message=verdict?.message||errorText(error);emit();
+     }
+    }
+    throw error;
+   }
+  }
   function clearSensitive(){epoch++;s.message='';s.voidReason='';s.preview=null;s.arm=null;s.view='inputs';s.operator=null;s.context=null;s.orders=[];s.visits=[];s.returns=[];s.confirmed_returns=[];s.stock=[];s.stockSource=null;s.review=false;s.result=null;s.inputs={warehouse:env.warehouse||'',lorry_scan:'',driver:'',assistants:'',trip_date:env.today,expected_return_date:env.today,reason:''};s.stockInput={kind:'Tagged Stock',scan_value:'',item_code:'',batch_no:'',qty:''};}
   async function refresh(){if(s.busy)return;const current=env.storage.getItem(SESSION);if(current!==s.token)clearSensitive();s.token=current;const pending=stored();s.pending=pending;const token=s.token;const context=await rpc('get_follow_on_context',{source_trip:s.source,warehouse:s.inputs.warehouse||null,reconciliation_only:pending?1:0});if(token!==env.storage.getItem(SESSION)){clearSensitive();emit();throw new Error('Operator session changed; refresh and sign in again.');}s.context=context;s.operator=context.operator;owner();if(!pending){s.orders=[];s.visits=[];s.returns=[];s.confirmed_returns=[];s.stock=[];s.stockSource=null;s.review=false;}s.message=pending?'An unfinished submission is retained. Read Back first.':s.context.notice;emit();}
   async function login(credential,pin){const value=String(credential||'').trim();if(!value)throw new Error('Scan an operator credential.');const parsed=value.match(/[#&]operator=([^&]+)/);const version=epoch,previous=env.storage.getItem(SESSION);const response=await env.rpc('cfg_kanban.api.operator.login_operator',{token:parsed?decodeURIComponent(parsed[1]):value,pin:pin||undefined});if(version!==epoch||env.storage.getItem(SESSION)!==previous){clearSensitive();s.token=env.storage.getItem(SESSION);emit();throw new Error('Operator changed while signing in; refresh and sign in again.');}clearSensitive();s.token=response.session_token;env.storage.setItem(SESSION,s.token);await refresh();}
@@ -40,7 +65,7 @@
    if(upper==='CFG:CMD:CONFIRM'||upper==='CFG:CMD:FOLLOW_ON_CREATE')return submit();
    if(upper==='CFG:CMD:CANCEL'){s.arm=null;s.review=false;s.view='inputs';s.message=s.pending?'Pending request retained. Read Back to reconcile.':'Setup retained. No handover submitted.';emit();return;}
    if(upper==='CFG:CMD:HELP'){s.message='Follow-on: INPUTS and numbered fields enter lorry, physical Warehouse Card, driver, assistants, dates and reason. ORDERS selects quantities; Material Qty changes the selected order. VISITS and RETURNS select exact work; scan each selected return Case/custody label. SOURCES selects an order or shared stock; scan tag, PREVIEW, Material Qty, ADD. LOOSE, ITEM and BATCH enter exact loose stock. STOCK lists/removes unsaved sources. REVIEW then CONFIRM creates. READBACK reconciles an unknown response; VOID_REASON, reason and VOID void only unrecorded requests. Commands use CFG:CMD:FOLLOW_ON_ prefix. PLAN_FOLLOW_ON_TRIP opens this form. Camera, Next/Previous Materials and Cancel restore the scanner field.';emit();return;}
-   if(upper==='CFG:CMD:CHANGE_OPERATOR'){clearSensitive();s.token=null;env.storage.removeItem(SESSION);emit();return;}
+   if(upper==='CFG:CMD:CHANGE_OPERATOR'){sessionGuard()?.clearEnd(env.storage);clearSensitive();s.token=null;env.storage.removeItem(SESSION);emit();return;}
    if(upper==='CFG:CMD:REFRESH')return refresh();
    if(s.arm==='void_reason'&&!upper.startsWith('CFG:CMD:')){s.voidReason=text;s.arm=null;emit();return;}
    assert();const choice=upper.match(/^CFG:SELECT:(10|[1-9])$/);if(choice)return select(Number(choice[1]));
@@ -64,7 +89,7 @@
  function mount(frm){const f=root.frappe,$=root.jQuery,host=frm.fields_dict.follow_on_setup.$wrapper;let tail=Promise.resolve(),camera=null,ready=false,disposed=false,cameraVersion=0;const controls={};
   const active=()=>!disposed&&root.cur_frm===frm&&f.get_route()?.[1]==='CFG Kanban Delivery Trip';
   const focus=()=>{if(active())host.find(app.state.operator?'.follow-on-scan':'.follow-on-credential').trigger('focus');};
-  const app=controller({source:frm.doc.name,warehouse:frm.doc.vehicle_warehouse,today:f.datetime.get_today(),user:f.session.user,storage:root.localStorage,locks:root.navigator?.locks,nonce:()=>root.crypto.randomUUID(),rpc:async(method,args)=>(await f.call({method,args})).message,render:()=>{if(ready&&!disposed)render();},focus,camera:startCamera});
+  const app=controller({active,source:frm.doc.name,warehouse:frm.doc.vehicle_warehouse,today:f.datetime.get_today(),user:f.session.user,storage:root.localStorage,locks:root.navigator?.locks,nonce:()=>root.crypto.randomUUID(),rpc:async(method,args)=>(await f.call({method,args})).message,render:()=>{if(ready&&!disposed)render();},focus,camera:startCamera});
   const e=value=>f.utils.escape_html(String(value??'')),queue=work=>tail=tail.then(()=>app.run(work));
   function stopCamera(){cameraVersion++;camera?.hide_dialog?.();camera?.stop_scan?.();camera=null;}
   function startCamera(){stopCamera();if(!f.ui.Scanner)throw new Error('Camera unavailable; use scanner input.');const token=app.state.token,version=cameraVersion;let accepted=false;camera=new f.ui.Scanner({dialog:true,multiple:false,on_scan:data=>{if(accepted||version!==cameraVersion||!active()||token!==app.state.token)return;accepted=true;stopCamera();queue(()=>app.scan(data.decodedText));}});camera.dialog?.$wrapper?.one?.('hidden.bs.modal',()=>{stopCamera();focus();});}

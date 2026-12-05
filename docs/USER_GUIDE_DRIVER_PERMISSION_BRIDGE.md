@@ -176,3 +176,36 @@ See [TEST_DRIVER_PERMISSION_BRIDGE.md](TEST_DRIVER_PERMISSION_BRIDGE.md). Local
 fixtures are development verification, not native ERPNext, concurrency, device,
 S3, printer or Google acceptance. Do not remove production roles that other
 unconverted Kanban panels still require.
+
+
+### Shared operator login and refresh errors
+
+Kanban pages in the same browser profile and site share one operator login.
+A refused document read must show an access error and clear protected work while
+retaining a valid login. It must not force the driver to scan again. The affected
+panels now confirm suspected session expiry through a separate authenticated
+server check before automatic sign-out. That check does not extend the idle
+timeout or give any native/bridge document permissions. An unavailable check
+keeps the credential, with work still blocked until access is confirmed.
+
+Actual expiry, inactive profiles, wrong-terminal sessions, ended/switched
+sessions and explicit logout still require identification. A recent confirmed
+end reason can be shown on Driver Route when another panel ends the login.
+The informational browser note contains only a status code, panel name and time;
+it contains no credential or customer information and grants no access.
+Unknown follow-on/delivery/print submissions retain their original requests for
+controlled retry/read-back.
+
+After deploying this correction, build the app and reload every existing page
+or window of the same site once. Old pages can keep their previous refresh
+handlers in memory. Sign in as the same limited ERPNext user, scan the operator
+once, wait 45 seconds in Driver Route and Logistics, then switch panels. No
+permission/mirrored-role changes are required merely to test login retention.
+Legacy Logistics actions still require their existing native permissions; this
+fix does not convert them to the Driver bridge.
+
+The observed server session stayed active while the browser lost its credential.
+That is separate from a genuine document-permission denial. If a read remains
+denied with the login intact, inspect the exact document and add only the reviewed
+minimum mirrored rights where that workflow supports the bridge. See the test
+document for the recorded diagnosis and live acceptance steps.

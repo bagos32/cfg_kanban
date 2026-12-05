@@ -8,7 +8,7 @@ from cfg_kanban.services.events import record
 from cfg_kanban.services.idempotency import canonical_key, insert_once
 from cfg_kanban.services.operator_auth import (close_session, credential_hash, get_session,
                                                new_credential, open_development_proxy_session,
-                                               open_session, require_operator)
+                                               open_session, require_operator, session_health)
 from cfg_kanban.services.progress import report
 from cfg_kanban.services.printing import get_qr_svg
 from cfg_kanban.services.operation_summary import recalculate
@@ -45,6 +45,11 @@ def login_operator(token, pin=None, station=None):
 @frappe.whitelist()
 def operator_session_status(operator_session_token):
     return get_session(operator_session_token)
+
+
+@frappe.whitelist()
+def operator_session_health(operator_session_token):
+    return session_health(operator_session_token)
 
 
 @frappe.whitelist()

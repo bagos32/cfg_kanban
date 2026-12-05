@@ -5,6 +5,7 @@
  const e=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
  function errorText(error){try{const v=error.responseJSON||error;if(v._server_messages)return JSON.parse(v._server_messages).map(r=>typeof r==='string'?JSON.parse(r).message:r.message).join(' ');}catch(_){}return error?.message||'Handover could not be refreshed.';}
  function identity(raw){const text=String(raw||'').trim();try{const url=new URL(text),credential=new URLSearchParams(url.hash.replace(/^#/, '')).get('operator');if(credential)return {credential};const found=url.pathname.match(/^\/app\/(?:kanban-trip-handover|cfg-kanban-delivery-trip|cfg-kanban-dispatch-plan|cfg-kanban-dispatch-review|cfg-kanban-route-sheet)\/([^/]+)\/?$/);return found?{source:decodeURIComponent(found[1])}:{raw:text};}catch(_){return /^(KTRIP|DPL|KDR|DRS)-/i.test(text)?{source:text}:{raw:text};}}
+ const sessionGuard=()=>root.cfg_operator_session||(typeof require==='function'?require('./operator_session.js'):null);
  function controller(env){
   const s={active:false,token:null,operator:null,context:null,detail:null,selected:null,source:null,view:'plans',page:0,choices:[],item:null,destination:null,qty:'',reason:'',intent:null,arm:null,busy:false,pending:null,message:'Scan a Trip or identify an operator.'};
   let epoch=0;
@@ -22,7 +23,7 @@
    const n=++epoch,token=s.token;s.busy=true;s.context=s.detail=null;s.choices=[];s.item=s.destination=s.intent=null;s.qty=s.reason='';s.view='plans';s.page=0;emit();
    try{const result=await env.rpc(service+'trip_handover.get_trip_handover',{scan_value:source||null,start,return_start:returnStart,operator_session_token:token,interactive:1});if(!valid(n,token))return;
     s.context=result;s.operator=result.operator;s.source=source||null;s.selected=null;s.message=result.boundary||'Select a numbered Trip.';s.pending=null;restorePending();
-   }catch(error){if(valid(n,token)){s.context=s.detail=null;s.message=errorText(error);if(/operator session|scan your operator QR|terminal login/i.test(s.message)){env.storage.removeItem(SESSION);s.token=null;s.operator=null;}}}
+   }catch(error){if(valid(n,token)){s.context=s.detail=null;s.message=errorText(error);const verdict=await sessionGuard()?.confirmInvalid({error,token,current:()=>valid(n,token),call:env.rpc});if(!valid(n,token))return;if(verdict){sessionGuard().recordEnd(env.storage,verdict,'Trip Handover');env.storage.removeItem(SESSION);s.token=null;s.operator=null;s.busy=false;s.message=verdict.message;}}}
    finally{if(valid(n,token)){s.busy=false;emit();}else if(read()!==s.token)sync();}
   }
   async function selectPlan(name){edit();manage();const plan=s.context.plans.find(row=>row.name===name);if(!plan)throw new Error('Select a displayed Plan.');const token=s.token,n=++epoch;s.busy=true;s.detail=null;s.selected=name;emit();
@@ -73,7 +74,7 @@
    const number=upper.match(/^CFG:SELECT:(10|[1-9])$/);if(number)return select(Number(number[1]));const qty=upper.match(/^CFG:QTY:MATERIAL:(.+)$/);if(qty)return set('qty',qty[1]);if(s.arm){const field=s.arm;s.arm=null;return set(field,value);}const target=identity(value);if(target.source)return refresh(target.source);const index=remaining().findIndex(row=>row.visible_code===value||row.handling_unit===value);if(index>=0){s.view='items';s.page=Math.floor(index/10);return select(index%10+1);}throw new Error('Scan a Trip/Plan/Review, a displayed physical tag, or a handover command.');
   }
   return {state:s,options,refresh,selectPlan,select,show,set,add,intent,confirm,identify,scan,
-   async showPage(source){s.active=true;sync();return refresh(source);},hide(){s.active=false;clear();emit();},changeOperator(){clear();env.storage.removeItem(SESSION);s.token=null;emit();},sync};
+   async showPage(source){s.active=true;sync();return refresh(source);},hide(){s.active=false;clear();emit();},changeOperator(){sessionGuard()?.clearEnd(env.storage);clear();env.storage.removeItem(SESSION);s.token=null;emit();},sync};
  }
  function planStatus(plan){return root.cfg_field_ui?.planStatus(plan)||{color:'gray',label:'Refresh status colours'};}
  function planBadge(plan){const status=planStatus(plan);return root.cfg_field_ui?.badge(status)||`<span class="cfg-field-badge cfg-field-gray">${e(status.label)}</span>`;}

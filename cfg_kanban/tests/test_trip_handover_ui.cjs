@@ -14,7 +14,7 @@ function harness(){
  let fail=null,wait=null,count=0;
  const env={storage,locks:{request:async(_name,_options,work)=>work({name:'LOCK'})},user:'erp@example.com',nonce:()=>`EVENT-${++count}`,render:()=>{},camera:()=>events.push('camera'),
   openMovement:v=>events.push(['movement',v]),openReview:v=>events.push(['review',v]),openQC:v=>events.push(['QC',v]),openCount:()=>events.push('count'),
-  async rpc(method,args){calls.push({method,args:structuredClone(args)});if(wait)return wait(method,args);if(fail&&method.endsWith('create_mixed_dispatch_recovery'))throw fail;
+  async rpc(method,args){calls.push({method,args:structuredClone(args)});if(method.endsWith('operator_session_health'))return {kind:'cfg_operator_session_health',version:1,active:false,code:'EXPIRED'};if(wait)return wait(method,args);if(fail&&method.endsWith('create_mixed_dispatch_recovery'))throw fail;
    if(method.endsWith('get_trip_handover'))return structuredClone(ctx);
    if(method.endsWith('get_plan_handover_context'))return structuredClone(detail);
    if(method.endsWith('login_operator'))return {session_token:'NEW-TOKEN'};

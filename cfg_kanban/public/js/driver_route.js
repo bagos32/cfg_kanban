@@ -4,6 +4,7 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.cfg_driver_route = api;
 })(typeof window !== 'undefined' ? window : globalThis, function () {
+  const sessionGuard = () => globalThis.cfg_operator_session || (typeof require === 'function' ? require('./operator_session.js') : null);
   const SESSION = 'cfg_kanban_operator_session';
   const service = 'cfg_kanban.services.driver_routes.';
   const maps=()=>typeof window!=='undefined'&&window.cfg_delivery_maps?window.cfg_delivery_maps:typeof require==='function'?require('./delivery_maps.js'):null;
@@ -41,15 +42,22 @@
       const token = readToken();
       if (token === state.token) return;
       epoch++; clear(); state.token = token; state.busy = false; state.start = 0; state.selected = null;
+      if (!token) state.error = sessionGuard()?.endMessage(storage) || '';
       return true;
     }
     function valid(ticket, token) { return state.active && epoch === ticket && state.token === token && readToken() === token; }
-    function rejectSession(error, token) {
+    async function rejectSession(error, token) {
       if (!expired(error) || !state.active || !token || state.token !== token || readToken() !== token) return false;
+      const ticket = epoch, current = () => valid(ticket, token);
+      state.stale = true; state.detail = null; state.error = message(error); emit();
+      const verdict = await sessionGuard()?.confirmInvalid({ error, token, current, call });
+      if (!current() || !verdict) return false;
+      sessionGuard().recordEnd(storage, verdict, 'Driver Route');
       epoch++; clear(); state.token = null; state.busy = false;
       try { if (readToken() === token) storage.removeItem(SESSION); } catch (_) { /* sign-in still required */ }
-      state.error = message(error); emit(); return true;
+      state.error = verdict.message; emit(); return true;
     }
+
     async function refresh(selected = state.selected, manual = true) {
       const previousToken = state.token, previousSelected = state.selected;
       const changed = sync();
@@ -86,7 +94,7 @@
         if (rejected && !listRead) { state.trips = []; /* Retain the signed-in identity; actions stay blocked by stale. */ }
         if (expired(error) || rejected || manual) {
           state.detail = null;
-          if (expired(error)) rejectSession(error, token);
+          if (expired(error)) await rejectSession(error, token);
         }
       } finally { if (readToken() !== state.token) { sync(); emit(); } else if (valid(ticket, token)) { state.busy = false; emit(); } else if (state.active && epoch === ticket && !state.token) { state.busy = false; emit(); } }
     }
@@ -108,7 +116,7 @@
     return { state, refresh, identify, rejectSession,
       select(name) { state.stop = null; return refresh(name); },
       viewStop(key) { if (sync()) { emit(); return; } if (state.detail?.stops?.some(row => row.stop_key === key)) { state.stop = key; try { storage.setItem('cfg_driver_stop:' + state.operator.employee + ':' + state.selected, key); } catch (_) {} emit(); } },
-      changeOperator() { epoch++; clear(); state.token = null; state.selected = null; state.busy = false; try { storage.removeItem(SESSION); } catch (_) {} emit(); },
+      changeOperator() { sessionGuard()?.clearEnd(storage); epoch++; clear(); state.token = null; state.selected = null; state.busy = false; try { storage.removeItem(SESSION); } catch (_) {} emit(); },
       async scan(value, pin, station) {
         sync(); const target = scan(value);
         if (!state.token) return identify(value, pin, station);

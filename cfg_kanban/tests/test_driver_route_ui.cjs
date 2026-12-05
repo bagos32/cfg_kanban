@@ -12,7 +12,7 @@ function harness() {
   const data = new Map([[SESSION, 'TOKEN']]), calls = [], views = [], notices = [];
   const storage = {getItem: key => data.get(key) || null, setItem: (key,value) => data.set(key,value), removeItem: key => data.delete(key)};
   let respond = async method => method.endsWith('get_driver_trips') ? {operator: {employee: 'EMP'}, trips: [{name: trip, planning_state: 'Planned'}]} : method.endsWith('get_driver_trip') ? structuredClone(detail) : {session_token: 'NEW'};
-  const app = ui.controller({storage, call: async (method,args) => {calls.push({method,args}); return respond(method,args);}, render: state => views.push(structuredClone(state)), notify: text => notices.push(text)});
+  const app = ui.controller({storage, call: async (method,args) => {calls.push({method,args}); if(method.endsWith('operator_session_health'))return {kind:'cfg_operator_session_health',version:1,active:false,code:'EXPIRED'}; return respond(method,args);}, render: state => views.push(structuredClone(state)), notify: text => notices.push(text)});
   return {app,data,storage,calls,views,notices,respond: fn => {respond=fn;}};
 }
 test('uses existing operator session and exact trip; refresh calls only read services', async () => {
@@ -73,25 +73,25 @@ test('print session rejection returns to sign-in and preserves the original unre
   h.data.set(key,pending);
   const error={responseJSON:{exc_type:'ValidationError',_server_messages:JSON.stringify([
     JSON.stringify({message:'Operator session is not active; scan your operator QR again'})])}};
-  assert.equal(h.app.rejectSession(error,'TOKEN'),true);
+  assert.equal(await h.app.rejectSession(error,'TOKEN'),true);
   assert.equal(h.app.state.token,null);assert.equal(h.app.state.operator,null);assert.equal(h.app.state.detail,null);
   assert.equal(h.app.state.busy,false);assert.equal(h.data.has(SESSION),false);
-  assert.match(h.app.state.error,/scan your operator QR again/);assert.equal(h.data.get(key),pending);
+  assert.match(h.app.state.error,/Scan your operator QR again/i);assert.equal(h.data.get(key),pending);
   await h.app.identify('credential');assert.equal(h.data.get(SESSION),'NEW');
   assert.equal(h.app.state.detail.trip.name,trip);assert.equal(h.data.get(key),pending);
 });
 test('stale print-session errors never sign out a replacement operator or a hidden page', async () => {
   const h=harness();await h.app.show(trip);const error=new Error('Operator session is not active');
-  h.data.set(SESSION,'NEW');assert.equal(h.app.rejectSession(error,'TOKEN'),false);
+  h.data.set(SESSION,'NEW');assert.equal(await h.app.rejectSession(error,'TOKEN'),false);
   assert.equal(h.data.get(SESSION),'NEW');
-  await h.app.refresh();assert.equal(h.app.rejectSession(error,'TOKEN'),false);
+  await h.app.refresh();assert.equal(await h.app.rejectSession(error,'TOKEN'),false);
   assert.equal(h.app.state.token,'NEW');assert(h.app.state.detail);
-  h.app.hide();assert.equal(h.app.rejectSession(error,'NEW'),false);assert.equal(h.data.get(SESSION),'NEW');
+  h.app.hide();assert.equal(await h.app.rejectSession(error,'NEW'),false);assert.equal(h.data.get(SESSION),'NEW');
 });
 test('print content validation and ordinary network errors do not expire the operator', async () => {
   const h=harness();await h.app.show(trip);
   for(const error of [new Error('Document or Print Format changed'),{exc_type:'PermissionError',message:'No longer assigned'},new Error('Network offline')]){
-    assert.equal(h.app.rejectSession(error,'TOKEN'),false);assert.equal(h.data.get(SESSION),'TOKEN');assert(h.app.state.detail);
+    assert.equal(await h.app.rejectSession(error,'TOKEN'),false);assert.equal(h.data.get(SESSION),'TOKEN');assert(h.app.state.detail);
   }
 });
 test('background network failure marks a previous view stale without inventing freshness', async () => {
@@ -155,7 +155,7 @@ function domHarness(mapsApi=null,gpsApi=null) {
   global.window={cfg_trip_gps:gpsApi,cfg_delivery_maps:mapsApi,addEventListener(type,callback){events.set(type,callback);}};
   global.setInterval=callback=>{events.set('tick',callback);return 1;};global.clearInterval=()=>events.delete('tick');
   global.frappe={ui:{make_app_page:()=>({main:new Node()}),Scanner:class{constructor(options){this.options=options;this.dialog={$wrapper:new Node(),hide(){}};cameras.push(this);}stop_scan(){this.stopped=true;}}},
-    call:async({method,args})=>({message:method.endsWith('get_driver_trips')?{operator:{employee:'EMP'},trips:[]}:structuredClone(detail)}),
+    call:async({method,args})=>({message:method.endsWith('operator_session_health')?{kind:'cfg_operator_session_health',version:1,active:false,code:'EXPIRED'}:method.endsWith('get_driver_trips')?{operator:{employee:'EMP'},trips:[]}:structuredClone(detail)}),
     router:{on:(event,callback)=>events.set('router:'+event,callback)},get_route:()=>current,set_route:(...args)=>{routes.push(args);current=args;}};
   const view=ui.mount({});
   return {...h,view,events,nodes,cameras,focuses,routes,current:value=>{current=value;},Node};
@@ -250,9 +250,9 @@ test('print-panel session rejection closes stale print controls and restores ope
   window.cfg_driver_mobile_print={forget(){forgotten++;},open(options){opened=options;return {focus(){},close(){closed++;options.onClose();}};}};
   h.events.get('click.cfg_driver .cfg-driver-print-documents')();
   assert.equal(opened.trip,trip);const focusCount=h.focuses.length;
-  assert.equal(opened.onSessionError(new Error('Operator session is not active; scan your operator QR again'),'TOKEN'),true);
+  assert.equal(await opened.onSessionError(new Error('Operator session is not active; scan your operator QR again'),'TOKEN'),true);
   assert.equal(closed,1);assert(forgotten>0);assert.equal(h.view.app.state.token,null);assert.equal(h.data.has(SESSION),false);
-  assert.match(h.nodes.get('.cfg-driver-notice').caption,/scan your operator QR again/);
+  assert.match(h.nodes.get('.cfg-driver-notice').caption,/Scan your operator QR again/i);
   assert(h.focuses.length>focusCount);assert.equal(h.focuses.at(-1),'focus');h.view.hide();
 });
 
@@ -366,7 +366,7 @@ test('customer shortcuts share global and dialog scanner dispatch and printable 
 test('record permission messages mentioning Operator Session cannot sign out the driver',async()=>{
  const h=harness();await h.app.show(trip);
  const error={exc_type:'PermissionError',message:'You need Read on CFG Kanban Operator Session; terminal login has no permission'};
- assert.equal(ui.expired(error),false);assert.equal(h.app.rejectSession(error,'TOKEN'),false);
+ assert.equal(ui.expired(error),false);assert.equal(await h.app.rejectSession(error,'TOKEN'),false);
  h.respond(()=>{throw error;});await h.app.refresh(trip,false);
  assert.equal(h.data.get(SESSION),'TOKEN');assert.equal(h.app.state.operator.employee,'EMP');assert.equal(h.app.state.detail,null);assert(h.app.state.stale);
 });

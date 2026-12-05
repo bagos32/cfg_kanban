@@ -93,22 +93,43 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		return true;
 	}
 
+	function is_current_panel() {
+		return frappe.get_route?.()?.[0] === "kanban-operator" && !document.hidden;
+	}
+
 	async function restore_operator() {
+		if (!is_current_panel()) return;
 		sync_session_from_storage();
 		if (!state.session_token) return render();
 		const requested_token = state.session_token;
+		const epoch = state.restore_epoch = (state.restore_epoch || 0) + 1;
+		const current = () => is_current_panel() && epoch === state.restore_epoch &&
+			state.session_token === requested_token && localStorage.getItem(session_key) === requested_token;
 		try {
 			const response = await frappe.call({
 				method: "cfg_kanban.api.operator.operator_session_status",
-				args: { operator_session_token: state.session_token },
+				args: { operator_session_token: requested_token },
 			});
+			if (!current()) return;
 			state.operator = response.message;
 			render();
 		} catch (error) {
-			const latest_token = localStorage.getItem(session_key);
-			if (latest_token && latest_token !== requested_token) return restore_operator();
-			clear_operator(requested_token);
-			show_operator_login(false);
+			if (!current()) return;
+			state.context = null;
+			state.live_revision = null;
+			state.current_live_focus = null;
+			const verdict = await globalThis.cfg_operator_session?.confirmInvalid({ error, token: requested_token, current,
+				call: async (method, args) => (await frappe.call({ method, args, error: () => {} })).message });
+			if (!current()) return;
+			if (verdict) {
+				globalThis.cfg_operator_session.recordEnd(localStorage, verdict, "Production");
+				clear_operator(requested_token);
+				show_operator_login(false);
+			} else {
+				render();
+				set_scanner_message(__("Could not refresh operator access. Retry Refresh Operator Session."), "red");
+				frappe.show_alert({ message: __("Operator access could not be refreshed; the Kanban login was retained."), indicator: "red" });
+			}
 		}
 	}
 
@@ -128,6 +149,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 
 	function clear_operator(expected_token) {
 		const stored_token = localStorage.getItem(session_key);
+		if (!expected_token) globalThis.cfg_operator_session?.clearEnd(localStorage);
 		if (!expected_token || stored_token === expected_token) localStorage.removeItem(session_key);
 		state.session_token = null;
 		state.operator = null;
@@ -739,7 +761,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 	}
 
 	async function check_live_updates(force) {
-		if (state.live_request || document.hidden || !$(wrapper).is(":visible") ||
+		if (state.live_request || !is_current_panel() || !$(wrapper).is(":visible") ||
 			!state.operator || !state.context || !state.context.card ||
 			(!force && $(".modal:visible").length)) return;
 		state.live_request = true;
@@ -6461,5 +6483,6 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		return "orange";
 	}
 
+	frappe.pages["kanban-operator"].on_page_show = () => restore_operator();
 	load_console();
 };

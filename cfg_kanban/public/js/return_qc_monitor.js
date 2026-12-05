@@ -19,6 +19,7 @@
    return match?{kind:'case',value:decodeURIComponent(match[1])}:{kind:'unknown',value:text};
   }catch(_){return {kind:text.includes('://')?'unknown':/^KRTN-/i.test(text)?'case':'raw',value:text};}
  }
+ const sessionGuard=()=>root.cfg_operator_session||(typeof require==='function'?require('./operator_session.js'):null);
  function controller(env){
   const s={active:false,token:null,operator:null,filters:defaults(),rows:[],counts:{},total:0,start:0,
    has_more:false,companies:[],states:[],selected:null,detail:null,busy:false,stale:false,error:'',refreshed_on:null,reset_revision:0};
@@ -52,7 +53,7 @@
    }catch(error){
     if(!valid(version,token))return;
     const rejected=Boolean(error?.exc_type||error?.responseJSON?.exc_type||error?._server_messages||error?.responseJSON?._server_messages);
-    if(rejected){clear(true);if(/operator session|scan your operator QR|profile is inactive|terminal login/i.test(message(error))){try{if(read()===token)env.storage.removeItem(SESSION);}catch(_){}s.token=null;}}
+    if(rejected){const previous=s.operator;clear(true);s.operator=previous;const verdict=await sessionGuard()?.confirmInvalid({error,token,current:()=>valid(version,token),call:env.rpc});if(!valid(version,token))return;if(verdict){sessionGuard().recordEnd(env.storage,verdict,'Customer Return QC');try{if(read()===token)env.storage.removeItem(SESSION);}catch(_){}s.token=null;s.operator=null;}}
     s.error=message(error);s.stale=true;
    }finally{if(read()!==s.token){sync();emit();}else if(valid(version,token)){s.busy=false;emit();}else if(s.active&&epoch===version&&!s.token){s.busy=false;emit();}}
   }
@@ -80,7 +81,7 @@
    select(name){if(sync()){emit();return;}if(!s.rows.some(row=>row.name===name))return;return refresh(name,true);},
    async openScan(value){if(sync()){emit();return;}return refresh(value,true);},
    session(){if(sync())emit();return s.token;},
-   changeOperator(){epoch++;clear(true);s.token=null;s.busy=false;try{env.storage.removeItem(SESSION);}catch(_){}emit();},
+   changeOperator(){sessionGuard()?.clearEnd(env.storage);epoch++;clear(true);s.token=null;s.busy=false;try{env.storage.removeItem(SESSION);}catch(_){}emit();},
    inspect(){if(!ready()||!s.detail.can_inspect)return;env.inspect({name:s.detail.name,operator:s.operator.employee});},
    record(){if(!ready())return;env.record('CFG Kanban Return Case',s.detail.name);},
    linked(index){if(!ready())return;const link=s.detail.links?.[index];if(link&&LINKS.has(link.doctype))env.record(link.doctype,link.name);},

@@ -63,7 +63,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		const load_epoch = state.load_epoch = (state.load_epoch || 0) + 1;
 		state.interaction_epoch += 1;
 		sync_session_from_storage();
-		if (!state.token) return show_login_required();
+		if (!state.token) return show_login_required(globalThis.cfg_operator_session?.endMessage(localStorage));
 		const requested_token = state.token;
 		const requested_args = task_list_args();
 		$active_root.html(`<div class="text-muted p-4">${__("Loading active work...")}</div>`);
@@ -103,9 +103,13 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 				restore_task_scanner(__("Could not refresh this Service Point. Retry or select Show All."));
 				return;
 			}
-			if (operator_session_expired(error)) {
+			const verdict = await confirm_session_failure(error, requested_token,
+				() => load_is_current(requested_token, load_epoch));
+			if (!load_is_current(requested_token, load_epoch)) return;
+			if (verdict) {
+				globalThis.cfg_operator_session.recordEnd(localStorage, verdict, "Service Tasks");
 				clear_session(requested_token);
-				show_login_required(__("The operator session expired. Identify the operator again on this page."));
+				show_login_required(__(verdict.message));
 				return;
 			}
 			state.tasks = []; state.live_revision = null;
@@ -176,9 +180,13 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 				indicator: "blue" }, 7);
 		} catch (error) {
 			if (!live_refresh_safe(requested_token, requested_epoch)) return;
-			if (operator_session_expired(error)) {
-				clear_session(state.token);
-				show_login_required(__("The operator session expired. Identify the operator again on this page."));
+			const verdict = await confirm_session_failure(error, requested_token,
+				() => live_refresh_safe(requested_token, requested_epoch));
+			if (!live_refresh_safe(requested_token, requested_epoch)) return;
+			if (verdict) {
+				globalThis.cfg_operator_session.recordEnd(localStorage, verdict, "Service Tasks");
+				clear_session(requested_token);
+				show_login_required(__(verdict.message));
 				return;
 			}
 			$scanner.find(".scanner-message").html(
@@ -202,6 +210,11 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		if (!state.task_filter) return render(state.tasks);
 		const selected_task = state.tasks.find((task) => task.name === state.task_filter);
 		render(selected_task ? [selected_task] : state.tasks);
+	}
+
+	async function confirm_session_failure(error, token, current) {
+		return globalThis.cfg_operator_session?.confirmInvalid({ error, token, current,
+			call: async (method, args) => (await frappe.call({ method, args, error: () => {} })).message });
 	}
 
 	function operator_session_expired(error) {
@@ -546,6 +559,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 
 	function clear_session(expected_token) {
 		const stored_token = localStorage.getItem(session_key);
+		if (!expected_token) globalThis.cfg_operator_session?.clearEnd(localStorage);
 		if (!expected_token || stored_token === expected_token) localStorage.removeItem(session_key);
 		state.token = null; state.operator = null; state.tasks = [];
 		state.live_revision = null; state.task_filter = null; state.service_card = null; state.scanned_task = null;
