@@ -11,7 +11,7 @@ from cfg_kanban.tests.test_mobile_printing import Doc, canonical
 from cfg_kanban.tests.test_vehicle_overview import Row, load
 
 
-class TestDeliveryNoteAcknowledgement(unittest.TestCase):
+class AcknowledgementFixture:
     def setUp(self):
         self.data = {}
         self.note = self.add('Delivery Note', 'DN', company='A', customer='C', docstatus=1, is_return=0)
@@ -47,6 +47,9 @@ class TestDeliveryNoteAcknowledgement(unittest.TestCase):
     def image_args(self):
         result=parse_qs(urlparse(self.context()['signatures'][0]['src']).query)
         return {key:value[0] for key,value in result.items()}
+
+
+class TestDeliveryNoteAcknowledgement(AcknowledgementFixture, unittest.TestCase):
     def test_native_context_contains_only_stable_authorized_reference_not_signed_s3_url(self):
         context=self.context();self.assertEqual(context['recipient_name'],'Recipient <name>')
         self.assertEqual(context['proof_name'],'PROOF')
@@ -109,6 +112,98 @@ class TestDeliveryNoteAcknowledgement(unittest.TestCase):
     def test_authority_is_rechecked_when_image_is_requested(self):
         args=self.image_args();self.note.denied={'print'}
         with self.assertRaises(PermissionError):self.ns['signature_image'](**args)
+        self.media.create_view_url.assert_not_called()
+
+
+class TestDriverSignatureView(AcknowledgementFixture, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.operator = Doc(employee='DRIVER')
+        self.trip = self.add('CFG Kanban Delivery Trip', 'TRIP', company='A', driver='DRIVER')
+        self.job = self.add('CFG Kanban Mobile Print Job', 'PRINT', delivery_trip='TRIP', company='A',
+            operator='DRIVER',document_type='Delivery Note',document_name='DN',status='Prepared',
+            stop_key='STOP',source_modified=str(self.note.modified))
+        views = types.ModuleType('cfg_kanban.services.driver_routes')
+        def access(token, interactive):
+            if token != 'OPERATOR':
+                raise PermissionError('Operator session inactive')
+            return self.operator, Doc()
+        def trip(name, operator):
+            if name != self.trip.name or self.trip.driver != operator.employee:
+                raise PermissionError('Trip assignment changed')
+            self.trip.check_permission('read')
+            return self.trip
+        printing = types.ModuleType('cfg_kanban.services.mobile_printing')
+        def job(trip, name, operator):
+            if (name != self.job.name or self.job.delivery_trip != trip.name
+                    or self.job.company != trip.company or self.job.operator != operator.employee):
+                raise PermissionError('Print job scope changed')
+            self.job.check_permission('read')
+            return self.job
+        def source(trip, stop, operator, doctype, name):
+            if (trip.name != 'TRIP' or stop != 'STOP' or doctype != 'Delivery Note'
+                    or name != 'DN' or self.note.company != trip.company):
+                raise PermissionError('Print source scope changed')
+            self.note.check_permission('read')
+            self.note.check_permission('print')
+            return self.note
+        views._access = access
+        views._trip = trip
+        printing._job = job
+        printing._source = Mock(side_effect=source)
+        printing.get_profile = Mock()
+        self.printing = printing
+        import cfg_kanban.services as package
+        for module in (views, printing):
+            p = patch.dict(sys.modules, {module.__name__:module})
+            p.start(); self.addCleanup(p.stop)
+            p = patch.object(package, module.__name__.rsplit('.',1)[-1], module, create=True)
+            p.start(); self.addCleanup(p.stop)
+
+    def driver_args(self):
+        return dict(self.image_args(),trip_name='TRIP',print_job='PRINT',operator_session_token='OPERATOR')
+
+    def view(self, **changes):
+        return self.ns['driver_signature_view_url'](**dict(self.driver_args(),**changes))
+
+    def test_active_exact_job_returns_ephemeral_view_without_image_proxy_or_print_preparation(self):
+        result = self.view()
+        self.assertEqual(result['url'],'https://private-s3.example/signed')
+        self.printing._source.assert_called_once_with(self.trip,'STOP',self.operator,'Delivery Note','DN')
+        self.media.create_view_url.assert_called_once_with('IMAGE',disposition='inline')
+        self.assertEqual(self.job.status,'Prepared')
+
+    def test_replaced_operator_wrong_job_or_ended_job_cannot_fetch_signature(self):
+        for field, value in [('operator','OTHER'),('delivery_trip','OTHER'),('company','B'),
+                ('document_type','Sales Invoice'),('document_name','OTHER'),
+                ('status','Operator Confirmed'),('status','Abandoned')]:
+            previous = self.job.get(field)
+            setattr(self.job,field,value)
+            with self.assertRaises(PermissionError):
+                self.view()
+            setattr(self.job,field,previous)
+        self.trip.driver = 'OTHER'
+        with self.assertRaises(PermissionError):
+            self.view()
+        self.media.create_view_url.assert_not_called()
+
+    def test_stale_source_or_wrong_signature_version_and_proof_cannot_fetch(self):
+        args = self.driver_args()
+        for key in ('delivery_note','proof_name','media_id','version','operator_session_token','print_job','trip_name'):
+            with self.assertRaises(PermissionError):
+                self.ns['driver_signature_view_url'](**dict(args,**{key:'OTHER'}))
+        self.note.modified = '2026-12-05 00:00:00'
+        with self.assertRaises(PermissionError):
+            self.ns['driver_signature_view_url'](**args)
+        self.media.create_view_url.assert_not_called()
+
+    def test_media_and_native_proof_access_are_required_on_every_view(self):
+        args = self.driver_args()
+        for doc in (self.image,self.proof,self.delivery,self.company,self.note,self.job,self.trip):
+            doc.denied = {'read'}
+            with self.assertRaises(PermissionError):
+                self.ns['driver_signature_view_url'](**args)
+            doc.denied = set()
         self.media.create_view_url.assert_not_called()
 
 

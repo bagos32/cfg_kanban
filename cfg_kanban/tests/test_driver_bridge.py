@@ -481,6 +481,88 @@ class TestDriverBridgePrintAndRecovery(DriverFixture):
 
 
 
+class TestDriverBridgeSignature(DriverFixture):
+    METHOD = 'cfg_kanban.services.delivery_note_printing.driver_signature_view_url'
+
+    def setUp(self):
+        super().setUp()
+        from urllib.parse import urlencode
+        from unittest.mock import Mock
+        self.note = self.add('Delivery Note','DN',company='A',customer='CUSTOMER',docstatus=1,
+            is_return=0,items=[],modified='2026-12-05 00:00:00')
+        class Note(Record):
+            @property
+            def items(self):
+                return self.get('items') or []
+        self.note = Note(self,**dict(self.note))
+        self.data['Delivery Note']['DN'] = self.note
+        self.delivery = self.add('CFG Kanban Delivery Session','DELIVERY',selling_company='A',
+            customer='CUSTOMER',delivery_note='DN',delivery_proof='PROOF',state='Closed')
+        self.proof = self.add('CFG Kanban Delivery Proof','PROOF',selling_company='A',customer='CUSTOMER',
+            delivery_note='DN',delivery_session='DELIVERY',state='Submitted',signature_count=1)
+        self.image = self.add('CFG Kanban Media','MEDIA',media_id='IMAGE',reference_doctype=self.proof.doctype,
+            reference_name='PROOF',media_class='delivery-proof-evidence',status='available',content_type='image/png',
+            size_bytes=128,version_id='VERSION',checksum_value='HASH',confirmed_at='CONFIRMED',modified='IMAGE-V1')
+        self.print_job = self.add('CFG Kanban Mobile Print Job','PRINT',company='A',delivery_trip='TRIP',
+            operator='EMP',document_type='Delivery Note',document_name='DN',status='Prepared',
+            stop_key='S1',source_modified=self.note.modified)
+        media = types.ModuleType('cfg_kanban.services.media')
+        media._get = lambda name:self.image
+        media.list_reference_media = lambda *a:[Row(media_id='IMAGE',evidence_kind='signature')]
+        media.create_view_url = Mock(return_value=dict(url='https://private-s3.example/signed',media_id='IMAGE',expires_in=300))
+        self.media = media
+        ns = load_functions('services/mobile_printing.py',dict(frappe=self.f,math=math,json=json,hashlib=hashlib,
+            cint=lambda v:int(v or 0),flt=lambda v:float(v or 0)))
+        ns['_sessions'] = lambda trip,stop,operator:[self.delivery] if trip.name=='TRIP' and stop.stop_key=='S1' else []
+        ns['get_profile'] = lambda company:Row(company=company)
+        printing = types.ModuleType('cfg_kanban.services.mobile_printing')
+        printing.__dict__.update(ns)
+        definitions = load_functions('services/delivery_note_printing.py',dict(frappe=self.f,
+            cint=lambda v:int(v or 0),urlencode=urlencode,canonical_key=lambda *v:model.fingerprint(v)))
+        self.signatures = definitions
+        self.functions[self.METHOD] = definitions['driver_signature_view_url']
+        import cfg_kanban.services as package
+        for module in (printing,media):
+            p=patch.dict(sys.modules,{module.__name__:module});p.start();self.addCleanup(p.stop)
+            p=patch.object(package,module.__name__.rsplit('.',1)[-1],module,create=True);p.start();self.addCleanup(p.stop)
+        self.version = model.fingerprint(('dn-signature-image','IMAGE','VERSION','HASH',128,'CONFIRMED','IMAGE-V1'))
+        self.arguments = dict(print_job='PRINT',delivery_note='DN',proof_name='PROOF',media_id='IMAGE',version=self.version)
+        self.commit()
+
+    def test_native_signature_denied_but_same_assigned_operator_resolves_through_private_read(self):
+        with self.assertRaises(PermissionError):
+            self.signatures['signature_image'](delivery_note='DN',proof_name='PROOF',media_id='IMAGE',version=self.version)
+        self.media.create_view_url.assert_not_called()
+        job=self.submit(self.METHOD,self.arguments)
+        self.execute_driver(job)
+        result=self.result(job)
+        self.assertEqual(result['state'],'Completed',self.job_row(job).get('private_error'))
+        self.assertEqual(result['value']['url'],'https://private-s3.example/signed')
+        self.assertEqual(self.user,'terminal@example.com')
+        with self.assertRaises(PermissionError):
+            self.note.check_permission('read')
+        self.assertEqual(self.print_job.status,'Prepared')
+        self.assertEqual(len(self.data['CFG Kanban Mobile Print Job']),1)
+        self.assertFalse(self.data.get('Stock Entry'))
+        self.assertFalse(self.events)
+
+    def test_assignment_or_media_read_revocation_blocks_signature_without_moving_stock(self):
+        job=self.submit(self.METHOD,self.arguments)
+        self.trip.driver='OTHER';self.commit();self.execute_driver(job)
+        self.assertEqual(self.job_row(job).state,'Denied')
+        self.media.create_view_url.assert_not_called()
+
+    def test_mirrored_media_read_is_not_inherited_from_broader_executor(self):
+        self.meta['CFG Kanban Media'].permissions[0].read=0
+        self.meta['CFG Kanban Media'].permissions.append(Row(role='Executor Extra',read=1))
+        self.roles['private@example.com'].append('Executor Extra')
+        self.addCleanup(lambda:self.roles['private@example.com'].remove('Executor Extra'))
+        job=self.submit(self.METHOD,self.arguments)
+        self.execute_driver(job)
+        self.assertEqual(self.job_row(job).state,'Denied')
+        self.media.create_view_url.assert_not_called()
+
+
 class TestDriverBridgeChildETA(DriverFixture):
     def eta(self):
         method='cfg_kanban.services.journey_monitoring.request_eta'

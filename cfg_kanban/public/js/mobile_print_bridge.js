@@ -65,9 +65,15 @@
   if(parsed.querySelector('canvas,video'))throw new Error('Use a static ERPNext Print Format for direct printing.');
   for(const img of parsed.querySelectorAll('img')){let src=resource(img.getAttribute('src')||'',origin);
    if(!src.startsWith('data:')&&new URL(src).pathname==='/api/method/cfg_kanban.services.delivery_note_printing.signature_image'){
-    const response=await wait((env.fetch||root.fetch)(src,{credentials:'same-origin',cache:'no-store',redirect:'follow',referrerPolicy:'no-referrer'}));
+    let target=src;
+    if(env.signatureView){
+     target=await wait(env.signatureView(src));
+     const approved=new URL(target);
+     if(approved.username||approved.password||(approved.protocol!=='https:'&&approved.origin!==new URL(origin).origin))throw new Error('The authorized delivery signature view must use HTTPS.');
+    }
+    const response=await wait((env.fetch||root.fetch)(target,{credentials:env.signatureView?'omit':'same-origin',cache:'no-store',redirect:'follow',referrerPolicy:'no-referrer'}));
     const type=(response.headers.get('content-type')||'').split(';')[0].trim().toLowerCase(),length=Number(response.headers.get('content-length')||0);
-    if(!response.ok||!['image/png','image/jpeg','image/webp'].includes(type)||length>512*1024)throw new Error('The authorized delivery signature image could not be read.');
+    if(!response.ok||!['image/png','image/jpeg','image/webp'].includes(type)||length>512*1024)throw new Error('The authorized delivery signature image could not be read (HTTP '+response.status+'). Refresh Documents and resume the saved print job; ask the office to check signature access if this continues.');
     const bytes=new Uint8Array(await wait(response.arrayBuffer()));if(!bytes.length||bytes.length>512*1024)throw new Error('Delivery signature image exceeds its print size limit.');
     src='data:'+type+';base64,'+bytes64(bytes);
    }

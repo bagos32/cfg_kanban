@@ -1,6 +1,28 @@
 const test=require('node:test'),assert=require('node:assert/strict'),crypto=require('node:crypto');
 const bridge=require('../public/js/mobile_print_bridge.js'),ui=require('../public/js/driver_mobile_print.js');
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+test('driver signature resolver binds the existing Trip, print job and Delivery Note without tokens in URLs',async()=>{
+ const calls=[],job={name:'PRINT',document_type:'Delivery Note',document_name:'DN'};
+ const resolve=ui.signatureResolver(async(method,args)=>{calls.push({method,args});return {url:'https://private-s3.example/signed'};},'TRIP',job);
+ assert.equal(await resolve('https://erp.example/api/method/cfg_kanban.services.delivery_note_printing.signature_image?delivery_note=DN&proof_name=PROOF&media_id=IMAGE&version=V'),'https://private-s3.example/signed');
+ assert.deepEqual(calls,[{method:'cfg_kanban.services.delivery_note_printing.driver_signature_view_url',args:{trip_name:'TRIP',print_job:'PRINT',delivery_note:'DN',proof_name:'PROOF',media_id:'IMAGE',version:'V'}}]);
+ await assert.rejects(resolve('https://erp.example/api/method/signature?delivery_note=OTHER'),/does not match/);
+ assert.equal(calls.length,1);
+ const invoice=ui.signatureResolver(async()=>assert.fail('Unexpected image request'),'TRIP',{...job,document_type:'Sales Invoice'});
+ await assert.rejects(invoice('https://erp.example/api/method/signature?delivery_note=DN'),/does not match/);
+});
+test('missing or denied signature authorization fails visibly without a browser image request',async()=>{
+ const src='https://erp.example/api/method/signature?delivery_note=DN',job={name:'PRINT',document_type:'Delivery Note',document_name:'DN'};
+ await assert.rejects(ui.signatureResolver(async()=>({}),'TRIP',job)(src),/signature view was not returned/);
+ await assert.rejects(ui.signatureResolver(async()=>{throw new Error('Evidence Read denied');},'TRIP',job)(src),/Evidence Read denied/);
+});
+test('replaying an old segment layout retains scoped signature resolution on both render attempts',async()=>{
+ const calls=[],signatureView=async()=>'';
+ const renderer={render:async(html,settings,env)=>{calls.push(env);return [{hash:env.legacyBudget?'original':'new'}];}};
+ const frames=await ui.reviewedFrames(renderer,'HTML',{},1,['original'],{signatureView});
+ assert.equal(frames[0].hash,'original');assert.equal(calls.length,2);
+ assert.equal(calls[0].signatureView,signatureView);assert.equal(calls[1].signatureView,signatureView);assert.equal(calls[1].legacyBudget,true);
+});
 test('sandbox policy explicitly allows only the current site for native print resources',()=>{
  const policy=bridge.framePolicy('https://erp.example:8443/path?ignored=value');
  for(const kind of ['img-src','style-src','font-src'])assert(policy.includes(kind+" 'self' https://erp.example:8443"));

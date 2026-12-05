@@ -56,4 +56,14 @@ test('browser pairing remains on the real browser session instead of the private
  const s=fixture();s.answers=[{message:{status:'approved'}}];await s.call('cfg_kanban.services.label_bridge_pairing.pairing',{action:'status',driver_print_ticket:'scoped-ticket'});
  assert.equal(s.calls[0].method,'cfg_kanban.services.label_bridge_pairing.pairing');assert.equal(s.calls[0].args.driver_print_ticket,'scoped-ticket');
 });
+test('signature lookup uses the scoped read worker and retains the original print job on denial',async()=>{
+ const s=fixture(),args={trip_name:'TRIP',print_job:'PRINT',delivery_note:'DN',proof_name:'PROOF',media_id:'IMAGE',version:'V',operator_session_token:s.token};
+ s.answers=[s.job(),s.job('Completed',{value:{url:'https://private-s3.example/signed'}})];
+ const result=await s.call('cfg_kanban.services.delivery_note_printing.driver_signature_view_url',args);
+ assert.equal(result.message.url,'https://private-s3.example/signed');assert(s.calls[0].method.endsWith('.dispatch'));
+ assert.deepEqual(s.calls[0].args.arguments,args);
+ const denied=fixture();denied.answers=[denied.job('Denied',{message:'Evidence Read denied'})];
+ await assert.rejects(()=>denied.call('cfg_kanban.services.delivery_note_printing.driver_signature_view_url',args),/Evidence Read denied/);
+ assert.equal(denied.calls.length,1);assert.equal(denied.token,'QR-SECRET');
+});
 (async()=>{for(const [name,fn] of tests){await fn();console.log('ok '+name);}console.log(`${tests.length} Driver bridge UI checks passed`);})().catch(error=>{console.error(error);process.exitCode=1;});

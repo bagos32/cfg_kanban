@@ -118,6 +118,31 @@ after correcting the permission; retain existing confirmed print history. A
 previously prepared/uncertain job still requires its normal Resume/Read Back or
 reasoned office recovery, and must not be replaced by clearing browser storage.
 
+### Signed Delivery Note preview receives 403
+
+A Driver Route operator can have bridge permission to prepare a signed Delivery Note while
+their ERPNext login still lacks native Read access. The old browser signature-image GET used
+native permissions, which could stop direct-print preview after preparation succeeded.
+
+The direct-print preview now requests the signature through a dedicated bridge read for the
+same active KMP job. Assignment, Company, job owner/status, DN source version, submitted proof,
+closed delivery session and exact signature media/version are rechecked. The private execution
+user and mirrored Role must have the required Delivery Note Read/Print and Company, Proof,
+Delivery Session, Media and Mobile Print Job Read permissions. No ERP manager role or direct
+DN permission needs to be added to the terminal User for this preview.
+
+After deploying matching server/client code and restarting workers, fully reload Driver Route.
+Open Documents and **Resume / Review** the existing Prepared/Awaiting Confirmation job. Check
+the signature at the bottom, then continue the original segment/copy sequence. A failed preview
+retains the job, its segment history and pending recovery; it never prepares a replacement or
+automatically opens Label Bridge. Preview errors are brought into view while scanner focus is
+restored. Confirmed/abandoned jobs require the existing reviewed reprint flow.
+
+S3 continues to send the image directly to the browser, using the existing private media storage
+and CORS setup. Ordinary ERPNext printing and its native signature endpoint retain their native
+permissions. Console warnings for `.css.map` source-map files are debugging-resource warnings;
+the receipt stylesheet is loaded separately, and the sandbox CSP is not relaxed for source maps.
+
 ## Driver behavior
 
 - The trip list includes assigned lead/assistant work, filtered by the Role and

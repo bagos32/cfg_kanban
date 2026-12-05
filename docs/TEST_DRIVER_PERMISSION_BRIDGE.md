@@ -4,6 +4,33 @@ Status: **development implementation; live ERPNext acceptance pending**.
 Use test Trips, customers and items. The reported KTRIP-2026-00007 is a reproduction
 reference; no live Trip, stock, role, permission or document was changed locally.
 
+## Bridge-authorized DN signature preview — 5 December 2026
+
+The reported native signature-image GET returned HTTP 403 after bridge print preparation.
+The driver browser now resolves that reference through a fixed, read-only bridge operation
+bound to its exact active KMP job and current operator. Native ERP printing keeps its original
+GET authorization. No HTTP request impersonates the private execution user.
+
+Coverage includes native-terminal DN denial with successful assigned bridge access, revoked
+assignment or mirrored Media Read, exact Trip/job/DN/Company/owner, ended jobs, changed source,
+proof/session/media mismatch, stale image versions, invalid MIME/size and inactive credentials.
+The client/server API allowlists must match exactly. Browser checks cover a direct private-S3
+download without ERP cookies/referrer, unchanged frame hashes, legacy segment replay, denied
+signature recovery, scanner focus and visible errors without a duplicate job or paper handoff.
+
+Local verification: **226 Python tests run successfully (12 skipped)**, **114 Node test
+entries passed**, and **156 offline browser checks passed in Chrome and in Firefox**.
+The facade script also reports its eleven individual checks. Syntax and exact client/server
+operation allowlists match. These tests use simulated records, image downloads and printer
+handoffs; they do not establish live ERPNext/RQ/S3/Android printer acceptance.
+
+Live-site follow-up: deploy matching code/assets, restart workers, reload Driver Route as Shah,
+and resume the original unfinished DN job. Verify the signature appears at the bottom and each
+copy still needs its own handoff/confirmation. Check actual S3 CORS and Android/Label Bridge
+paper output, then verify reassignment/evidence-permission rejection and ordinary ERP printing.
+Keep source-map CSP warnings separate from image/stylesheet failures; CSP remains unchanged.
+Live S3/printer acceptance: **pending**.
+
 ## Field-level print denial — 5 December 2026
 
 The development-site diagnostic for DBJ-00003 reported a denied Prepare Mobile

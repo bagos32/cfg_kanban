@@ -13,12 +13,21 @@
  function nextStopDocument(tasks,attempted=new Set()){return (tasks||[]).find(row=>!attempted.has(row.name)&&['Pending','Prepared','Awaiting Confirmation'].includes(row.status));}
  function documentChecklist(tasks,e,errors={}){return !tasks?.length?'':`<div class="cfg-stop-documents mt-3"><b>Customer document checklist</b>${tasks.map(row=>`<div>${e(row.task_type)} · ${e(row.source_name)} · ${e(row.status)}${row.invoice?' · '+e(row.invoice):''}${row.print_job?' · '+e(row.print_job):''}${row.copies?' · '+e(row.copies)+' copies (separate handoffs)':''}${errors[row.name]?' · '+e(errors[row.name]):''}</div>`).join('')}<button class="btn btn-primary" data-mobile="auto">Continue customer documents</button><p>You can close this panel and choose another customer at any time. Preparation is not confirmation of paper output.</p></div>`;}
  function copies(frames,count){if(!Number.isInteger(count)||count<1||count>5)throw new Error('Select one to five copies.');const out=[];for(let n=0;n<count;n++)out.push(...frames);if(out.length>1000)throw new Error('Too many print segments; use normal ERPNext printing.');return out;}
- async function reviewedFrames(bridge,html,settings,count,manifest){
-  let frames=copies(await bridge.render(html,settings),count);
+ function signatureResolver(rpc,trip,job){return async src=>{
+  const url=new URL(src);
+  if(job.document_type!=='Delivery Note'||url.searchParams.get('delivery_note')!==job.document_name)throw new Error('Signature reference does not match this Delivery Note print job.');
+  const result=await rpc('cfg_kanban.services.delivery_note_printing.driver_signature_view_url',{
+   trip_name:trip,print_job:job.name,delivery_note:job.document_name,proof_name:url.searchParams.get('proof_name'),
+   media_id:url.searchParams.get('media_id'),version:url.searchParams.get('version')});
+  if(!result||typeof result.url!=='string')throw new Error('The authorized delivery signature view was not returned. Refresh Documents and resume the saved print job.');
+  return result.url;
+ };}
+ async function reviewedFrames(bridge,html,settings,count,manifest,env={}){
+  let frames=copies(await bridge.render(html,settings,env),count);
   if(manifest!=null&&!Array.isArray(manifest))throw new Error('Saved print segment layout is invalid. Review the original job.');
   const matches=()=>frames.length===manifest.length&&frames.every((frame,index)=>frame.hash===manifest[index]);
   if(manifest?.length&&!matches()){
-   frames=copies(await bridge.render(html,settings,{legacyBudget:true}),count);
+   frames=copies(await bridge.render(html,settings,{...env,legacyBudget:true}),count);
    if(!matches())throw new Error('The saved print segment layout cannot be reproduced. Review or close the original job with a reason.');
   }
   return frames;
@@ -53,7 +62,7 @@
       prefs=null,prefStore=null,job=null,frames=[],prepared=null,handed=false,loading=false,message='',requirements=null,
       jobName=null,jobStop=options.stop||null,releaseLease=null,leaseReady=false,selected=null,selectedLabel=null;
   let automatic=Boolean(options.automatic),autoCustody=null;const attemptedTasks=new Set(),taskErrors={};
-  let tail=Promise.resolve();const inputLocks=new WeakMap(),keyEntry=pairingEntry();
+  let tail=Promise.resolve(),attention=false;const inputLocks=new WeakMap(),keyEntry=pairingEntry();
   const valid=()=>!closed&&options.active()&&options.owner()===owner&&options.token()===token&&erpUser()===openedUser;
   const rpc=async(method,args)=>{try{const answer=(await f.call({method,args:{...args,operator_session_token:token}})).message;if(!valid())throw new Error('Operator or page changed.');return answer;}
    catch(error){if(valid())await options.onSessionError?.(error,token);throw error;}};
@@ -68,7 +77,7 @@
   }
   function returnedToBrowser(){if(valid()&&mode==='pair'&&!root.document?.hidden)queue(checkPairing);}
   function stopCamera(){cameraVersion++;try{camera?.stop_scan?.();camera?.dialog?.hide?.();}catch(_){}camera=null;}
-  function queue(work){tail=tail.then(async()=>{if(!valid())return;try{await work();}catch(error){if(valid()){message=options.error(error);update();}}finally{focus();}});return tail;}
+  function queue(work){tail=tail.then(async()=>{if(!valid())return;try{await work();}catch(error){if(valid()){message=options.error(error);attention=true;update();}}finally{focus();if(attention&&valid())host.find('.cfg-mobile-message')[0]?.scrollIntoView?.({block:'nearest'});attention=false;}});return tail;}
   function field(df,target='.cfg-mobile-fields'){const node=$('<div class="mt-3"></div>').appendTo(host.find(target));const control=f.ui.form.make_control({parent:node,df,render_input:true});controls[df.fieldname]=control;fields.push({...df,name:df.fieldname,control});if(df.default!==undefined)control.set_value(df.default);if(df.fieldname==='signing_key')keyEntry.bind(control.$input?.[0]||node[0]?.querySelector('input'),options.nonce());return control;}
   function value(key){const control=controls[key];return control?.df.fieldtype==='Table'?(control.grid?.get_data?.()||control.get_value?.()||[]):control?.get_value?.();}
   function values(){return Object.fromEntries(fields.filter(row=>row.name!=='signing_key').map(row=>[row.name,value(row.name)]));}
@@ -152,10 +161,10 @@
    try{const next=await rpc(service+'get_mobile_print_job',{trip_name:options.trip,print_job:name});if(ticket!==version||!valid())return;
     if(Object.prototype.hasOwnProperty.call(next,'stop_key'))jobStop=next.stop_key||null;
     const dimensions=prefStore.validate(next.printer_settings||prefs),settings=JSON.stringify(dimensions),old=job;job=next;
-    if(!frames.length||old?.name!==next.name||old?.render_hash!==next.render_hash||old?.settings!==settings){message='Rendering 80mm preview for '+name+'… No new printer handoff has been made.';update();const rendered=await reviewedFrames(bridge,next.html,dimensions,Number(next.copies),next.segments?.hashes);if(ticket!==version||!valid())return;frames=rendered;}
+    if(!frames.length||old?.name!==next.name||old?.render_hash!==next.render_hash||old?.settings!==settings){message='Rendering 80mm preview for '+name+'… No new printer handoff has been made.';update();const rendered=await reviewedFrames(bridge,next.html,dimensions,Number(next.copies),next.segments?.hashes,{signatureView:signatureResolver(rpc,options.trip,next)});if(ticket!==version||!valid())return;frames=rendered;}
     job.settings=settings;message='Preview ready: '+frames.length+' part(s) across '+job.copies+' copy/copies. Review the preview. '+(signer.paired()?'Use the ready Print button to open Label Bridge.':'Pair Browser once, or enter the legacy companion key; the current copy will then be prepared automatically.');mode='job';draw();
    }catch(error){if(ticket!==version||!valid())return;job=null;frames=[];prepared=null;
-    message='Print job '+name+' could not be previewed: '+options.error(error)+'. No new printer handoff was made. Use Documents to resume/review this job or Normal ERPNext Print; close the unfinished job with a reason before preparing another.';draw();
+    message='Print job '+name+' could not be previewed: '+options.error(error)+'. No new printer handoff was made. Use Documents to resume/review this job or Normal ERPNext Print; close the unfinished job with a reason before preparing another.';attention=true;draw();
    }finally{loading=false;update();}
   }
   async function recorded(receipt){if(!valid())return;message='';const result=receipt.result||{};
@@ -347,5 +356,5 @@
   c.restore(options.trip);draw();queue(async()=>{await load();scheduleAutomatic();});
   return {close,focus,scan,controller:c,refresh:()=>queue(()=>c.state.pending?c.reconcile():load()),valid};
  }
- return {commands,nativeLink,unfinishedJobs,nextStopDocument,documentChecklist,copies,reviewedFrames,nextPage,copyProgress,pairingEntry,open,forget};
+ return {commands,nativeLink,unfinishedJobs,nextStopDocument,documentChecklist,copies,reviewedFrames,nextPage,copyProgress,pairingEntry,signatureResolver,open,forget};
 });

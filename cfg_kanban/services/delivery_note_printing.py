@@ -106,16 +106,40 @@ def delivery_note_acknowledgement(doc):
         disposition=proof.disposition, signatures=images)
 
 
-@frappe.whitelist(methods=['GET'])
-def signature_image(delivery_note, proof_name, media_id, version):
+def _signature_view(note, proof_name, media_id, version):
     from cfg_kanban.services import media
-    note = _read('Delivery Note', delivery_note)
     context = delivery_note_acknowledgement(note)
     if not context or context['proof_name'] != proof_name or not any(
             row['media_id'] == media_id and row['version'] == version for row in context['signatures']):
         frappe.throw('Signature reference changed or is not available for this Delivery Note', frappe.PermissionError)
+    return media.create_view_url(media_id, disposition='inline')
+
+
+@frappe.whitelist(methods=['POST'])
+def driver_signature_view_url(trip_name, print_job, delivery_note, proof_name,
+                              media_id, version, operator_session_token):
+    """Existing native checks run in the private bridge worker, never an elevated HTTP user."""
+    from cfg_kanban.services import driver_routes, mobile_printing, media
+    operator, _session = driver_routes._access(operator_session_token, 0)
+    trip = driver_routes._trip(trip_name, operator)
+    job = mobile_printing._job(trip, print_job, operator)
+    if (job.document_type != 'Delivery Note' or job.document_name != delivery_note
+            or job.status not in ('Prepared', 'Awaiting Confirmation')):
+        frappe.throw('Signature preview requires this active Delivery Note print job', frappe.PermissionError)
+    mobile_printing.get_profile(trip.company)
+    note = mobile_printing._source(trip, job.stop_key or None, operator, job.document_type, job.document_name)
+    if str(note.modified) != job.source_modified:
+        frappe.throw('Print source changed; refresh and review the original print job', frappe.PermissionError)
+    image = media._get(media_id)
+    image.check_permission('read')
+    return _signature_view(note, proof_name, media_id, version)
+
+
+@frappe.whitelist(methods=['GET'])
+def signature_image(delivery_note, proof_name, media_id, version):
+    note = _read('Delivery Note', delivery_note)
     # No image proxy, persistence, public S3 access or caller-supplied redirect destination.
-    target = media.create_view_url(media_id, disposition='inline')['url']
+    target = _signature_view(note, proof_name, media_id, version)['url']
     response = redirect(target, code=302)
     response.headers['Cache-Control'] = 'no-store'
     response.headers['Referrer-Policy'] = 'no-referrer'

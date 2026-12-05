@@ -20,6 +20,7 @@ OPERATIONS = {
  'cfg_kanban.services.mobile_printing.get_mobile_print_context': 'read',
  'cfg_kanban.services.mobile_printing.get_mobile_print_job': 'read',
  'cfg_kanban.services.mobile_printing.get_driver_invoice_requirements': 'read',
+ 'cfg_kanban.services.delivery_note_printing.driver_signature_view_url': 'read',
  'cfg_kanban.services.google_route_application.driver_road_view': 'read',
  'cfg_kanban.services.journey_monitoring.journey_context': 'read',
  'cfg_kanban.services.journey_monitoring.request_eta': 'write',

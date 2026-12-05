@@ -21,6 +21,15 @@ Direct-print browsers fetch the image from S3 and rasterize a transient data ima
 consumers resolve the same authorized reference. Media IDs/version hashes, not signed S3 URLs or
 signature bytes, are persisted in the print control plane. Native/PDF/CORS acceptance remains required.
 
+Driver Route direct printing resolves the stable signature reference through the fixed
+`delivery_note_printing.driver_signature_view_url` bridge read. It binds the active print job to
+the current operator, assigned Trip, Company and exact DN, rechecks source modification and
+the submitted proof/session/media identity, image version and media Read rights, then returns a
+temporary S3 view. Browser downloads omit ERP cookies and referrers; bytes are never proxied by
+Frappe. The URL is transient in the existing expiring read-result cache, never a SQL print record.
+The native `signature_image` GET endpoint retains its native permission checks. No operator
+credential or print ticket is appended to persisted image URLs, and the preview CSP is unchanged.
+
 ## Registered V1 media classes
 
 | Media class | Allowed owning records |
