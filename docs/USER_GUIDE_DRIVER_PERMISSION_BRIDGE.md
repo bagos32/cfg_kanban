@@ -143,6 +143,39 @@ and CORS setup. Ordinary ERPNext printing and its native signature endpoint reta
 permissions. Console warnings for `.css.map` source-map files are debugging-resource warnings;
 the receipt stylesheet is loaded separately, and the sandbox CSP is not relaxed for source maps.
 
+### Document list, colours and required reasons
+
+**Available documents** reflects the same currently authorized documents and
+numbering as the Document selector. It includes linked custody labels and stock
+tags, alongside notes, invoices and the Trip stock list. Tap a row to select it;
+selection alone prepares no print. Refresh Documents to discover newly created
+sources or remove entries that are no longer available. The **Customer document
+checklist** still shows the configured automatic tasks and their recorded status;
+an available custody label does not become an extra automatic print task.
+
+| Control | Colour / behavior |
+| --- | --- |
+| Print copy / Open Label Bridge | Green; explicitly opens the prepared copy |
+| Copy printed / Confirm This Part Printed | Blue; use after checking the paper |
+| Outcome Unknown | Orange; preserves the uncertain outcome for recovery |
+| Pair Browser before approval | Green |
+| Re-pair Browser after approval | Existing style retained |
+
+A required reprint/retry reason highlights the reason field and scanner-selection
+line in dark orange. A missing reason shows the explanation beside the bottom
+scanner controls and selects the reason for scanner input, without jumping to the
+page header. Scan the reason directly, or use the displayed `CFG:SELECT:1–10`
+input number, then enter it. Touch users can fill the same reason field. The
+highlight clears when a nonblank reason is entered. Blank reasons are blocked
+before sending a new request when the rule is known; the server still rechecks
+printed-tag and uncertain-segment rules. Closing an unfinished job also needs a
+reason. Existing pending requests retain Retry / Read Back recovery first.
+
+Existing commands remain: `CFG:CMD:PRINT_SEND` prepares, `CFG:CMD:PRINT_OPEN` opens
+the ready copy, `CFG:CMD:PRINT_CONFIRM` records checked paper, and
+`CFG:CMD:PRINT_UNKNOWN` records an uncertain physical result. No copy is confirmed
+by its colour, by browser pairing or merely by preparing a handoff.
+
 ### Preparing a segment stops at the audit step
 
 The DBJ-00017 development diagnostic identified a denied Create on CFG Kanban

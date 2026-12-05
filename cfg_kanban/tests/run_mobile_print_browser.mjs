@@ -13,7 +13,8 @@ let finishFirefox;const firefoxResult=new Promise(resolve=>finishFirefox=resolve
 const files=['cfg_kanban/tests/fixtures/mobile_print_browser.html',
  'cfg_kanban/public/js/vendor/html2canvas-1.4.1.min.js','cfg_kanban/public/js/mobile_print_bridge.js',
  'cfg_kanban/public/js/driver_route_actions.js','cfg_kanban/public/js/delivery_action_scanner.js',
- 'cfg_kanban/public/js/driver_mobile_print.js','cfg_kanban/public/js/dispatch_recovery.js'];
+ 'cfg_kanban/public/js/driver_mobile_print.js','cfg_kanban/public/js/dispatch_recovery.js',
+ 'cfg_kanban/public/css/kanban_operator.css'];
 const server=http.createServer(async(req,res)=>{
  const rel=new URL(req.url,'http://localhost').pathname.slice(1);
  if(mode==='firefox'&&rel==='cfg-fixture-result'&&req.method==='POST'){
@@ -28,7 +29,7 @@ const server=http.createServer(async(req,res)=>{
  if(!files.includes(rel)){res.writeHead(404);res.end();return;}
  try{let source=await fs.readFile(path.join(repo,rel));
   if(mode==='firefox'&&rel.endsWith('.html'))source=source.toString()+`<script>runMobileTests().then(result=>fetch('/cfg-fixture-result',{method:'POST',body:JSON.stringify(result)})).catch(error=>fetch('/cfg-fixture-result',{method:'POST',body:JSON.stringify({error:String(error.message||error),stack:error.stack})}));</script>`;
-  res.setHeader('Content-Type',rel.endsWith('.html')?'text/html; charset=utf-8':'text/javascript');res.end(source);}
+  res.setHeader('Content-Type',rel.endsWith('.html')?'text/html; charset=utf-8':rel.endsWith('.css')?'text/css':'text/javascript');res.end(source);}
  catch(_){res.writeHead(500);res.end();}
 });
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));

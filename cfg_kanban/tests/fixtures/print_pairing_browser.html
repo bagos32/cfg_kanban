@@ -50,6 +50,7 @@ window.runPairingTests=async()=>{
   const field=name=>document.querySelector('[data-field="'+name+'"]');
   start();await until(()=>field('document'));await panel.scan('CFG:CMD:PRINT_SETUP');
   check(!field('signing_key'),'New pairing avoids the password/autofill-prone copied key input');
+  check(document.querySelector('[data-mobile="pair"]').classList.contains('cfg-mobile-positive'),'Unpaired Pair Browser button has the green action style');
   check(document.querySelector('.cfg-mobile-body').textContent.includes('https://erp.example/api/method/'+keys.METHOD),'Displayed exact HTTPS endpoint for the companion settings');
   await panel.scan('CFG:SELECT:1');await panel.scan('Tablet Printer 77');
   await panel.scan('CFG:CMD:PRINT_PAIR');await until(()=>document.querySelector('.cfg-mobile-pair-code')?.textContent.includes('000012'));
@@ -61,6 +62,7 @@ window.runPairingTests=async()=>{
   registrations.get(saved.kid).status='approved';await panel.scan('CFG:CMD:CONFIRM');await until(()=>document.querySelector('.cfg-mobile-body')?.textContent.includes('Browser approval is ready'));
   check(field('alias').value==='Tablet Printer 77'&&![...storage.keys()].some(key=>key.startsWith('cfg_mobile_printer:')),'Preserved unsaved printer setup across browser approval without auto-saving it');
   check(opened.length===1&&changes===0,'Approval is not a physical print or print confirmation');
+  check(document.querySelector('[data-mobile="pair"]').textContent==='Re-pair Browser'&&!document.querySelector('[data-mobile="pair"]').classList.contains('cfg-mobile-positive'),'Approved Re-pair Browser retains the existing button style');
   panel.close();await pause(25);start();await until(()=>field('document'));await panel.scan('DN');await panel.scan('CFG:CMD:PRINT_SEND');
   await until(()=>!!document.querySelector('.cfg-mobile-open-bridge'));
   check(createCount===1&&opened.length===1,'Reused approved IndexedDB key after panel reload without copying key or launching app automatically');

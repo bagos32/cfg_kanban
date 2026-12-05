@@ -204,3 +204,16 @@ test('customer checklist escapes references and states each copy needs a separat
  assert(html.includes('&lt;DN&gt;'));assert(html.includes('2 copies (separate handoffs)'));assert(html.includes('&lt;needs review&gt;'));
  assert(!html.includes('<DN>'));assert(html.includes('another customer at any time'));
 });
+test('available documents reflect the same ordered authorized choices including custody labels and stock tags',()=>{
+ const documents=[{doctype:'Delivery Note',name:'DN',label:'Delivery Note',docstatus:1},
+  {doctype:'CFG Kanban Return Custody Label',name:'LABEL',label:'Return custody label',reprint_reason_required:true},
+  {doctype:'CFG Kanban Handling Unit',name:'TAG',label:'Existing Stock Tag'},
+  {doctype:'Sales Invoice',name:'INV',label:'Sales Invoice',docstatus:0}];
+ const e=v=>String(v).replaceAll('<','&lt;').replaceAll('>','&gt;');
+ const html=ui.availableDocuments(documents,e);
+ for(let n=0;n<documents.length;n++)assert(html.includes(ui.documentChoice(documents[n],n)));
+ assert(html.includes('data-choice="2"'));assert(html.includes('Reprint reason required'));
+ assert(html.includes('INV · Sales Invoice · Draft'));
+ assert(!ui.availableDocuments(documents.filter(row=>row.name!=='LABEL'),e).includes('LABEL'));
+ assert(!ui.availableDocuments([{name:'<unsafe>',label:'<script>'}],e).includes('<script>'));
+});

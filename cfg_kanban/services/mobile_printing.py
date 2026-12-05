@@ -181,6 +181,7 @@ def _catalog(trip, stop_key, operator):
             return
         entries[(doctype, name)] = dict(doctype=doctype, name=name, label=label or doctype,
                                        docstatus=cint(doc.get('docstatus')),
+                                       reprint_reason_required=doctype in (LABEL, HU) and bool(cint(doc.get('print_count'))),
                                        scan_code=('CFG:RETURN-CUSTODY:'+doc.name) if doctype == LABEL else (doc.get('handling_unit_id') or doc.name))
     add(TRIP, trip.name, 'Current lorry stock list')
     if not stop_key and trip.get('follow_on_of'):

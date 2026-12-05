@@ -1,5 +1,6 @@
 <!doctype html><meta charset="utf-8"><title>Offline mobile print browser checks</title>
 <style>body{font:15px Arial;margin:20px;background:#f4f5f6}.frappe-card{padding:15px;background:white;margin:12px 0}.btn{padding:10px;border:1px solid #888;border-radius:5px;background:white;color:black;display:inline-block;margin:4px}input,select,textarea{display:block;width:100%;padding:9px;box-sizing:border-box}label{display:block;margin:8px 0}.cfg-mobile-tools{display:flex;flex-wrap:wrap}.cfg-mobile-raster{max-width:100%;background:white;border:1px solid #aaa}.cfg-mobile-preview{max-height:450px;overflow:auto}.cfg-mobile-scan-row{display:flex;gap:8px}.cfg-mobile-fields>div{margin:10px 0}</style>
+<link rel="stylesheet" href="../../public/css/kanban_operator.css">
 <h2>Offline driver printing fixture</h2><p>Demo documents only. No ERPNext site or physical printer is connected.</p><div id="result">Running…</div><div id="host"></div>
 <script src="../../public/js/vendor/html2canvas-1.4.1.min.js"></script>
 <script src="../../public/js/mobile_print_bridge.js"></script>
@@ -92,7 +93,24 @@ window.runMobileTests=async()=>{
   let panel;const start=(automatic=false)=>panel=fakeRoot.cfg_driver_mobile_print.open({frappe:fakeF,host:$('#host'),trip:'TRIP',stop:'STOP',automatic,owner:()=>lead,token:()=>session,active:()=>true,storage:store,locks:navigator.locks,nonce:()=>crypto.randomUUID(),error:e=>e.message,refresh:async()=>refreshes++,onSessionError(error,token){if(session!==token||!/Operator session/.test(error.message))return false;sessionErrors.push(error.message);session=null;lead=null;panel.close();operatorScan.focus();return true;},onClose(){}});
   const control=name=>document.querySelector('[data-field="'+name+'"]');const set=(name,value)=>{control(name).value=value;control(name).dispatchEvent(new Event('change',{bubbles:true}));};const click=name=>document.querySelector('[data-mobile="'+name+'"]').click();
   const scanKey=async key=>{const index=[...document.querySelectorAll('.cfg-mobile-fields [data-field]')].findIndex(node=>node.getAttribute('data-field')==='signing_key');check(index>=0,'Pairing field remains scanner-selectable');await panel.scan('CFG:SELECT:'+(index+1));await panel.scan(key);};
-  start();await until(()=>!!control('document'));click('setup');await until(()=>!!control('signing_key'));const setupKey=control('signing_key');
+  context.documents.push({doctype:'CFG Kanban Return Custody Label',name:'LIST-CUSTODY',label:'Return custody label',formats:['CUSTODY80'],default_format:'CUSTODY80',reprint_reason_required:true,scan_code:'LIST-CUSTODY'});
+  start();await until(()=>!!control('document'));
+  check(document.querySelectorAll('.cfg-mobile-document-list [data-choice]').length===control('document').options.length-1,'Available list matches every authorized dropdown choice');
+  document.querySelector('.cfg-mobile-document-list [data-choice="3"]').click();await until(()=>control('document').value==='3');
+  check(document.querySelector('.cfg-mobile-document-selected')?.textContent.includes('LIST-CUSTODY'),'Available custody label selects the exact dropdown document without preparing a print');
+  const beforeReason=calls.length;await panel.scan('CFG:CMD:PRINT_SEND');
+  const reasonHelp=document.querySelector('.cfg-mobile-reason-help'),reasonRect=reasonHelp.getBoundingClientRect();
+  check(calls.length===beforeReason&&!panel.controller.state.pending,'Missing tag reprint reason sends no server request and creates no pending mutation');
+  check(!reasonHelp.hidden&&reasonHelp.textContent.includes('CFG:SELECT:5')&&control('reason').getAttribute('aria-invalid')==='true','Missing reason identifies the scanner input and marks the field');
+  check(getComputedStyle(document.querySelector('.cfg-mobile-input-help')).color==='rgb(154, 69, 0)','Required scanner-input line uses dark orange');
+  check(reasonRect.top>=-1&&reasonRect.bottom<=innerHeight+1&&scrollY>0&&document.activeElement===document.querySelector('.cfg-mobile-scan'),'Reason guidance is visible at the bottom without jumping to the page header or losing scanner focus');
+  await panel.scan('Checked the original custody label');
+  check(control('reason').value==='Checked the original custody label'&&reasonHelp.hidden,'Reason is armed for scanner entry and its warning clears after entry');
+  context.documents.push({doctype:'CFG Kanban Handling Unit',name:'LIST-TAG',label:'Existing Stock Tag',formats:['Standard'],default_format:'Standard'});await panel.refresh();
+  check(document.querySelector('.cfg-mobile-document-list').textContent.includes('LIST-TAG')&&control('document').options.length===5,'Refreshing discovers newly available documents in list and dropdown together');
+  context.documents.splice(2);await panel.refresh();
+  check(!document.querySelector('.cfg-mobile-document-list').textContent.includes('LIST-CUSTODY')&&control('document').options.length===3,'Refreshing removes documents no longer in the authorized catalogue');
+  click('setup');await until(()=>!!control('signing_key'));const setupKey=control('signing_key');
   check(setupKey.type==='text'&&getComputedStyle(setupKey).webkitTextSecurity==='disc','Printer Setup key is masked without being a password input');
   check(setupKey.autocomplete==='off'&&setupKey.name.startsWith('cfg_bridge_entry_'),'Printer Setup key requests no autofill with a fresh non-login name');
   setupKey.value='f'.repeat(32);setupKey.dispatchEvent(new Event('input',{bubbles:true}));click('pair');await until(()=>document.querySelector('.cfg-mobile-message').textContent.includes('autofill'));
@@ -119,7 +137,8 @@ window.runMobileTests=async()=>{
   await scanKey('0'.repeat(32));click('pair');await until(()=>!!document.querySelector('.cfg-mobile-open-bridge')&&!panel.controller.state.busy);check(!control('signing_key').value,'Cleared pairing key input');
   await until(()=>!!document.querySelector('.cfg-mobile-open-bridge'));document.querySelector('.cfg-mobile-open-bridge').click();check(opened.length===1&&opened[0].startsWith('labelbridge://print?'),'Opened signed handoff only after explicit user action');check(!document.querySelector('.cfg-mobile-open-bridge'),'Cannot click the same handoff twice');
   click('unknown');await until(()=>jobs.JOB1.segments.pages?.[1]?.status==='Outcome Unknown'&&!panel.controller.state.busy);const before=calls.filter(c=>c.args.action==='Record Print Segment').length;await pause(30);check(calls.filter(c=>c.args.action==='Record Print Segment').length===before,'Unknown physical outcome does not automatically retry');
-  click('confirm');await until(()=>document.querySelector('.cfg-mobile-message').textContent.includes('retry reason'));check(!document.querySelector('.cfg-mobile-open-bridge'),'Retry without a reason cannot arm a new handoff');
+  const beforeMissingRetry=calls.length;click('confirm');await until(()=>document.querySelector('.cfg-mobile-message').textContent.includes('retry reason'));check(!document.querySelector('.cfg-mobile-open-bridge'),'Retry without a reason cannot arm a new handoff');
+  check(calls.length===beforeMissingRetry&&!document.querySelector('.cfg-mobile-reason-help').hidden,'Missing segment retry reason is shown locally without another worker request');
   set('reason','App failed, checked paper');click('confirm');await until(()=>!!document.querySelector('.cfg-mobile-open-bridge')&&!panel.controller.state.busy);check(opened.length===1,'Preparing a retry does not automatically open companion app');
   click('abandon');await until(()=>document.querySelector('.cfg-mobile-message').textContent.includes('reason'));set('reason','Offline test finished');click('abandon');await until(()=>!!control('document'));
   panel.close();start();await until(()=>!!control('document'));await panel.scan('DN');click('confirm');await until(()=>!!document.querySelector('.cfg-mobile-open-bridge')&&!panel.controller.state.busy);check(opened.length===1,'Reused paired memory key across stop panels without sending automatically');fakeRoot.cfg_driver_mobile_print.forget();document.querySelector('.cfg-mobile-open-bridge').click();check(opened.length===1,'Route/operator key clearing invalidates an already prepared handoff');set('reason','Finished memory-key test');click('abandon');await until(()=>!!control('document'));
@@ -149,6 +168,9 @@ window.runMobileTests=async()=>{
   set('reason','Signing failed before app handoff; paper checked');click('confirm');await until(()=>!!document.querySelector('.cfg-mobile-open-bridge')&&!panel.controller.state.busy);
   check(calls.filter(c=>c.args.action==='Prepare Mobile Print').length===beforeSigningJobs,'Explicit same-segment recovery reuses the original print job');
   check(document.querySelector('.cfg-mobile-message').textContent.includes('Handoff ready'),'Ready handoff is explicitly described after signing');
+  check(getComputedStyle(document.querySelector('.cfg-mobile-open-bridge')).backgroundColor==='rgb(31, 122, 63)','Ready copy Print button is green');
+  check(getComputedStyle(document.querySelector('[data-mobile="printed"]')).backgroundColor==='rgb(21, 101, 192)','Copy printed confirmation is blue');
+  check(getComputedStyle(document.querySelector('[data-mobile="unknown"]')).backgroundColor==='rgb(168, 75, 0)','Outcome Unknown is orange');
   const readyRect=document.querySelector('.cfg-mobile-open-bridge').getBoundingClientRect();check(readyRect.top>=-1&&readyRect.bottom<=innerHeight+1,'Ready Print link is brought into view after the segment is signed');
   check(document.querySelector('.cfg-mobile-body').textContent.includes('Copy 1 of 2'),'Identified the first complete copy separately');
   check(document.querySelector('.cfg-mobile-open-bridge').textContent.includes('Recipient copy'),'Initial prepare and key pairing automatically stage the recipient copy');

@@ -4,6 +4,44 @@ Status: **development implementation; live ERPNext acceptance pending**.
 Use test Trips, customers and items. The reported KTRIP-2026-00007 is a reproduction
 reference; no live Trip, stock, role, permission or document was changed locally.
 
+## Driver print list, colours and reason guidance — 5 December 2026
+
+The available-document list now uses the same authorized source array, labels
+and numbering as the Document selector, including custody labels and stock tags.
+Automatic customer tasks retain their existing statuses and behavior. List
+selection prepares no print. The source catalogue adds only a current boolean
+reason hint for previously printed tags; server preparation rechecks the real
+source and reason even if the hint is stale or absent. No permission is granted
+by the hint, document list or colour.
+
+Controls have scoped green (ready Print / initial browser pairing), blue (paper
+confirmation) and orange (unknown outcome) styling. Re-pair Browser keeps its
+existing style. Missing reprint/retry/closure reasons highlight the reason field
+and bottom scanner help in dark orange, arm the reason input, and display the
+explanation beside the scanner. Focus restoration uses preventScroll, followed
+by targeted scrolling to the bottom guidance. It does not silently scroll to the
+page header. No replacement job or request is sent for a locally missing reason;
+existing unresolved requests remain frozen for their normal recovery.
+
+Offline coverage checks matching list/dropdown contents, late-added and removed
+sources, selecting a custody label, HTML escaping, Draft labels, real computed
+button/help colours, visible bottom guidance, scanner entry and warning clearing,
+missing-reason request counts, server reason enforcement, paired/unpaired states,
+copy handoffs, session expiry and original-job recovery.
+
+Local verification: **282 Python tests passed (12 skipped; 294 run)**, **167 Node test entries passed**, and **176 print-flow plus 23 pairing browser checks passed in each of Chrome and Firefox**..
+
+Live-site follow-up after deployment/build: reload Driver Route as the limited
+terminal user; check custody label and stock tag appear in both lists, test touch
+and scanner selection, and compare green Print / blue Printed / orange Unknown.
+Check initial Pair Browser is green and Re-pair retains its prior style. On a test
+printed tag or uncertain segment, leave Reason blank: verify dark-orange bottom
+guidance stays visible and no new preparation occurs. Enter it by scanner and by
+touch, then verify the normal reviewed print flow. Repeat on the Android tablet
+and with the installed ERP theme. Live device/printer acceptance remains pending.
+No DocType or custom-field migration is introduced; publish matching code and CSS
+through the normal app deployment workflow.
+
 ## Print segment audit and handoff feedback — 5 December 2026
 
 The live DBJ-00017 diagnostic failed in `events.record` on native Event Create

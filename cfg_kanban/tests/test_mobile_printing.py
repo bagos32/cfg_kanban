@@ -614,6 +614,33 @@ class TestMobilePrinting(unittest.TestCase):
         self.ns['_invoice_names']=lambda note:{'INV'}
         self.source.customer='OTHER'
         with self.assertRaisesRegex(ValueError,'customer'):self.native_catalog(self.trip,'STOP',self.operator)
+    def test_catalog_exposes_current_tag_reason_requirement_only_for_authorized_sources(self):
+        label=self.add(self.ns['LABEL'],'LABEL',company='A',return_case='CASE',print_count=1)
+        tag=self.add(self.ns['HU'],'TAG',company='A',print_count=2)
+        self.add('CFG Kanban Delivery Allocation','ALLOCATION',delivery_session='DELIVERY',handling_unit='TAG')
+        self.ns['_sessions']=lambda *args:[Doc(name='DELIVERY',delivery_note=None)]
+        def entry(name='LABEL'):
+            return next(row for row in self.native_catalog(self.trip,'STOP',self.operator) if row['name']==name)
+        self.assertTrue(entry()['reprint_reason_required'])
+        self.assertTrue(entry('TAG')['reprint_reason_required'])
+        label.print_count=0;self.assertFalse(entry()['reprint_reason_required'])
+        tag.print_count=0;self.assertFalse(entry('TAG')['reprint_reason_required'])
+        for right in ('read','print'):
+            label.denied={right}
+            self.assertNotIn('LABEL',{row['name'] for row in self.native_catalog(self.trip,'STOP',self.operator)})
+        label.denied.clear()
+        trip=next(row for row in self.native_catalog(self.trip,'STOP',self.operator) if row['name']=='TRIP')
+        self.assertFalse(trip['reprint_reason_required'])
+    def test_server_rechecks_printed_tag_reason_even_when_catalogue_hint_is_missing_or_false(self):
+        result=self.label();label=self.data[self.ns['LABEL']][result['custody_label']];label.print_count=1
+        self.catalog=[dict(doctype=label.doctype,name=label.name,reprint_reason_required=False)]
+        self.add('Print Format','LABELFMT',doc_type=label.doctype,disabled=0,raw_printing=0)
+        before=len(self.inserts)
+        with self.assertRaisesRegex(ValueError,'reason'):
+            self.prepare(doctype=label.doctype,name=label.name,print_format='LABELFMT',reason=' ')
+        self.assertEqual(len(self.inserts),before)
+        job=self.prepare(doctype=label.doctype,name=label.name,print_format='LABELFMT',reason='Original label damaged')
+        self.assertEqual(job.reason,'Original label damaged');self.assertEqual(label.print_count,1)
     def test_source_is_checked_again_after_current_read(self):
         self.source.company='B'
         with self.assertRaises(PermissionError):self.prepare()

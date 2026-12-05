@@ -12,6 +12,8 @@
  }).join('');}
  function nextStopDocument(tasks,attempted=new Set()){return (tasks||[]).find(row=>!attempted.has(row.name)&&['Pending','Prepared','Awaiting Confirmation'].includes(row.status));}
  function documentChecklist(tasks,e,errors={}){return !tasks?.length?'':`<div class="cfg-stop-documents mt-3"><b>Customer document checklist</b>${tasks.map(row=>`<div>${e(row.task_type)} · ${e(row.source_name)} · ${e(row.status)}${row.invoice?' · '+e(row.invoice):''}${row.print_job?' · '+e(row.print_job):''}${row.copies?' · '+e(row.copies)+' copies (separate handoffs)':''}${errors[row.name]?' · '+e(errors[row.name]):''}</div>`).join('')}<button class="btn btn-primary" data-mobile="auto">Continue customer documents</button><p>You can close this panel and choose another customer at any time. Preparation is not confirmation of paper output.</p></div>`;}
+ function documentChoice(row,index){return (index+1)+'. '+row.name+' · '+(row.label||row.doctype||'')+(row.docstatus===0&&['Sales Invoice','Delivery Note','Credit Note'].includes(row.doctype)?' · Draft':'');}
+ function availableDocuments(documents,e){return !documents?.length?'':`<div class="cfg-mobile-document-list mt-3"><b>Available documents</b><p>Choose a document here or in the Document field below.</p>${documents.map((row,index)=>`<div><button type="button" class="btn btn-default" data-mobile="choose-document" data-choice="${index+1}">${e(documentChoice(row,index))}</button>${row.reprint_reason_required?'<small>Reprint reason required</small>':''}</div>`).join('')}</div>`;}
  function copies(frames,count){if(!Number.isInteger(count)||count<1||count>5)throw new Error('Select one to five copies.');const out=[];for(let n=0;n<count;n++)out.push(...frames);if(out.length>1000)throw new Error('Too many print segments; use normal ERPNext printing.');return out;}
  function signatureResolver(rpc,trip,job){return async src=>{
   const url=new URL(src);
@@ -62,11 +64,11 @@
       prefs=null,prefStore=null,job=null,frames=[],prepared=null,handed=false,loading=false,message='',requirements=null,
       jobName=null,jobStop=options.stop||null,releaseLease=null,leaseReady=false,selected=null,selectedLabel=null;
   let automatic=Boolean(options.automatic),autoCustody=null;const attemptedTasks=new Set(),taskErrors={};
-  let tail=Promise.resolve(),attention=false;const inputLocks=new WeakMap(),keyEntry=pairingEntry();
+  let tail=Promise.resolve(),attention=false,reasonPrompt='';const inputLocks=new WeakMap(),keyEntry=pairingEntry();
   const valid=()=>!closed&&options.active()&&options.owner()===owner&&options.token()===token&&erpUser()===openedUser;
   const rpc=async(method,args)=>{try{const answer=(await f.call({method,args:{...args,operator_session_token:token}})).message;if(!valid())throw new Error('Operator or page changed.');return answer;}
    catch(error){if(valid())await options.onSessionError?.(error,token);throw error;}};
-  const focus=()=>{if(valid())host.find('.cfg-mobile-scan').trigger('focus');};
+  const focus=()=>{if(valid())host.find('.cfg-mobile-scan')[0]?.focus({preventScroll:true});};
   function stopPairPoll(){clearTimeout(pairTimer);pairTimer=null;}
   function pairSource(){const source=job?{doctype:job.document_type,name:job.document_name,driver_print_ticket:job.driver_print_ticket}:(selected||context?.documents?.find(row=>row.doctype==='CFG Kanban Delivery Trip')||context?.documents?.[0]);if(!source)throw new Error('Choose an authorized printable document first.');return source;}
   function pollLater(){stopPairPoll();if(valid()&&mode==='pair'&&pairNote?.uri)pairTimer=setTimeout(()=>{if(!root.document?.hidden)queue(checkPairing);else pollLater();},2500);}
@@ -77,12 +79,29 @@
   }
   function returnedToBrowser(){if(valid()&&mode==='pair'&&!root.document?.hidden)queue(checkPairing);}
   function stopCamera(){cameraVersion++;try{camera?.stop_scan?.();camera?.dialog?.hide?.();}catch(_){}camera=null;}
-  function queue(work){tail=tail.then(async()=>{if(!valid())return;try{await work();}catch(error){if(valid()){message=options.error(error);attention=true;update();}}finally{focus();if(attention&&valid())host.find(attention==='handoff'?'.cfg-mobile-handoff':'.cfg-mobile-message')[0]?.scrollIntoView?.({block:'nearest'});attention=false;}});return tail;}
-  function field(df,target='.cfg-mobile-fields'){const node=$('<div class="mt-3"></div>').appendTo(host.find(target));const control=f.ui.form.make_control({parent:node,df,render_input:true});controls[df.fieldname]=control;fields.push({...df,name:df.fieldname,control});if(df.default!==undefined)control.set_value(df.default);if(df.fieldname==='signing_key')keyEntry.bind(control.$input?.[0]||node[0]?.querySelector('input'),options.nonce());return control;}
+  function queue(work){tail=tail.then(async()=>{if(!valid())return;try{await work();}catch(error){if(valid()){
+   message=options.error(error);attention=true;
+   if(!c.state.pending&&controls.reason&&(error.cfgMobileReason||/Give a (?:retry )?reason|give a reason to retry/i.test(message))){reasonPrompt=message;attention='reason';const index=fields.findIndex(row=>row.name==='reason');if(scanner&&index>=0){scanner.state.page=Math.floor(index/10);scanner.field('reason');}}
+   update();
+  }}finally{focus();if(attention&&valid())host.find(attention==='handoff'?'.cfg-mobile-handoff':attention==='reason'?'.cfg-mobile-reason-help':'.cfg-mobile-message')[0]?.scrollIntoView?.({block:'nearest'});attention=false;}});return tail;}
+  function field(df,target='.cfg-mobile-fields'){const node=$('<div class="mt-3"></div>').appendTo(host.find(target));node[0].dataset.cfgPrintField=df.fieldname;const control=f.ui.form.make_control({parent:node,df,render_input:true});controls[df.fieldname]=control;fields.push({...df,name:df.fieldname,control});if(df.default!==undefined)control.set_value(df.default);if(df.fieldname==='signing_key')keyEntry.bind(control.$input?.[0]||node[0]?.querySelector('input'),options.nonce());return control;}
   function value(key){const control=controls[key];return control?.df.fieldtype==='Table'?(control.grid?.get_data?.()||control.get_value?.()||[]):control?.get_value?.();}
   function values(){return Object.fromEntries(fields.filter(row=>row.name!=='signing_key').map(row=>[row.name,value(row.name)]));}
   function custodySelection(){const index=Number(value('return_line'))-1;selectedLabel=Number.isInteger(index)&&index>=0?(context?.custody_lines||[])[index]||null:null;if(controls.qty)controls.qty.set_value(selectedLabel?selectedLabel.remaining_qty:null);}
   function selectedEntry(){const index=Number(value('document'))-1;return value('document')!==''&&Number.isInteger(index)?context.documents[index]:null;}
+  function reasonRule(){if(reasonPrompt)return reasonPrompt;
+   if(mode==='choose'&&selectedEntry()?.reprint_reason_required)return 'Give a reprint reason before preparing another copy of this tag.';
+   if(mode==='job'&&job&&frames.length&&!prepared&&!handed&&job.segments?.pages?.[String(nextPage(job,frames))])return 'Give a retry reason before preparing this segment again. Check the paper first.';
+   return '';
+  }
+  function requireReason(rule){if(rule&&!String(value('reason')||'').trim()){const error=new Error(rule);error.cfgMobileReason=true;throw error;}}
+  function reasonHelp(){const rule=reasonRule(),missing=Boolean(rule)&&!c.state.pending&&!String(value('reason')||'').trim();
+   const helper=host.find('.cfg-mobile-reason-help')[0],selection=host.find('.cfg-mobile-input-help')[0],wrapper=host.find('[data-cfg-print-field="reason"]')[0];
+   const index=fields.findIndex(row=>row.name==='reason'),number=index%10+1;
+   if(helper){helper.hidden=!missing;helper.textContent=missing?rule+' Scan CFG:SELECT:'+number+' to select '+(controls.reason?.df.label||'Reason')+', then scan or type the reason.':'';}
+   selection?.classList.toggle('cfg-mobile-reason-required',missing);wrapper?.classList.toggle('cfg-mobile-reason-required',missing);
+   const input=wrapper?.querySelector('input,textarea');if(input){input.setAttribute('aria-required',String(Boolean(rule)));input.setAttribute('aria-invalid',String(missing&&Boolean(reasonPrompt)));}
+  }
   function update(){if(!valid())return;
    host.find('.cfg-mobile-message').text(message||c.state.message||'');
    const pending=c.state.pending,busy=loading||c.state.busy;
@@ -98,7 +117,9 @@
     const entry=selectedEntry(),format=value('format');
     const href=entry&&format&&!pending&&!busy?nativeLink(entry,format,value('no_letterhead')):null;
     const link=host.find('.cfg-mobile-native');if(href)link.attr('href',href).removeAttr('aria-disabled');else link.removeAttr('href').attr('aria-disabled','true');
+    for(const node of host.find('.cfg-mobile-document-list')[0]?.querySelectorAll('[data-choice]')||[]){const chosen=node.dataset.choice===value('document');node.classList.toggle('cfg-mobile-document-selected',chosen);node.setAttribute('aria-pressed',String(chosen));}
    }
+   reasonHelp();
   }
   async function lease(){if(leaseReady)return;if(!options.locks?.request)throw new Error('Direct printing requires HTTPS and Web Locks.');
    await new Promise((resolve,reject)=>{options.locks.request('cfg_mobile_print_device', {ifAvailable:true},async lock=>{
@@ -202,7 +223,7 @@
   }
   const c=root.cfg_driver_route_actions.controller({storage:options.storage,locks:options.locks,owner:options.owner,token:options.token,nonce:options.nonce,
    rpc,render:update,success:recorded,onRecordedError:recordedError});
-  function formats(){selected=selectedEntry();if(!selected)return;
+  function formats(){selected=selectedEntry();reasonPrompt='';if(!selected){update();return;}
    const saved=prefs.formats[selected.doctype];const choices=selected.formats;
    const chosen=choices.includes(saved)?saved:selected.default_format;
    controls.format.df.options=choices;controls.format.refresh();controls.format.set_value(chosen);controls.copies.set_value(selected.default_copies||1);update();}
@@ -210,32 +231,33 @@
    scanner=root.cfg_delivery_action_scanner.createController({fields,owner:options.owner,openedOwner:owner,
     editable:()=>!loading&&!c.state.busy&&!c.state.pending,
     values,nonce:options.nonce,set:async(name,val)=>{if(c.state.pending||c.state.busy||loading)throw new Error('Resolve the original request before editing.');if(!controls[name])throw new Error('Choose a displayed input.');if(controls[name].df.cannot_add_rows&&Array.isArray(val)&&val.length!==(value(name)||[]).length)throw new Error('Fill the mapped Invoice rows; adding or deleting source Items is not allowed.');await controls[name].set_value(val);if(name==='signing_key')keyEntry.scanned();},
-    read:name=>value(name),render:s=>{if(valid())host.find('.cfg-mobile-input-help').text((s.message||'')+' '+scanner.choices().slice(s.page*10,s.page*10+10).map((row,index)=>`${index+1}. ${row.label||row.name}`).join(' · '));},
+    read:name=>value(name),render:s=>{if(valid()){host.find('.cfg-mobile-input-help').text((s.message||'')+' '+scanner.choices().slice(s.page*10,s.page*10+10).map((row,index)=>`${index+1}. ${row.label||row.name}`).join(' · '));reasonHelp();}},
     submit:()=>confirm(),success:()=>{},close:()=>{},camera:startCamera});
    host.find('.cfg-mobile-input-help').text(fields.map((row,index)=>`${index+1}. ${row.label}`).join(' · '));
   }
   function invoiceERPFields(){return root.cfg_dispatch_recovery.erpFields(requirements?.fields||[]).map((df,index)=>requirements.fields[index]?.fieldname==='items'?{...df,cannot_add_rows:true,cannot_delete_rows:true}:df);}
   function pairingControls(body){
-   if(browserPair?.supported()&&!legacy){body.append(`<p>${signer.paired()?'Browser approval is ready for this ERPNext user.':'Use Label Bridge 0.4.0 or newer. No Browser key needs to be copied.'}</p><button class="btn btn-primary" data-mobile="pair">${signer.paired()?'Re-pair Browser':'Pair Browser'}</button><button class="btn btn-default" data-mobile="legacy">Use Legacy Browser Key</button><button class="btn btn-default" data-mobile="forget">Forget Browser Pairing</button>`);}
-   else{field({fieldname:'signing_key',label:'Legacy Browser key from Label Bridge (not saved)',fieldtype:'Data'});body.append('<button class="btn btn-default" data-mobile="pair">Pair Key for This Tab</button><button class="btn btn-default" data-mobile="forget">Forget Key</button>');if(browserPair?.supported())body.append('<button class="btn btn-default" data-mobile="browser">Use Browser Approval</button>');}
+   if(browserPair?.supported()&&!legacy){body.append(`<p>${signer.paired()?'Browser approval is ready for this ERPNext user.':'Use Label Bridge 0.4.0 or newer. No Browser key needs to be copied.'}</p><button class="btn btn-primary${signer.paired()?'':' cfg-mobile-positive'}" data-mobile="pair">${signer.paired()?'Re-pair Browser':'Pair Browser'}</button><button class="btn btn-default" data-mobile="legacy">Use Legacy Browser Key</button><button class="btn btn-default" data-mobile="forget">Forget Browser Pairing</button>`);}
+   else{field({fieldname:'signing_key',label:'Legacy Browser key from Label Bridge (not saved)',fieldtype:'Data'});body.append('<button class="btn btn-default" data-mobile="pair">Pair Key for This Tab</button><button class="btn btn-default" data-mobile="forget">Forget Key</button>');if(browserPair?.supported())body.append('<button class="btn btn-default cfg-mobile-positive" data-mobile="browser">Use Browser Approval</button>');}
   }
-  function draw(){if(!valid())return;stopCamera();keyEntry.clear();controls={};fields=[];scanner=null;
+  function draw(){if(!valid())return;stopCamera();keyEntry.clear();reasonPrompt='';controls={};fields=[];scanner=null;
    host.html(`<section class="frappe-card p-4 cfg-mobile-panel"><h3>Driver documents &amp; printing</h3><div class="cfg-mobile-message" role="status" aria-live="polite"></div><div class="cfg-mobile-pending alert-warning"></div>
     <div class="cfg-mobile-tools"><button class="btn btn-default" data-mobile="back">Documents</button><button class="btn btn-default" data-mobile="setup">Printer Setup</button><button class="btn btn-default" data-mobile="invoice">Create Invoice</button><button class="btn btn-default" data-mobile="label">Create Return Custody Label</button><button class="btn btn-default" data-mobile="close">Close</button></div>
     <div class="cfg-mobile-body"></div><div class="cfg-mobile-fields"></div><div class="cfg-mobile-preview"></div><div class="cfg-mobile-handoff"></div>
     <div class="cfg-mobile-controls"><button class="btn btn-primary" data-mobile="confirm">Confirm</button><button class="btn btn-default" data-mobile="retry">Retry original request</button><button class="btn btn-default" data-mobile="readback">Read back result</button></div>
-    <div class="cfg-mobile-scan-row"><input class="form-control cfg-mobile-scan" autocomplete="off" placeholder="Scanner ready"><button class="btn btn-default" data-mobile="camera">Scan with Camera</button></div><small class="cfg-mobile-input-help"></small></section>`);
+    <div class="cfg-mobile-scan-row"><input class="form-control cfg-mobile-scan" autocomplete="off" placeholder="Scanner ready"><button class="btn btn-default" data-mobile="camera">Scan with Camera</button></div><small class="cfg-mobile-input-help"></small><div class="cfg-mobile-reason-help" role="status" aria-live="polite" hidden></div></section>`);
    const body=host.find('.cfg-mobile-body'),confirmButton=host.find('[data-mobile="confirm"]');
    if(!context){body.html('<p>Loading office printer setup…</p><a class="btn btn-default" href="/app/cfg-kanban-mobile-print-profile">Open Office Mobile Print Profiles</a>');confirmButton.hide();update();return;}
    if(mode==='choose'){
     body.html(`<p>${e(context.company)} · ${e(prefs.alias||'Label Bridge companion app')} · ${e(prefs.printable_width)} dots / ${e(prefs.dpi)} DPI</p><p>Choose a document and its ERPNext Print Format. Preview every segment before a direct print. Printer pairing and Bluetooth selection are handled in the companion app.</p><a class="btn btn-default cfg-mobile-native" target="_blank" rel="noopener">Normal ERPNext Print</a>`);
-    field({fieldname:'document',label:'Document',fieldtype:'Select',options:[{label:'Choose a document',value:''},...context.documents.map((row,index)=>({label:(index+1)+'. '+row.name+' · '+row.label+(row.docstatus===0&&['Sales Invoice','Delivery Note','Credit Note'].includes(row.doctype)?' · Draft':''),value:String(index+1)}))],default:'',change:formats});
+    field({fieldname:'document',label:'Document',fieldtype:'Select',options:[{label:'Choose a document',value:''},...context.documents.map((row,index)=>({label:documentChoice(row,index),value:String(index+1)}))],default:'',change:formats});
     field({fieldname:'format',label:'ERPNext Print Format',fieldtype:'Select',options:['Standard'],default:'Standard',change:update});
     field({fieldname:'copies',label:'Complete copies (1–5)',fieldtype:'Int',default:1});
     field({fieldname:'no_letterhead',label:'No letterhead',fieldtype:'Check',default:0,change:update});
-    field({fieldname:'reason',label:'Reprint reason (required for an already printed tag)',fieldtype:'Small Text'});
+    field({fieldname:'reason',label:'Reprint reason (required for an already printed tag)',fieldtype:'Small Text',change:update});
     confirmButton.text('Prepare Print');
     body.append(documentChecklist(context.stop_documents,e,taskErrors));
+    body.append(availableDocuments(context.documents,e));
     const queued=(context.stop_documents||[]).filter(row=>['Pending','Prepared','Awaiting Confirmation'].includes(row.status));
     if(queued.length)field({fieldname:'document_task',label:'Customer document task (optional)',fieldtype:'Select',options:[{label:'Next pending task',value:''},...queued.map(row=>({label:row.task_type+' · '+row.source_name,value:row.name}))],default:''});
     if(context.active_jobs.length)body.append(`<div class="mt-3"><b>Unfinished print jobs</b><p>Resume your own job on this Trip here, keeping its original stop. For another operator or Trip, ask the office to review and close the original job with a reason. Check the paper first; closing does not confirm printing or cancel the document.</p>${unfinishedJobs(context.active_jobs,e)}</div>`);
@@ -265,7 +287,7 @@
     field({fieldname:'qty',label:'Quantity on this custody label (stock UOM)',fieldtype:'Float'});custodySelection();confirmButton.text('Create Custody Label');
    }else if(mode==='job'){
     body.html(`<p>${e(jobName)} · ${e(job?.document_name||'')} · ${e(job?.print_format||'')}</p><p>Label Bridge does not acknowledge paper output. After opening it, check the receipt and confirm this segment before continuing. An uncertain result is never retried automatically.</p>`);
-    field({fieldname:'reason',label:'Reason for retry or closing an unfinished job',fieldtype:'Small Text'});
+    field({fieldname:'reason',label:'Reason for retry or closing an unfinished job',fieldtype:'Small Text',change:update});
     pairingControls(body);body.append('<button class="btn btn-default" data-mobile="abandon">Close Unfinished Job</button>');
     if(job&&frames.length){const progress=copyProgress(job,frames),{page,copy,part,parts,count,label}=progress,frame=frames[page-1],prior=job.segments?.pages?.[String(page)];
      body.append(`<p><b>${e(label)} · Copy ${copy} of ${count} · Part ${part} of ${parts} · ${e(prior?.status||'Not handed off')}</b></p><p>Each click sends one part of one copy. Tear off the recipient copy before opening the office copy.</p>`);
@@ -273,9 +295,9 @@
      const ctx=canvas.getContext('2d'),image=ctx.createImageData(frame.width,frame.height);
      for(let pixel=0;pixel<frame.width*frame.height;pixel++){const color=frame.bytes[pixel>>3]&(128>>(pixel&7))?0:255,at=pixel*4;image.data[at]=color;image.data[at+1]=color;image.data[at+2]=color;image.data[at+3]=255;}ctx.putImageData(image,0,0);
      canvas.className='cfg-mobile-raster';host.find('.cfg-mobile-preview').append(canvas);
-     if(prepared&&!handed){host.find('.cfg-mobile-handoff').html(`<a href="#" class="btn btn-primary cfg-mobile-open-bridge">Print ${e(label)}${parts>1?' — Part '+part+' of '+parts:''} · Open Label Bridge</a>`);confirmButton.hide();}
+     if(prepared&&!handed){host.find('.cfg-mobile-handoff').html(`<a href="#" class="btn btn-primary cfg-mobile-positive cfg-mobile-open-bridge">Print ${e(label)}${parts>1?' — Part '+part+' of '+parts:''} · Open Label Bridge</a>`);confirmButton.hide();}
      confirmButton.text(prior?'Prepare Explicit Retry of This Segment':'Prepare This Segment for Handoff');
-     if(prior)body.append(`<button class="btn btn-success" data-mobile="printed">${parts===1?e(label)+' printed':'Confirm This Part Printed'}</button><button class="btn btn-default" data-mobile="unknown">Outcome Unknown</button>`);
+     if(prior)body.append(`<button class="btn btn-primary cfg-mobile-confirmed" data-mobile="printed">${parts===1?e(label)+' printed':'Confirm This Part Printed'}</button><button class="btn btn-warning cfg-mobile-uncertain" data-mobile="unknown">Outcome Unknown</button>`);
     }else{body.append('<p>Preparing preview, or the source has changed. Close this job with a reason if it cannot be resumed.</p>');confirmButton.hide();}
    }
    bindScanner();update();focus();
@@ -293,7 +315,7 @@
   async function confirm(){if(loading||c.state.busy||c.state.pending)throw new Error('Resolve the original request before confirming new details.');
    if(mode==='pair')return pairNote?.uri?checkPairing():pairBrowser();
    if(mode==='setup'){const v=values();prefs=prefStore.save({...v,formats:prefs.formats});setupDraft=null;message='Device settings saved. Pairing is managed separately.';mode='choose';draw();return;}
-   if(mode==='choose'){const entry=selectedEntry();if(!entry)throw new Error('Choose a document first.');message='Checking direct-print access…';update();await lease();
+   if(mode==='choose'){const entry=selectedEntry();if(!entry)throw new Error('Choose a document first.');requireReason(reasonRule());message='Checking direct-print access…';update();await lease();
     message='Preparing print job… No new printer handoff has been made.';update();
     prefs=prefStore.save({...prefs,formats:{...prefs.formats,[entry.doctype]:value('format')}});
     const result=await c.mutate(context,'Prepare Mobile Print',{doctype:entry.doctype,name:entry.name,print_format:value('format'),copies:Number(value('copies')),no_letterhead:Number(value('no_letterhead'))||0,reason:value('reason')||'',printer_settings:{dpi:prefs.dpi,printable_width:prefs.printable_width,paper_width_mm:prefs.paper_width_mm}});
@@ -306,6 +328,7 @@
     return segment('Awaiting Confirmation');}
   }
   async function segment(outcome){const page=nextPage(job,frames);if(!page)throw new Error('All segments are already confirmed.');
+   if(outcome==='Awaiting Confirmation'&&job.segments?.pages?.[String(page)])requireReason('Give a retry reason before preparing this segment again. Check the paper first.');
    return c.mutate({...context,stop_key:jobStop},'Record Print Segment',{print_job:job.name,page,frame_hashes:frames.map(row=>row.hash),outcome,reason:value('reason')||''});}
   async function stageNext(){if(!valid()||!job||!frames.length||!signer.paired()||loading||c.state.pending)return;
    const page=nextPage(job,frames);if(!page||job.segments?.pages?.[String(page)]?.status)return;
@@ -322,6 +345,7 @@
    if(c.state.pending)throw new Error('Retry or read back the original request first.');
    if(mode==='setup'&&['pair','browser','legacy','forget'].includes(name))setupDraft=values();
    prepared=null;handed=false;
+   if(name==='choose-document'){const choice=String($(node).attr('data-choice')||'');if(mode!=='choose'||!context.documents[Number(choice)-1])throw new Error('Choose a current available document.');await controls.document.set_value(choice);formats();return;}
    if(name==='confirm')return confirm();if(name==='pair'){if(!legacy&&browserPair?.supported())return pairBrowser();await pair();if(mode==='job')return stageNext();return;}
    if(name==='browser'){legacy=false;return pairBrowser();}
    if(name==='legacy'){stopPairPoll();pairNote=null;if(mode==='pair')mode=pairReturn;legacy=true;signer.forget();message='Legacy mode: deliberately enter the Browser key shown by the companion app.';draw();return;}
@@ -335,7 +359,7 @@
    if(name==='label'){if(!options.stop||!context.custody_lines.length)throw new Error('Select the customer stop where the old goods were collected. New labels require unlabelled collected returns awaiting QC receipt; use Documents to reprint an existing label.');mode='label';draw();return;}
    if(name==='resume'){await lease();return showJob($(node).attr('data-job'));}
    if(name==='printed'){const result=await segment('Operator Confirmed');if(result?.status==='Recorded')return stageNext();return result;}if(name==='unknown')return segment('Outcome Unknown');
-   if(name==='abandon'){if(!jobName)throw new Error('Select an unfinished job.');return c.mutate({...context,stop_key:jobStop},'Close Mobile Print',{print_job:jobName,reason:value('reason')||''});}
+   if(name==='abandon'){if(!jobName)throw new Error('Select an unfinished job.');requireReason('Give a reason to close this unfinished print job. Check the paper first.');return c.mutate({...context,stop_key:jobStop},'Close Mobile Print',{print_job:jobName,reason:value('reason')||''});}
   }
   function scan(raw){if(String(raw||'').trim().toUpperCase()==='CFG:CMD:DRIVER_CURRENT_CUSTOMER'){options.currentCustomer?.();return Promise.resolve();}if(String(raw||'').trim().toUpperCase()==='CFG:CMD:PRINT_OPEN'){if(mode==='pair')openPairing();else openBridge();return Promise.resolve();}return queue(async()=>{const text=String(raw||'').trim(),upper=text.toUpperCase();if(!text)return;
    const names={PRINT_STOP_DOCUMENTS:'auto',MOBILE_PRINT_BACK:'back',PRINT_SETUP:'setup',CREATE_DRIVER_INVOICE:'invoice',CREATE_RETURN_LABEL:'label',PRINT_PAIR:'pair',PRINT_PAIR_BROWSER:'browser',PRINT_PAIR_LEGACY:'legacy',PRINT_FORGET:'forget',PRINT_CONFIRM:'printed',PRINT_UNKNOWN:'unknown',PRINT_SEND:'confirm',CONFIRM:'confirm',REFRESH:mode==='pair'?'confirm':'readback',CANCEL:'close',DELIVERY_CAMERA:'camera'};
@@ -351,6 +375,7 @@
   function close(){if(closed)return;closed=true;autoCustody=null;version++;stopCamera();stopPairPoll();pairNote=null;browserPair?.dispose();root.document?.removeEventListener('visibilitychange',returnedToBrowser);root.removeEventListener?.('focus',returnedToBrowser);keyEntry.clear();if(!options.active()||options.owner()!==owner||options.token()!==token)forget();else if(signer!==memoryKey?.signer)signer.forget();prepared=null;frames=[];job=null;
    releaseLease?.();releaseLease=null;c.close();host.off('.cfg_mobile').empty();options.onClose();}
   host.on('click.cfg_mobile','[data-mobile]',event=>{const node=event.currentTarget,name=$(node).attr('data-mobile');event.preventDefault();queue(()=>command(name,node));});
+  host.on('input.cfg_mobile','[data-cfg-print-field="reason"] textarea,[data-cfg-print-field="reason"] input',()=>update());
   host.on('click.cfg_mobile','.cfg-mobile-native',event=>{if(!valid()||loading||c.state.pending||!host.find('.cfg-mobile-native').attr('href'))event.preventDefault();});
   function openBridge(automaticHandoff=false){const original=prepared;try{if(!valid()||loading||c.state.busy||c.state.pending||handed||!leaseReady)throw new Error('Prepare the current operator’s print handoff first.');
     const uri=signer.current(prepared);handed=true;prepared=null;message='Label Bridge opened; physical outcome is unknown. Check the paper, then confirm or record Outcome Unknown.';draw();root.location.href=uri;
@@ -363,5 +388,5 @@
   c.restore(options.trip);draw();queue(async()=>{await load();scheduleAutomatic();});
   return {close,focus,scan,controller:c,refresh:()=>queue(()=>c.state.pending?c.reconcile():load()),valid};
  }
- return {commands,nativeLink,unfinishedJobs,nextStopDocument,documentChecklist,copies,reviewedFrames,nextPage,copyProgress,pairingEntry,signatureResolver,open,forget};
+ return {commands,nativeLink,unfinishedJobs,nextStopDocument,documentChecklist,documentChoice,availableDocuments,copies,reviewedFrames,nextPage,copyProgress,pairingEntry,signatureResolver,open,forget};
 });
