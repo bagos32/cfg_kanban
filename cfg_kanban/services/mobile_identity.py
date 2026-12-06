@@ -300,8 +300,9 @@ def bootstrap():
     except frappe.PermissionError:return dict(state='Locked',has_passkey=bool(d.passkey_id),employee_name=e.employee_name,companies=_companies(d),panels=[])
     from cfg_kanban.services.mobile_operations import panels
     from cfg_kanban.services.mobile_access import can_operate, grant
+    from cfg_kanban.services.mobile_adhoc import can_launch
     available=panels(actor);preferred=p.get('mobile_default_panel')or d.default_panel;default=preferred if preferred in available else 'My Tasks' if 'My Tasks'in available else next(iter(available),None)
-    return dict(state='Active',employee=p.employee,employee_name=e.employee_name,companies=_companies(d),device_name=d.nickname,panels=available,panels_by_company={c:panels(actor,c)for c in _companies(d)},mobile_permissions={c:{panel:dict(operate=bool(can_operate(p,c,panel)),post_dispatch=bool(cint(grant(p,c,panel).get('post_dispatch'))))for panel in panels(actor,c)}for c in _companies(d)},default_panel=default)
+    return dict(state='Active',employee=p.employee,employee_name=e.employee_name,companies=_companies(d),device_name=d.nickname,panels=available,panels_by_company={c:panels(actor,c)for c in _companies(d)},mobile_permissions={c:{panel:dict(operate=bool(can_operate(p,c,panel)),post_dispatch=bool(cint(grant(p,c,panel).get('post_dispatch'))))for panel in panels(actor,c)}for c in _companies(d)},default_panel=default,can_create_adhoc={c:bool('My Tasks' in panels(actor,c) and can_launch(p,c))for c in _companies(d)})
 
 
 @frappe.whitelist(allow_guest=True,methods=['POST'])

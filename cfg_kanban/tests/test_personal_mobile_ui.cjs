@@ -15,3 +15,23 @@ test('personal-mobile Sass uses the native normal/RTL asset pipeline without tem
   const css=fs.readFileSync(result.assets[0].file,'utf8');assert(!/@import\b/.test(css));assert(css.includes('#mobile-person'));assert(css.includes('.evidence'));
  }
 });
+
+
+test('mobile progress and supervisor voices use the recorder field contract and native confirmation',()=>{
+ const source=fs.readFileSync(path.join(root,'public/js/mobile_app.js'),'utf8');
+ assert(source.includes("field:'report'"));assert(!source.includes("voiceField:'report'"));
+ assert(source.includes("confirm_upload:'task_voice_confirm'"));
+ assert(source.includes('for(const voice of voiceWidgets())voice.setLocked(value)'));
+ assert(source.includes('editor.voices[name]'));assert(source.includes('field:name'));
+});
+test('mobile supervisor drafts reuse the fixed Ad Hoc endpoints and protect written publication briefings',()=>{
+ const source=fs.readFileSync(path.join(root,'public/js/mobile_app.js'),'utf8');
+ for(const label of ['New Ad Hoc Task','Save Private Draft','Publish Assigned','Continue private draft'])assert(source.includes(label));
+ for(const name of ['adhoc_context','adhoc_draft','adhoc_save','adhoc_publish','adhoc_photo_upload'])assert(source.includes("'"+name+"'"));
+ assert(source.includes("expected_modified:editor.adhoc.saved.modified"));
+ for(const field of ['brief','safety','prerequisites','handover'])assert(source.includes("['"+field+"',"));
+ assert(source.includes("scope:{token:'cookie-session',valid:()=>Boolean(form===editor&&epoch===version&&identity)}"));
+});
+test('mobile hidden fields and voice previews keep their native hidden behavior',()=>{
+ assert(/\[hidden\]\s*\{\s*display\s*:\s*none\s*!important/.test(fs.readFileSync(path.join(root,'public/css/mobile_app.css'),'utf8')));
+});

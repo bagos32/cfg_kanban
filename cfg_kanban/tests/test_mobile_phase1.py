@@ -431,3 +431,20 @@ class MobileOperationReceiptTests(unittest.TestCase):
         self.e.f.has_permission=lambda *a,**kw:False
         with self.assertRaisesRegex(PermissionError,'Read permission'):
             self.e.op['_driver'](self.actor,{'trip_name':'TRIP'})
+
+
+class MobileAdHocDispatchTests(unittest.TestCase):
+    setUp=MobileScopeTests.setUp
+    def test_only_fixed_ad_hoc_writer_receives_server_operator_and_no_company_override(self):
+        seen={}
+        def save_draft(card_name, values, event_token, operator_session_token, task_name=None, expected_modified=None):
+            seen.update(card=card_name,values=values,event=event_token,operator_token=operator_session_token)
+            return dict(task='DRAFT',status='Ad Hoc Draft')
+        self.e.f.get_attr=lambda name:save_draft if name=='cfg_kanban.services.adhoc_tasks.save_draft' else self.fail('Unexpected target')
+        result=self.e.op['_invoke'](self.actor,'adhoc_save',dict(company='A',card_name='CARD',values={'task_name':'One-off'},event_token='stable-native-launch-key'),'outer-request')
+        self.assertEqual(result['task'],'DRAFT');self.assertIsNone(seen['operator_token']);self.assertEqual(seen['card'],'CARD')
+        self.assertIn('adhoc_save',self.e.op['WRITE']);self.assertIn('adhoc_publish',self.e.op['WRITE'])
+    def test_voice_confirmation_uses_stored_audio_validation_and_not_an_unchecked_upload(self):
+        self.assertEqual(self.e.op['OPERATIONS']['task_voice_confirm'],('services.task_voice.confirm_upload',True))
+        for operation in ('adhoc_save','adhoc_publish','adhoc_photo_upload'):
+            with self.assertRaises(PermissionError):self.e.op['authorize'](self.actor,operation,dict(company='A',user='Administrator'))

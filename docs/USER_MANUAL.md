@@ -7596,7 +7596,7 @@ System Manager → Pair Mobile Device → **Review Uncertain Mobile Work**. Insp
 native records/receipts and pending ERP documents, give a reason and record the
 outcome. This reviews the receipt only and never repeats a stock movement.
 
-Mobile Phase 1 excludes office planning, task publication, financial printing/
+Mobile Phase 1 excludes office planning, financial printing/
 invoice preparation, QC disposition and generic ERP forms. Tasks with linked
 DocType Action profiles continue at shared terminals so arbitrary ERP actions
 cannot bypass the receiving boundary. Existing authorised interfaces remain available.
@@ -7606,3 +7606,62 @@ Full setup, sample people/tasks, mobile matrix, action list and acceptance recor
 Home Screen and native ERP posting acceptance remain pending until recorded on the
 deployed revision. This is a pilot implementation, not a production acceptance.
 Phase 2: approved Receive Stock shortcut and opt-in assignment push notifications.
+
+
+### Mobile supervisors: create and publish Ad Hoc assignments
+
+In `/kanban-mobile` → **My Tasks**, **New Ad Hoc Task** is available to an active
+Kanban **Supervisor** with **Can Start** (`can_start`) and **My Tasks View + Operate**
+for the selected paired Company. This uses the same Card launch responsibility,
+authority, Company and workstation scope as the Service Task Panel. No personal
+Desk login or ERPNext manager role is needed. A view-only mobile profile cannot
+launch, save, publish or upload instructions, including by direct mobile requests.
+
+Choose an authorised reusable Ad Hoc Task Card. The phone shows active assignments
+and remaining slots. Enter Task / Operation Name, exactly one Operator in Charge,
+Team / Kanban Responsibility, optional Helpers, Due By and Priority. An optional
+reporting preset uses the existing saved dynamic-form and verification policy.
+The team/owner/helper validations and same-operator parallel jobs remain native.
+
+**Save Private Draft** permits unfinished written briefings. The draft stays private
+to authorised supervisors; return via **New Ad Hoc Task → Private drafts → Continue
+private draft**, or its Supervisor follow-up card. Saving and reopening preserves
+the assignment, helpers, deadline and reporting choice. Each new launch is a
+separate occurrence; recovering a lost response reuses its existing Task identity.
+
+Before **Publish Assigned**, complete all four written sections:
+
+- **Task & Briefing**: why, what work will be done and the expected result.
+- **Visible Safety Instructions**: hazards, PPE and safe working instructions.
+- **Prerequisites**: tools/materials/checks, or state explicitly if none are needed.
+- **Handover / Post-work Instructions**: where to leave the work, who to notify and cleanup.
+
+Optional instruction pictures support local preview/removal before saving. Where
+the Card has **Enable Voice Notes** (`adhoc_voice_enabled`), each instruction section
+has one optional recording with its saved duration/size limit. Voice supplements
+visible text. Save creates/updates the private Task, uploads its own instruction
+media through the shared private S3 registry, and validates voice before publication.
+A saved private draft remains recoverable if an upload fails. Pending voice must
+finish validation or be removed; publication never skips the media checks.
+
+Publishing uses the existing Card/Task locks and active-slot calculation. Awaiting
+Verification and Correction Required still occupy slots. Duplicate requests do not
+create another Task/publication. Phones share the same capacity with Desk and
+scanner-terminal launches. Owner/helper progress and supervisor verification are
+unchanged; an assignment must be started before reporting or completion.
+
+### Mobile voice controls
+
+Open a started voice-enabled Ad Hoc Task → **Report Progress** → **Record voice**.
+The button is visibly mounted in the form; recording shows a countdown, stops at
+the Card limit and offers playback and Remove / replace. Saving submits audio with
+the exact Task, instruction field or progress-report identity. Server checks still
+validate type, size, stored duration, actor and Task access before playback.
+
+**Enable Voice Notes** is configured on the reusable Card; new assignments capture
+that policy. Later Card edits do not silently enable audio on existing published
+Tasks. A voice-disabled Task shows an explanation and still permits text/photos.
+Mobile uses the existing `cfg_task_voice_python` decoder and configured private
+media storage; it does not need another Python environment for this update.
+Microphone denial shows actionable browser/device guidance and keeps text/photos
+usable. Recording, upload and unsaved-form guards protect panel switches.

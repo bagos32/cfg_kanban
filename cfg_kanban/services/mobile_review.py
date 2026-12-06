@@ -25,7 +25,16 @@ def facts(row):
         doc=frappe.get_doc(doctype,name,for_update=True);doc.check_permission('read')
         result['sources'].append(dict(doctype=doctype,name=doc.name,**{key:str(doc.get(key)or'')for key in fields}))
         return doc
-    if row.operation.startswith('task_') and args.get('task_name'):
+    if row.operation.startswith('adhoc_'):
+        name=args.get('task_name')
+        if row.operation=='adhoc_save' and not name:
+            from cfg_kanban.services.idempotency import canonical_key
+            key=canonical_key('adhoc-launch',args['card_name'],row.employee,args['event_token'])
+            name=frappe.db.get_value('CFG Kanban Task',{'generation_key':key},'name')
+        if name:
+            task=document('CFG Kanban Task',name,('status','adhoc_card','assigned_employee','adhoc_created_by','adhoc_published_by','adhoc_published_on','modified'))
+            result['matching_adhoc_assignment']=row.operation=='adhoc_save' or bool(task.adhoc_published_on)
+    elif row.operation.startswith('task_') and args.get('task_name'):
         task=document('CFG Kanban Task',args['task_name'],('status','assigned_employee','started_by','started_on','completed_by','completed_on','progress_count','last_progress_by','last_progress_on'))
         if row.operation=='task_progress' and task.adhoc_card:
             from cfg_kanban.services.idempotency import canonical_key
@@ -90,7 +99,7 @@ def resolve(job,inspection,outcome,reason,reviewed=False):
     expected=fingerprint(dict(job=row.name,user=frappe.session.user,facts=source))
     if not previous or previous.get('job')!=row.name or previous.get('user')!=frappe.session.user or inspection!=expected:frappe.throw('Source records changed or review expired; inspect them again')
     if source['pending_posting']:frappe.throw('Finish the pending ERP posting through its existing workflow before closing this review')
-    if outcome=='Not Recorded' and (source.get('matching_progress_update') or source.get('native_driver_receipt')=='Recorded'):
+    if outcome=='Not Recorded' and (source.get('matching_progress_update') or source.get('matching_adhoc_assignment') or source.get('native_driver_receipt')=='Recorded'):
         frappe.throw('An immutable native receipt already exists; retain the recorded outcome')
     if outcome not in ('Recorded','Not Recorded') or not cint(reviewed) or not str(reason or '').strip():frappe.throw('Select the reviewed outcome, confirm source inspection and record a reason')
     row.update(dict(state='Completed'if outcome=='Recorded'else'Failed',finished_on=now_datetime(),reviewed_by=frappe.session.user,reviewed_on=now_datetime(),review_outcome=outcome,review_reason=reason,

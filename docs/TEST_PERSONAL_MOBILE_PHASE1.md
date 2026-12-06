@@ -171,6 +171,50 @@ briefings and add instruction pictures/validated voice through the existing pane
   is no invented report-level link for legacy records. Voice needs an Ad Hoc saved
   voice policy. The app does not create a recording policy for older schedules.
 
+## 5a. Mobile supervisor launch and voice regression
+
+Prepared over `c235b96`; owner/deployed revision and physical-device results remain
+Pending. This extends mobile My Tasks to the existing Ad Hoc publication workflow.
+
+1. Use an authorised Supervisor Profile with **Can Start** and My Tasks View/Operate
+   in the paired Company. Its reusable Card must be an active, unblocked Ad Hoc
+   Task Card with a matching launch responsibility/authority and team scope.
+2. On that Card, set **Enable Voice Notes** if audio is required; choose its normal
+   maximum duration (default 45 seconds, ceiling 60) and size. Test a **new** Task:
+   changing the Card does not rewrite existing published Tasks' saved policy.
+3. Sign into the paired mobile app. My Tasks → **New Ad Hoc Task** → choose the Card.
+   Check active count/remaining slots. Enter Task A, named owner Ahmad, helper Mei,
+   authorised team and a Due By time. Save Private Draft with incomplete briefings.
+4. Return to My Tasks, reopen the private draft, and verify owner/helper/deadline.
+   Try Publish with one written section blank: it must identify the missing section
+   and remain private. Fill Task & Briefing, Safety, Prerequisites and Handover.
+5. Add an instruction photo; preview/remove a mistaken local photo. Record optional
+   instruction voice. Check countdown, auto-stop, preview and replacement. Deny the
+   microphone once and verify that written fields/photos remain usable.
+6. Publish. The same private Task becomes Assigned, exactly once, and appears to
+   Ahmad/Mei under their existing access. Instruction media is bound to that Task.
+   Start it as Ahmad/Mei where authorised; Report Progress must visibly show Record
+   voice when its saved policy enables audio. Save a photo/voice report and verify
+   the exact Task, author and immutable progress update in history.
+7. Test duplicate taps/lost responses during Draft Save and Publish. Check original
+   request, then reopen the saved Task; do not launch another occurrence blindly.
+   Pending audio requires validation or removal. With the Card at its active limit,
+   mobile publication must fail just as terminal publication does.
+8. Test a normal Operator, a view-only Supervisor, wrong Company, blocked Card and
+   revoked launch authority using direct mobile requests as well as the UI. They
+   cannot launch/publish/upload instructions or read private drafts outside scope.
+   A stale supervisor deep link must return to the permitted Tasks view.
+9. Repeat on **iPhone Safari + installed Home Screen** and **Android Chrome + installed
+   Home Screen**. Verify visible Record voice, playback, denied microphone access,
+   background/foreground, lock/unlock, slow uploads and safe panel switching.
+
+The fixed operation list adds `adhoc_context`, `adhoc_draft`, `adhoc_save`,
+`adhoc_publish`, `adhoc_photo_upload`, and direct `task_voice_confirm`. Identity,
+Company, Card authority and current supervisor scope are checked again in the
+worker and on receipt reads. Native task/media APIs and S3 registry remain the owners.
+Uncertain Ad Hoc save/publication work is inspected by the existing office review;
+review never repeats publication, creates another Task or posts stock.
+
 ## 6. Logistics and Driver pilot
 
 Enable each site panel only after its preceding checks. Enable its Company/profile
@@ -216,7 +260,7 @@ Implemented Driver actions/views:
   upload or removal before recapture; it does not blindly repeat a delivery.
   Customer-delivery voice is excluded.
 
-Phase 1 does not expose generic ERP documents/RPC, office planning, task publication,
+Phase 1 does not expose generic ERP documents/RPC, office planning,
 financial printing/invoice preparation, QC disposition or receiving screens.
 Those existing authorised interfaces remain unchanged. Tasks with linked DocType
 Action profiles stay at the shared terminal in this increment: an arbitrary linked
@@ -305,6 +349,25 @@ The browser runner needs `CFG_MOBILE_TEST_JS`/`CFG_MOBILE_TEST_CSS` pointing to
 built mobile assets (defaults `/tmp/cfg-mobile-app-built.js` and `.css`), and a
 local Chrome installation. It does not connect to ERPNext or S3. These test-only
 paths are not server configuration.
+
+Supervisor/voice extension checks (6 December 2026, prepared over `c235b96`):
+
+- **535 Python tests passed**, including seven mobile supervisor cases using the
+  actual Ad Hoc Card/draft/publication services with transactional/media doubles,
+  plus fixed-operation dispatch and voice-confirmation contracts. Native Company,
+  launch authority, helper/owner, mandatory briefings, active slots, independent
+  verification, media validation and legacy scanner/Driver regressions passed.
+- **69 JavaScript test-runner cases passed**, including native DOM form/jQuery
+  recorder hosts, correct voice field/confirmation binding, supervisor controls,
+  hidden fields and normal/RTL asset compilation. Legacy custom assertions passed.
+- **38 Chrome checks passed** with a real virtual passkey and real MediaRecorder
+  using a simulated microphone. They include visible recording, progress audio,
+  microphone denial, duration auto-stop, safe navigation, supervisor private draft
+  save/reopen, required publication text, instruction photo/voice upload, lost
+  responses without a duplicate assignment, and role/deep-link changes. Workflow
+  HTTP/S3 responses in this browser fixture are synthetic; it posts no ERP stock.
+- Physical **iPhone Safari/Home Screen**, **Android Chrome/Home Screen**, real
+  microphone permissions and native ERPNext/S3 acceptance are still **Pending**.
 
 These are implementation checks with synthetic records and a virtual authenticator,
 not physical-phone or native posting acceptance. No live ERPNext, stock, Employee,

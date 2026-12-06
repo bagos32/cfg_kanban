@@ -21,8 +21,12 @@ TASK_OPERATIONS={
  'task_gallery':('api.media.list_task_media',False),'task_photo_upload':('api.media.create_task_upload_url',True),
  'task_media_confirm':('api.media.confirm_task_upload',True),'task_media_remove':('api.media.archive_task_media',True),
  'task_media_view':('api.media.create_task_view_url',False),'task_progress_context':('services.adhoc_task_media.progress_context',False),
- 'task_voice_upload':('services.task_voice.create_upload_url',True),'task_voice_status':('services.task_voice.status',False),
+ 'task_voice_upload':('services.task_voice.create_upload_url',True),'task_voice_confirm':('services.task_voice.confirm_upload',True),'task_voice_status':('services.task_voice.status',False),
  'task_voice_retry':('services.task_voice.retry_validation',True),'task_voice_view':('services.task_voice.view',False),
+}
+ADHOC_OPERATIONS={
+ 'adhoc_save':('services.adhoc_tasks.save_draft',True),'adhoc_publish':('services.adhoc_tasks.publish',True),
+ 'adhoc_photo_upload':('services.adhoc_task_media.create_upload_url',True),
 }
 LOGISTICS_OPERATIONS={
  'manifest_read':('api.logistics.get_manifest',False),'manifest_untagged':('services.dispatch_planning.confirm_dispatch_untagged_loaded',True),'manifest_scan':('api.logistics.scan_dispatch_tag',True),
@@ -47,8 +51,8 @@ DRIVER_OPERATIONS={
  'driver_proof_stamp':('api.media.get_delivery_proof_camera_stamp',False),
  'driver_road':('services.google_route_application.driver_road_view',False),
 }
-LOCAL={'task_list','task_detail','logistics_list','logistics_lookup','driver_list'}
-OPERATIONS={**TASK_OPERATIONS,**LOGISTICS_OPERATIONS,**DRIVER_OPERATIONS}
+LOCAL={'adhoc_context','adhoc_draft','task_list','task_detail','logistics_list','logistics_lookup','driver_list'}
+OPERATIONS={**TASK_OPERATIONS,**ADHOC_OPERATIONS,**LOGISTICS_OPERATIONS,**DRIVER_OPERATIONS}
 WRITE={name for name,(_method,writing)in OPERATIONS.items()if writing}
 DRIVER_ACTIONS=frozenset(('Start Route','Begin Delivery','Begin Open Sale','Verify Delivery Goods','Confirm Allocations','Create Delivery Note',
  'Open Proof','Submit Proof','Complete Stop','Collect Old Return','Request Stop Cancellation','Cancel Customer Stop','Add Assistant'))
@@ -164,13 +168,21 @@ def authorize(actor,operation,args):
     if not isinstance(args,dict) or len(frappe.as_json(args))>250000:identity.deny('Invalid mobile request')
     if any(k in args for k in ('operator_session_token','user','terminal_user','employee','roles','method','doctype')):identity.deny('Mobile identity and execution targets are server-controlled')
     company=None
+    if operation.startswith('adhoc_'):
+        from cfg_kanban.services import mobile_adhoc
+        company=mobile_adhoc.authorize(actor,operation,args)
     if operation.startswith('task_') and operation!='task_list':
         task=_task(actor,args.get('task_name'),detail=operation not in ('task_detail',))
         if operation=='task_detail':_task(actor,task.name,detail=True)
         if operation in WRITE and task.doctype_action_profile:identity.deny('Tasks with linked ERP document actions require the shared terminal in Mobile Phase 1')
         if operation=='task_photo_upload' and args.get('content_type')not in ('image/jpeg','image/png','image/webp'):identity.deny('Mobile task uploads must be supported photos')
-        if operation in ('task_photo_upload','task_voice_upload') and (not task.started_on or task.status not in ('In Progress','Overdue','Correction Required')):identity.deny('Start the task before adding progress evidence')
-        if operation in ('task_photo_upload','task_voice_upload') and args.get('stage')!='progress':identity.deny('Personal mobile uploads are progress evidence; instruction media remains supervisor controlled')
+        instruction_voice=operation=='task_voice_upload' and args.get('stage')=='instruction'
+        if instruction_voice:
+            from cfg_kanban.services.mobile_adhoc import instruction
+            instruction(actor,task)
+        elif operation in ('task_photo_upload','task_voice_upload'):
+            if not task.started_on or task.status not in ('In Progress','Overdue','Correction Required'):identity.deny('Start the task before adding progress evidence')
+            if args.get('stage')!='progress':identity.deny('Choose progress evidence for this started Task')
         company=task.company
     if operation.startswith('manifest_'):
         m,_route=_manifest(actor,args.get('manifest_name'));_logistics_setup(actor,m,_route);company=m.source_company
@@ -328,8 +340,11 @@ def _result_scope(actor,operation,args):
     return driver._fingerprint(_driver_authority(actor,trip))
 
 
-def _current_result(actor,operation,value):
+def _current_result(actor,operation,value,args=None):
     """An already-calculated list cannot retain access revoked since calculation."""
+    if operation=='adhoc_context':
+        from cfg_kanban.services.mobile_adhoc import current_context
+        return current_context(actor,args,value)
     checks={'task_list':lambda row:_task(actor,row['name']),
             'logistics_list':lambda row:_logistics_visible(actor,row['name']),
             'driver_list':lambda row:_driver(actor,dict(trip_name=row['name']))}
@@ -345,6 +360,9 @@ def _current_result(actor,operation,value):
 
 
 def _invoke(actor,operation,args,nonce):
+    if operation in ('adhoc_context','adhoc_draft'):
+        from cfg_kanban.services import mobile_adhoc
+        return (mobile_adhoc.context if operation=='adhoc_context' else mobile_adhoc.draft)(actor,args)
     if operation=='task_list':return _task_list(actor,args)
     if operation=='task_detail':return _task_detail(actor,args)
     if operation=='logistics_list':return _logistics_list(actor,args)
@@ -425,6 +443,7 @@ def _invoke(actor,operation,args,nonce):
                 value={**{k:value.get(k)for k in fields},'lines':[{k:r.get(k)for k in ('name','handling_unit','item_code','batch_no','stock_uom','dispatch_qty','loading_confirmed','line_kind')}for r in value.get('lines')or[]]}
             if writing:return dict(manifest=m.name,recorded=True)
             return value
+    if operation in ADHOC_OPERATIONS:clean.pop('company',None)
     if operation=='task_photo_upload':clean.pop('stage',None)
     clean['operator_session_token']=None
     value=function(**clean)
@@ -473,7 +492,7 @@ def receipt(job):
         else:
             current=None if isinstance(value,dict) and value.get('mobile_reviewed') else _result_scope(actor,row.operation,args)
             if current is not None and current!=frappe.cache.get_value('cfg-mobile-result-scope:'+row.name,expires=True):identity.deny('Driver permissions or route inputs changed; refresh the current workflow')
-            result['value']=_current_result(actor,row.operation,value)
+            result['value']=_current_result(actor,row.operation,value,args)
     return result
 
 

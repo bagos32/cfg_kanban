@@ -6,8 +6,9 @@
  let activeCapture=null;
  const extensions={'audio/webm':'.webm','audio/mp4':'.m4a','audio/ogg':'.ogg','audio/wav':'.wav'};
  function chooseType(Recorder){return TYPES.find(type=>Recorder?.isTypeSupported?.(type))||null;}
+ function hostElement(host){return host?.nodeType?host:host?.[0]||host;}
  function mount(host,options){
-  const element=host?.[0]||host;const section=document.createElement('div');section.className='cfg-task-voice';section.style.cssText='margin-top:8px;padding:8px;border:1px solid var(--border-color,#ccc);border-radius:6px';
+  const element=hostElement(host);const section=document.createElement('div');section.className='cfg-task-voice';section.style.cssText='margin-top:8px;padding:8px;border:1px solid var(--border-color,#ccc);border-radius:6px';
   section.innerHTML='<small class="voice-label"></small><div><button type="button" class="btn btn-default voice-record">Record voice</button> <button type="button" class="btn btn-warning voice-stop" hidden>Stop</button> <button type="button" class="btn btn-default voice-remove" hidden>Remove / replace</button> <button type="button" class="btn btn-default voice-retry" hidden>Retry validation</button></div><audio controls preload="none" hidden></audio><small class="voice-status" role="status" aria-live="polite"></small>';
   element.append(section);const find=name=>section.querySelector(name),status=find('.voice-status'),audio=find('audio');
   find('.voice-label').textContent='Optional voice · '+options.seconds+' seconds maximum · one clip';
@@ -38,7 +39,7 @@
     recorder.start(250);recording=true;start=performance.now();
     const tick=()=>{if(!valid()){dispose();return;}const remaining=Math.max(0,options.seconds-(performance.now()-start)/1000);tell('Recording · '+Math.ceil(remaining)+' seconds remaining');if(remaining<=0.25)stop();};
     clock=setInterval(tick,100);stopTimer=setTimeout(stop,Math.max(1,(options.seconds*1000)-250));tick();
-   }catch(error){release();tell('Microphone could not start. Text and photo reporting still work.');}
+   }catch(error){release();const reason=error?.name==='NotAllowedError'?'Microphone permission is blocked. Allow microphone access for this app in the browser/device settings and try again.':error?.name==='NotFoundError'?'No microphone was found on this device.':error?.name==='NotReadableError'?'The microphone is busy or unavailable. Close another recording app and try again.':'Microphone could not start.';tell(reason+' Text and photo reporting still work.');}
    finally{requesting=false;render();}
   }
   function stop(){captureEpoch++;if(recorder&&recorder.state!=='inactive')recorder.stop();else{requesting=recording=false;release();render();}}
@@ -84,5 +85,5 @@
   if(options.existing)tell(options.existing.voice_validation?.message||options.existing.status);
   render();return {record,stop,remove,upload,dispose,setLocked:value=>{locked=Boolean(value);render();},play:async()=>{if(!valid())return;try{if(mediaId&&uploaded){const result=await call('view',{task_name:options.taskName(),media_id:mediaId});audio.src=result.url;render();}if(audio.src)await audio.play();}catch(_){tell('Could not play this clip. Reopen the form to refresh its access, or tap Play to allow audio.');}},element:section,isBusy:()=>recording||requesting||uploading,hasClip:()=>Boolean(blob||mediaId)};
  }
- root.cfg_task_voice={mount,chooseType};if(typeof module!=='undefined'&&module.exports)module.exports={chooseType};
+ root.cfg_task_voice={mount,chooseType};if(typeof module!=='undefined'&&module.exports)module.exports={chooseType,hostElement};
 })(typeof window==='undefined'?globalThis:window);

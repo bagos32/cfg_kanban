@@ -20,3 +20,11 @@ test('retry validation polls before announcing readiness and does not submit the
  assert(handler.indexOf('await wait(options.taskName())')<handler.indexOf('Voice ready.'));
  assert(!handler.includes("API+'publish'"));
 });
+
+
+test('native forms mount voice beside their fields while jQuery wrappers still unwrap',()=>{
+ const input={nodeType:1},form={nodeType:1,0:input},div={nodeType:1};
+ assert.equal(voice.hostElement(form),form);
+ assert.equal(voice.hostElement({0:div,length:1}),div);
+ assert.equal(voice.hostElement(div),div);
+});
