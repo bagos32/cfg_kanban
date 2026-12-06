@@ -1,0 +1,20 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Mobile Company",
+ "module": "CFG Kanban",
+ "track_changes": 1,
+ "field_order": [
+  "company"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1
+  }
+ ],
+ "permissions": [],
+ "istable": 1
+}

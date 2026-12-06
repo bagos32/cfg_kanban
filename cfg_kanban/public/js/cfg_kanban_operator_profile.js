@@ -7,6 +7,9 @@ frappe.ui.form.on("CFG Kanban Operator Profile", {
 	},
 	refresh(frm) {
 		if (frm.is_new()) return;
+		if (frappe.user_roles?.includes('System Manager') && frm.doc.mobile_enabled) {
+			frm.add_custom_button(__('Pair Mobile Device'), () => frappe.set_route('kanban-mobile-admin'), __('Credentials'));
+		}
 		render_competency_summary(frm);
 		frm.add_custom_button(__("Employee Competencies"), () => {
 			frappe.set_route("List", "CFG Kanban Employee Competency", { employee: frm.doc.employee });

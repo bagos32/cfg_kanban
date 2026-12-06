@@ -1,0 +1,11 @@
+import road from './js/google_road_preview.js';
+import driverRoad from './js/google_driver_route.js';
+window.cfg_google_road_preview=road;
+window.cfg_google_driver_route=driverRoad;
+import jsQR from './js/vendor/jsQR-1.4.0.js';
+window.cfgMobileQR = jsQR;
+import './js/task_voice_recorder.js';
+import './js/delivery_proof_tools.js';
+import './js/delivery_product_checks.js';
+import './js/dispatch_recovery.js';
+import './js/mobile_app.js';

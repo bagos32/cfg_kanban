@@ -53,6 +53,9 @@ def validate_assignments(doc):
 
 
 def _blocked_user(user):
+    if (user and user != 'Guest' and frappe.db.exists('DocType', 'CFG Kanban Mobile Settings')
+            and frappe.db.get_single_value('CFG Kanban Mobile Settings', 'terminal_user') == user):
+        return True
     return bool(user and user!='Guest' and frappe.db.table_exists(BRIDGE)
         and frappe.db.exists(BRIDGE,{'execution_user':user}))
 

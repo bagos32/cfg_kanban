@@ -297,6 +297,7 @@ class TestCustomCreditNotes(unittest.TestCase):
         install._ensure_responsibilities=Mock();install._ensure_process_certificate_inventory_dimension=Mock()
         install._ensure_logistics_audit_user_permissions=Mock()
         install._ensure_service_task_display_indexes=Mock()
+        install._ensure_mobile_indexes=Mock()
         original=self.frappe.db.exists
         for installed in (False,True):
             self.frappe.db.exists=lambda dt,name: installed if dt=='DocType' and name=='Credit Note' else True

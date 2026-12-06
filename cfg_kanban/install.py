@@ -36,6 +36,7 @@ def after_install():
     _ensure_logistics_audit_user_permissions()
     _ensure_responsibilities()
     _ensure_service_task_display_indexes()
+    _ensure_mobile_indexes()
 
 
 def after_migrate():
@@ -43,6 +44,11 @@ def after_migrate():
     # The native dimension adds Custom Fields to system ledgers with hidden,
     # mandatory keys. Frappe validates that metadata in its migration context.
     _ensure_process_certificate_inventory_dimension()
+
+
+def _ensure_mobile_indexes():
+    if frappe.db.exists('DocType', 'CFG Kanban Mobile Operation'):
+        frappe.db.add_index('CFG Kanban Mobile Operation', ['device', 'state', 'creation'], 'cfg_mobile_device_state')
 
 
 def _ensure_service_task_display_indexes():

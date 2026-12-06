@@ -111,6 +111,9 @@ def require_operator(session_token, action=None, execution=None, operation=None,
         from cfg_kanban.services.driver_bridge import worker_operator
         return worker_operator(session_token, action=action, execution=execution,
             operation=operation, workstation=workstation, touch_activity=touch_activity)
+    from cfg_kanban.services.mobile_identity import ACTOR as mobile_actor, worker_operator as mobile_operator
+    if mobile_actor.get() is not None:
+        return mobile_operator(session_token, action=action, execution=execution, operation=operation, workstation=workstation, touch_activity=touch_activity)
     _require_terminal_user()
     if not session_token:
         frappe.throw("Scan your operator QR before using Kanban")

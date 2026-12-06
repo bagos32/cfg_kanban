@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="csrf-token" content="{{ csrf_token | e }}"><meta name="theme-color" content="#155e45">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="CFG Kanban">
+<link rel="manifest" href="/assets/cfg_kanban/mobile.webmanifest"><link rel="icon" href="/assets/cfg_kanban/images/mobile-icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/cfg_kanban/images/mobile-icon-180.png">
+<title>CFG Kanban Mobile</title>{{ include_style('cfg_mobile.bundle.css') }}{{ include_script('cfg_mobile.bundle.js') }}
+</head><body><header><button id="mobile-home" type="button">⌂ Home</button><b>CFG Kanban Mobile</b><button id="mobile-signout" type="button" hidden>Sign out</button></header>
+<div id="mobile-person" aria-live="polite"></div><nav id="mobile-panels" aria-label="Work panels"></nav><p id="mobile-message" role="status" aria-live="polite"></p>
+<main id="mobile-content">Connecting securely…</main><noscript>Enable JavaScript to use Mobile.</noscript></body></html>

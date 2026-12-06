@@ -10,7 +10,8 @@
   "execution_user",
   "allow_doctype_actions",
   "allow_driver_routes",
-  "notes"
+  "notes",
+  "allow_mobile_logistics"
  ],
  "fields": [
   {
@@ -56,6 +57,13 @@
    "fieldname": "notes",
    "label": "Operational Scope / Setup Notes",
    "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "allow_mobile_logistics",
+   "label": "Allow Mobile Logistics",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Opt in to the fixed non-receiving personal-mobile dispatch actions."
   }
  ],
  "permissions": [

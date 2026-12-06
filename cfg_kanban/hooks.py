@@ -207,7 +207,7 @@ after_install = "cfg_kanban.install.after_install"
 after_migrate = "cfg_kanban.install.after_migrate"
 
 # Dedicated browser displays: headers apply to success and error responses.
-after_request = ["cfg_kanban.services.network_display.after_request"]
+after_request = ["cfg_kanban.services.network_display.after_request", "cfg_kanban.services.mobile_identity.after_request"]
 
 # Dedicated bridge identities cannot be used for interactive or API access.
 auth_hooks = ["cfg_kanban.services.permission_bridge.deny_execution_user_http"]
@@ -228,3 +228,9 @@ doc_events.setdefault("*", {}).update({
     "validate": "cfg_kanban.services.driver_bridge_permissions.validate_write",
     "before_submit": "cfg_kanban.services.driver_bridge_permissions.validate_write",
 })
+
+# Personal mobile supplies identity only. Receiving stays at existing terminals.
+for _mobile_event in ('before_insert', 'validate', 'before_submit'):
+    _mobile_existing = doc_events.setdefault('*', {}).get(_mobile_event, [])
+    doc_events['*'][_mobile_event] = ([_mobile_existing] if isinstance(_mobile_existing, str) else list(_mobile_existing)) + [
+        'cfg_kanban.services.mobile_operations.protect_receiving']

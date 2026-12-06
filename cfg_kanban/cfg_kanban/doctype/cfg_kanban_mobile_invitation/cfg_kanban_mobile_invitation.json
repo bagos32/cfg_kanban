@@ -1,0 +1,110 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Mobile Invitation",
+ "module": "CFG Kanban",
+ "autoname": "hash",
+ "track_changes": 1,
+ "field_order": [
+  "employee",
+  "operator_profile",
+  "companies",
+  "default_panel",
+  "nickname",
+  "code_hash",
+  "expires_on",
+  "issued_by",
+  "issued_on",
+  "redeemed_on",
+  "redeemed_device",
+  "replace_device"
+ ],
+ "fields": [
+  {
+   "fieldname": "employee",
+   "label": "Employee",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "operator_profile",
+   "label": "Operator Profile",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Operator Profile",
+   "read_only": 1
+  },
+  {
+   "fieldname": "companies",
+   "label": "Companies",
+   "fieldtype": "Table",
+   "options": "CFG Kanban Mobile Company"
+  },
+  {
+   "fieldname": "default_panel",
+   "label": "Default Panel",
+   "fieldtype": "Select",
+   "options": "My Tasks\nLogistics\nDriver Route",
+   "default": "My Tasks"
+  },
+  {
+   "fieldname": "nickname",
+   "label": "Nickname",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "code_hash",
+   "label": "Code Hash",
+   "fieldtype": "Data",
+   "unique": 1,
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "expires_on",
+   "label": "Expires On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "issued_by",
+   "label": "Issued By",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "issued_on",
+   "label": "Issued On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "redeemed_on",
+   "label": "Redeemed On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "redeemed_device",
+   "label": "Redeemed Device",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Mobile Device",
+   "read_only": 1
+  },
+  {
+   "fieldname": "replace_device",
+   "label": "Replace Device",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Mobile Device",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  }
+ ]
+}

@@ -1,0 +1,208 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Mobile Device",
+ "module": "CFG Kanban",
+ "autoname": "hash",
+ "track_changes": 1,
+ "field_order": [
+  "employee",
+  "operator_profile",
+  "companies",
+  "default_panel",
+  "nickname",
+  "state",
+  "credential_hash",
+  "passkey_id",
+  "public_key",
+  "sign_count",
+  "paired_on",
+  "expires_on",
+  "issued_by",
+  "redeemed_on",
+  "redeemed_by",
+  "last_activity_on",
+  "revoked_by",
+  "revoked_on",
+  "revocation_reason",
+  "session_hash",
+  "session_expires_on",
+  "session_absolute_on",
+  "operator_session",
+  "user_handle",
+  "passkey_hash"
+ ],
+ "fields": [
+  {
+   "fieldname": "employee",
+   "label": "Employee",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "operator_profile",
+   "label": "Operator Profile",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Operator Profile",
+   "read_only": 1
+  },
+  {
+   "fieldname": "companies",
+   "label": "Companies",
+   "fieldtype": "Table",
+   "options": "CFG Kanban Mobile Company"
+  },
+  {
+   "fieldname": "default_panel",
+   "label": "Default Panel",
+   "fieldtype": "Select",
+   "options": "My Tasks\nLogistics\nDriver Route",
+   "default": "My Tasks"
+  },
+  {
+   "fieldname": "nickname",
+   "label": "Nickname",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "state",
+   "label": "State",
+   "fieldtype": "Select",
+   "options": "Active\nSigned Out\nRevoked",
+   "default": "Active"
+  },
+  {
+   "fieldname": "credential_hash",
+   "label": "Credential Hash",
+   "fieldtype": "Data",
+   "unique": 1,
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "passkey_id",
+   "label": "Passkey Id",
+   "fieldtype": "Small Text",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "public_key",
+   "label": "Public Key",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "sign_count",
+   "label": "Sign Count",
+   "fieldtype": "Long Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "paired_on",
+   "label": "Paired On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "expires_on",
+   "label": "Expires On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "issued_by",
+   "label": "Issued By",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "redeemed_on",
+   "label": "Redeemed On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "redeemed_by",
+   "label": "Redeemed By",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_activity_on",
+   "label": "Last Activity On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "revoked_by",
+   "label": "Revoked By",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "revoked_on",
+   "label": "Revoked On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "revocation_reason",
+   "label": "Revocation Reason",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "session_hash",
+   "label": "Session Hash",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "session_expires_on",
+   "label": "Session Expires On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "session_absolute_on",
+   "label": "Session Absolute On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "operator_session",
+   "label": "Operator Session",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Operator Session",
+   "read_only": 1
+  },
+  {
+   "fieldname": "user_handle",
+   "label": "user_handle",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "passkey_hash",
+   "label": "passkey_hash",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "read_only": 1,
+   "unique": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  }
+ ]
+}

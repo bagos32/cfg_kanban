@@ -543,6 +543,18 @@ def _validate_execution_assignment(task, profile):
 
 
 def _locked_task(name):
+    mobile = getattr(getattr(frappe, 'local', None), 'cfg_mobile_actor', None)
+    if mobile:
+        # Serialize actions from independently paired phones, including scheduled
+        # tasks, then recheck the latest assignment before any progress/write.
+        from cfg_kanban.services import mobile_identity, mobile_operations
+        if mobile_identity.ACTOR.get() is not mobile:
+            frappe.throw('Invalid private mobile Task context', frappe.PermissionError)
+        task = frappe.get_doc("CFG Kanban Task", name, for_update=True)
+        mobile_operations._task(mobile, name, detail=True, document=task)
+        if task.get('doctype_action_profile'):
+            frappe.throw('Linked ERP Task actions require the shared terminal in Mobile Phase 1', frappe.PermissionError)
+        return task
     task = frappe.get_doc("CFG Kanban Task", name)
     return frappe.get_doc("CFG Kanban Task", name, for_update=True) if task.get('adhoc_card') else task
 

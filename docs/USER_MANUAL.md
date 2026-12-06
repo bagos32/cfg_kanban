@@ -7494,3 +7494,115 @@ Administrator setup and sample acceptance:
 [SETUP_AD_HOC_TASK_VOICE.md](SETUP_AD_HOC_TASK_VOICE.md). No Bench/ERPNext dependency
 upgrade or Google configuration is needed. Initial microphone consent and phone/
 tablet/scanner acceptance are recorded separately from local tests.
+
+
+## Personal Mobile — Phase 1
+
+**Entry:** `/kanban-mobile` over the site's configured HTTPS origin. This is one
+online, installable app with **My Tasks**, **Logistics** and **Driver Route**.
+An Employee needs an active **CFG Kanban Operator Profile**, not a personal
+ERPNext Desk login. TV Browser Pairing and shared scanner-terminal logins remain
+separate. No Production, receiving or notification feature is exposed on mobile.
+
+### Administrator setup and channel matrix
+
+1. Owner deploys the source, runs normal migration/build/cache/restart and installs
+   `cfg_kanban/integrations/mobile_auth_requirements.txt` in a **separate Python
+   environment**. Set site key `cfg_mobile_auth_python` to that environment's
+   `bin/python`. Do not install these dependencies into Bench. Existing voice uses
+   `cfg_task_voice_python`; photos/audio continue using the configured private S3
+   media registry. No new Google credential or bucket is required for pairing.
+2. Create a dedicated non-interactive System User with **Kanban Terminal** only
+   (automatic roles allowed). Do not reuse an employee or shared-tablet login.
+   In **CFG Kanban Mobile Settings**, select `terminal_user`, enable `enabled`,
+   and select pilot panels (`allow_tasks`, `allow_logistics`, `allow_driver`). This
+   configured private identity cannot log into Desk or use HTTP/API directly.
+   Default site Mobile is Off; Logistics and Driver Route are also Off.
+3. On each **CFG Kanban Operator Profile → Personal Mobile Access**, enable
+   `mobile_enabled` only for approved employees. Configure `mobile_default_panel`
+   and `mobile_access` (**CFG Kanban Mobile Access**) per Company:
+
+| Panel | View (`view_enabled`) | Operate (`operate_enabled`) | Post Outbound Dispatch (`post_dispatch`) |
+| --- | --- | --- | --- |
+| My Tasks | Own/helper details and authorised team summaries | Existing start/progress/completion/verification rights | Not applicable |
+| Logistics | Approved outbound manifests/tags | Scan, confirm reserved picks and prepare | Additional flag for native outbound ERP dispatch |
+| Driver Route | Currently assigned lead/assistant trips | Existing permitted delivery, proof and stop actions | Not applicable |
+
+Rows require exact `company` and `panel`; duplicates are rejected. Operate requires
+View. Posting requires Logistics View and Operate. Only System Manager changes
+this matrix. Switching mobile Off blocks paired devices without closing shared
+terminal sessions. Factory staff who cannot use a phone keep it Off; there is no
+Production row/API. Mobile settings do not change separate ERPNext login rights or
+police physical phone use. This matrix limits the channel; it grants no business
+role, Company, warehouse or unassigned Trip authority.
+
+4. Existing Kanban action flags/responsibilities/resource scope still apply. Driver
+   Route uses the existing Company Driver Permission Bridge/mirrored roles and
+   current lead/assistant assignments. Mobile Logistics additionally requires
+   **CFG Kanban Permission Bridge → `allow_mobile_logistics`** and the exact
+   route-responsibility mirrored rights plus native executor permissions. Native
+   Company User Permissions remain an additional limit. No automatic User
+   Permissions or manager-role grants are created.
+
+### Pair and use the personal device
+
+Open **Pair Mobile Device** (`/app/kanban-mobile-admin`) as System Manager. Select
+the active Operator Profile, approved Companies, nickname and default panel. Issue
+the short-lived invitation and hand its QR/code privately to the intended person.
+A normal Employee badge cannot enrol a phone. On iPhone/Android install/Add to Home
+Screen first if that will be the daily entry, then open that installed app and
+pair there. Browser and Home Screen storage can differ. Review the displayed
+Employee/Companies, confirm and create a passkey. The QR contains a one-use invitation,
+not a reusable session or a credential-bearing URL.
+
+The protected device/session cookies are Secure, HttpOnly and SameSite Strict.
+Defaults: invitation 10 minutes (1–15), idle operating session 30 minutes (5–60),
+absolute session 12 hours (1–24), device pairing 90 days (1–180). Passive refresh
+does not keep a phone unlocked indefinitely. Renew using the passkey. Exceptional
+`allow_pair_without_passkey` defaults Off and requires authorised re-pairing after
+session expiry. Sign Out closes only this phone's operating session; device-specific
+revoke/replacement leaves other phones and shared terminals alone. Deactivation or
+scope/assignment changes are rechecked on requests. No mobile credentials, private
+work or pending postings enter localStorage/service-worker caches.
+
+My Tasks opens assigned owner/helper work without scanning or Show All. Active
+work remains first, direct work precedes team summaries, due times sort earliest
+first with undated last. Read names/roles before Start. Existing lifecycle,
+report-only helper limits, owner/supervisor closure, reasons, correction and
+independent verification remain enforced. Use saved instructions, private photos,
+voice and dynamic fields. Evidence stays with the individual Task and reporting
+actor. Microphone/camera denial leaves other reporting options available. Scheduled
+legacy photos remain Task-level; no per-update link is invented.
+
+Logistics supports existing outbound manifests, tag lookup/confirmation, reserved
+untagged pick confirmation, preparation and controlled outbound dispatch. Direct
+Transfer is limited to same-Company loading into an active vehicle warehouse.
+Supplier/inward/recovery/production receiving is refused server-side. Driver Route
+supports assigned Trips, current/next customer, approved stored Google road maps,
+route start, customer/product scans, accepted/refused quantities, Open Route source
+selection, native Delivery Notes/ERP feedback, required proof, stop completion,
+old-return **custody only**, cancellation requests and lead-driver assistant addition.
+Driver-to-Logistics keeps the exact Trip, stop, customer, Company and Delivery Session;
+Return restores that customer. It appears only if both panels are allowed; a
+Driver-only employee can finish delivery in Driver Route.
+
+### Interrupted work and release limits
+
+Finish/discard an unsaved form before switching; recordings/uploads and in-flight
+postings must finish first. Use **Check original request** after interruption.
+Do not blindly resubmit. **CFG Kanban Mobile Operation** stores the device-bound
+receipt; reply payloads expire after five minutes. Interrupted workers require
+System Manager → Pair Mobile Device → **Review Uncertain Mobile Work**. Inspect
+native records/receipts and pending ERP documents, give a reason and record the
+outcome. This reviews the receipt only and never repeats a stock movement.
+
+Mobile Phase 1 excludes office planning, task publication, financial printing/
+invoice preparation, QC disposition and generic ERP forms. Tasks with linked
+DocType Action profiles continue at shared terminals so arbitrary ERP actions
+cannot bypass the receiving boundary. Existing authorised interfaces remain available.
+
+Full setup, sample people/tasks, mobile matrix, action list and acceptance record:
+[TEST_PERSONAL_MOBILE_PHASE1.md](TEST_PERSONAL_MOBILE_PHASE1.md). iPhone/Android,
+Home Screen and native ERP posting acceptance remain pending until recorded on the
+deployed revision. This is a pilot implementation, not a production acceptance.
+Phase 2: approved Receive Stock shortcut and opt-in assignment push notifications.
