@@ -261,7 +261,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 	}
 
 	function service_scanner_help() {
-		frappe.msgprint({title: __("Service Task Scanner Help"), message: __("Identify the operator first. Scan a reusable Ad Hoc Task Card or CFG:CMD:ADHOC_TASK_NEW to launch. Scan an exact Task ID before SERVICE_TASK_START, SERVICE_TASK_PROGRESS or SERVICE_TASK_COMPLETE. In the form, CFG:SELECT:1–10 selects a field, then a listed value for owner/helpers. Scan text values then Enter. ADHOC_TASK_FIELDS returns to field choices. NEXT_MATERIALS/PREVIOUS_MATERIALS changes field page. ADHOC_TASK_CLEAR_FIELD clears that field. CONFIRM publishes/submits, ADHOC_TASK_DRAFT saves privately, and CANCEL closes. Ad Hoc Publish requires written Task & Briefing, safety, prerequisites and handover; private drafts may omit them. Named helpers can report after Start; starting requires the task responsibility and Start permission. Commands use the CFG:CMD: prefix. Select an instruction or Notes field before VOICE_RECORD, VOICE_STOP, VOICE_PLAY or VOICE_REMOVE. Photos use the camera/file picker. Print commands from the standard command-label catalogue."), onhide: focus_scanner});
+		frappe.msgprint({title: __("Service Task Scanner Help"), message: __("Identify the operator first. Scan a reusable Ad Hoc Task Card or CFG:CMD:ADHOC_TASK_NEW to launch. Scan an exact Task ID before SERVICE_TASK_START, SERVICE_TASK_PROGRESS or SERVICE_TASK_COMPLETE. SERVICE_TASK_ASSIGN changes the named operator/follow-up supervisor with a reason; choose an exact Task first. In the form, CFG:SELECT:1–10 selects a field, then a listed value for operator, follow-up supervisor or helpers. Scan text values then Enter. ADHOC_TASK_FIELDS returns to field choices. NEXT_MATERIALS/PREVIOUS_MATERIALS changes field page. ADHOC_TASK_CLEAR_FIELD clears that field. CONFIRM publishes/submits, ADHOC_TASK_DRAFT saves privately, and CANCEL closes. Ad Hoc Publish requires written Task & Briefing, safety, prerequisites and handover; private drafts may omit them. Named helpers can report after Start; starting requires the task responsibility and Start permission. Commands use the CFG:CMD: prefix. Select an instruction or Notes field before VOICE_RECORD, VOICE_STOP, VOICE_PLAY or VOICE_REMOVE. Photos use the camera/file picker. Print commands from the standard command-label catalogue."), onhide: focus_scanner});
 	}
 
 	async function process_scanner_value() {
@@ -271,6 +271,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		$input.val("");
 		if (raw.toUpperCase() === "CFG:CMD:HELP") { service_scanner_help(); return; }
 		if (raw.toUpperCase() === 'CFG:CMD:ADHOC_TASK_NEW') { await open_adhoc_task(); return; }
+		if (raw.toUpperCase() === 'CFG:CMD:SERVICE_TASK_ASSIGN') { const selected=state.tasks.find(task=>task.name===state.task_filter);if(!selected?.can_assign){restore_task_scanner(__('Scan one exact Task with Supervisor assignment authority first.'));return;}await adhoc_ready;await window.cfg_adhoc_tasks.reassign(adhoc_environment(),selected);return; }
 		const service_action = {'CFG:CMD:SERVICE_TASK_START':'Start','CFG:CMD:SERVICE_TASK_PROGRESS':'Progress','CFG:CMD:SERVICE_TASK_COMPLETE':'Complete'}[raw.toUpperCase()];
 		if (service_action) { const selected = state.tasks.find(task => task.name === state.task_filter); if (!selected) { restore_task_scanner(__('Scan one exact Task ID before choosing its action.')); return; } await task_dialog(selected, service_action); return; }
 		const operator = operator_token_from_url(raw);
@@ -697,7 +698,8 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 				${task.monitor_only ? `<span class="indicator-pill gray ml-1">${__("Monitor only")}</span>` : ""}<div class="cfg-priority">${e(task.priority)}</div></div></div>
 				<div class="cfg-service-task-meta">
 					${task.responsible_role ? `<div><small>${__("Responsible Role")}</small><strong>${e(task.responsible_role)}</strong></div>` : ""}
-					${task.assigned_employee ? `<div><small>${__("Assigned Employee")}</small><strong>${e(task.adhoc_owner_name || task.assigned_employee)}</strong></div>` : ""}
+					<div><small>${__("Assigned Operator")}</small><strong>${e(task.assigned_operator_name || task.adhoc_owner_name || task.assigned_employee || __('Unassigned — available to team'))}</strong></div>
+					<div><small>${__("Follow-up Supervisor")}</small><strong>${e(task.assigned_supervisor_name || task.assigned_supervisor || __('Unassigned'))}</strong></div>
 					${task.adhoc_card ? `<div><small>${__("Helpers")}</small><strong>${e((task.adhoc_helpers || []).map(row => row.employee_name || row.employee).join(', ') || '—')}</strong></div><div><small>${__("Your Role")}</small><strong>${e(task.assignment_role)}</strong></div>` : ''}
 					${task.workstation ? `<div><small>${__("Workstation")}</small><strong>${e(task.workstation)}</strong></div>` : ""}
 					${task.asset ? `<div><small>${__("Asset")}</small><strong>${e(task.asset)}</strong></div>` : ""}
@@ -728,7 +730,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 			);
 			if (task.adhoc_card && task.can_view_detail) button($actions, __('Instructions / Pictures'), 'btn-default', async () => { await adhoc_ready; await window.cfg_adhoc_tasks.inspect(adhoc_environment(), task.name); });
 			if (task.adhoc_card && task.can_manage && task.status === 'Ad Hoc Draft') button($actions, __('Edit / Publish Draft'), 'btn-primary', () => open_adhoc_task(task.adhoc_card, task.name));
-			if (task.adhoc_card && task.can_manage) button($actions, __('Change Named Team'), 'btn-default', async () => { await adhoc_ready; await window.cfg_adhoc_tasks.reassign(adhoc_environment(), task); });
+			if (task.can_assign) button($actions, __('Change Responsibility'), 'btn-default', async () => { await adhoc_ready; await window.cfg_adhoc_tasks.reassign(adhoc_environment(), task); });
 			if (task.can_operate && !task.started_on && ["Planned", "Due", "Assigned", "Overdue"].includes(task.status)) button($actions, __("Start"), "btn-primary", () => task_dialog(task, "Start"));
 			if ((task.adhoc_card ? task.can_progress : can_execute) && task.started_on && ["In Progress", "Overdue", "Correction Required"].includes(task.status)) button($actions, __("Report Progress"), "btn-info", () => task_dialog(task, "Progress"));
 			const start_action_ready = task.doctype_action_trigger !== "On Task Start" || task.doctype_action_run;

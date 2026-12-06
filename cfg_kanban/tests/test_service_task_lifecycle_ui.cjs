@@ -93,7 +93,7 @@ function fixture(initial = task()) {
   const context = vm.createContext({ $, frappe, URL, URLSearchParams, page: { main: {} }, wrapper: {}, document: { hidden: false }, __: value => value, state: s.state, session_key: 'SESSION',
     $active_root: s.active, $root: s.ready, $scanner: s.scanner,
     localStorage: { getItem: () => s.storedToken, setItem: (_key, value) => { s.storedToken = value; }, removeItem: () => { s.storedToken = null; } }, setTimeout: fn => s.timers.push(fn),
-    window: { matchMedia: () => ({ matches: true }), cfg_adhoc_tasks: { guard: () => ({valid: () => true, scope: {token: 'TOKEN'}}) } },
+    window: { matchMedia: () => ({ matches: true }), cfg_adhoc_tasks: { guard: () => ({valid: () => true, scope: {token: 'TOKEN'}}),reassign:async(_env,task)=>{s.assignedTask=task.name;} } },
     adhoc_ready: Promise.resolve(),
     sync_session_from_storage() {}, render_identity() {}, show_login_required() {}, clear_session() {},
     find_service_task(value) { s.foundTask = value; }, open_action_card_selector(value) { s.selectedAction = value; },
@@ -332,6 +332,24 @@ test('ad hoc team-only cards have no execution or detailed evidence controls', (
   const s=fixture(task({adhoc_card:'CARD',assigned_employee:'AHMAD',assignment_role:'Team member',can_operate:false,can_assist:false,can_complete:false,can_view_detail:false,progress_count:1}));
   s.render();const labels=s.buttons().map(row=>row.label);
   assert(s.text(s.ready).includes('Team Queue — Read Only'));assert(!labels.some(value=>['Start','Report Progress','Complete','View Progress','Instructions / Pictures'].includes(value)));
+});
+test('floating pending task shows its supervisor and available operator responsibility before Start', () => {
+  const s=fixture(task({assigned_employee:null,assigned_supervisor:'SARA',assigned_supervisor_name:'Sara Name',status:'Due'}));
+  s.render();const text=s.text(s.ready);
+  assert(text.includes('Assigned Operator')&&text.includes('Unassigned')&&text.includes('Follow-up Supervisor')&&text.includes('Sara Name'));
+  assert(s.buttons().some(row=>row.label==='Start'));
+});
+test('supervisor follow-up card shows assignments without offering unauthorised execution', () => {
+  const s=fixture(task({assigned_employee:'AHMAD',assigned_operator_name:'Ahmad Name',assigned_supervisor_name:'Sara Name',
+    can_operate:false,can_assist:false,can_manage:true,can_assign:true,monitor_only:true}));s.render();
+  const text=s.text(s.ready),labels=s.buttons().map(row=>row.label);
+  assert(text.includes('Ahmad Name')&&text.includes('Sara Name'));assert(labels.includes('Change Responsibility'));
+  assert(!labels.includes('Start')&&!labels.includes('Complete'));
+});
+test('assignment scanner command requires an exact manageable Task and uses the shared responsibility dialog', async () => {
+  const s=fixture(task({can_manage:true,can_assign:true}));await s.scan('CFG:CMD:SERVICE_TASK_ASSIGN');assert(!s.assignedTask);
+  s.state.task_filter='KTASK-1';await s.scan('CFG:CMD:SERVICE_TASK_ASSIGN');assert.equal(s.assignedTask,'KTASK-1');
+  const denied=fixture(task({can_manage:false}));denied.state.task_filter='KTASK-1';await denied.scan('CFG:CMD:SERVICE_TASK_ASSIGN');assert(!denied.assignedTask);
 });
 test('direct ad hoc assignments sort by due time before earlier team-only work and undated last', () => {
   const s=fixture();s.state.tasks=[task({name:'C',task_name:'TeamTwoPM',adhoc_card:'CARD',assigned_employee:'ALI',assignment_role:'Team member',can_operate:false,due_on:'2026-12-05 14:00:00'}),

@@ -14,6 +14,7 @@ from frappe.utils import cint, get_datetime, now_datetime
 from cfg_kanban.services.idempotency import canonical_key
 from cfg_kanban.services.operator_auth import require_operator
 from cfg_kanban.services.events import record
+from cfg_kanban.services import task_assignments
 
 TASK = 'CFG Kanban Task'
 CARD = 'CFG Kanban Card'
@@ -43,7 +44,7 @@ def controlled_write():
 
 
 def save(task):
-    with controlled_write():
+    with controlled_write(), task_assignments.controlled_write():
         task.save(ignore_permissions=True)
     return task
 
@@ -194,7 +195,7 @@ def _values(card, raw):
     values = frappe.parse_json(raw) if isinstance(raw, str) else dict(raw or {})
     if not isinstance(values, dict):
         frappe.throw('Ad Hoc assignment details must be an object')
-    allowed = {'task_name', 'brief', 'assigned_employee', 'helpers', 'responsible_role', 'due_on',
+    allowed = {'task_name', 'brief', 'assigned_employee', 'assigned_supervisor', 'helpers', 'responsible_role', 'due_on',
                'priority', 'prerequisites', 'safety', 'handover', 'reporting_preset'}
     if set(values) - allowed:
         frappe.throw('Unsupported Ad Hoc Task fields')
@@ -212,7 +213,7 @@ def _values(card, raw):
 def _event(kind, task, profile, session, payload=None, notes=None):
     record('Ad Hoc Task '+kind, standalone_task=task.name, reference_doctype=TASK,
         reference_name=task.name, operator=profile.employee, operator_session=session.name,
-        terminal_user=session.terminal_user, payload=payload, notes=notes)
+        terminal_user=session.terminal_user, payload=dict(payload or {}, assignment=task_assignments.facts(task), actor_kanban_role=profile.kanban_role), notes=notes)
 
 
 @frappe.whitelist()
@@ -233,6 +234,7 @@ def launch_context(operator_session_token, card_name=None):
         count = frappe.db.count(TASK, {'adhoc_card': name, 'status': ['not in', [DRAFT, *TERMINAL]]})
         cards.append(dict(name=card.name, label=card.card_number, company=card.company,
             default_responsibility=card.adhoc_default_responsibility, active_count=count,
+            default_supervisor=card.get('adhoc_default_supervisor') or profile.employee,
             limit=card.adhoc_active_limit, remaining=max(0, cint(card.adhoc_active_limit)-count),
             instruction_photos=card.adhoc_instruction_photos, photo_max_mb=card.adhoc_photo_max_mb,
             presets=[row.task_schedule for row in card.adhoc_reporting_presets],
@@ -246,7 +248,11 @@ def launch_context(operator_session_token, card_name=None):
             if company_allowed(person, card.company):
                 people.append(dict(employee=person.employee,
                     name=frappe.db.get_value('Employee', person.employee, 'employee_name') or person.employee))
-    return dict(cards=cards, people=people, responsibilities=frappe.get_all('CFG Kanban Responsibility', pluck='name') if card_name else [])
+    scope = frappe._dict(company=card.company, workstation=card.workstation,
+                         responsible_role=None) if card_name and cards else None
+    supervisors = task_assignments.choices(scope)['supervisors'] if scope else []
+    return dict(cards=cards, people=people, supervisors=supervisors,
+                responsibilities=frappe.get_all('CFG Kanban Responsibility', pluck='name') if card_name else [])
 
 
 @frappe.whitelist()
@@ -257,6 +263,11 @@ def save_draft(card_name, values, event_token, operator_session_token, expected_
     card = _card(card_name, profile, lock=True)
     values = _values(card, values)
     owner, helpers, role, names = _team(card, values)
+    if 'assigned_supervisor' not in values:
+        values['assigned_supervisor'] = card.get('adhoc_default_supervisor') or profile.employee
+    if values.get('assigned_supervisor'):
+        task_assignments.person(values['assigned_supervisor'], frappe._dict(company=card.company,
+            responsible_role=role, workstation=card.workstation), supervisor=True)
     if not scoped(profile, card.company, role, card.workstation):
         deny('Supervisor is outside the selected team scope')
     snapshot = _snapshot(card, values.get('reporting_preset'))
@@ -277,6 +288,7 @@ def save_draft(card_name, values, event_token, operator_session_token, expected_
             task_category='Other', trigger_type='Ad Hoc', requested_on=now_datetime(),
             adhoc_card=card.name, adhoc_created_by=profile.employee))
     task.update(dict(task_name=values['task_name'], company=card.company, assigned_employee=owner,
+        assigned_supervisor=values.get('assigned_supervisor'),
         adhoc_owner_name=names[owner], responsible_role=role, due_on=values['due_on'], priority=values['priority'],
         workstation=card.workstation, adhoc_brief=values['brief'], adhoc_prerequisites=values['prerequisites'],
         adhoc_safety=values['safety'], adhoc_handover=values['handover'],
@@ -288,7 +300,7 @@ def save_draft(card_name, values, event_token, operator_session_token, expected_
         for key, label in [('brief', 'Task & Briefing'), ('prerequisites', 'Prerequisites'),
                            ('safety', 'Visible Safety Instructions'), ('handover', 'Handover / Post-work Instructions')]
         if values[key])
-    with controlled_write():
+    with controlled_write(), task_assignments.controlled_write():
         task.save(ignore_permissions=True)
     _event('Draft Saved', task, profile, session)
     return dict(task=task.name, status=task.status, modified=str(task.modified))
@@ -313,6 +325,9 @@ def publish(task_name, operator_session_token, expected_modified=None):
         ('adhoc_handover', 'Handover / Post-work Instructions')] if not str(task.get(field) or '').strip()]
     if missing:
         frappe.throw('Complete before publishing: '+', '.join(missing)+'. You can still Save Private Draft.')
+    if not task.get('assigned_supervisor'):
+        frappe.throw('Select the named Follow-up Supervisor before publishing. You can still Save Private Draft.')
+    task_assignments.person(task.assigned_supervisor, task, supervisor=True)
     _team(card, dict(assigned_employee=task.assigned_employee, helpers=[row.employee for row in task.adhoc_helpers], responsible_role=task.responsible_role))
     if canonical_key('snapshot', _snapshot(card, task.adhoc_reporting_preset)) != canonical_key('snapshot', json.loads(task.adhoc_snapshot)):
         frappe.throw('Card or reporting preset changed; review and save the draft again')
@@ -320,6 +335,7 @@ def publish(task_name, operator_session_token, expected_modified=None):
         frappe.throw('This Ad Hoc Card has no remaining active slots; finish or cancel an assignment first')
     from cfg_kanban.services.adhoc_task_media import assert_instructions_ready
     assert_instructions_ready(task)
+    task_assignments.snapshot(task)
     task.update(dict(status='Assigned', adhoc_published_on=now_datetime(), adhoc_published_by=profile.employee))
     save(task)
     _event('Published', task, profile, session, dict(owner=task.assigned_employee,
@@ -328,7 +344,7 @@ def publish(task_name, operator_session_token, expected_modified=None):
 
 
 @frappe.whitelist()
-def reassign(task_name, assigned_employee, helpers, reason, expected_modified, operator_session_token):
+def reassign(task_name, assigned_employee, helpers, reason, expected_modified, operator_session_token, assigned_supervisor=None):
     profile, session = require_operator(operator_session_token, 'task_verify')
     task = frappe.get_doc(TASK, task_name, for_update=True)
     if not task.adhoc_card or not supervisor(task, profile) or task.status in TERMINAL:
@@ -339,8 +355,14 @@ def reassign(task_name, assigned_employee, helpers, reason, expected_modified, o
     scope = frappe._dict(company=task.company, workstation=task.workstation, adhoc_default_responsibility=task.responsible_role)
     owner, helpers, _role, names = _team(scope, dict(assigned_employee=assigned_employee,
         helpers=frappe.parse_json(helpers) if isinstance(helpers, str) else helpers, responsible_role=task.responsible_role))
-    before = dict(owner=task.assigned_employee, helpers=[row.employee for row in task.adhoc_helpers])
+    assigned_supervisor = assigned_supervisor or task.get('assigned_supervisor') or profile.employee
+    task_assignments.person(assigned_supervisor, task, supervisor=True)
+    if owner == task.assigned_employee and helpers == [row.employee for row in task.adhoc_helpers] and assigned_supervisor == task.get('assigned_supervisor'):
+        return dict(task=task.name, modified=str(task.modified))
+    task_assignments.snapshot(task)
+    before = dict(owner=task.assigned_employee, supervisor=task.get('assigned_supervisor'), helpers=[row.employee for row in task.adhoc_helpers])
     task.assigned_employee = owner
+    task.assigned_supervisor = assigned_supervisor
     task.adhoc_owner_name = names[owner]
     task.set('adhoc_helpers', [dict(employee=employee, employee_name=names[employee]) for employee in helpers])
     save(task)
@@ -365,6 +387,9 @@ def validate_card(card):
     card.company = card.adhoc_company
     card.workstation = card.adhoc_workstation
     card.task_schedule = None
+    if card.get('adhoc_default_supervisor'):
+        task_assignments.person(card.adhoc_default_supervisor, frappe._dict(company=card.company,
+            workstation=card.workstation, responsible_role=card.adhoc_default_responsibility or card.adhoc_launch_responsibility), supervisor=True)
     for key, ceiling in [('adhoc_active_limit', 100), ('adhoc_instruction_photos', MAX_PHOTOS),
                          ('adhoc_progress_photos', MAX_PHOTOS), ('adhoc_photo_max_mb', 10)]:
         try:
@@ -398,6 +423,7 @@ def projection(row, profile):
     detail = access(task, profile, detail=True)
     summary = {key: row.get(key) for key in ('name', 'task_name', 'task_category', 'status', 'priority',
         'due_on', 'assigned_employee', 'responsible_role', 'started_on', 'workstation', 'modified', 'trigger_type')}
+    summary.update(assigned_supervisor=task.get('assigned_supervisor'), **{key:task.get(key) for key in task_assignments.PROTECTED if key != 'assigned_supervisor'})
     summary.update(adhoc_card=task.adhoc_card, adhoc_owner_name=task.adhoc_owner_name,
         adhoc_helpers=[dict(employee=r.employee, employee_name=r.employee_name) for r in task.adhoc_helpers],
         assignment_role=direct or ('Supervisor' if supervisor(task, profile) else 'Team member'),
@@ -405,7 +431,8 @@ def projection(row, profile):
         can_progress=bool(direct == 'Helper' or (direct == 'Owner' and profile.get('can_start'))),
         can_complete=bool((direct == 'Owner' or supervisor(task, profile)) and profile.get('can_complete')),
         can_verify=supervisor(task, profile) and bool(profile.get('can_verify_tasks')),
-        can_manage=supervisor(task, profile) and task.status not in TERMINAL, can_view_detail=detail,
+        can_manage=supervisor(task, profile) and task.status not in TERMINAL,
+        can_assign=task_assignments.can_manage(task, profile), can_view_detail=detail,
         monitor_only=not bool(direct), scan_view_only=False,
         overdue=bool(task.due_on and get_datetime(task.due_on) < now_datetime() and task.status not in TERMINAL))
     if detail:
@@ -492,7 +519,7 @@ def get_assignment(task_name, operator_session_token):
         deny('Detailed instructions and evidence require direct assignment or supervisor scope')
     from cfg_kanban.services.adhoc_task_media import gallery
     actors = {employee: frappe.db.get_value('Employee', employee, 'employee_name') or employee
-        for employee in (task.started_by, task.completed_by, task.verified_by) if employee}
+        for employee in (task.started_by, task.completed_by, task.verified_by, task.get('assigned_supervisor')) if employee}
     return dict(task=task.as_dict(), media=gallery(task.name, operator_session_token), actors=actors)
 
 
@@ -507,5 +534,5 @@ def team_context(task_name, operator_session_token):
         person = frappe.get_doc('CFG Kanban Operator Profile', row.name)
         if assignment_scope(person, task.company, task.responsible_role, task.workstation):
             people.append(dict(employee=person.employee, name=frappe.db.get_value('Employee', person.employee, 'employee_name')))
-    return dict(people=people, modified=str(task.modified), assigned_employee=task.assigned_employee,
-        helpers=[row.employee for row in task.adhoc_helpers])
+    return dict(people=people, supervisors=task_assignments.choices(task)['supervisors'], modified=str(task.modified),
+        assigned_employee=task.assigned_employee, assigned_supervisor=task.get('assigned_supervisor'), helpers=[row.employee for row in task.adhoc_helpers])

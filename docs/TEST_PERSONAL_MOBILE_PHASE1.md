@@ -184,7 +184,7 @@ Pending. This extends mobile My Tasks to the existing Ad Hoc publication workflo
    changing the Card does not rewrite existing published Tasks' saved policy.
 3. Sign into the paired mobile app. My Tasks → **New Ad Hoc Task** → choose the Card.
    Check active count/remaining slots. Enter Task A, named owner Ahmad, helper Mei,
-   authorised team and a Due By time. Save Private Draft with incomplete briefings.
+   authorised team, Follow-up Supervisor and a Due By time. Save Private Draft with incomplete briefings.
 4. Return to My Tasks, reopen the private draft, and verify owner/helper/deadline.
    Try Publish with all written sections blank, then each blank or whitespace-only:
    **Complete required task fields** must open visibly and list every missing field.
@@ -382,3 +382,11 @@ complete the still-open Package L1 gate in `TEST_PACKAGE_L1_TRANSFER_KANBAN.md`.
 
 Phase 2 backlog remains dedicated Receive Stock and opt-in assignment push
 notifications; neither is enabled by this release.
+
+
+For scheduled floating tasks, supervisor responsibility, explicit reassignment from
+Mobile, and separate actual review attribution, also run
+[Service Task responsibility acceptance](TEST_SERVICE_TASK_ASSIGNMENTS.md).
+The mobile fixed-operation list adds `task_team_context` and `task_reassign`;
+Supervisor scope, Can Verify Tasks and My Tasks Operate are required. These are
+metadata assignments, with no ERP posting, points or payroll write.

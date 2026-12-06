@@ -84,7 +84,7 @@ a conditional mandatory field and independent verification. No stock setup is ne
   The stale publisher must review the current draft instead of publishing changed work.
 - Retry one Progress update with the same identity. Keep one report and its media IDs.
   Reopen an interrupted form: detect a recorded update or resume its original pictures.
-- Remove Mei with Change Named Team and a reason/current revision. Her next request
+- Remove Mei with Change Responsibility and a reason/current revision. Her next request
   cannot execute or obtain fresh evidence. She may still have a team summary. Verify
   inactive profiles, changed responsibility/workstation and Company restrictions.
 - While a form, native photo picker or upload is open, trigger live changes from
@@ -218,7 +218,7 @@ Base revision: `482ca28`; changes pending owner commit/deployment.
    must not satisfy these required text fields.
 3. Remove Floor responsibility and Start permission from Mei's test profile while
    keeping her active and in the same Company/workstation scope. Assign her as
-   helper to Ahmad. Also check Change Named Team can select her on an existing job.
+   helper to Ahmad. Also check Change Responsibility can select her on an existing job.
    Mei must see the direct assignment and instructions. Before Start, deny her
    Start, Progress/upload and Complete requests. Even granting Start alone must
    not let her Start without the task responsibility.

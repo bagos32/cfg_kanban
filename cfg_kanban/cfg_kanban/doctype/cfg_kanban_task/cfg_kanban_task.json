@@ -18,6 +18,10 @@
   "requested_on",
   "due_on",
   "assigned_employee",
+  "assigned_supervisor",
+  "original_assigned_employee",
+  "original_assigned_supervisor",
+  "personnel_snapshot_on",
   "responsible_role",
   "workstation",
   "asset",
@@ -170,6 +174,36 @@
    "options": "Employee",
    "in_list_view": 1,
    "in_standard_filter": 1
+  },
+  {
+   "fieldname": "assigned_supervisor",
+   "label": "Assigned Follow-up Supervisor",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1,
+   "in_standard_filter": 1,
+   "description": "Responsible for follow-up. Other authorised supervisors may still review; Verified By records the actual reviewer."
+  },
+  {
+   "fieldname": "original_assigned_employee",
+   "label": "Original Assigned Operator",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "original_assigned_supervisor",
+   "label": "Original Follow-up Supervisor",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "personnel_snapshot_on",
+   "label": "Original Assignment Recorded On",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "description": "Blank on legacy tasks until a controlled assignment records the current baseline. An originally floating operator remains blank in the original assignment."
   },
   {
    "fieldname": "responsible_role",

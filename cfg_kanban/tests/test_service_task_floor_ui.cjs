@@ -40,6 +40,6 @@ test('profile/schema exposes only approved view fields and network routing stays
  assert(p.fields.find(f=>f.fieldname==='view_type').options.includes('Service Task Floor'));
  assert(p.fields.some(f=>f.fieldname==='service_columns'&&f.options==='CFG Kanban Dashboard Column'));
  for(const name of ['service_assigned_operator','service_assigned_supervisor','service_include_overdue','service_completed_retention','service_layout','service_highlight'])assert(p.fields.some(f=>f.fieldname===name));
- const task=JSON.parse(fs.readFileSync(base+'cfg_kanban_task/cfg_kanban_task.json'));assert(!task.fields.some(f=>f.fieldname==='assigned_supervisor'));
+ const task=JSON.parse(fs.readFileSync(base+'cfg_kanban_task/cfg_kanban_task.json'));const supervisor=task.fields.find(f=>f.fieldname==='assigned_supervisor');assert.equal(supervisor.options,'Employee');assert.equal(supervisor.read_only,1);
  const network=fs.readFileSync(path.join(__dirname,'../public/js/network_display.js'),'utf8');assert(network.includes("data.mode === 'service_task_floor'"));assert(!network.includes('cfg_kanban.api.task.complete'));
 });

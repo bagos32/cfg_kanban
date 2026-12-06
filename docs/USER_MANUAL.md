@@ -7281,7 +7281,7 @@ Neither view creates transaction records or changes operational sequencing.
 | Category / location | `service_task_category`, `service_location`; exact saved Task values. |
 | Asset / workstation | `service_asset`, `service_workstation`; exact links. Blank means all in scope. |
 | Assigned operator | `service_assigned_operator` filters `CFG Kanban Task.assigned_employee`. |
-| Assigned supervisor | `service_assigned_supervisor`; disabled while actual Task metadata lacks `assigned_supervisor` (Employee Link). Never substitutes publisher or verifier. |
+| Assigned supervisor | `service_assigned_supervisor` filters the occurrence's `assigned_supervisor` Employee Link. Empty historical assignments show Unassigned; publisher and verifier are never substituted. |
 | Schedule | `service_task_schedule` filters the actual occurrence's `task_schedule`. |
 | Priority / lifecycle status | `service_priority`, `service_status`; All or an actual stored value. Private **Ad Hoc Draft** is always excluded. |
 | Verification status | `service_verification_status`: blank, Not Required, Pending, Approved or Rejected. |
@@ -7305,9 +7305,10 @@ The provider does not run recurrence generation or repair readiness on read.
 | --- | --- |
 | Assigned Operator | `assigned_employee`; Employee `employee_name` when readable, otherwise the already-readable Employee ID. No Desk User account is required for the assigned employee. |
 | Actual Performing Operator | `started_by`; the employee who actually started, not a claim that this is the only/current worker. Separate Last Reporting Operator (`last_progress_by`) and Completed By (`completed_by`) columns are available. |
-| Assigned Supervisor | **Not Configured** in the current Task schema. If later implementation supplies an actual `assigned_supervisor` Employee Link, that field is used; an empty real assignment shows Unassigned. `adhoc_published_by` and `verified_by` are never substituted. |
+| Assigned Supervisor | Occurrence `assigned_supervisor`, the named follow-up owner. Empty historical assignments show Unassigned. Completion/review does not replace this assignment. `adhoc_published_by` and `verified_by` remain separate facts. |
 | Verified By | `verified_by`, the actual recorded reviewer, independently of assignment. |
-| Original Assigned Operator | Owner in the immutable **Ad Hoc Task Published** Event `payload_json`. If that publication evidence is absent/unreadable, shows **Not Recorded**. A later reassignment's previous owner cannot prove the original owner. Existing reassignment audit remains unchanged. |
+| Original Assigned Operator | `original_assigned_employee` captured with `personnel_snapshot_on`; originally floating work shows Unassigned. Legacy Ad Hoc tasks may use their readable publication Event. Otherwise Not Recorded. |
+| Original Follow-up Supervisor | `original_assigned_supervisor` captured with `personnel_snapshot_on`. Never inferred from the current supervisor, publisher or verifier. |
 | Named Helpers | `adhoc_helpers` / **CFG Kanban Task Helper.employee**, read in one batch when selected. |
 | Card Number | **CFG Kanban Card.card_number** via the exact occurrence `adhoc_card`. Scheduled tasks currently do not retain which permanent Card was scanned, so this shows **Not Recorded** rather than guessing a Card from the Schedule. |
 | Task Schedule / recurrence | Actual `task_schedule` ID and occurrence `trigger_type`. Does not apply a Schedule's subsequently edited trigger to history. |
@@ -7354,7 +7355,8 @@ The same Company/profile/reader scope shares one cached build for up to 30 secon
 The key includes site, Company, full Profile/columns/revision, reader and site date.
 Different authorities or profiles never share content accidentally. Related records
 are batched; the existing Ad Hoc native list policy now batches identical access
-checks instead of loading each Task. No lifecycle or assignment permission is widened.
+checks instead of loading each Task. The display itself grants no lifecycle or
+assignment permission; the operational responsibility controls enforce their own scopes.
 
 Deploy with the normal owner-run migration, asset build, cache clear and restart.
 Migration adds Profile settings, shared column formatting fields and native Task
@@ -7362,8 +7364,9 @@ indexes on Company/status plus due, completion and requested timestamps. No Task
 assignment, Schedule, stock or S3 data is backfilled or changed. Reload Floor/TV assets;
 existing browser pairing remains valid. Record actual native SQL/permissions,
 phone/tablet and Smart TV outcomes in [Service Task Floor acceptance](TEST_SERVICE_TASK_FLOOR.md).
-Supervisor preassignment and historical scheduled-slot capture remain separate
-limitations; do not mark those acceptance rows passed from simulated metadata tests.
+Follow-up supervisor assignment is implemented below. Historical scheduled-slot
+capture remains separate: Requested On is not an invented original scheduled slot.
+Native site/TV acceptance remains required after deployment.
 
 ## Replenishment approval: ERP permissions and visible purchase outcomes
 
@@ -7623,7 +7626,7 @@ launch, save, publish or upload instructions, including by direct mobile request
 
 Choose an authorised reusable Ad Hoc Task Card. The phone shows active assignments
 and remaining slots. Enter Task / Operation Name, exactly one Operator in Charge,
-Team / Kanban Responsibility, optional Helpers, Due By and Priority. An optional
+Follow-up Supervisor, Team / Kanban Responsibility, optional Helpers, Due By and Priority. An optional
 reporting preset uses the existing saved dynamic-form and verification policy.
 The team/owner/helper validations and same-operator parallel jobs remain native.
 
@@ -7677,3 +7680,99 @@ Mobile uses the existing `cfg_task_voice_python` decoder and configured private
 media storage; it does not need another Python environment for this update.
 Microphone denial shows actionable browser/device guidance and keeps text/photos
 usable. Recording, upload and unsaved-form guards protect panel switches.
+
+
+## Service Task operator responsibility and follow-up supervisors
+
+Every new scheduled or published Ad Hoc occurrence can identify both the responsible
+operator and a named follow-up supervisor. These are **Employee** identities from
+active **CFG Kanban Operator Profile** records; personal ERPNext Desk accounts and
+manager User roles are not required. Company, responsibility, workstation, mobile
+panel permissions and the existing independent-verification rules still apply.
+
+### Configure a Task Schedule
+
+Open **CFG Kanban Task Schedule** and set:
+
+- **Responsible Kanban Role** (`responsible_role`) for its team queue.
+- **Default Assigned Operator** (`assigned_employee`), optional. Blank produces
+  floating work visible to eligible team members. The first authorised Start
+  claims that occurrence and records the actual starter in `started_by`.
+- **Follow-up Supervisor** (`assigned_supervisor`), an active Kanban Supervisor
+  within the Company/responsibility/workstation scope. Required when saving an
+  active Time Interval/Calendar Schedule and before generating any new occurrence.
+
+New occurrences copy these defaults; changing a Schedule does not rewrite open or
+historical Tasks. Recurrence, overlap/skip policies, deadlines, checklist/dynamic
+forms, verification and ERP action binding keep their existing behavior. Reporting
+presets using Manual Request can remain without personnel if they never generate
+an occurrence; an actual generated Task still needs a follow-up supervisor.
+
+**Existing schedules require configuration after migration.** No supervisor is
+invented from the schedule owner, last reviewer or ERPNext login. A due schedule
+with missing/invalid personnel stays due and records **Standalone Task Assignment
+Blocked** on its Schedule; it creates no Task and does not prevent correctly
+configured schedules from generating. Set valid personnel, then use the normal
+scheduler or Service Point workflow. Old open Tasks remain usable and show
+Unassigned until a supervisor explicitly updates their responsibility.
+
+### Assign an Ad Hoc task
+
+The reusable Card has optional **Default Follow-up Supervisor**
+(`adhoc_default_supervisor`). When blank, the launch form preselects the launching
+Kanban supervisor. In both **Kanban Service Tasks** and paired **Mobile → My Tasks**,
+review **Operator in Charge**, **Follow-up Supervisor** and any helpers. The named
+supervisor is required before **Publish Assigned**; incomplete private drafts are
+still allowed. The saved occurrence owns its selection; later Card changes do not
+replace it. The supervisor is responsible for follow-up, rather than an exclusive
+review right or an automatic right to perform the operator's work.
+
+### Visibility and authorised changes
+
+The Service Task Panel and Mobile show the operator and follow-up supervisor before
+Start. Floating scheduled work stays visible in the pending team queue. Direct
+assignments retain their existing priority over team-only Ad Hoc summaries. Floor
+and paired-TV **Service Task Floor** profiles use the same occurrence provider:
+keep **Assigned Operator** and **Assigned Supervisor** columns enabled, or choose
+**Operator Responsibility Board** / **Supervisor Responsibility Board**. Supervisor
+filtering uses the real saved assignment. Existing pairing stays valid; TV remains
+read-only and never receives a personnel editor or private evidence contents.
+
+A scoped Kanban Supervisor with **Can Verify Tasks** can choose **Change
+Responsibility** on an open Task, from the Service Task Panel or Mobile My Tasks
+(with View + Operate). Select replacements and enter a reason. A scheduled Task
+may remain floating before Start; started work must retain a named operator.
+Ad Hoc ownership and helper rules remain unchanged. Changes require the current
+Task revision and are audited. Removing an operator/helper revokes their execution
+access on the next server request; Company/responsibility scope still applies.
+
+Scanner path: scan the exact KTASK ID, then `CFG:CMD:SERVICE_TASK_ASSIGN`.
+Use `CFG:SELECT:1`–`CFG:SELECT:10` to choose operator/supervisor/helper/reason fields
+and values, existing next/previous commands for pages, **CONFIRM** to submit and
+**CANCEL** to return. The command is in the printable command-label catalogue and
+Service Task Scanner Help. Touch users use the same controlled dialog.
+
+### Assignment, actual actions and future points
+
+The assigned follow-up supervisor **does not automatically change** when another
+supervisor completes, verifies, rejects, cancels or bypasses work. Any other
+properly scoped supervisor with the required existing permission may review;
+independent verification still prevents self-review of one's own completion.
+Actual employees remain distinct in `started_by`, progress actors and timestamps,
+`completed_by`, `verified_by`, and `disposition_by`. No assigned person receives
+credit merely because their name is on a Task.
+
+`original_assigned_employee`, `original_assigned_supervisor` and
+`personnel_snapshot_on` retain the initial recorded assignment. New scheduled Tasks
+capture it at generation; Ad Hoc Tasks at publication. Originally floating work has
+an empty original operator even after Start. A legacy Task's first controlled
+reassignment records its current baseline with that timestamp, without claiming to
+recover missing historical data. Existing Kanban Events retain actor/time, previous
+and current assignment, action outcome, reason, and `actor_kanban_role`. These facts
+support later reporting/scoring. This release calculates **no points, wages, bonuses
+or payroll entries**. Cancelled/bypassed work remains distinct from successful work.
+
+Use [Service Task responsibility acceptance](TEST_SERVICE_TASK_ASSIGNMENTS.md)
+with test people and disposable Tasks. Deploy through the owner's normal migrate,
+asset build, cache clear and restart. No new Python environment or media service is
+needed; no existing Company, Employee or User Permission record is created or changed.

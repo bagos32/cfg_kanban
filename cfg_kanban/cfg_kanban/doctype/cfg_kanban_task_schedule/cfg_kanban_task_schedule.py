@@ -16,6 +16,8 @@ class CFGKanbanTaskSchedule(Document):
 
     def validate(self):
         assert_schedule_binding_authorized(self)
+        from cfg_kanban.services.task_assignments import validate as validate_personnel
+        validate_personnel(self, required=bool(self.active and self.trigger_type in ('Time Interval', 'Calendar Schedule')))
         if self.name and not self.service_point_code:
             self.service_point_code = f"CFG:SERVICE:SCHEDULE:{self.name}"
         if self.trigger_type == "Time Interval" and (self.interval_value or 0) <= 0:

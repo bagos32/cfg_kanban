@@ -61,7 +61,7 @@ def context(actor,args):
 def draft(actor,args):
     data=tasks.get_assignment(args['task_name'],None);task=data['task']
     if task['status']!=tasks.DRAFT:return dict(task=dict(name=task['name'],status=task['status']),media=[])
-    fields=('name','task_name','company','status','adhoc_card','assigned_employee','adhoc_owner_name','responsible_role',
+    fields=('name','task_name','company','status','adhoc_card','assigned_employee','assigned_supervisor','adhoc_owner_name','responsible_role',
         'due_on','priority','adhoc_brief','adhoc_prerequisites','adhoc_safety','adhoc_handover','adhoc_reporting_preset','modified')
     result={key:task.get(key)for key in fields}
     result['adhoc_helpers']=[dict(employee=r.get('employee'),employee_name=r.get('employee_name'))for r in task.get('adhoc_helpers')or[]]

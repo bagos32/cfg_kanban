@@ -18,6 +18,7 @@ TASK_OPERATIONS={
  'task_form':('api.task.get_task_form',False), 'task_history':('api.task.get_task_progress',False),
  'task_start':('api.task.start',True),'task_progress':('api.task.progress',True),'task_complete':('api.task.complete',True),
  'task_verify':('api.task.verify',True),'task_reject':('api.task.reject',True),
+ 'task_team_context':('services.task_assignments.team_context',False),'task_reassign':('services.task_assignments.reassign',True),
  'task_gallery':('api.media.list_task_media',False),'task_photo_upload':('api.media.create_task_upload_url',True),
  'task_media_confirm':('api.media.confirm_task_upload',True),'task_media_remove':('api.media.archive_task_media',True),
  'task_media_view':('api.media.create_task_view_url',False),'task_progress_context':('services.adhoc_task_media.progress_context',False),
@@ -102,7 +103,8 @@ def _task(actor,name,detail=False,document=None):
     if not company_allowed(actor['profile'],task.company,task.responsible_role):identity.deny('This Task Company/responsibility is outside the operator authority')
     if 'My Tasks'not in panels(actor,task.company):identity.deny('My Tasks is disabled for this profile and Company')
     from cfg_kanban.services.task_access import can_view_service_task,can_access_service_task,can_assist_service_task
-    if not ((can_access_service_task(task,actor['profile']) or (not task.get('adhoc_card') and can_assist_service_task(task,actor['profile']))) if detail else can_view_service_task(task,actor['profile'])):identity.deny('This Task is outside the paired employee scope')
+    from cfg_kanban.services.task_assignments import can_monitor
+    if not ((can_access_service_task(task,actor['profile']) or (not task.get('adhoc_card') and (can_assist_service_task(task,actor['profile']) or can_monitor(task,actor['profile'])))) if detail else can_view_service_task(task,actor['profile'])):identity.deny('This Task is outside the paired employee scope')
     return task
 
 
@@ -171,7 +173,12 @@ def authorize(actor,operation,args):
     if operation.startswith('adhoc_'):
         from cfg_kanban.services import mobile_adhoc
         company=mobile_adhoc.authorize(actor,operation,args)
-    if operation.startswith('task_') and operation!='task_list':
+    if operation in ('task_team_context','task_reassign'):
+        from cfg_kanban.services.task_assignments import can_manage
+        task=frappe.get_doc(TASK,args.get('task_name'));_company(actor,task.company)
+        if not can_manage(task,actor['profile']):identity.deny('Only a scoped Supervisor with verification authority can change Task responsibility')
+        company=task.company
+    if operation.startswith('task_') and operation not in ('task_list','task_team_context','task_reassign'):
         task=_task(actor,args.get('task_name'),detail=operation not in ('task_detail',))
         if operation=='task_detail':_task(actor,task.name,detail=True)
         if operation in WRITE and task.doctype_action_profile:identity.deny('Tasks with linked ERP document actions require the shared terminal in Mobile Phase 1')
@@ -200,7 +207,7 @@ def authorize(actor,operation,args):
     if company:
         from cfg_kanban.services.mobile_access import can_operate,grant
         if _panel(operation)not in panels(actor,company):identity.deny('This mobile panel is disabled for the selected Company')
-        if (operation in WRITE or operation in ('task_form','manifest_requirements')) and not can_operate(actor['profile'],company,_panel(operation)):identity.deny('This profile permits mobile viewing only for this Company and panel')
+        if (operation in WRITE or operation in ('task_form','task_team_context','manifest_requirements')) and not can_operate(actor['profile'],company,_panel(operation)):identity.deny('This profile permits mobile viewing only for this Company and panel')
         if operation=='manifest_dispatch' and not cint(grant(actor['profile'],company,'Logistics').post_dispatch):identity.deny('Post Outbound Dispatch is not enabled in this profile mobile matrix')
         target=TASK if _panel(operation)=='My Tasks' else 'CFG Kanban Delivery Trip' if _panel(operation)=='Driver Route' else 'CFG Kanban Movement Manifest'
         allowed=frappe.permissions.get_allowed_docs_for_doctype(frappe.permissions.get_user_permissions(actor['session'].terminal_user).get('Company',[]),target)
@@ -217,9 +224,11 @@ def private(actor,user=None):
 
 
 def _project(task):
-    names=('name','task_name','company','status','due_on','priority','assigned_employee','adhoc_owner_name','started_by','started_on','completed_by','completed_on',
+    names=('name','task_name','company','status','due_on','priority','adhoc_card','assigned_employee','assigned_supervisor','original_assigned_employee','original_assigned_supervisor','adhoc_owner_name','started_by','started_on','completed_by','completed_on',
         'verified_by','verified_on','verification_status','verification_required','instructions','checklist','adhoc_brief','adhoc_safety','adhoc_prerequisites','adhoc_handover','progress_count','completion_notes')
-    return {k:task.get(k)for k in names}
+    result = {k:task.get(k)for k in names}
+    result['assigned_supervisor_name'] = (frappe.db.get_value('Employee',task.get('assigned_supervisor'),'employee_name') or task.get('assigned_supervisor')) if task.get('assigned_supervisor') else 'Unassigned'
+    return result
 
 
 def _task_detail(actor,args):
@@ -251,12 +260,12 @@ def _task_list(actor,args):
         row['helpers']=[dict(employee=r.employee,name=r.employee_name)for r in task.get('adhoc_helpers')or[]]
         row['directly_assigned']=bool(member(task,actor['profile'])) if task.adhoc_card else task.assigned_employee==actor['profile'].employee
         row['assignment_role']=row.get('assignment_role')or('Owner'if row['directly_assigned']else'Team member')
-        if not task.adhoc_card:row.update(can_progress=bool(row.get('can_operate')or row.get('can_assist')),can_complete=bool(row.get('can_operate')and actor['profile'].can_complete),can_view_detail=bool(row.get('can_operate')or row.get('can_assist')))
+        if not task.adhoc_card:row.update(can_progress=bool(row.get('can_operate')or row.get('can_assist')),can_complete=bool((row.get('can_operate')or row.get('can_assist'))and actor['profile'].can_complete),can_view_detail=bool(row.get('can_view_detail')or row.get('can_operate')or row.get('can_assist')))
         rows.append(row)
     from cfg_kanban.services.mobile_access import can_operate
     if not can_operate(actor['profile'],args['company'],'My Tasks'):
         for row in rows:
-            for flag in ('can_operate','can_assist','can_progress','can_complete','can_verify','can_manage','can_resume_action','can_recover_action'):row[flag]=False
+            for flag in ('can_operate','can_assist','can_progress','can_complete','can_verify','can_manage','can_assign','can_resume_action','can_recover_action'):row[flag]=False
     rows.sort(key=lambda r:(not bool(r.get('started_on') and r['directly_assigned']),not r['directly_assigned'],str(r.get('due_on') or '9999'),r['name']))
     return rows
 

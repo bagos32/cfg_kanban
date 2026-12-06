@@ -12,7 +12,7 @@ test('launch payload has only editable form values, never Company, state or audi
  assert(!('company'in payload));assert(!('status'in payload));assert(!('started_by'in payload));assert.deepEqual(payload.helpers,['Mei']);
 });
 test('Publish requires all four written briefings while the draft payload permits blanks',()=>{
- const values={brief:'Why, work and expected result',safety:'Keep lane clear',prerequisites:'Picking list checked',handover:'Notify dispatch'};
+ const values={assigned_supervisor:'Sara',brief:'Why, work and expected result',safety:'Keep lane clear',prerequisites:'Picking list checked',handover:'Notify dispatch'};
  assert.deepEqual(ui.missingBriefing(values),[]);
  for(const name of Object.keys(values))assert.deepEqual(ui.missingBriefing({...values,[name]:'  \n'}).map(row=>row[0]),[name]);
  assert.equal(ui.payload({task_name:'Draft'}).brief,null);
@@ -33,8 +33,8 @@ test('same-document operator changes are caught by the guard timer and normal cl
 });
 test('service scanner commands have selectable print catalogue entries',()=>{
  const source=fs.readFileSync(path.join(__dirname,'../api/operator.py'),'utf8'),page=fs.readFileSync(path.join(__dirname,'../cfg_kanban/page/kanban_tasks/kanban_tasks.js'),'utf8');
- for(const command of ['ADHOC_TASK_NEW','ADHOC_TASK_DRAFT','ADHOC_TASK_PUBLISH','ADHOC_TASK_CLEAR_FIELD','ADHOC_TASK_FIELDS','SERVICE_TASK_START','SERVICE_TASK_PROGRESS','SERVICE_TASK_COMPLETE'])assert(source.includes('CFG:CMD:'+command),command);
- for(const command of ['ADHOC_TASK_NEW','SERVICE_TASK_START','SERVICE_TASK_PROGRESS','SERVICE_TASK_COMPLETE'])assert(page.includes('CFG:CMD:'+command),command);
+ for(const command of ['ADHOC_TASK_NEW','ADHOC_TASK_DRAFT','ADHOC_TASK_PUBLISH','ADHOC_TASK_CLEAR_FIELD','ADHOC_TASK_FIELDS','SERVICE_TASK_START','SERVICE_TASK_PROGRESS','SERVICE_TASK_COMPLETE','SERVICE_TASK_ASSIGN'])assert(source.includes('CFG:CMD:'+command),command);
+ for(const command of ['ADHOC_TASK_NEW','SERVICE_TASK_START','SERVICE_TASK_PROGRESS','SERVICE_TASK_COMPLETE','SERVICE_TASK_ASSIGN'])assert(page.includes('CFG:CMD:'+command),command);
 });
 
 test('production operator scans cannot query the unscoped null-schedule task pool for an ad hoc card',()=>{

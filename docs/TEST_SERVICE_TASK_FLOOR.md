@@ -55,7 +55,7 @@ Record revision, profile, Task IDs, person, observed results and time for each r
 | Separate occurrences | A/B and both recurring occurrences retain separate Task references, even with one source Card/Schedule. | Pending |
 | Operator assignment | Ahmad is shown before Start; Mei starting does not change ownership. | Pending |
 | Actual attribution | Started By, Last Reporting Operator, Completed By and Verified By are distinguishable. | Pending |
-| Supervisor assignment | **Not Configured** in current schema. Do not call Sara the assigned supervisor merely because she published or verified. See limitation below. | Pending |
+| Supervisor assignment | Save Sara as `assigned_supervisor` before work starts. Both scheduled and Ad Hoc rows show Sara; another authorised verifier remains separate. Reassign explicitly with a reason and confirm grouping/filter refresh. | Pending |
 | Unassigned | Explicit Unassigned label; Unassigned Only filter and board count agree with Task records. | Pending |
 | Reassignment | Change Named Team through the authorized Task interface. Next fresh snapshot shows the effective assignment; Original Assigned Operator uses the actual publication Event or Not Recorded if absent. No loss of audit. | Pending |
 | Progress | Mei reports progress, then refresh. Persisted count/latest progress time changes; instructions/voice/evidence stay in Task Panel. | Pending |
@@ -76,19 +76,19 @@ Record revision, profile, Task IDs, person, observed results and time for each r
 
 ## Honest limits
 
-- Current Task metadata has no assigned-supervisor field and no stored original
-  scheduled slot. The monitor reports Not Configured / Not Recorded and uses
-  `requested_on` for occurrence date filtering. It never substitutes `verified_by`,
-  `adhoc_published_by` or a Schedule's current `next_due_on`. Recognized future
-  optional sources are an Employee Link `assigned_supervisor` and Datetime
-  `scheduled_for`, only when actual installed metadata contains them. Simulated
-  tests of these fields are not proof of live preassignment implementation.
+- Task `assigned_supervisor` is now a real Employee Link. Old occurrences with no
+  assignment show Unassigned; no historical supervisor is fabricated. Configure new
+  scheduled defaults and confirm assignments with TEST_SERVICE_TASK_ASSIGNMENTS.md.
+  Original scheduled slots still are not stored; date filtering uses `requested_on`.
+  Neither verifier/publisher nor a Schedule's moving `next_due_on` substitutes for
+  missing historical facts.
 - Scheduled tasks currently do not retain the exact permanent Card used to open
   them. Card Number resolves only the actual `adhoc_card` relationship.
 - Intermediate checklist ticks are not saved by today's progress form; the display
   reports recorded structured items, actual status, report count and elapsed time.
-- Original owner requires a readable publication Event; a later previous owner is
-  not enough to prove the original. No historical values are invented or backfilled.
+- New occurrences use their original-personnel snapshot. Legacy Ad Hoc publication
+  Events may establish an owner; a later previous owner alone is not proof. No
+  historical values are invented or backfilled.
 - Evidence counts are available readable originals, not downloaded evidence.
   Denied/invalid evidence is unknown. Native SQL, IAM/private-media playback,
   physical scanner and actual TV acceptance are separate from offline fixtures.

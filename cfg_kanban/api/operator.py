@@ -365,6 +365,7 @@ def _scanner_command_catalog(quantity_steps=None):
             ("Start Selected Service Task", "CFG:CMD:SERVICE_TASK_START", ""),
             ("Report Selected Service Task Progress", "CFG:CMD:SERVICE_TASK_PROGRESS", ""),
             ("Complete Selected Service Task", "CFG:CMD:SERVICE_TASK_COMPLETE", ""),
+            ("Assign Service Task Operator / Supervisor", "CFG:CMD:SERVICE_TASK_ASSIGN", ""),
         ]),
         ("Numbered Selection", [
             (f"Select Option {number}", f"CFG:SELECT:{number}", "")

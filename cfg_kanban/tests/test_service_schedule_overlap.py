@@ -9,6 +9,7 @@ import datetime as dt
 import hashlib
 import json
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 
 
@@ -158,6 +159,8 @@ class TestServiceScheduleOverlap(unittest.TestCase):
         self.frappe = Row(get_doc=get_doc, get_all=get_all, throw=self.throw,
                           db=Row(get_value=get_value, exists=exists))
         self.ns = load('services/standalone_tasks.py', dict(
+            task_assignments=Row(AssignmentError=ValueError, schedule_values=lambda schedule:dict(assigned_supervisor='SUP'),
+                controlled_write=nullcontext, facts=lambda task:{}),
             frappe=self.frappe, now_datetime=lambda: self.now, get_datetime=date,
             add_to_date=add_to_date, record=record, occurrence_snapshot=lambda schedule: {},
             canonical_key=lambda *args: hashlib.sha256(json.dumps(args, default=str).encode()).hexdigest(),

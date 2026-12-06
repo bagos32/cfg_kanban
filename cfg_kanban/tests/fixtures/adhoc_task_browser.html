@@ -19,10 +19,12 @@ class Dialog{
  }
  get_field(name){return this.fields_dict[name];}get_value(name){return this.fields_dict[name]?.get_value?.();}set_value(name,value){return this.fields_dict[name].set_value(value);}set_values(values){for(const [name,value]of Object.entries(values))if(this.fields_dict[name])this.set_value(name,value);}get_values(){const values={};for(const df of this.fields){if(!df.fieldname||df.fieldtype==='HTML')continue;const value=this.get_value(df.fieldname);if(df.reqd&&!value)return null;values[df.fieldname]=value;}return values;}get_primary_btn(){return $(this.primary);}set_secondary_action_label(text){this.secondary.textContent=text;}set_secondary_action(callback){this.secondary.onclick=callback;}show(){this.wrapper.hidden=false;}hide(){this.wrapper.hidden=true;this.wrapper.dispatchEvent(new Event('hidden'));}
 }
-const people=['Sara','Ahmad','Mei','Ali'].map(name=>({employee:name,name:name+' Name'}));
+const people=['Sara','Ahmad','Mei','Ali','Vera'].map(name=>({employee:name,name:name+' Name'}));
 window.frappe={utils:{escape_html:value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),get_random:()=>crypto.randomUUID()},ui:{Dialog},msgprint:message=>checks.push('Message: '+message),async call({method,args}){
  calls.push({method,args});if(args.operator_session_token!==employee)throw new Error('Old operator request');const fn=method.split('.').at(-1);
- if(fn==='launch_context')return {message:{cards:[{name:'CARD',label:'ADHOC-01',company:'A',active_count:0,limit:2,remaining:2,instruction_photos:2,photo_max_mb:5,default_responsibility:'Floor',presets:['Progress Fields']}],people,responsibilities:['Floor']}};
+ if(fn==='launch_context')return {message:{cards:[{name:'CARD',label:'ADHOC-01',company:'A',active_count:0,limit:2,remaining:2,instruction_photos:2,photo_max_mb:5,default_responsibility:'Floor',default_supervisor:'Sara',presets:['Progress Fields']}],people,supervisors:people.filter(r=>['Sara','Vera'].includes(r.employee)),responsibilities:['Floor']}};
+ if(fn==='team_context'){const task=tasks.get(args.task_name);return {message:{people,supervisors:people.filter(r=>['Sara','Vera'].includes(r.employee)),assigned_employee:task.assigned_employee,assigned_supervisor:task.assigned_supervisor,helpers:task.helpers,modified:'V1'}};}
+ if(fn==='reassign'){const task=tasks.get(args.task_name);task.assigned_supervisor=args.assigned_supervisor;task.assigned_employee=args.assigned_employee;task.helpers=args.helpers;return {message:{task:task.name,modified:'V2'}};}
  if(fn==='save_draft'){let task=args.task_name?tasks.get(args.task_name):[...tasks.values()].find(task=>task.token===args.event_token);if(!task){task={name:'KTASK-'+(++taskSerial),status:'Ad Hoc Draft',adhoc_card:'CARD',token:args.event_token};tasks.set(task.name,task);}Object.assign(task,args.values);return {message:{task:task.name,status:task.status,modified:'V1'}};}
  if(fn==='create_upload_url'){const id='MEDIA-'+(++mediaSerial);photos.set(id,{media_id:id,task:args.task_name,status:'pending'});return {message:{media_id:id,url:'https://s3.invalid/upload',method:'POST',fields:{},confirmation_token:'token'}};}
  if(fn==='confirm_upload'){photos.get(args.media_id).status='available';return {message:{}};}
@@ -45,7 +47,7 @@ window.runAdhocTests=async()=>{try{
  dialog.set_values({task_name:'Task A',assigned_employee:'Ahmad',helpers:['Mei'],responsible_role:'Floor'});
  dialog.secondary.click();await until(()=>dialog.get_field('launch_status').$wrapper[0].textContent.includes('Private draft saved'));
  check(tasks.size===1&&tasks.get('KTASK-1').status==='Ad Hoc Draft'&&!tasks.get('KTASK-1').brief,'Incomplete written instructions can be saved privately');
- const written={brief:'Prepare 20 crates for dispatch; leave checked crates ready.',safety:'Keep the loading lane clear.',prerequisites:'Check clean crates and picking list.',handover:'Leave checked crates in bay two and notify dispatch.'};
+ const written={assigned_supervisor:'Sara',brief:'Prepare 20 crates for dispatch; leave checked crates ready.',safety:'Keep the loading lane clear.',prerequisites:'Check clean crates and picking list.',handover:'Leave checked crates in bay two and notify dispatch.'};
  check(!dialog.get_field('launch_status').$wrapper[0].closest('details'),'Publication feedback stays outside collapsed instruction and picture sections');
  for(const [name,label]of cfg_adhoc_tasks.missingBriefing({})){dialog.set_values({...written,[name]:'  \n '});const count=calls.length;dialog.primary.click();await pause(30);const warning=dialog.__cfg_validation;
   check(Boolean(warning)&&!warning.wrapper.hidden&&warning.wrapper.textContent.includes(label)&&warning.wrapper.textContent.includes('not been published')&&calls.length===count,'Publish opens a visible missing-field warning for '+label+' without sending a request');
@@ -68,19 +70,20 @@ window.runAdhocTests=async()=>{try{
  check(!localStorage.getItem('cfg_adhoc_launch:Sara:CARD'),'Acknowledged publication clears only the original launch identity');
  await cfg_adhoc_tasks.open(env,'CARD');dialog=dialogs.at(-1);dialog.set_values({...written,task_name:'Task B',brief:'Prepare next load',assigned_employee:'Ahmad',helpers:['Mei'],responsible_role:'Floor'});dialog.primary.click();await until(()=>dialog.wrapper.hidden);
  check(tasks.size===2&&tasks.get('KTASK-1').assigned_employee===tasks.get('KTASK-2').assigned_employee,'Same reusable Card launches separate jobs for the same operator and helpers');
+ await cfg_adhoc_tasks.reassign(env,{name:'KTASK-1',adhoc_card:'CARD'});dialog=dialogs.at(-1);check(dialog.get_value('assigned_supervisor')==='Sara','Reassignment reads the saved supervisor rather than a Card default');dialog.set_values({assigned_supervisor:'Vera',reason:'New shift follow-up'});dialog.primary.click();await until(()=>dialog.wrapper.hidden);check(tasks.get('KTASK-1').assigned_supervisor==='Vera'&&tasks.get('KTASK-2').assigned_supervisor==='Sara','Changing one Task supervisor leaves parallel assignments untouched');
  await cfg_adhoc_tasks.open(env,'CARD');dialog=dialogs.at(-1);dialog.set_values({task_name:'Private',brief:'Do not publish',assigned_employee:'Ahmad',responsible_role:'Floor'});dialog.secondary.click();await until(()=>dialog.get_field('launch_status').$wrapper[0].textContent.includes('Private draft saved'));
  check(tasks.get('KTASK-3').status==='Ad Hoc Draft','Save Private Draft leaves the assignment unpublished');
  const scan=async text=>{await dialog.set_value('adhoc_scanner',text);dialog.fields_dict.adhoc_scanner.$input[0].dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await pause(20);};
  await scan('CFG:SELECT:3');await scan('CFG:SELECT:2');check(dialog.get_value('assigned_employee')==='Ahmad','Scanner chooses the named owner from numbered employees');
- await scan('CFG:SELECT:6');await scan('CFG:SELECT:3');check(dialog.get_value('helpers').includes('Mei'),'Scanner chooses helpers from numbered employees');
- await scan('CFG:CMD:NEXT_MATERIALS');await scan('CFG:SELECT:1');await scan('Leave empty crates in bay two');
+ await scan('CFG:SELECT:7');await scan('CFG:SELECT:3');check(dialog.get_value('helpers').includes('Mei'),'Scanner chooses helpers from numbered employees');
+ await scan('CFG:CMD:NEXT_MATERIALS');await scan('CFG:SELECT:2');await scan('Leave empty crates in bay two');
  check(dialog.get_value('handover')==='Leave empty crates in bay two','Scanner pages beyond ten inputs to fill handover instructions');
  await scan('CFG:CMD:ADHOC_TASK_CLEAR_FIELD');check(!dialog.get_value('handover'),'Scanner can clear a mistaken selected field');
  dialog.primary.click();await until(()=>!!dialog.__cfg_validation);const openWarning=dialog.__cfg_validation;
  employee='Mei';localStorage.setItem('cfg_kanban_operator_session','Mei');await until(()=>dialog.wrapper.hidden);
  await until(()=>openWarning.wrapper.hidden);check(!openWarning.wrapper.textContent.includes('Task & Briefing'),'Operator switch also closes and scrubs the missing-fields warning');
  check(!dialog.wrapper.textContent.includes('Do not publish'),'Operator switch closes and scrubs the supervisor draft');
- check(refreshes===4&&focuses>=2,'Successful publication and private save refresh safely and restore scanner focus');
+ check(refreshes===5&&focuses>=2,'Successful publication and private save refresh safely and restore scanner focus');
  if(window.fixtureError)throw window.fixtureError;
  const result={passed:checks.length,results:checks};document.querySelector('#result').textContent=JSON.stringify(result);return result;
  }catch(error){document.querySelector('#result').textContent=String(error.stack||error);throw error;}};

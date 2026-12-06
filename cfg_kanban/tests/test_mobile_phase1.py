@@ -377,6 +377,22 @@ class MobileOperationReceiptTests(unittest.TestCase):
         module=types.ModuleType('frappe.utils.password');module.encrypt=lambda text:'test-encrypted:'+text;module.decrypt=lambda text:text.removeprefix('test-encrypted:')
         return patch.dict(sys.modules,{module.__name__:module})
 
+    def test_responsibility_operations_require_supervisor_scope_company_and_mobile_operate(self):
+        task=self.e.add('CFG Kanban Task','TEAM-TASK',company='A',status='Due')
+        assignments=types.ModuleType('cfg_kanban.services.task_assignments')
+        assignments.can_manage=lambda task,p:bool(p.kanban_role=='Supervisor'and p.get('can_verify_tasks'))
+        with patch.dict(sys.modules,{assignments.__name__:assignments}):
+            self.assertIn('task_reassign',self.e.op['WRITE'])
+            for operation in ('task_team_context','task_reassign'):
+                with self.assertRaises(PermissionError):self.e.op['authorize'](self.actor,operation,dict(task_name=task.name))
+                self.actor['profile'].update(kanban_role='Supervisor',can_verify_tasks=1)
+                self.e.op['authorize'](self.actor,operation,dict(task_name=task.name))
+                row=next(r for r in self.actor['profile'].mobile_access if r.panel=='My Tasks');row.operate_enabled=0
+                with self.assertRaisesRegex(PermissionError,'viewing only'):self.e.op['authorize'](self.actor,operation,dict(task_name=task.name))
+                row.operate_enabled=1;task.company='B'
+                with self.assertRaises(PermissionError):self.e.op['authorize'](self.actor,operation,dict(task_name=task.name))
+                task.company='A';self.actor['profile'].kanban_role='Operator'
+
     def test_duplicate_submission_uses_one_device_receipt_and_one_queued_execution(self):
         self.e.add('CFG Kanban Task','TASK',company='A',can_view=True,detail=True)
         arguments={'task_name':'TASK','notes':'Progress','event_token':'native-progress-key'}

@@ -10,6 +10,7 @@ from cfg_kanban.services.standalone_tasks import (complete_task, create_manual, 
                                                   disposition_task, reject_task, resolve_service_point,
                                                   progress_task, task_form, verify_task)
 from cfg_kanban.services.printing import get_qr_svg
+from cfg_kanban.services import task_assignments
 from cfg_kanban.services.task_access import (
     assert_responsibility,
     assert_service_task_access,
@@ -42,7 +43,7 @@ def get_open_tasks(operator_session_token=None, service_card=None, scanned_task=
             filters.pop("status", None)
     explicit_scan = bool(service_card or scanned_task)
     fields = ["name", "task_name", "task_category", "status", "priority", "requested_on",
-                "due_on", "assigned_employee", "workstation", "asset", "location",
+                "due_on", "assigned_employee", "assigned_supervisor", "workstation", "asset", "location",
                 "verification_required", "task_schedule", "trigger_type", "started_on",
                 "responsible_role", "progress_count", "last_progress_by",
                 "last_progress_on", "last_progress_summary", "verification_notes",
@@ -88,6 +89,10 @@ def get_open_tasks(operator_session_token=None, service_card=None, scanned_task=
             if item:
                 visible.append(item)
             continue
+        if row.get('assigned_supervisor'):
+            from cfg_kanban.services.adhoc_tasks import company_allowed
+            if not company_allowed(profile,row.company,row.responsible_role):
+                continue
         action_run = action_runs.get(row.doctype_action_run)
         row["doctype_action_state"] = action_run.state if action_run else None
         resume_flag = {
@@ -114,6 +119,11 @@ def get_open_tasks(operator_session_token=None, service_card=None, scanned_task=
             and (row.can_operate or row.can_assist)
         )
         row["monitor_only"] = not row.can_operate and not row.can_assist
+        row['can_manage'] = task_assignments.can_manage(row, profile)
+        row['can_assign'] = row['can_manage']
+        row['can_verify'] = bool(row.can_operate and profile.get('can_verify_tasks'))
+        row['can_view_detail'] = can_view_service_task(row, profile, assigned_roles.get(row.assigned_employee))
+        row['assignment_role'] = 'Owner' if row.assigned_employee == profile.employee else 'Supervisor' if row.get('assigned_supervisor') == profile.employee else 'Available to team' if not row.assigned_employee else 'Team member'
         normal_view = row.can_resume_action or can_view_service_task(
             row, profile, assigned_roles.get(row.assigned_employee)
         )
@@ -125,6 +135,12 @@ def get_open_tasks(operator_session_token=None, service_card=None, scanned_task=
             row["scan_view_only"] = True
             references.append(row)
     visible.extend(references)
+    employees = {row.get(key) for row in visible for key in ('assigned_employee', 'assigned_supervisor') if row.get(key)}
+    names = {row.name: row.employee_name for row in frappe.get_all('Employee',
+        filters={'name': ['in', list(employees)]}, fields=['name', 'employee_name'])} if employees else {}
+    for row in visible:
+        row['assigned_operator_name'] = names.get(row.assigned_employee) or row.assigned_employee or 'Unassigned'
+        row['assigned_supervisor_name'] = names.get(row.get('assigned_supervisor')) or row.get('assigned_supervisor') or 'Unassigned'
     if any(row.get('adhoc_card') for row in visible):
         visible.sort(key=lambda row: (not bool(row.get('directly_assigned') or row.assigned_employee == profile.employee),
             str(row.due_on or '9999'), str(row.get('name') or '')))
@@ -231,7 +247,8 @@ def supervisor_request_task(schedule_name, request_source, priority=None, event_
         frappe.throw("Only a Senior Operator or Supervisor can create an unplanned Service Task")
     assert_responsibility(schedule.responsible_role, profile)
     task = create_manual(schedule_name, request_source, priority, event_token)
-    assert_service_task_access(task, profile)
+    if not can_view_service_task(task, profile):
+        assert_service_task_access(task, profile)
     return task.as_dict()
 
 
@@ -248,7 +265,7 @@ def request_task(schedule_name, request_source, priority=None, event_token=None,
     else:
         frappe.only_for(("Manufacturing Manager", "System Manager"))
     task = create_manual(schedule_name, request_source, priority, event_token)
-    if profile:
+    if profile and not can_view_service_task(task,profile):
         assert_service_task_access(task, profile)
     return task.as_dict()
 

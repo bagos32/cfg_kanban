@@ -48,7 +48,7 @@ class TestServiceLocationScans(unittest.TestCase):
         self.require_operator = Mock(side_effect=self.operator)
         self.api = functions('api/task.py', {'get_open_tasks', 'get_service_tasks_live_revision', '_service_identity_card', '_service_card_scope', 'get_task_form', 'get_task_progress',
                                             'resolve_service_card_scan', 'get_service_tasks_live_revision'},
-                             dict(access, require_operator=self.require_operator,
+                             dict(access, require_operator=self.require_operator,task_assignments=Doc(can_manage=lambda *args:False),
                                   _scan_identity=scan['_scan_identity'], hashlib=hashlib, now_datetime=lambda: '2026-11-20 10:00:00'))
 
     @staticmethod
@@ -60,7 +60,7 @@ class TestServiceLocationScans(unittest.TestCase):
             raise ValueError('Operator session required')
         return self.profile, Doc(name='SESSION')
 
-    def document(self, doctype, name):
+    def document(self, doctype, name, **kwargs):
         if doctype == 'CFG Kanban Task':
             return next(row for row in self.rows if row.name == name)
         if doctype == 'CFG Kanban Card' and name == self.card.name:
@@ -100,6 +100,8 @@ class TestServiceLocationScans(unittest.TestCase):
             return [Doc(employee=employee, kanban_role='Operator') for employee in filters['employee'][1]]
         if doctype == 'CFG Kanban DocType Action Run':
             return []
+        if doctype == 'Employee':
+            return [Doc(name=employee,employee_name=employee+' Name')for employee in filters['name'][1]]
         raise AssertionError(doctype)
 
     def task(self, name='TASK-1', **values):

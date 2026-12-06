@@ -42,7 +42,8 @@ is off by default and requires the separate setup described in
    the reusable Card. Choose an authorized Card if more than one is available.
 2. Check its active count and remaining slots. Fill **Task / Operation Name**,
    **Task & Briefing**, exactly one **Operator in Charge**, and a valid
-   **Team / Kanban Responsibility**. Due By includes date and time. Helpers and
+   **Team / Kanban Responsibility**, and the named **Follow-up Supervisor**. The Card
+   may provide a default; otherwise the launcher is preselected. Due By includes date and time. Helpers and
    priority are optional. Helpers must be distinct active operators in Company and
    workstation scope; their own responsibility team can differ from this Task.
 3. Before publishing, complete all four written instruction fields:
@@ -96,7 +97,7 @@ Completed, Cancelled and Bypassed tasks free their own slot.
 
 Other responsibility-team members see a read-only summary. They cannot open detailed
 instructions/evidence, start, progress, upload or complete the job through direct APIs.
-A supervisor can **Change Named Team** with a reason and current revision. Ownership,
+A supervisor can **Change Responsibility** with a reason and current revision. Ownership,
 helpers and the previous membership are audited. Removed members lose execution and
 fresh evidence access on the next request; they may retain a team-only summary if
 still in the responsibility. Already-issued S3 URLs expire under the existing media
@@ -172,3 +173,11 @@ For a scanner, select the instruction or Notes input first, then use the printed
 CFG:CMD:VOICE_RECORD, VOICE_STOP, VOICE_PLAY or VOICE_REMOVE labels. The initial
 browser microphone consent remains a device action. Follow the dedicated setup and
 acceptance guide for S3, cross-device playback and full-screen testing.
+
+
+The named follow-up supervisor owns follow-up, while any other authorised scoped
+supervisor can review. Completing/verifying does not replace that assignment.
+Operator, helper and supervisor replacements require a reason and preserve original
+assignment and actual employee action history. This is available from the Service
+Task Panel and authorised Mobile My Tasks. See
+[Task responsibility setup and acceptance](TEST_SERVICE_TASK_ASSIGNMENTS.md).

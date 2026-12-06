@@ -64,6 +64,9 @@ class AdHocFixture(unittest.TestCase):
         authority=types.ModuleType('cfg_kanban.services.authority');authority.has_authority_role=lambda *a,**k:True;authority.resolve_authorities=lambda *a,**k:dict(roles=[])
         modules={'frappe':self.f,'frappe.utils':util,auth.__name__:auth,identity.__name__:identity,events.__name__:events,authority.__name__:authority}
         p=patch.dict(sys.modules,modules);p.start();self.addCleanup(p.stop)
+        self.assignments=self.module('task_assignments')
+        import cfg_kanban.services as package
+        p=patch.object(package,'task_assignments',self.assignments,create=True);p.start();self.addCleanup(p.stop)
         self.tasks=self.module('adhoc_tasks');self.access=self.module('task_access')
         self.media=types.ModuleType('cfg_kanban.services.media');self.media.create_upload_url=self.upload
         self.media._get=lambda id:next(row for row in self.get_all('CFG Kanban Media') if row.media_id==id)
@@ -82,7 +85,7 @@ class AdHocFixture(unittest.TestCase):
         self.pictures=self.module('adhoc_task_media')
         p=patch.object(package,'adhoc_task_media',self.pictures,create=True);p.start();self.addCleanup(p.stop)
         forms=self.module('dynamic_forms')
-        common=dict(frappe=self.f,json=json,cint=util.cint,get_datetime=util.get_datetime,now_datetime=lambda:NOW,
+        common=dict(frappe=self.f,json=json,cint=util.cint,get_datetime=util.get_datetime,now_datetime=lambda:NOW,task_assignments=self.assignments,
             require_operator=self.auth,record=events.record,canonical_key=self.key,
             standalone_definitions=lambda *a:[],validate_values=forms.validate_values,normalized_values=forms.normalized_values,
             visible_definitions=forms.visible_definitions,assert_responsibility=self.access.assert_responsibility,
@@ -90,7 +93,7 @@ class AdHocFixture(unittest.TestCase):
             assert_service_task_execution_access=self.access.assert_service_task_execution_access,
             resolve_for_task_event=lambda *a:None,apply_required_gate=lambda task,status,**kw:task.update(status=status),cancel_task_action=lambda *a:None)
         self.lifecycle=load('services/standalone_tasks.py',common)
-        self.api=load('api/task.py',dict(frappe=self.f,hashlib=hashlib,cint=util.cint,now_datetime=lambda:NOW,
+        self.api=load('api/task.py',dict(frappe=self.f,hashlib=hashlib,cint=util.cint,now_datetime=lambda:NOW,task_assignments=self.assignments,
             require_operator=self.auth,**{name:getattr(self.access,name) for name in ('assert_service_task_access',
                 'assert_service_task_execution_access','can_access_service_task','can_assist_service_task',
                 'can_view_service_task','can_view_all_service_tasks','responsibility_names','workstation_allowed')},

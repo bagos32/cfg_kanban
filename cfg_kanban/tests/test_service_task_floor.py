@@ -80,15 +80,17 @@ class ServiceTaskFloorTests(unittest.TestCase):
         self.assertEqual(set(rows),{'A','B'});self.assertEqual(rows['B']['card_number'],'SERVICE-01')
         self.assertEqual(rows['B']['assigned_operator'],'Ahmad Name');self.assertEqual(rows['B']['performing_operator'],'Mei Name')
         self.assertEqual(rows['B']['verifier'],'Sara Name');self.assertEqual(rows['B']['last_reporter'],'Sara Name')
-        self.assertEqual(rows['B']['assigned_supervisor'],'Not Configured');self.assertEqual(rows['A']['scheduled_time'],'Not Recorded')
+        self.assertEqual(rows['B']['assigned_supervisor'],'Unassigned');self.assertEqual(rows['A']['scheduled_time'],'Not Recorded')
         self.assertEqual(self.e.writes,before);self.assertFalse(any(r[0]=='CFG Kanban Task Schedule'for r in self.e.read_calls))
     def test_defaults_include_both_assignment_columns_and_metadata_does_not_advertise_private_fields(self):
         data=self.e.snapshot();self.assertIn('assigned_operator',[c['key']for c in data['columns']]);self.assertIn('assigned_supervisor',[c['key']for c in data['columns']])
         self.e.frappe.has_permission=lambda *a,**k:True
         info=self.e.dash.get_view_columns('Service Task Floor')
-        self.assertFalse(info['assigned_supervisor_field']);self.assertFalse(info['scheduled_field'])
+        self.assertEqual(info['assigned_supervisor_field'],'assigned_supervisor');self.assertFalse(info['scheduled_field'])
         self.assertNotIn('adhoc_snapshot',str(info));self.assertNotIn('extensions_json',str(info))
         self.e.profile.service_assigned_supervisor='Sara'
+        self.assertEqual(self.e.snapshot()['rows'],[])
+        self.e.optional_fields['assigned_supervisor']=None
         with self.assertRaisesRegex(ValueError,'no Assigned Supervisor'):self.e.snapshot()
     def test_actual_optional_assignment_metadata_is_resolved_and_grouped_without_using_verifier(self):
         self.e.optional_fields['assigned_supervisor']=Row(fieldtype='Link',options='Employee')
@@ -98,6 +100,19 @@ class ServiceTaskFloorTests(unittest.TestCase):
         data=self.e.snapshot();self.assertEqual({g['key']:g['total']for g in data['groups']},{'Sara':1,'Mei':1})
         self.e.profile.service_assigned_supervisor='Mei'
         self.assertEqual([r['name']for r in self.e.snapshot()['rows']],['B'])
+    def test_assignment_snapshots_group_floating_tasks_and_distinguish_actual_verifier(self):
+        self.e.data['CFG Kanban Task']['A'].update(assigned_employee=None,assigned_supervisor='Sara',
+            original_assigned_employee=None,original_assigned_supervisor='Sara',personnel_snapshot_on='2026-12-05 09:00:00')
+        self.e.task('B',assigned_employee='Mei',assigned_supervisor='Sara',verified_by='Mei',
+            original_assigned_employee='Ahmad',original_assigned_supervisor='Mei',personnel_snapshot_on='2026-12-05 09:00:00')
+        self.e.columns('name','assigned_operator','assigned_supervisor','original_operator','original_supervisor','verifier')
+        self.e.profile.service_layout='Supervisor Responsibility Board'
+        data=self.e.snapshot();rows={r['name']:r for r in data['rows']}
+        self.assertEqual([(g['key'],g['total'])for g in data['groups']],[('Sara',2)])
+        self.assertEqual(rows['A']['assigned_operator'],'Unassigned');self.assertEqual(rows['A']['original_operator'],'Unassigned')
+        self.assertEqual(rows['B']['assigned_supervisor'],'Sara Name');self.assertEqual(rows['B']['verifier'],'Mei Name')
+        self.assertEqual(rows['B']['original_operator'],'Ahmad Name');self.assertEqual(rows['B']['original_supervisor'],'Mei Name')
+        self.assertFalse(self.e.writes)
     def test_unassigned_is_visible_and_board_uses_employee_id_for_duplicate_names(self):
         self.e.task('B',assigned_employee=None);self.e.task('C',assigned_employee='Mei')
         self.e.data['Employee']['Mei'].employee_name='Ahmad Name'
@@ -291,7 +306,7 @@ class ServiceTaskFloorTests(unittest.TestCase):
         task=flow.act('complete',task,'Ahmad');task=flow.act('verify',task,'Sara');self.e.tick+=dt.timedelta(seconds=31)
         row=self.e.snapshot()['rows'][0]
         self.assertEqual(row['status'],'Completed');self.assertEqual(row['verifier'],'Sara Name')
-        self.assertEqual(row['assigned_supervisor'],'Not Configured');self.assertFalse(self.e.writes)
+        self.assertEqual(row['assigned_supervisor'],'Sara Name');self.assertFalse(self.e.writes)
 
 
 if __name__=='__main__':unittest.main()

@@ -8,6 +8,7 @@ import datetime
 import json
 import secrets
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -72,7 +73,7 @@ class TestServiceTaskLifecycle(unittest.TestCase):
         self.resolve = Mock(return_value={'name': self.run.name})
         self.validate_values = Mock()
         self.definitions = {'Start': [], 'Progress': [], 'Complete': []}
-        frappe = Doc(get_doc=lambda doctype, name: self.task if doctype == 'CFG Kanban Task' else self.run,
+        frappe = Doc(get_doc=lambda doctype, name, **kwargs: self.task if doctype == 'CFG Kanban Task' else self.run,
                      throw=self.throw, parse_json=json.loads, as_json=json.dumps,
                      db=Doc(exists=lambda *args: True, get_value=lambda *args, **kw: 'Operator'))
         common = dict(frappe=frappe, cint=lambda value: int(value or 0),
@@ -85,6 +86,7 @@ class TestServiceTaskLifecycle(unittest.TestCase):
         access = load('services/task_access.py', dict(common))
         binding = load('services/doctype_action_tasks.py', dict(common))
         self.ns = load('services/standalone_tasks.py', dict(common,
+            task_assignments=Doc(controlled_write=nullcontext, facts=lambda task:{}),
             require_operator=Mock(side_effect=lambda *args, **kwargs: (self.profile, self.session)),
             assert_service_task_access=access['assert_service_task_access'],
             assert_service_task_execution_access=access['assert_service_task_execution_access'],

@@ -14,6 +14,7 @@ from cfg_kanban.services.doctype_action_tasks import (
     resolve_for_task_event,
 )
 from cfg_kanban.services.events import record
+from cfg_kanban.services import task_assignments
 from cfg_kanban.services.idempotency import canonical_key
 from cfg_kanban.services.operator_auth import require_operator
 from cfg_kanban.services.task_access import (
@@ -36,7 +37,15 @@ def generate_due_tasks():
     )
     created = []
     for row in schedules:
-        task = create_from_schedule(row.name, scheduled_for=row.next_due_on)
+        try:
+            task = create_from_schedule(row.name, scheduled_for=row.next_due_on)
+        except task_assignments.AssignmentError as error:
+            # Incomplete legacy schedules stay due; never invent a supervisor or
+            # stop correctly configured schedules behind one invalid assignment.
+            record('Standalone Task Assignment Blocked', reference_doctype='CFG Kanban Task Schedule',
+                   reference_name=row.name, notes=str(error),
+                   idempotency_key=canonical_key('task-assignment-blocked', row.name, row.next_due_on, str(error)))
+            continue
         if task:
             created.append(task.name)
     return created
@@ -118,14 +127,16 @@ def create_from_schedule(schedule_name, scheduled_for=None, request_source=None,
         "instructions": schedule.instructions,
     }
     task_values.update(occurrence_snapshot(schedule))
-    task = frappe.get_doc(task_values).insert(ignore_permissions=True)
+    task_values.update(task_assignments.schedule_values(schedule))
+    with task_assignments.controlled_write():
+        task = frappe.get_doc(task_values).insert(ignore_permissions=True)
     schedule_values = {"last_generated_on": requested_on}
     if schedule.trigger_type in ("Time Interval", "Calendar Schedule"):
         schedule_values["next_due_on"] = _next_due(schedule, scheduled_for)
     schedule.db_set(schedule_values, update_modified=False)
     record("Standalone Task Created", reference_doctype=task.doctype,
            reference_name=task.name, standalone_task=task.name,
-           notes=f"Generated from {schedule.name}")
+           notes=f"Generated from {schedule.name}", payload=dict(assignment=task_assignments.facts(task)))
     return task
 
 
@@ -528,7 +539,7 @@ def _task_event(event_type, task, profile, session, notes=None):
            standalone_task=task.name, operator=profile.employee,
            operator_session=session.name, terminal_user=session.terminal_user,
            action_run=task.doctype_action_run,
-           notes=notes)
+           notes=notes, payload=dict(assignment=task_assignments.facts(task), actor_kanban_role=profile.kanban_role))
 
 
 def _validate_assignment(task, profile):
@@ -555,15 +566,16 @@ def _locked_task(name):
         if task.get('doctype_action_profile'):
             frappe.throw('Linked ERP Task actions require the shared terminal in Mobile Phase 1', frappe.PermissionError)
         return task
-    task = frappe.get_doc("CFG Kanban Task", name)
-    return frappe.get_doc("CFG Kanban Task", name, for_update=True) if task.get('adhoc_card') else task
+    # Reassignment and execution must observe the same locked occurrence.
+    return frappe.get_doc("CFG Kanban Task", name, for_update=True)
 
 
 def _save_task(task):
     if task.get('adhoc_card'):
         from cfg_kanban.services.adhoc_tasks import save
         return save(task)
-    return task.save(ignore_permissions=True)
+    with task_assignments.controlled_write():
+        return task.save(ignore_permissions=True)
 
 
 def _task_definitions(task, stage):

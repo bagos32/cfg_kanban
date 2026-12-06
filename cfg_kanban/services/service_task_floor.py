@@ -37,6 +37,7 @@ COLUMNS = {
     'elapsed_minutes': ('Elapsed Duration', 'minutes'), 'progress_count': ('Progress Reports', 'number'),
     'last_progress_on': ('Last Progress Time', 'datetime'), 'last_reporter': ('Last Reporting Operator', 'text'),
     'completed_operator': ('Completed By', 'text'), 'original_operator': ('Original Assigned Operator', 'text'),
+    'original_supervisor': ('Original Follow-up Supervisor', 'text'),
     'responsible_role': ('Kanban Responsibility', 'text'), 'helpers': ('Named Helpers', 'text'),
 }
 DEFAULT_COLUMNS = [('task_name', 18), ('name', 12), ('assigned_operator', 16), ('assigned_supervisor', 14),
@@ -48,7 +49,8 @@ SOURCES = {'task_name': 'task_name', 'card_number': 'adhoc_card', 'task_schedule
     'performing_operator': 'started_by', 'completed_operator': 'completed_by', 'verifier': 'verified_by',
     'last_reporter': 'last_progress_by', 'requested_on': 'requested_on', 'verification': 'verification_status',
     'recurrence_type': 'trigger_type', 'instructions': 'instructions', 'checklist_progress': 'checklist',
-    'progress_count': 'progress_count', 'last_progress_on': 'last_progress_on', 'responsible_role': 'responsible_role'}
+    'progress_count': 'progress_count', 'last_progress_on': 'last_progress_on', 'responsible_role': 'responsible_role',
+    'original_operator': 'original_assigned_employee', 'original_supervisor': 'original_assigned_supervisor'}
 LAYOUTS = {'Service Task List': None, 'Operator Responsibility Board': 'assigned_employee',
     'Supervisor Responsibility Board': 'supervisor_employee', 'Location Board': 'location', 'Category Board': 'task_category'}
 HIGHLIGHTS = {'urgent': '#be185d', 'overdue': '#b91c1c', 'due_soon': '#b45309', 'correction': '#c2410c',
@@ -187,6 +189,8 @@ def _tasks(profile, user, config, now, dependencies):
         base[config['info']['supervisor']] = profile.service_assigned_supervisor
     keys = {c['key'] for c in config['columns']}
     fields = list(CORE_FIELDS)+list(base)+[source for key, source in SOURCES.items() if key in keys]
+    if {'original_operator', 'original_supervisor'} & keys:
+        fields.append('personnel_snapshot_on')
     group = LAYOUTS[config['layout']]
     if group in ('location', 'task_category'):
         fields.append(group)
@@ -298,12 +302,14 @@ def _build(profile, user, config, now):
     if not config['info']['scheduled'] and ('scheduled_time' in keys or profile.get('service_date_from') or profile.get('service_date_to')):
         warnings.append('Scheduled slot is not recorded; date filters use Requested On. Older overdue Tasks and retained completions are included separately.')
     names = [r.name for r in tasks]
-    original = _original(tasks, user, deps, warnings) if tasks and 'original_operator' in keys else {}
+    legacy = [task for task in tasks if not task.get('personnel_snapshot_on')]
+    original = _original(legacy, user, deps, warnings) if legacy and 'original_operator' in keys else {}
     helpers = _optional('CFG Kanban Task Helper', ['name', 'parent', 'employee'],
         {'parent': ['in', names], 'parenttype': TASK, 'parentfield': 'adhoc_helpers'}, user, deps, warnings, TASK) if tasks and 'helpers' in keys else []
     person_fields = {'assigned_operator': 'assigned_employee', 'performing_operator': 'started_by',
         'completed_operator': 'completed_by', 'verifier': 'verified_by', 'last_reporter': 'last_progress_by',
-        'assigned_supervisor': config['info']['supervisor']}
+        'assigned_supervisor': config['info']['supervisor'],
+        'original_operator': 'original_assigned_employee', 'original_supervisor': 'original_assigned_supervisor'}
     selected_people = [source for key, source in person_fields.items() if source and key in keys]
     if config['layout'] == 'Operator Responsibility Board':
         selected_people.append('assigned_employee')
@@ -360,7 +366,8 @@ def _build(profile, user, config, now):
             has_assignment=bool(task.assigned_employee),
             performing_operator=person(task.started_by, 'Not Started'), completed_operator=person(task.completed_by, 'Not Recorded'),
             verifier=person(task.verified_by, 'Not Verified'), last_reporter=person(task.last_progress_by, 'No Reports'),
-            original_operator=person(original.get(task.name), 'Not Recorded'),
+            original_operator=person(task.get('original_assigned_employee'), 'Unassigned') if task.get('personnel_snapshot_on') else person(original.get(task.name), 'Not Recorded'),
+            original_supervisor=person(task.get('original_assigned_supervisor'), 'Unassigned') if task.get('personnel_snapshot_on') else 'Not Recorded',
             supervisor_employee=task.get(config['info']['supervisor']) if config['info']['supervisor'] else '',
             assigned_supervisor=person(task.get(config['info']['supervisor']), 'Unassigned') if config['info']['supervisor'] else 'Not Configured',
             scheduled_time=str(task.get(config['info']['scheduled']) or '') if config['info']['scheduled'] else 'Not Recorded',
