@@ -44,6 +44,29 @@ class TestMobileAdHoc(AdHocFixture):
         self.assertEqual({p['employee']for p in context['people']},{'Sara','Ahmad','Mei','Ali'})
         self.assertTrue(context['cards'][0]['voice_enabled'])
 
+    def test_preset_options_show_schedule_name_and_id_but_save_the_original_reference(self):
+        self.add('CFG Kanban Task Schedule','KTS-00042',schedule_name='Loading & dispatch checklist',task_name='Check crates',
+                 company='A',active=1,task_field_definitions=[],checklist='',require_supervisor_verification=0)
+        self.card.adhoc_reporting_presets=[Row(task_schedule='KTS-00042')]
+        self.data[self.tasks.CARD]['CARD']=self.card
+        context=self.adapter.context(self.actor,{'company':'A','card_name':'CARD'})
+        card=context['cards'][0]
+        self.assertEqual(card['presets'],['KTS-00042'])
+        self.assertEqual(card['preset_options'],[dict(value='KTS-00042',label='Loading & dispatch checklist · KTS-00042')])
+        draft=self.draft(reporting_preset='KTS-00042')
+        self.assertEqual(draft.adhoc_reporting_preset,'KTS-00042')
+        self.assertEqual(json.loads(draft.adhoc_snapshot)['preset'],'KTS-00042')
+
+    def test_preset_titles_do_not_expand_the_card_allowlist_or_expose_other_company_names(self):
+        self.add('CFG Kanban Task Schedule','KTS-LOCAL',task_name='Local fallback name',company='A')
+        self.add('CFG Kanban Task Schedule','KTS-OTHER',schedule_name='OTHER COMPANY PRIVATE NAME',company='B')
+        self.add('CFG Kanban Task Schedule','KTS-NOT-ALLOWED',schedule_name='Unselected preset',company='A')
+        self.card.adhoc_reporting_presets=[Row(task_schedule='KTS-LOCAL'),Row(task_schedule='KTS-OTHER')]
+        self.data[self.tasks.CARD]['CARD']=self.card
+        card=self.adapter.context(self.actor,{'company':'A','card_name':'CARD'})['cards'][0]
+        self.assertEqual(card['preset_options'],[dict(value='KTS-LOCAL',label='Local fallback name · KTS-LOCAL'),dict(value='KTS-OTHER',label='KTS-OTHER')])
+        self.assertNotIn('OTHER COMPANY PRIVATE NAME',str(card));self.assertNotIn('KTS-NOT-ALLOWED',str(card))
+
     def test_operator_read_only_start_flag_company_and_card_revocation_are_denied(self):
         profile=self.actor['profile']
         for change in ({'kanban_role':'Operator'},{'can_start':0},{'mobile_enabled':0}):

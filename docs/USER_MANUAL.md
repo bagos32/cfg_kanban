@@ -7629,6 +7629,9 @@ and remaining slots. Enter Task / Operation Name, exactly one Operator in Charge
 Follow-up Supervisor, Team / Kanban Responsibility, optional Helpers, Due By and Priority. An optional
 reporting preset uses the existing saved dynamic-form and verification policy.
 The team/owner/helper validations and same-operator parallel jobs remain native.
+Reporting Preset choices show **Schedule Name · Schedule ID** in the Service Task
+Panel and Mobile (for example, Loading Bay Checklist · KTS-00042). The saved
+reference remains the Schedule ID, including after reopening a private draft.
 
 **Save Private Draft** permits unfinished written briefings. The draft stays private
 to authorised supervisors; return via **New Ad Hoc Task → Private drafts → Continue

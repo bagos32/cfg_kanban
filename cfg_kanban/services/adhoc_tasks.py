@@ -216,6 +216,15 @@ def _event(kind, task, profile, session, payload=None, notes=None):
         terminal_user=session.terminal_user, payload=dict(payload or {}, assignment=task_assignments.facts(task), actor_kanban_role=profile.kanban_role), notes=notes)
 
 
+def _preset_options(card):
+    ids = [row.task_schedule for row in card.adhoc_reporting_presets]
+    rows = frappe.get_all('CFG Kanban Task Schedule', filters={'name': ['in', ids], 'company': card.company},
+                          fields=['name', 'schedule_name', 'task_name']) if ids else []
+    titles = {row.name: str(row.schedule_name or row.task_name or row.name).strip() for row in rows}
+    return [dict(value=name, label=(titles[name]+' · '+name) if titles.get(name) and titles[name] != name else name)
+            for name in ids]
+
+
 @frappe.whitelist()
 def launch_context(operator_session_token, card_name=None):
     profile, _session = require_operator(operator_session_token, 'task_start')
@@ -238,6 +247,7 @@ def launch_context(operator_session_token, card_name=None):
             limit=card.adhoc_active_limit, remaining=max(0, cint(card.adhoc_active_limit)-count),
             instruction_photos=card.adhoc_instruction_photos, photo_max_mb=card.adhoc_photo_max_mb,
             presets=[row.task_schedule for row in card.adhoc_reporting_presets],
+            preset_options=_preset_options(card) if card_name else None,
             voice_enabled=bool(card.get('adhoc_voice_enabled')), voice_seconds=cint(card.get('adhoc_voice_seconds') or 45),
             voice_max_mb=cint(card.get('adhoc_voice_max_mb') or 5)))
     people = []

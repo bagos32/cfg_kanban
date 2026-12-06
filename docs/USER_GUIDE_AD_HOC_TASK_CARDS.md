@@ -20,7 +20,8 @@ is off by default and requires the separate setup described in
 4. Optionally select eligible **reporting-only Task Schedules** as presets. Their
    dynamic fields, visible/mandatory rules, capture stages, checklist and verification
    requirement are copied to each assignment. ERP DocType Action schedules are not
-   reporting presets. For a new reporting preset, use Manual Request so it does not
+   reporting presets. The launch picker shows **Schedule Name · Schedule ID** so
+   the function is clear; it continues saving the original Schedule ID. For a new reporting preset, use Manual Request so it does not
    schedule unrelated recurring work. Leave the preset blank for notes and pictures. The preset does
    not choose the job title or instructions and does not generate a scheduled occurrence.
 5. Print the existing Card QR using the normal CFG Kanban Card print workflow. This
