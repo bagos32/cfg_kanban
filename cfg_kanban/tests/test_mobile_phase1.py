@@ -293,7 +293,7 @@ class MobileMatrixTests(unittest.TestCase):
         row=next(r for r in self.actor['profile'].mobile_access if r.panel=='Logistics');row.post_dispatch=0
         with self.assertRaisesRegex(PermissionError,'Post Outbound Dispatch'):self.e.op['authorize'](self.actor,'manifest_dispatch',dict(manifest_name='M'))
         row.post_dispatch=1;self.e.op['authorize'](self.actor,'manifest_dispatch',dict(manifest_name='M'))
-    def test_matrix_edit_requires_admin_and_cannot_enable_production_or_receiving(self):
+    def test_matrix_edit_requires_admin_and_cannot_enable_production(self):
         p=self.actor['profile'];p.get_doc_before_save=lambda:Row(mobile_enabled=0,mobile_access=[],mobile_default_panel='My Tasks')
         model=load('services/mobile_access.py',dict(frappe=self.e.f,cint=self.e.util.cint))
         self.e.f.session.user='ordinary-user'

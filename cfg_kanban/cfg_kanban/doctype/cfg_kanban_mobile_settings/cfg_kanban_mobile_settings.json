@@ -13,7 +13,8 @@
   "absolute_session_hours",
   "device_days",
   "invitation_minutes",
-  "allow_pair_without_passkey"
+  "allow_pair_without_passkey",
+  "allow_receiving"
  ],
  "fields": [
   {
@@ -77,6 +78,13 @@
    "fieldtype": "Check",
    "default": "0",
    "description": "Temporary sessions only; an administrator must re-pair after expiry. Off by default."
+  },
+  {
+   "fieldname": "allow_receiving",
+   "label": "Allow Receive Stock",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Explicit opt-in. Per-Company mobile matrix and receiving permission bridge are also required."
   }
  ],
  "permissions": [

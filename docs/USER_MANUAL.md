@@ -7509,7 +7509,9 @@ tablet/scanner acceptance are recorded separately from local tests.
 online, installable app with **My Tasks**, **Logistics** and **Driver Route**.
 An Employee needs an active **CFG Kanban Operator Profile**, not a personal
 ERPNext Desk login. TV Browser Pairing and shared scanner-terminal logins remain
-separate. No Production, receiving or notification feature is exposed on mobile.
+separate. Production and assignment notifications remain excluded. Receipt access is an opt-in
+extension documented in **Mobile Receive Stock** below; existing Phase 1 grants
+do not enable it.
 
 ### Administrator setup and channel matrix
 
@@ -7612,7 +7614,8 @@ Full setup, sample people/tasks, mobile matrix, action list and acceptance recor
 [TEST_PERSONAL_MOBILE_PHASE1.md](TEST_PERSONAL_MOBILE_PHASE1.md). iPhone/Android,
 Home Screen and native ERP posting acceptance remain pending until recorded on the
 deployed revision. This is a pilot implementation, not a production acceptance.
-Phase 2: approved Receive Stock shortcut and opt-in assignment push notifications.
+Receive Stock is now an optional extension; see **Mobile Receive Stock** below.
+Opt-in assignment push notifications remain the next separate Phase 2 increment.
 
 
 ### Mobile supervisors: create and publish Ad Hoc assignments
@@ -7779,3 +7782,73 @@ Use [Service Task responsibility acceptance](TEST_SERVICE_TASK_ASSIGNMENTS.md)
 with test people and disposable Tasks. Deploy through the owner's normal migrate,
 asset build, cache clear and restart. No new Python environment or media service is
 needed; no existing Company, Employee or User Permission record is created or changed.
+
+
+## Mobile Receive Stock — incoming transfers and supplier POs
+
+The existing `/kanban-mobile` application now has a separate **Receive Stock**
+(`panel = "Receive Stock"`) entrance. It reuses the Movement Manifest receipt,
+Purchase Replenishment/PO receipt, ERP Command, ERP feedback and mobile operation
+receipt workflows. The Logistics panel remains outbound-only. This extension
+creates no additional ERP transaction type and requires no new Python environment.
+
+All receiving switches default **Off**. Administrator setup:
+
+1. **CFG Kanban Mobile Settings:** enable `allow_receiving` (**Allow Receive
+   Stock**). Retain the existing private Kanban Terminal user and pairing.
+2. Receiving Company's **CFG Kanban Permission Bridge:** enable
+   `allow_mobile_receiving` (**Allow Mobile Receive Stock**). Native execution
+   remains under its separate private ERP execution user.
+3. **CFG Kanban Operator Profile → Personal Mobile Access → mobile_access**
+   (**CFG Kanban Mobile Access**): choose the exact Company and **Receive Stock**.
+   Open the row and enable `view_enabled`, optional `operate_enabled`, receipt
+   types `receive_transfers` and/or `receive_supplier`, and separately
+   `post_receipts` for final creation/submission. Operate requires View; posting
+   requires Operate. Existing `post_dispatch` belongs only to outbound Logistics.
+4. Keep active Company-scoped mirrored ERP roles in `erp_bridge_roles`, the
+   incoming route's `receipt_responsibility` / **Supplier Receiving**, and current
+   **Can Start** / **Can Complete** flags. Both mirrored rights and private
+   executor native rights are checked. No ERP manager role is added to the
+   employee; generic Desk forms/reports retain native permissions.
+5. Reopen/unlock the paired app. Existing phones do not need a new invitation.
+   `mobile_default_panel` and invitation/device Default Panel can select Receive
+   Stock. Production remains unavailable through the personal mobile channel.
+
+**Transfers:** choose an incoming **CFG Kanban Movement Manifest**. Same-Company
+Goods in Transit and existing tagged intercompany handovers use their exact
+native inward Stock Entry / Purchase Receipt. Direct Transfer already finishes
+on dispatch. Scan allocated tags/containers with camera or an Enter-suffix wedge
+scanner; registered tags turn green. Enter exact physical Stock UOM counts for
+untagged internal-transfer lines; additional scans preserve these counts. A
+mismatch stops confirmation and directs the operator to controlled reconciliation.
+Recovery/reconciliation and stock corrections stay in their existing interfaces.
+
+**Supplier POs:** choose a submitted open PO Item linked to a **Purchase
+Replenishment** Kanban Cycle. Scan a Purchase Kanban Card, incoming Manifest,
+receiving location Card, exact Cycle or PO number. Multiple eligible Cycles under
+one PO remain separate choices. Enter Delivered/Accepted/Rejected in the displayed
+Purchase UOM; the form shows its Stock UOM conversion and outstanding quantity.
+Existing partial/full receipt, tolerance, rejection and QC rules apply. Ordinary
+POs without a Kanban receiving Cycle remain in ERPNext; this is not a generic
+Purchase Receipt editor. No supplier prices or arbitrary ERP fields are returned.
+
+**Review and confirm receipt** uses the saved receipt basis and current Company,
+rights, PO quantity and warehouse state. The server locks the exact Manifest or
+Cycle/PO before posting. Changed inputs require refresh. Only the fixed native
+receipt is permitted inside that worker operation; unrelated Purchase Receipts,
+Material Receipts, Manufacture, returns and other stock posting remain blocked.
+The screen shows the exact ERP receipt ID and submitted/draft status. A draft
+never claims stock was received; office completes that existing ERP document.
+
+A missing response retains **Check original request**. Use it before a new
+submission; repeated request IDs share one original device-bound operation.
+Interrupted workers require System Manager **Review Uncertain Mobile Work**,
+which reads the exact native receipt/command and never replays stock movement.
+Refresh after office submission to read native feedback. Pending private receiving
+data is held in memory only, with no offline stock replay.
+
+Setup matrix, permission checklist, test fixtures and native/device acceptance:
+[TEST_MOBILE_RECEIVING.md](TEST_MOBILE_RECEIVING.md). This development increment
+is not production acceptance; Package L1 same-Company Transfer Kanban remains
+partially tested against its existing acceptance guide. Opt-in assignment push
+notifications remain a separate pending increment.

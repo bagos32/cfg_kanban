@@ -34,6 +34,7 @@ LOGISTICS_OPERATIONS={
  'manifest_remove':('api.logistics.remove_dispatch_tag',True),'manifest_prepare':('api.logistics.prepare_manifest',True),
  'manifest_requirements':('api.logistics.get_dispatch_requirements',False),'manifest_dispatch':('api.logistics.confirm_dispatch',True),
 }
+RECEIVING_OPERATIONS={name:('services.mobile_receiving.invoke',name in ('receive_transfer_scan','receive_transfer_confirm','receive_supplier_confirm')) for name in ('receive_list','receive_lookup','receive_transfer','receive_transfer_scan','receive_transfer_confirm','receive_supplier','receive_supplier_confirm')}
 DRIVER_OPERATIONS={
  'driver_trip':('services.driver_routes.get_driver_trip',False),
  'driver_context':('services.driver_route_actions.driver_action_context',False),
@@ -53,7 +54,7 @@ DRIVER_OPERATIONS={
  'driver_road':('services.google_route_application.driver_road_view',False),
 }
 LOCAL={'adhoc_context','adhoc_draft','task_list','task_detail','logistics_list','logistics_lookup','driver_list'}
-OPERATIONS={**TASK_OPERATIONS,**ADHOC_OPERATIONS,**LOGISTICS_OPERATIONS,**DRIVER_OPERATIONS}
+OPERATIONS={**TASK_OPERATIONS,**ADHOC_OPERATIONS,**LOGISTICS_OPERATIONS,**DRIVER_OPERATIONS,**RECEIVING_OPERATIONS}
 WRITE={name for name,(_method,writing)in OPERATIONS.items()if writing}
 DRIVER_ACTIONS=frozenset(('Start Route','Begin Delivery','Begin Open Sale','Verify Delivery Goods','Confirm Allocations','Create Delivery Note',
  'Open Proof','Submit Proof','Complete Stop','Collect Old Return','Request Stop Cancellation','Cancel Customer Stop','Add Assistant'))
@@ -71,12 +72,15 @@ def panels(actor,company=None):
         routes=frappe.get_all('CFG Kanban Logistics Route',filters={'active':1,'source_company':['in',identity._companies(actor['device'])]},fields=['dispatch_responsibility'])
         if any(all_roles or r.dispatch_responsibility in roles for r in routes):result.append('Logistics')
     if s.allow_driver and ('Customer Delivery'in roles or all_roles):result.append('Driver Route')
+    if s.get('allow_receiving'):
+        from cfg_kanban.services.mobile_receiving import enabled
+        if any(enabled(actor,c) for c in ([company] if company else identity._companies(actor['device']))):result.append('Receive Stock')
     from cfg_kanban.services.mobile_access import grant
     companies=[company]if company else identity._companies(actor['device'])
     return [panel for panel in result if any(grant(p,c,panel)for c in companies)]
 
 
-def _panel(operation):return 'Driver Route' if operation.startswith('driver_') else 'Logistics' if operation.startswith(('manifest_','logistics_')) else 'My Tasks'
+def _panel(operation):return 'Receive Stock' if operation.startswith('receive_') else 'Driver Route' if operation.startswith('driver_') else 'Logistics' if operation.startswith(('manifest_','logistics_')) else 'My Tasks'
 
 
 def _actor(device_name,lock=False):
@@ -170,6 +174,9 @@ def authorize(actor,operation,args):
     if not isinstance(args,dict) or len(frappe.as_json(args))>250000:identity.deny('Invalid mobile request')
     if any(k in args for k in ('operator_session_token','user','terminal_user','employee','roles','method','doctype')):identity.deny('Mobile identity and execution targets are server-controlled')
     company=None
+    if operation in RECEIVING_OPERATIONS:
+        from cfg_kanban.services.mobile_receiving import authorize as receiving_authorize
+        company=receiving_authorize(actor,operation,args)
     if operation.startswith('adhoc_'):
         from cfg_kanban.services import mobile_adhoc
         company=mobile_adhoc.authorize(actor,operation,args)
@@ -351,6 +358,9 @@ def _result_scope(actor,operation,args):
 
 def _current_result(actor,operation,value,args=None):
     """An already-calculated list cannot retain access revoked since calculation."""
+    if operation in ('receive_list','receive_lookup'):
+        from cfg_kanban.services.mobile_receiving import invoke as receiving_invoke
+        return receiving_invoke(actor,operation,args,None)
     if operation=='adhoc_context':
         from cfg_kanban.services.mobile_adhoc import current_context
         return current_context(actor,args,value)
@@ -369,6 +379,9 @@ def _current_result(actor,operation,value,args=None):
 
 
 def _invoke(actor,operation,args,nonce):
+    if operation in RECEIVING_OPERATIONS:
+        from cfg_kanban.services.mobile_receiving import invoke as receiving_invoke
+        return receiving_invoke(actor,operation,args,nonce)
     if operation in ('adhoc_context','adhoc_draft'):
         from cfg_kanban.services import mobile_adhoc
         return (mobile_adhoc.context if operation=='adhoc_context' else mobile_adhoc.draft)(actor,args)
@@ -541,6 +554,9 @@ def protect_receiving(doc,method=None):
     """Denial-only fence, including controller-triggered writes inside mobile work."""
     actor=identity.ACTOR.get()
     if not actor:return
+    if actor.get('receiving_scope') and doc.doctype in ('Purchase Receipt','Purchase Receipt Item','Purchase Receipt Item Supplied','Stock Entry'):
+        from cfg_kanban.services.mobile_receiving import protect_document
+        return protect_document(actor,doc,method)
     if doc.doctype in ('Purchase Receipt','Purchase Receipt Item','Purchase Receipt Item Supplied'):
         identity.deny('Stock receiving is disabled in Mobile Phase 1')
     if doc.doctype=='Stock Entry' and doc.get('purpose') in ('Material Receipt','Purchase Receipt','Manufacture','Repack','Stock Reconciliation'):

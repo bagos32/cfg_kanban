@@ -43,7 +43,7 @@
    "fieldname": "default_panel",
    "label": "Default Panel",
    "fieldtype": "Select",
-   "options": "My Tasks\nLogistics\nDriver Route",
+   "options": "My Tasks\nLogistics\nDriver Route\nReceive Stock",
    "default": "My Tasks"
   },
   {

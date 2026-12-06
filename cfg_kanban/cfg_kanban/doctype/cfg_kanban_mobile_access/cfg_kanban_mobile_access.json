@@ -8,7 +8,10 @@
   "panel",
   "view_enabled",
   "operate_enabled",
-  "post_dispatch"
+  "post_dispatch",
+  "receive_transfers",
+  "receive_supplier",
+  "post_receipts"
  ],
  "fields": [
   {
@@ -24,7 +27,7 @@
    "fieldname": "panel",
    "label": "Mobile Panel",
    "fieldtype": "Select",
-   "options": "My Tasks\nLogistics\nDriver Route",
+   "options": "My Tasks\nLogistics\nDriver Route\nReceive Stock",
    "reqd": 1,
    "in_list_view": 1,
    "columns": 3
@@ -52,6 +55,27 @@
    "default": "0",
    "in_list_view": 1,
    "columns": 2
+  },
+  {
+   "fieldname": "receive_transfers",
+   "label": "Receive Warehouse Transfers",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Receive Stock only. Incoming Goods in Transit and intercompany Manifests; no recovery/reconciliation."
+  },
+  {
+   "fieldname": "receive_supplier",
+   "label": "Receive Supplier Purchase Orders",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Receive Stock only. Submitted POs linked to a Kanban Purchase receiving Cycle."
+  },
+  {
+   "fieldname": "post_receipts",
+   "label": "Post Stock Receipts",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Receive Stock View and Operate required. Uses the existing draft/submission policy and mirrored/native ERP permissions."
   }
  ],
  "permissions": []

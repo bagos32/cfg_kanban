@@ -380,8 +380,10 @@ not physical-phone or native posting acceptance. No live ERPNext, stock, Employe
 User Permission or S3 data was changed. Before any production-mode recommendation,
 complete the still-open Package L1 gate in `TEST_PACKAGE_L1_TRANSFER_KANBAN.md`.
 
-Phase 2 backlog remains dedicated Receive Stock and opt-in assignment push
-notifications; neither is enabled by this release.
+The dedicated Receive Stock extension is now available as an explicit opt-in;
+see [TEST_MOBILE_RECEIVING.md](TEST_MOBILE_RECEIVING.md). Existing Phase 1 grants
+remain non-receiving until configured. Opt-in assignment push notifications remain
+the next separate Phase 2 increment.
 
 
 For scheduled floating tasks, supervisor responsibility, explicit reassignment from

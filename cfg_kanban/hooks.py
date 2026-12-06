@@ -229,7 +229,7 @@ doc_events.setdefault("*", {}).update({
     "before_submit": "cfg_kanban.services.driver_bridge_permissions.validate_write",
 })
 
-# Personal mobile supplies identity only. Receiving stays at existing terminals.
+# Personal mobile supplies identity only. Fixed receiving adapters gate exact receipt writes.
 for _mobile_event in ('before_insert', 'validate', 'before_submit'):
     _mobile_existing = doc_events.setdefault('*', {}).get(_mobile_event, [])
     doc_events['*'][_mobile_event] = ([_mobile_existing] if isinstance(_mobile_existing, str) else list(_mobile_existing)) + [

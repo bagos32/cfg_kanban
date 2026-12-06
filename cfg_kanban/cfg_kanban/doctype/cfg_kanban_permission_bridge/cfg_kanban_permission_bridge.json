@@ -11,7 +11,8 @@
   "allow_doctype_actions",
   "allow_driver_routes",
   "notes",
-  "allow_mobile_logistics"
+  "allow_mobile_logistics",
+  "allow_mobile_receiving"
  ],
  "fields": [
   {
@@ -64,6 +65,13 @@
    "fieldtype": "Check",
    "default": "0",
    "description": "Opt in to the fixed non-receiving personal-mobile dispatch actions."
+  },
+  {
+   "fieldname": "allow_mobile_receiving",
+   "label": "Allow Mobile Receive Stock",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Fixed incoming Manifest and Kanban-linked supplier PO receipts only. Native ERPNext access remains unchanged."
   }
  ],
  "permissions": [

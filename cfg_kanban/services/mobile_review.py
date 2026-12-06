@@ -40,6 +40,30 @@ def facts(row):
             from cfg_kanban.services.idempotency import canonical_key
             key=canonical_key('adhoc-progress',task.name,row.employee,args.get('event_token'))
             result['matching_progress_update']=any(r.report_key==key for r in task.adhoc_updates)
+    elif row.operation.startswith('receive_transfer'):
+        manifest=document('CFG Kanban Movement Manifest',args['manifest_name'],('state','destination_company','destination_warehouse','receipt_stock_entry','receipt_purchase_receipt','receipt_command'))
+        if manifest.receipt_command:commands.add(manifest.receipt_command)
+        result['receipt_scans']=[dict(line=r.name,handling_unit=r.handling_unit,
+            scanned=bool(r.receipt_scanned),employee=r.receipt_scanned_by,scanned_on=str(r.receipt_scanned_on or '')) for r in manifest.lines]
+        for doctype,name in [('Stock Entry',manifest.receipt_stock_entry),('Purchase Receipt',manifest.receipt_purchase_receipt)]:
+            if name:
+                document(doctype,name,('docstatus',))
+                result['native_receiving_receipt']=True
+        if row.operation=='receive_transfer_scan':
+            result['source_note']='Check Manifest receipt-scanned rows and its Receipt Tag Scanned audit before resolving this scan; this review never repeats the scan.'
+    elif row.operation.startswith('receive_supplier') and args.get('cycle_name'):
+        from cfg_kanban.services.idempotency import canonical_key
+        cycle=document('CFG Kanban Cycle',args['cycle_name'],('purchase_order','purchase_order_item','latest_purchase_receipt','received_qty','purchase_status'))
+        if cycle.purchase_order:document('Purchase Order',cycle.purchase_order,('docstatus','status','modified'))
+        if cycle.latest_purchase_receipt:document('Purchase Receipt',cycle.latest_purchase_receipt,('docstatus',))
+        key=canonical_key('purchase-receipt',cycle.name,row.request_key)
+        command=frappe.db.get_value('CFG ERP Command',{'idempotency_key':key},'name')
+        if command:
+            commands.add(command)
+            doc=frappe.get_doc('CFG ERP Command',command)
+            if doc.target_document:
+                document('Purchase Receipt',doc.target_document,('docstatus',))
+                result['native_receiving_receipt']=True
     elif row.operation.startswith('manifest_'):
         manifest=document('CFG Kanban Movement Manifest',args['manifest_name'],('state','source_warehouse','destination_warehouse','dispatch_stock_entry','dispatch_delivery_note','dispatch_command'))
         if manifest.dispatch_command:commands.add(manifest.dispatch_command)
@@ -99,7 +123,7 @@ def resolve(job,inspection,outcome,reason,reviewed=False):
     expected=fingerprint(dict(job=row.name,user=frappe.session.user,facts=source))
     if not previous or previous.get('job')!=row.name or previous.get('user')!=frappe.session.user or inspection!=expected:frappe.throw('Source records changed or review expired; inspect them again')
     if source['pending_posting']:frappe.throw('Finish the pending ERP posting through its existing workflow before closing this review')
-    if outcome=='Not Recorded' and (source.get('matching_progress_update') or source.get('matching_adhoc_assignment') or source.get('native_driver_receipt')=='Recorded'):
+    if outcome=='Not Recorded' and (source.get('matching_progress_update') or source.get('matching_adhoc_assignment') or source.get('native_receiving_receipt') or source.get('native_driver_receipt')=='Recorded'):
         frappe.throw('An immutable native receipt already exists; retain the recorded outcome')
     if outcome not in ('Recorded','Not Recorded') or not cint(reviewed) or not str(reason or '').strip():frappe.throw('Select the reviewed outcome, confirm source inspection and record a reason')
     row.update(dict(state='Completed'if outcome=='Recorded'else'Failed',finished_on=now_datetime(),reviewed_by=frappe.session.user,reviewed_on=now_datetime(),review_outcome=outcome,review_reason=reason,
