@@ -150,3 +150,25 @@ test('network failure clears fleet readings but preserves edits and backs off',a
  assert.equal([...e.timers.values()][0].delay,30000);
  e.failRead={exc_type:'PermissionError'};await e.click('Refresh Displays');assert.equal(e.form.get_value('pairing_code'),'');
 });
+
+test('Dashboard Profile picker includes Service Task Floor and stays aligned with the server-supported views',async()=>{
+ const e=await setup(),field=e.form.fields.find(f=>f.fieldname==='dashboard_profile');
+ e.form.set_value('company','A');const query=field.get_query();
+ assert.equal(query.filters.active,1);assert.equal(query.filters.company,'A');
+ assert.equal(query.filters.view_type[0],'in');assert(query.filters.view_type[1].includes('Service Task Floor'));
+ const server=fs.readFileSync(path.join(__dirname,'../services/network_display.py'),'utf8');
+ const supported=server.match(/profile\.view_type not in \(([\s\S]*?)\):/);assert(supported,'Server profile guard must declare its supported views');
+ const names=[...supported[1].matchAll(/'([^']+)'/g)].map(match=>match[1]);
+ assert.deepEqual(Array.from(query.filters.view_type[1]),names);
+});
+
+test('profile choices follow the current Company for new registration and existing-display configuration',async()=>{
+ const e=await setup(),field=e.form.fields.find(f=>f.fieldname==='dashboard_profile');
+ e.fill({selected_device:'DEVICE-A'});await settle();
+ assert.equal(field.get_query().filters.company,'A');
+ e.form.set_value('company','B');const query=field.get_query();
+ assert.equal(query.filters.company,'B');assert.equal(query.filters.active,1);
+ assert(query.filters.view_type[1].includes('Service Task Floor'));
+ assert(!query.filters.view_type[1].includes('Management Overview'));
+ assert.equal(e.calls.length,0,'Selecting a profile must not configure or re-pair a TV');
+});

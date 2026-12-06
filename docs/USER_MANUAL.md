@@ -7334,6 +7334,10 @@ Use the existing `/kanban-display` URL and **CFG Kanban Display Manager**. Pair 
 browser, then authorize its exact Company and Service Task Dashboard Profile. Existing
 Device registration, revocation, heartbeat, render receipts, scale, theme, page timing
 and stale-data clearing continue unchanged. There is no new TV authentication scheme.
+Select the Company's **Active** saved Profile by its **Profile Name** in the
+Dashboard Profile picker; **Service Task Floor** is its View Type. The picker keeps
+same-Company filtering. For an existing paired TV, choose the existing Display,
+change Dashboard Profile and click **Configure**; re-pairing is not required.
 MAC verification, certificates and USB authentication remain deferred.
 
 The approving office user's current native Read/field/Company permissions on Profile

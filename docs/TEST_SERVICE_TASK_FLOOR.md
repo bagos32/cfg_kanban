@@ -30,6 +30,10 @@ Canonical settings and source field definitions are in
    it in **CFG Kanban Display Manager** with Company A and this Profile. Use Browser
    Pairing only. Check device Location, theme/scale, page rotation and stale interval
    using the existing Display settings and fleet health page.
+   Select Company first: the Dashboard Profile picker includes active, same-Company
+   Service Task Floor profiles and displays their saved **Profile Name**, not just
+   the View Type. For an already-paired TV, select its Existing Display, choose the
+   saved Profile and click **Configure**. Changing the Profile needs no re-pairing.
 
 ## Test people and Tasks (test data only)
 
