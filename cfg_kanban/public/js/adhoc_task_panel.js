@@ -41,6 +41,7 @@
   const originalTask=original?.task,photos=[],urls=new Set();let serverPhotos=(original?.media||[]).filter(row=>!row.content_type?.startsWith('audio/')),saved=originalTask?{task:taskName,modified:originalTask.modified}:null,busy=false;
   const launchId=intent(root.localStorage,s.employee,cardName,()=>root.frappe.utils.get_random(32));
   const fields=[{fieldtype:'HTML',options:`<div class="alert alert-info">${e(card.label)} · ${e(card.company)}<br><b>${card.active_count} / ${card.limit} active · ${card.remaining} slots available</b></div>`},
+   {fieldname:'launch_status',fieldtype:'HTML'},
    {fieldname:'task_name',label:'Task / Operation Name',fieldtype:'Data',reqd:1},
    {fieldname:'brief',label:'Task & Briefing',fieldtype:'Small Text',description:'Required before Publish: why we do this task, what we are going to do, and what the expected result is. Drafts may be saved incomplete.'},
    peopleField(result.people,'assigned_employee','Operator in Charge',true),
@@ -54,12 +55,21 @@
    {fieldtype:'Section Break',label:'Handover / Post-work · required before Publish',collapsible:1},{fieldname:'handover',label:'Handover / Post-work Instructions',fieldtype:'Small Text',description:'Required before Publish: where to leave the finished work, who to notify, and any cleanup or handover checks.'},
    {fieldtype:'Section Break',label:'Instruction Pictures',collapsible:1},
    {fieldname:'pictures',fieldtype:'HTML',options:`<p>Up to ${card.instruction_photos} pictures, ${card.photo_max_mb} MB each. These are supervisor instructions.</p><label class="btn btn-default">Take / Choose Photos<input class="cfg-adhoc-photo-picker" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple hidden></label><div class="cfg-adhoc-photos"></div>`},
-   {fieldname:'launch_status',fieldtype:'HTML'},
    {fieldname:'adhoc_scanner',label:'Scanner',fieldtype:'Data',description:'CFG:SELECT:1–10 selects an input. CONFIRM publishes; ADHOC_TASK_DRAFT saves privately; CANCEL closes.'}];
   const dialog=new root.frappe.ui.Dialog({title:originalTask?'Edit Private Ad Hoc Draft':'New Ad Hoc Task',fields,primary_action_label:'Publish Assigned',primary_action:()=>submit(true)});
   const g=guard(dialog,env,s);pending.set(key,dialog);
   const voices=[];dialog.__cfg_voice_controls={};if(card.voice_enabled){for(const field of ['brief','prerequisites','safety','handover']){const voice=root.cfg_task_voice.mount(dialog.get_field(field).$wrapper,{scope:s,field,seconds:card.voice_seconds,maximumBytes:card.voice_max_mb*1024*1024,existing:(original?.media||[]).find(row=>row.voice_field===field),taskName:()=>saved?.task,remove:id=>call(MEDIA+'archive',{task_name:saved.task,media_id:id},s)});voices.push(voice);dialog.__cfg_voice_controls[field]=voice;}}
   const status=message=>{if(g.valid())dialog.get_field('launch_status').$wrapper.text(message);};
+  function publicationWarning(missing){
+   const message='Complete before publishing: '+missing.map(row=>row[1]).join(', ')+'. You can still Save Private Draft.';status(message);
+   dialog.get_field('launch_status').$wrapper[0].setAttribute('role','alert');
+   for(const [name]of publishFields){const control=dialog.get_field(name),invalid=missing.some(row=>row[0]===name);control.$wrapper[0].classList.toggle('has-error',invalid);if(invalid)control.$input[0].setAttribute('aria-invalid','true');else control.$input[0].removeAttribute('aria-invalid');}
+   for(const [name]of missing){const wrapper=dialog.get_field(name).$wrapper[0],details=wrapper.closest('details');if(details)details.open=true;const section=wrapper.closest('.form-section');if(section?.classList.contains('collapsed'))section.querySelector('.section-head')?.click();}
+   const warning=new root.frappe.ui.Dialog({title:'Complete required task fields',fields:[{fieldtype:'HTML',options:'<div role="alert"><p>This task has not been published. Complete these fields:</p><ul>'+missing.map(row=>'<li>'+e(row[1])+'</li>').join('')+'</ul><p>Your entries are kept. You can still Save Private Draft.</p></div>'},{fieldname:'adhoc_scanner',label:'Scanner',fieldtype:'Data',description:'CONFIRM or CANCEL returns to the task without publishing.'}],primary_action_label:'Return to Task',primary_action:()=>warning.hide()});
+   dialog.__cfg_validation=warning;const warningGuard=guard(warning,{...env,focus:()=>{}},s);
+   warning.$wrapper.one('hidden.bs.modal.cfg_adhoc_validation',()=>{dialog.__cfg_validation=null;root.setTimeout(()=>{if(!g.valid())return;const control=dialog.get_field(missing[0][0]);control.$input[0]?.focus({preventScroll:true});control.$wrapper[0]?.scrollIntoView({block:'center'});},0);});
+   warning.show();bindScan(warning,warningGuard,()=>warning.hide());
+  }
   const pictureHost=dialog.get_field('pictures').$wrapper;
   function paint(){if(!g.valid())return;pictureHost.find('.cfg-adhoc-photos').html([
    ...serverPhotos.map(row=>`<div>${e(row.original_filename)} · ${e(row.status)} <button type="button" class="btn btn-default cfg-adhoc-preview" data-media="${e(row.media_id)}">Preview</button> <button type="button" class="btn btn-danger cfg-adhoc-remove-server" data-media="${e(row.media_id)}">Remove</button></div>`),
@@ -70,8 +80,8 @@
   pictureHost.on('click','.cfg-adhoc-remove-server',async event=>{if(busy||!g.valid())return;const id=event.currentTarget.dataset.media;await call(MEDIA+'archive',{task_name:saved.task,media_id:id},s);serverPhotos=serverPhotos.filter(row=>row.media_id!==id);paint();});
   async function submit(publish){if(busy||!g.valid())return;const values=dialog.get_values();if(!values)return;
    const missing=publish?missingBriefing(values):[];
-   if(missing.length){status('Complete before publishing: '+missing.map(row=>row[1]).join(', ')+'. You can still Save Private Draft.');const control=dialog.get_field(missing[0][0]),wrapper=control.$wrapper[0];
-    const details=wrapper?.closest('details');if(details)details.open=true;const section=wrapper?.closest('.form-section');if(section?.classList.contains('collapsed'))section.querySelector('.section-head')?.click();control.$input?.[0]?.focus({preventScroll:true});return;}
+   if(missing.length){if(!dialog.__cfg_validation)publicationWarning(missing);return;}
+   for(const [name]of publishFields){const control=dialog.get_field(name);control.$wrapper[0].classList.remove('has-error');control.$input[0].removeAttribute('aria-invalid');}
    busy=true;voices.forEach(voice=>voice.setLocked(true));dialog.get_primary_btn().prop('disabled',true);
    try{if(voices.some(voice=>voice.isBusy()))throw new Error('Stop recording or wait for voice validation to finish before saving.');status('Saving private draft…');saved=await call(API+'save_draft',{card_name:cardName,values:payload(values),event_token:launchId,expected_modified:saved?.modified,task_name:saved?.task},s);
     if(saved.status!=='Ad Hoc Draft'){status('Existing assignment: '+saved.task+' · '+saved.status);root.localStorage.removeItem(intentKey(s.employee,cardName));dialog.hide();if(['Cancelled','Bypassed'].includes(saved.status))root.frappe.msgprint('The previous assignment was closed. Open New Ad Hoc Task again for a fresh assignment.');await env.refresh();return;}
@@ -85,7 +95,7 @@
    finally{busy=false;voices.forEach(voice=>voice.setLocked(false));if(g.valid())dialog.get_primary_btn().prop('disabled',false);}
   }
   dialog.set_secondary_action_label('Save Private Draft');dialog.set_secondary_action(()=>submit(false));
-  dialog.$wrapper.one('hidden.bs.modal.cfg_adhoc_files',()=>{pending.delete(key);voices.forEach(voice=>voice.dispose());for(const url of urls)URL.revokeObjectURL(url);photos.length=0;});
+  dialog.$wrapper.one('hidden.bs.modal.cfg_adhoc_files',()=>{dialog.__cfg_validation?.hide();pending.delete(key);voices.forEach(voice=>voice.dispose());for(const url of urls)URL.revokeObjectURL(url);photos.length=0;});
   dialog.show();if(originalTask)dialog.set_values({task_name:originalTask.task_name,brief:originalTask.adhoc_brief,assigned_employee:originalTask.assigned_employee,
    helpers:originalTask.adhoc_helpers.map(row=>row.employee),due_on:originalTask.due_on,responsible_role:originalTask.responsible_role,priority:originalTask.priority,
    prerequisites:originalTask.adhoc_prerequisites,safety:originalTask.adhoc_safety,handover:originalTask.adhoc_handover,reporting_preset:originalTask.adhoc_reporting_preset});
@@ -120,7 +130,7 @@
      if(valueMode)await setValue(choice.value);else{selected=choice.value;page=0;valueMode=options().length>0;}
     }else await setValue(raw);
     help();
-   }catch(error){root.frappe.msgprint(error.message);}finally{if(g.valid())input.$input[0]?.focus({preventScroll:true});}
+   }catch(error){root.frappe.msgprint(error.message);}finally{if(g.valid()&&!dialog.__cfg_validation)input.$input[0]?.focus({preventScroll:true});}
   });input.$input[0]?.focus({preventScroll:true});
  }
  async function inspect(env,name){const s=scope(env),data=await call(API+'get_assignment',{task_name:name},s),task=data.task;

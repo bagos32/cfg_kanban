@@ -233,6 +233,13 @@ Base revision: `482ca28`; changes pending owner commit/deployment.
    Publish must retain text and the open form, show the missing fields, and allow
    scanner selection/correction or private Save. Refresh/operator-switch safeguards
    and in-progress recording protection must remain in place.
+   The **Complete required task fields** popup must list all missing written
+   sections even if instruction/picture sections were collapsed. **Return to Task**
+   (or scanner **CONFIRM/CANCEL** on the warning) closes only the warning, opens
+   the missing sections and focuses the first highlighted field. Repeated taps
+   must not stack warnings or send Save/Publish/media requests. Warning/status
+   text remains outside collapsed sections. Verify operator switching also closes
+   and scrubs an open warning and its protected draft.
 
 Local results: 182 Python tests passed across Ad Hoc assignments, private media,
 voice validation, dynamic mandatory fields, scheduling, task lifecycle and ERP
@@ -245,3 +252,22 @@ acceptance remain pending after deployment.
 Only Task field labels/descriptions change in schema; use the normal migration and
 asset build. There is no data backfill or live record change. Existing published
 Tasks do not become uncompletable because their older instructions were optional.
+
+## Incomplete Publish warning regression
+
+Prepared over `6217973`; owner commit/deployment and native site/device checks
+remain pending. Required-briefing validation now opens a missing-field popup in
+both the Service Task Panel and paired Mobile; warning/status text is outside
+collapsed terminal sections. No server validation or publication policy changes.
+
+Local verification: 139 Python cases passed (Ad Hoc/native mobile publication,
+scheduled lifecycle, voice and mobile authorization); 22 JavaScript runner cases
+passed, including 49 Service Task UI checks and normal/RTL Frappe stylesheet builds.
+Isolated Chrome and Firefox each passed 39 terminal browser checks. Chrome's
+390px mobile workflow passed 47 checks, including all missing fields, whitespace,
+focus return, retained pictures/voice, private saves, duplicate/lost requests and
+successful publication. Tasks/media were simulated; no live records were changed.
+
+After the owner's normal asset build/cache clearing, repeat on iPhone Safari,
+Android Chrome, actual Frappe collapsed sections and the physical scanner. No new
+runtime setting, dependency or database schema migration is required by this fix.

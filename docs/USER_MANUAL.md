@@ -7640,6 +7640,14 @@ Before **Publish Assigned**, complete all four written sections:
 - **Prerequisites**: tools/materials/checks, or state explicitly if none are needed.
 - **Handover / Post-work Instructions**: where to leave the work, who to notify and cleanup.
 
+An incomplete **Publish Assigned** opens **Complete required task fields**, listing
+every missing written section. In both the Service Task Panel and Mobile, the draft
+stays open and retains its text and attachments. **Return to Task** opens the missing
+sections and focuses the first highlighted field. The terminal warning also accepts
+the existing scanner **CONFIRM** or **CANCEL** command to return without publishing.
+**Save Private Draft** still permits incomplete briefings; required title, operator
+in charge and team must be selected. Whitespace alone does not satisfy a briefing.
+
 Optional instruction pictures support local preview/removal before saving. Where
 the Card has **Enable Voice Notes** (`adhoc_voice_enabled`), each instruction section
 has one optional recording with its saved duration/size limit. Voice supplements

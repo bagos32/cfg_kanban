@@ -4,3 +4,10 @@
 
 /* Respect native hidden controls, including voice preview and conditional fields. */
 [hidden]{display:none!important}
+
+/* Required publication fields stay visible while the supervisor corrects the draft. */
+.cfg-mobile-validation{color:#142a22;background:white;border:2px solid #a84608;border-radius:.7rem;padding:1.2rem;width:calc(100% - 2rem);max-width:32rem;max-height:calc(100dvh - 2rem);overflow:auto}
+.cfg-mobile-validation::backdrop{background:rgba(0,0,0,.45)}
+.cfg-mobile-validation h2{font-size:1.25rem;margin-top:0}
+.cfg-mobile-validation li{margin:.4rem 0}
+.cfg-mobile-adhoc [aria-invalid=true]{border:2px solid #a84608;background:#fff4e6}

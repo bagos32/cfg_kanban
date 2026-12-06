@@ -46,7 +46,14 @@ window.runAdhocTests=async()=>{try{
  dialog.secondary.click();await until(()=>dialog.get_field('launch_status').$wrapper[0].textContent.includes('Private draft saved'));
  check(tasks.size===1&&tasks.get('KTASK-1').status==='Ad Hoc Draft'&&!tasks.get('KTASK-1').brief,'Incomplete written instructions can be saved privately');
  const written={brief:'Prepare 20 crates for dispatch; leave checked crates ready.',safety:'Keep the loading lane clear.',prerequisites:'Check clean crates and picking list.',handover:'Leave checked crates in bay two and notify dispatch.'};
- for(const [name,label]of cfg_adhoc_tasks.missingBriefing({})){dialog.set_values({...written,[name]:'  \n '});const count=calls.filter(row=>row.method.endsWith('.publish')).length;dialog.primary.click();await pause(30);check(dialog.get_field('launch_status').$wrapper[0].textContent.includes(label)&&calls.filter(row=>row.method.endsWith('.publish')).length===count,'Publish blocks missing '+label+' before sending a request');}
+ check(!dialog.get_field('launch_status').$wrapper[0].closest('details'),'Publication feedback stays outside collapsed instruction and picture sections');
+ for(const [name,label]of cfg_adhoc_tasks.missingBriefing({})){dialog.set_values({...written,[name]:'  \n '});const count=calls.length;dialog.primary.click();await pause(30);const warning=dialog.__cfg_validation;
+  check(Boolean(warning)&&!warning.wrapper.hidden&&warning.wrapper.textContent.includes(label)&&warning.wrapper.textContent.includes('not been published')&&calls.length===count,'Publish opens a visible missing-field warning for '+label+' without sending a request');
+  check(dialog.get_field(name).$input[0].getAttribute('aria-invalid')==='true','Missing '+label+' is highlighted on the retained draft');
+  dialog.primary.click();check(dialog.__cfg_validation===warning,'Repeated incomplete Publish keeps the original warning');
+  if(name==='prerequisites'){await warning.set_value('adhoc_scanner','CFG:CMD:CONFIRM');warning.fields_dict.adhoc_scanner.$input[0].dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}else warning.primary.click();
+  await until(()=>!dialog.__cfg_validation&&document.activeElement===dialog.get_field(name).$input[0]);check(!dialog.wrapper.hidden&&dialog.get_value('task_name')==='Task A','Return to Task preserves entries and focuses missing '+label);
+ }
  check(dialog.wrapper.querySelector('details[open]'),'Publish opens the missing instruction section');
  dialog.set_values({...written,task_name:'Task A',assigned_employee:'Ahmad',helpers:['Mei'],due_on:'2026-12-05 15:00:00',responsible_role:'Floor'});
  const canvas=document.createElement('canvas');canvas.width=8;canvas.height=8;canvas.getContext('2d').fillRect(1,1,6,6);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
@@ -54,7 +61,7 @@ window.runAdhocTests=async()=>{try{
  await choose();await until(()=>dialog.wrapper.querySelector('.cfg-adhoc-photo img').naturalWidth===8);
  check(tasks.size===1&&tasks.get('KTASK-1').status==='Ad Hoc Draft','Photo preview leaves the saved draft unpublished');
  dialog.wrapper.querySelector('.cfg-adhoc-remove').click();check(!dialog.wrapper.querySelector('.cfg-adhoc-photo img'),'Mistaken local instruction picture can be removed before saving');
- await choose();const before=calls.length;await cfg_adhoc_tasks.open(env,'CARD');check(dialogs.at(-1)===dialog&&calls.length===before,'Repeated Card scan reuses the current launch form');
+ await choose();const before=calls.length;await cfg_adhoc_tasks.open(env,'CARD');check(dialogs.filter(row=>!row.wrapper.hidden).at(-1)===dialog&&calls.length===before,'Repeated Card scan reuses the current launch form');
  publishLoss=true;dialog.primary.click();await until(()=>dialog.get_field('launch_status').$wrapper[0].textContent.includes('Response lost'));
  check(tasks.size===1&&photos.size===1&&tasks.get('KTASK-1').status==='Assigned','Lost publication response keeps one assigned Task and one instruction picture');
  dialog.primary.click();await until(()=>dialog.wrapper.hidden);check(tasks.size===1&&photos.size===1,'Retry of lost publication response creates no duplicate Task or upload');
@@ -69,7 +76,9 @@ window.runAdhocTests=async()=>{try{
  await scan('CFG:CMD:NEXT_MATERIALS');await scan('CFG:SELECT:1');await scan('Leave empty crates in bay two');
  check(dialog.get_value('handover')==='Leave empty crates in bay two','Scanner pages beyond ten inputs to fill handover instructions');
  await scan('CFG:CMD:ADHOC_TASK_CLEAR_FIELD');check(!dialog.get_value('handover'),'Scanner can clear a mistaken selected field');
+ dialog.primary.click();await until(()=>!!dialog.__cfg_validation);const openWarning=dialog.__cfg_validation;
  employee='Mei';localStorage.setItem('cfg_kanban_operator_session','Mei');await until(()=>dialog.wrapper.hidden);
+ await until(()=>openWarning.wrapper.hidden);check(!openWarning.wrapper.textContent.includes('Task & Briefing'),'Operator switch also closes and scrubs the missing-fields warning');
  check(!dialog.wrapper.textContent.includes('Do not publish'),'Operator switch closes and scrubs the supervisor draft');
  check(refreshes===4&&focuses>=2,'Successful publication and private save refresh safely and restore scanner focus');
  if(window.fixtureError)throw window.fixtureError;

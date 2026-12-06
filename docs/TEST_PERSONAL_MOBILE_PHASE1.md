@@ -186,8 +186,14 @@ Pending. This extends mobile My Tasks to the existing Ad Hoc publication workflo
    Check active count/remaining slots. Enter Task A, named owner Ahmad, helper Mei,
    authorised team and a Due By time. Save Private Draft with incomplete briefings.
 4. Return to My Tasks, reopen the private draft, and verify owner/helper/deadline.
-   Try Publish with one written section blank: it must identify the missing section
-   and remain private. Fill Task & Briefing, Safety, Prerequisites and Handover.
+   Try Publish with all written sections blank, then each blank or whitespace-only:
+   **Complete required task fields** must open visibly and list every missing field.
+   Check at phone width after scrolling to Publish: the popup must fit the screen.
+   **Return to Task** must preserve entries/pictures/voice, open missing sections
+   and focus the first highlighted field. No save/upload/publish request or active
+   slot may be consumed. An empty title/operator/team must also be explained.
+   **Save Private Draft** must still work with incomplete briefings. Fill Task &
+   Briefing, Safety, Prerequisites and Handover, then publish normally.
 5. Add an instruction photo; preview/remove a mistaken local photo. Record optional
    instruction voice. Check countdown, auto-stop, preview and replacement. Deny the
    microphone once and verify that written fields/photos remain usable.
