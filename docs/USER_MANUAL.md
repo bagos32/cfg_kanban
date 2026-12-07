@@ -3428,6 +3428,24 @@ The Kanban Operator page uses two separate identities:
 - The shared terminal stays signed in to ERPNext with a restricted user that has the **Kanban Terminal** role.
 - Each operator scans a personal Kanban QR. The operator is an ERPNext **Employee** and does not need an ERPNext User account.
 
+**Several tablets using one ERPNext account:** each authenticated browser login is
+now an independent Kanban terminal. New **CFG Kanban Operator Session** records
+store hidden, read-only `terminal_browser_hash`, derived on the server from that
+ERP browser session. Only its digest is stored; it is not an Employee identity,
+station permission or reusable login credential. A scan/switch on tablet A closes
+only A's prior operator session, even when Station is blank or all tablets use
+the same Station label. Logging out A leaves the other tablets signed in.
+
+Tabs in the same browser share the operator intentionally. Every tablet should
+log into ERPNext normally. After deploying the correction with normal migration,
+build, cache clear and restart, reload and scan the operator once per tablet to
+create a bound session. Legacy sessions are not globally revoked or retroactively
+assigned to a browser. The configured `operator_session_timeout_minutes` (default
+15) and all existing role, Company, PIN and action checks remain in force; passive
+health checks do not extend inactivity. No new environment or per-Employee ERPNext
+User is required. Setup, safe diagnostics and ten-tablet acceptance:
+[TEST_PARALLEL_OPERATOR_SESSIONS.md](TEST_PARALLEL_OPERATOR_SESSIONS.md).
+
 An administrator creates one **CFG Kanban Operator Profile** for each Employee, selects the
 operator permissions and optional workstation/operation restrictions, and uses **Credentials →
 Issue New QR Credential**. The credential is shown once for QR-label generation; only its hash is

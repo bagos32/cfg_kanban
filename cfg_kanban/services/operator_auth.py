@@ -50,7 +50,8 @@ def open_session(qr_token, pin=None, station=None):
             frappe.throw("Invalid operator PIN")
 
     terminal_user = frappe.session.user
-    _close_active_sessions(terminal_user, station, "Operator Switched")
+    browser_hash = _terminal_browser_hash()
+    _close_active_sessions(terminal_user, browser_hash, "Operator Switched")
     raw_token = new_credential()
     current = now_datetime()
     timeout = _timeout_minutes()
@@ -59,6 +60,7 @@ def open_session(qr_token, pin=None, station=None):
         "operator_profile": profile.name,
         "employee": profile.employee,
         "terminal_user": terminal_user,
+        "terminal_browser_hash": browser_hash,
         "station": station,
         "session_token_hash": credential_hash(raw_token),
         "started_on": current,
@@ -84,13 +86,15 @@ def open_development_proxy_session(employee, station=None):
         frappe.throw("This employee is not active")
 
     terminal_user = frappe.session.user
-    _close_active_sessions(terminal_user, station, "Development Proxy Switched")
+    browser_hash = _terminal_browser_hash()
+    _close_active_sessions(terminal_user, browser_hash, "Development Proxy Switched")
     raw_token = new_credential()
     current = now_datetime()
     session = frappe.get_doc({
         "doctype": "CFG Kanban Operator Session",
         "employee": employee_details.name,
         "terminal_user": terminal_user,
+        "terminal_browser_hash": browser_hash,
         "station": station,
         "session_token_hash": credential_hash(raw_token),
         "started_on": current,
@@ -126,6 +130,8 @@ def require_operator(session_token, action=None, execution=None, operation=None,
     session = frappe.get_doc("CFG Kanban Operator Session", session_name)
     if session.terminal_user != frappe.session.user:
         frappe.throw("Operator session belongs to a different terminal login")
+    if not _same_terminal_browser(session):
+        frappe.throw("Operator session belongs to a different browser; scan your operator QR again")
     current = now_datetime()
     if session.expires_on and get_datetime(session.expires_on) <= current:
         _close_session(session, "Inactive Timeout")
@@ -196,6 +202,8 @@ def session_health(session_token):
     session = frappe.get_doc("CFG Kanban Operator Session", name)
     if session.terminal_user != frappe.session.user:
         return result(False, "WRONG_TERMINAL")
+    if not _same_terminal_browser(session):
+        return result(False, "WRONG_BROWSER")
     if not cint(session.active):
         code = "SWITCHED" if session.end_reason in (
             "Operator Switched", "Development Proxy Switched") else "INACTIVE"
@@ -224,6 +232,8 @@ def close_session(session_token, reason="Operator Logout"):
     session = frappe.get_doc("CFG Kanban Operator Session", session_name)
     if session.terminal_user != frappe.session.user:
         frappe.throw("Operator session belongs to a different terminal login")
+    if not _same_terminal_browser(session):
+        frappe.throw("Operator session belongs to a different browser; scan your operator QR again")
     if session.active:
         _close_session(session, reason)
     return {"employee": session.employee, "closed": True}
@@ -282,12 +292,49 @@ def terminal_user_allowed(user):
     return bool(allowed.intersection(frappe.get_roles(user)))
 
 
-def _close_active_sessions(terminal_user, station, reason):
-    filters = {"terminal_user": terminal_user, "active": 1}
-    if station:
-        filters["station"] = station
-    for name in frappe.get_all("CFG Kanban Operator Session", filters=filters, pluck="name"):
-        _close_session(frappe.get_doc("CFG Kanban Operator Session", name), reason)
+def _terminal_browser_hash():
+    """Server-authenticated ERP session scope; never trust a station/device input.
+
+    Only its one-way digest is stored. Tabs sharing a browser ERP login also
+    share localStorage and intentionally represent one Kanban terminal. Separate
+    tablets logging into the same ERP account have independent ERP session IDs.
+    """
+    if getattr(getattr(frappe, "local", None), "request", None) is None:
+        return None
+    sid = getattr(frappe.session, "sid", None)
+    if not isinstance(sid, str) or not sid or sid == "Guest":
+        return None
+    return credential_hash("cfg-kanban-terminal-v1:" + sid)
+
+
+def _same_terminal_browser(session):
+    # Legacy sessions and trusted server-only integrations retain their existing
+    # validation. Native mobile/Driver bridge workers supply their own actor
+    # checks before this path. An HTTP caller cannot borrow a newly bound token.
+    expected = getattr(session, "terminal_browser_hash", None)
+    if not expected or getattr(getattr(frappe, "local", None), "request", None) is None:
+        return True
+    actual = _terminal_browser_hash()
+    return bool(actual and hmac.compare_digest(expected, actual))
+
+
+def _close_active_sessions(terminal_user, browser_hash, reason):
+    # A blank station formerly closed *every* tablet signed in as this ERP user.
+    # Station is an operational label, never the browser-switching boundary.
+    # Without a browser scope, only an explicit token-based logout may close work.
+    if not browser_hash:
+        return
+    # Serialize short login transactions (not routine activity) under this ERP
+    # account. Locking reads see a preceding login's commit even if this request
+    # already established a Repeatable Read snapshot during credential lookup.
+    frappe.db.sql("SELECT name FROM `tabUser` WHERE name=%s FOR UPDATE", (terminal_user,))
+    rows = frappe.db.sql(
+        "SELECT name FROM `tabCFG Kanban Operator Session` "
+        "WHERE terminal_user=%s AND terminal_browser_hash=%s AND active=1 FOR UPDATE",
+        (terminal_user, browser_hash), as_dict=True,
+    )
+    for row in rows:
+        _close_session(frappe.get_doc("CFG Kanban Operator Session", row.name, for_update=True), reason)
 
 
 def _close_session(session, reason):

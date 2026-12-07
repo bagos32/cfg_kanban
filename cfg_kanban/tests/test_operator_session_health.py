@@ -1,6 +1,7 @@
 """Execute the real health function with read-only database doubles."""
 import ast
 import hashlib
+import hmac
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -38,11 +39,11 @@ class TestOperatorSessionHealth(TestCase):
 
         self.frappe = SimpleNamespace(db=DB(), session=SimpleNamespace(user="shah@example.invalid"),
             get_doc=doc, get_roles=lambda _: self.roles, throw=throw)
-        self.env = {"frappe": self.frappe, "hashlib": hashlib, "cint": lambda v: int(v or 0),
+        self.env = {"frappe": self.frappe, "hashlib": hashlib, "hmac": hmac, "cint": lambda v: int(v or 0),
             "get_datetime": lambda v: v, "now_datetime": lambda: self.now}
         tree = ast.parse((ROOT / "services/operator_auth.py").read_text())
         selected = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in
-            ("session_health", "credential_hash", "_require_terminal_user", "terminal_user_allowed")]
+            ("session_health", "credential_hash", "_require_terminal_user", "terminal_user_allowed", "_same_terminal_browser", "_terminal_browser_hash")]
         exec(compile(ast.Module(body=selected, type_ignores=[]), "operator_auth.py", "exec"), self.env)
 
     def check(self):

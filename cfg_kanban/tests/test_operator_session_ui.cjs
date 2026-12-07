@@ -17,7 +17,7 @@ test('only a recognized explicit inactive protocol reply confirms an automatic s
  for(const value of [undefined,{}, {active:false}, {...reply(false),active:'false'}, {...reply(false),version:2}, {...reply(false),kind:'other'},reply(false,'__proto__'),reply(false,'ACTIVE')]){
   assert.equal(await guard.confirmInvalid({token:'T',error:failure,call:async()=>value}),null);
  }
- for(const code of ['INACTIVE','SWITCHED','EXPIRED','WRONG_TERMINAL','PROFILE_INACTIVE','DEVELOPMENT_DISABLED']){
+ for(const code of ['INACTIVE','SWITCHED','EXPIRED','WRONG_TERMINAL','WRONG_BROWSER','PROFILE_INACTIVE','DEVELOPMENT_DISABLED']){
   const result=await guard.confirmInvalid({token:'T',error:failure,call:async()=>reply(false,code)});assert.equal(result.code,code);assert(result.message.includes('Scan your operator QR again'));
  }
 });
@@ -52,4 +52,12 @@ test('confirmed expiry propagates a readable reason to another Driver page witho
  const s=storage(),app=driver.controller({storage:s,render(){},call:async()=>({operator:{employee:'EMP'},trips:[]})});await app.show();
  guard.recordEnd(s,{code:'SWITCHED'},'Logistics');s.removeItem('cfg_kanban_operator_session');await app.refresh();assert.equal(app.state.operator,null);assert.match(app.state.error,/another operator/);
  app.changeOperator();assert.equal(guard.endMessage(s),'');
+});
+
+test('a foreign-browser token is cleared only after the matching read-only health verdict',async()=>{
+ const error={message:'Operator session belongs to a different browser; scan your operator QR again'};
+ assert(guard.candidate(error));
+ const result=await guard.confirmInvalid({token:'FOREIGN',error,call:async()=>reply(false,'WRONG_BROWSER')});
+ assert.equal(result.code,'WRONG_BROWSER');assert.match(result.message,/tablet/);
+ assert.equal(await guard.confirmInvalid({token:'CURRENT',error,call:async()=>reply(true)}),null);
 });
