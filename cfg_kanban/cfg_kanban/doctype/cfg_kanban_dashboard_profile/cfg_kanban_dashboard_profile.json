@@ -75,7 +75,19 @@
   "service_color_in_progress",
   "service_color_waiting",
   "service_color_completed",
-  "service_color_unassigned"
+  "service_color_unassigned",
+  "sync_section",
+  "sync_master",
+  "sync_production_line",
+  "sync_resource_type",
+  "sync_layout",
+  "sync_tiles_per_page",
+  "sync_columns",
+  "sync_resources",
+  "sync_rules",
+  "sync_sort",
+  "sync_text_scale",
+  "sync_tile_columns"
  ],
  "fields": [
   {
@@ -99,7 +111,7 @@
    "fieldname": "view_type",
    "label": "View Type",
    "fieldtype": "Select",
-   "options": "Management Overview\nPlant Queue\nSupervisor Sequence Control\nStation Display\nWarehouse Response\nLogistics and Delivery\nSales Progress\nSales Order Delivery Queue\nService Task Floor",
+   "options": "Management Overview\nPlant Queue\nSupervisor Sequence Control\nStation Display\nWarehouse Response\nLogistics and Delivery\nSales Progress\nSales Order Delivery Queue\nService Task Floor\nProcess Synchronization Board",
    "default": "Station Display",
    "reqd": 1,
    "in_list_view": 1,
@@ -457,7 +469,7 @@
    "label": "Maximum Displayed Tasks",
    "fieldtype": "Int",
    "default": "200",
-   "description": "10\u2013500. Counts cover all matching permitted Tasks; a warning identifies truncated rows."
+   "description": "10–500. Counts cover all matching permitted Tasks; a warning identifies truncated rows."
   },
   {
    "fieldname": "service_columns",
@@ -530,6 +542,79 @@
    "label": "Unassigned Color",
    "fieldtype": "Color",
    "default": "#a16207"
+  },
+  {
+   "fieldname": "sync_section",
+   "label": "Process Synchronization Board",
+   "fieldtype": "Section Break",
+   "depends_on": "eval:doc.view_type=='Process Synchronization Board'"
+  },
+  {
+   "fieldname": "sync_master",
+   "label": "Kanban Master",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Master"
+  },
+  {
+   "fieldname": "sync_production_line",
+   "label": "Production Line",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "sync_resource_type",
+   "label": "Resource Type",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Production Resource Type"
+  },
+  {
+   "fieldname": "sync_layout",
+   "label": "Resource Layout",
+   "fieldtype": "Select",
+   "options": "Resource Tiles\nHorizontal Rows\nList\nProcess Stages",
+   "default": "Resource Tiles"
+  },
+  {
+   "fieldname": "sync_tiles_per_page",
+   "label": "Tiles per Page",
+   "fieldtype": "Int",
+   "default": "4"
+  },
+  {
+   "fieldname": "sync_columns",
+   "label": "Display Fields",
+   "fieldtype": "Table",
+   "options": "CFG Kanban Dashboard Column"
+  },
+  {
+   "fieldname": "sync_resources",
+   "label": "Selected Resources",
+   "fieldtype": "Table",
+   "options": "CFG Kanban Dashboard Resource"
+  },
+  {
+   "fieldname": "sync_rules",
+   "label": "Status Display Rules",
+   "fieldtype": "Table",
+   "options": "CFG Kanban Resource Display Rule"
+  },
+  {
+   "fieldname": "sync_sort",
+   "label": "Resource Ordering",
+   "fieldtype": "Select",
+   "options": "Resource Sequence\nNext Action Priority\nState Age",
+   "default": "Resource Sequence"
+  },
+  {
+   "fieldname": "sync_text_scale",
+   "label": "Text Scale (%)",
+   "fieldtype": "Int",
+   "default": "100"
+  },
+  {
+   "fieldname": "sync_tile_columns",
+   "label": "Resource Tile Columns",
+   "fieldtype": "Int",
+   "default": "2"
   }
  ],
  "permissions": [

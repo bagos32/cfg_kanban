@@ -1,0 +1,55 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Production Resource Type",
+ "module": "CFG Kanban",
+ "engine": "InnoDB",
+ "field_order": [
+  "type_name",
+  "active",
+  "shape"
+ ],
+ "fields": [
+  {
+   "fieldname": "type_name",
+   "label": "Resource Type",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "active",
+   "label": "Active",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "shape",
+   "label": "Display Shape",
+   "fieldtype": "Select",
+   "options": "Hopper\nTank\nBin\nRack\nVessel\nGeneric",
+   "default": "Generic"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "print": 1
+  },
+  {
+   "role": "Manufacturing User",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "Manufacturing Manager",
+   "read": 1,
+   "report": 1
+  }
+ ],
+ "autoname": "field:type_name",
+ "track_changes": 1
+}

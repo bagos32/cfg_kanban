@@ -37,6 +37,8 @@ def _physical_unit(name, lock=False):
     if (unit.tag_kind != 'Reusable Container' or unit.handling_unit_type != 'Hopper'
             or unit.reusable_container_role != 'Production Output Container'):
         frappe.throw('Use a reusable Hopper with role Production Output Container')
+    if unit.get('production_resource'):
+        frappe.throw('Use the permanent Production Resource QR for controlled holds, outflow and empty/cleaning confirmation; legacy transfer/carry-in is not permitted')
     if unit.identity_state != 'Active' or unit.movement_state in (
             'Internal Transit', 'Intercompany Transit', 'Delivered', 'Quarantined'):
         frappe.throw('The Hopper must be Active and outside transit or movement restrictions')

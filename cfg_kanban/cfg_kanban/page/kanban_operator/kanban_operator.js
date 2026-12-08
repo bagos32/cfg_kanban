@@ -59,6 +59,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 	page.add_inner_button(__("Camera Scan (F4)"), scan_kanban_qr, __("Operator Tools"));
 	page.add_inner_button(__("Scanner Help (F1)"), show_scanner_help, __("Operator Tools"));
 	page.add_inner_button(__("Recover Hopper"), open_hopper_recovery, __("Operator Tools"));
+    page.add_inner_button(__("Production Resources"),()=>open_production_resource(),__("Operator Tools"));
 	install_scanner_shortcuts();
 	install_live_updates();
 
@@ -347,6 +348,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			state.awaiting_operator_scan = false;
 			return login_scanned_operator(operator_token_from_scan(value));
 		}
+		if (/^CFG:RESOURCE:/i.test(value)) return open_production_resource(value);
 		if (/^CFG:(PROCESS_TASK|SAMPLE):/i.test(value)) return load_process_task_scan(value);
 		return load_card(value);
 	}
@@ -355,6 +357,13 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		const response = await frappe.call({ method: "cfg_kanban.api.process_task.resolve_scan", args: {
 			scan_value: value, operator_session_token: state.session_token,
 		} });
+        // Occupancy QC belongs to its original contents even after a reusable Card advances.
+        if(response.message.task.resource_cycle){
+            const task=response.message.task;
+            if(task.status==='Blocked')return authorize_qc_retest(task,response.message.resource_scan);
+            if(!['Ready','In Progress','Awaiting Verification'].includes(task.status))return frappe.msgprint({title:__('Occupancy QC'),message:frappe.utils.escape_html(task.task_name+' · '+task.status+' · '+task.qc_result)});
+            return process_task_dialog(task,task.status==='Ready'?'Start':task.status==='Awaiting Verification'?'Verify':'Complete');
+        }
 		state.pending_process_task = response.message.task.name;
 		await load_card(response.message.card_qr);
 		const task = (state.context.process_tasks || []).find((row) => row.name === state.pending_process_task);
@@ -406,6 +415,16 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
             CORRECT_MATERIAL_USE: open_material_use_correction,
             RECOVER_MATERIAL_RUN: open_material_run_recovery,
             RECOVER_HOPPER: open_hopper_recovery,
+            RESOURCE_CONTROL:()=>open_production_resource(),
+            RESOURCE_EMPTY:()=>open_production_resource(null,'Confirm Empty'),
+            RESOURCE_CLEAN:()=>open_production_resource(null,'Confirm Cleaning'),
+            RESOURCE_DISCREPANCY:()=>open_production_resource(null,'Report Discrepancy'),
+            RESOURCE_HOLD:()=>open_production_resource(null,'Maintenance Hold'),
+            RESOURCE_RECONCILE:()=>open_production_resource(null,'Clear Operational Hold'),
+            RESOURCE_OUTFLOW:()=>open_production_resource(null,'Record Outflow'),
+            RESOURCE_DISPOSE_QC:()=>open_production_resource(null,'Close Disposed QC'),
+            RESOURCE_QC:()=>open_production_resource(null,'Open QC Task'),
+
             PACK_FINISHED_OUTPUT: open_output_declaration,
             STOCK_ISOLATION: () => { frappe.route_options={cfg_open_stock_isolation:1};frappe.set_route("kanban-logistics"); },
             ISOLATE_STOCK: () => { frappe.route_options={cfg_open_stock_isolation:1,cfg_isolation_action:1};frappe.set_route("kanban-logistics"); },
@@ -1110,6 +1129,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			<p><small>${__("FEFO / FIFO Isolation: STOCK_ISOLATION opens Logistics; scan tag/bin, select the exact numbered target, ISOLATE_STOCK or RELEASE_STOCK, reason and Confirm. ISOLATION_SOURCE arms a new source; Next/Previous Material Choices page targets; Cancel exits. Bin rules cover current/future loads until released; tag rules follow stock splits/replacements. Batch rules remain independent. An unrestricted Supervisor with Override permission is required. Explicit scans still enforce normal validity.")}</small></p>
 			<p><small>${__("Open Route: CFG:CMD:START_ROUTE_DELIVERY opens Plan/Site visit selection. PLAN_ROUTE_STOP, APPROVE_ROUTE_ORDER and SKIP_ROUTE_STOP are Supervisor actions. In the active route Session use ALLOCATE_ROUTE_STOCK, scan source or ERP Item/Batch, select prepared/unassigned stock, Material Qty and Confirm. ROUTE_CAMERA, numbered choices, paging and Cancel are supported. Trip Handover: CFG:CMD:TRIP_HANDOVER opens the full-page trip/Plan summary and per-item decisions. HANDOVER_NEXT_STEP follows the closure guide: open all Reviews, complete all movements, count the lorry once, then reuse that current count for each Plan. Its Scanner Help covers items, destinations, quantities, reasons, approval, unused cancellation and all destination movements. Old collected returns retain their QC receipt workflow. Guided leftovers: CFG:CMD:RECOVER_DISPATCH opens the active Review recovery. Select a route, RECOVERY_REASON, reason and Confirm. Scan sources; numbered loose row, Material Qty and Confirm. RECOVERY_PREPARE / POST each use Confirm. RECOVERY_CANCEL needs a new reason; Refresh/Camera/Source commands and paging are supported. Post, close a fresh D3 count and Finish Review. Close Route checks submitted delivery/proof and Plan stock without a whole-lorry count. CFG:CMD:CLOSE_DISPATCH_PLAN opens standalone Open Route Stock closure; choose the completed return Manifest, or CLOSE_PLAN_RETURN then scan it, DISPATCH_REVIEW_REASON and reason, Confirm. Use E5 for unresolved evidence. Dispatch reconciliation: CFG:CMD:REVIEW_DISPATCH opens the Plan review. FINISH_DISPATCH_REVIEW selects the closing choice; HOLD_DISPATCH_REVIEW and RESUME_DISPATCH_REVIEW need a reason. Scan a closed D3 KREC count, numbered choice and Confirm. DISPATCH_REVIEW_MOVEMENT arms submitted transfer evidence; CAMERA/COUNT/REASON/REFRESH commands are available. Close-trip stock-stays releases commitments; Continue Same Plan Overnight retains them until Resume. Panel navigation: CFG:CMD:DRIVER_ROUTE / LOGISTICS_PANEL switches the field panel, retaining the current Trip per operator. Customer product checks: VERIFY_DELIVERY_GOODS opens the current Session checklist; scan allocated Stock Tags / box or loaded bin QRs. Untagged stock: numbered Item/Batch, CFG:QTY:MATERIAL:&lt;count&gt;, CONFIRM. Green means the exact check was saved; DN submission and proof remain mandatory. Warehouse delivery/pickup: CFG:CMD:START_WAREHOUSE_DELIVERY opens prepared Plan/Site selection without a lorry. CONFIRM_CUSTOMER_ALLOCATION, CREATE_CUSTOMER_DELIVERY_NOTE and ACKNOWLEDGE_PICKUP operate on the current Customer Session. DELIVERY_RECIPIENT arms a recipient name. Numbered fields, Confirm/Cancel and DELIVERY_CAMERA are supported. Signature/photo tools use the existing private proof controls. Prepared Customer Delivery: CFG:CMD:START_PREPARED_DELIVERY opens Logistics. Scan the loaded Plan and exact Customer Site; use numbered choices and Confirm. Camera is available with PREPARED_DELIVERY_CAMERA; CANCEL exits. Continue with the existing Delivery Note/proof workflow. Release Stock Tag: CFG:CMD:RELEASE_CONTAINER_STOCK opens Logistics. Scan the source container or contained tag, select the exact numbered fill, Material Qty, an unused Main tag for internal/partial stock, reason and Confirm. A full physical-tag release can keep its existing tag. No destination bin, ERP consumption or warehouse movement is created. Intermediate Hopper WIP remains in Recover Hopper. Move / Repack received stock: CFG:CMD:MOVE_CONTAINER_STOCK opens Logistics. Tablets have Scan with Camera and source/destination/new-tag camera buttons; CFG:CMD:REPACK_CAMERA opens the general camera. Destination means an existing reusable container; unused range tags belong in Optional New Preprinted Main Tag after an empty bin is selected. Scan source, Material Qty, destination, reason and Confirm. Existing compatible destination stock keeps its tag and combines quantities. REPACK_SOURCE / REPACK_DESTINATION / REPACK_NEW_TAG / REPACK_REASON arm fields; numbered choices and Next/Previous Material Choices select fills. Cancel preserves any unacknowledged move for its original operator to retry. Operation Hopper WIP uses Recover Hopper.")}</small></p>
 			<p><small>${__("Operation Hoppers: configure Fill Hopper on Rinse and Consume Hopper on Packing with the same Hopper Warehouse. In Start Material Run, scan the boundary, the physical Hopper, then each Material Quantity/source tag and Confirm. Rinse progress loads good output; Packing progress consumes the selected fill. Loaded and available quantities use the finished Item stock UOM. A Hopper may still contain WIP after this Operation Card allocation is complete: Cancel, Close Operation Cycle, then allocate the next cycle against remaining Job Card demand. The main Production Card shows the larger Work Order scope. Close Operation Cycle releases unused raw-material reservations; used quantities remain pending ERP settlement. PPHU Hopper Change records trace context only and does not load stock.")}</small></p>
+            <p>${__("Permanent resources: scan CFG:RESOURCE:... or CFG:CMD:RESOURCE_CONTROL. Empty/Clean/Discrepancy/Hold/Reconcile/Outflow/Disposed QC use CFG:CMD:RESOURCE_EMPTY, RESOURCE_CLEAN, RESOURCE_DISCREPANCY, RESOURCE_HOLD, RESOURCE_RECONCILE, RESOURCE_OUTFLOW, RESOURCE_DISPOSE_QC with the CFG:CMD: prefix. Choose CFG:SELECT:n, scan physical count/quantity with CFG:QTY:MATERIAL:n (CFG:QTY:MATERIAL:0 for empty), reason, then Confirm. RESOURCE_QC opens the exact occupancy's Process Task; it does not start or approve QC. Cancel always returns scanner focus.")}</p>
 			<p>${__("Closed-Work-Order Hopper recovery: CFG:CMD:RECOVER_HOPPER or Recover Hopper. Scan the source Hopper, select 1 Transfer remaining / 2 Confirm physically empty / 3 Discard remaining / 4 Carry into Work Order. Carry scans the new Work Order and selects its Rinse Job Card; it credits inherited WIP without another raw withdrawal. Scan destination for Transfer, CFG:QTY:MATERIAL:n (zero for Empty), reason, then Confirm. Cancel returns scanner focus. Reservations must be returned first; ERP-posted stock requires ERP recovery.")}</p>
 			<p>${__("Supervisor recovery: CFG:CMD:RECOVER_MATERIAL_RUN. Select or scan the exact Material Run, then choose Release unused or Reconstruct hopper. Reconstruction scans the physical Hopper, CFG:QTY:MATERIAL:n for its confirmed quantity, and a reason. Release returns unused reservations only. Confirm/Cancel retain scanner focus; old packing use or mismatched quantities require separate reconciliation.")}</p>
 			<p><strong>${__("PPHU trace commands")}</strong>: <code>CFG:CMD:PPHU_HOPPER_CHANGE</code>, <code>CFG:CMD:PPHU_BATCH_CHANGE</code>, <code>CFG:CMD:PPHU_OUTPUT_SERIAL</code>. Select an operation with <code>CFG:SELECT:n</code>, scan the physical Hopper/material tag when requested, scan the first affected output serial, then scan <code>CFG:CMD:CONFIRM</code>.</p>
@@ -1383,6 +1403,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			state.live_checked_at = null;
 			set_scanner_message(__("Card loaded. Scan another card at any time."), "green");
 			render();
+            await show_resource_availability();
 			window.setTimeout(check_live_updates, 500);
 		} finally {
 			focus_scanner();
@@ -2551,7 +2572,95 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
         if(!context)show_page();
     }
 
-	async function open_material_run_dialog(preferred_execution = null) {
+    const resourceCommands={RESOURCE_EMPTY:'Confirm Empty',RESOURCE_CLEAN:'Confirm Cleaning',RESOURCE_DISCREPANCY:'Report Discrepancy',RESOURCE_HOLD:'Maintenance Hold',RESOURCE_RECONCILE:'Clear Operational Hold',RESOURCE_OUTFLOW:'Record Outflow',RESOURCE_DISPOSE_QC:'Close Disposed QC'};
+    async function show_resource_availability(){
+        if(!state.context?.master?.resource_control)return;
+        const candidates=material_run_candidates().filter(r=>r.material_run_hopper_mode&&r.material_run_hopper_mode!=='None');
+        const box=$('<div class="frappe-card p-3 mb-3 cfg-resource-availability"></div>').prependTo($root);
+        $('<strong></strong>').text(__('Permanent production resources')).appendTo(box);
+        if(candidates.length!==1){$('<p></p>').text(__('Scan Start Material Run and choose the exact operation to see its eligible resources.')).appendTo(box);return;}
+        const card=state.context.card.name,execution=candidates[0];
+        try{
+            const response=await frappe.call({method:'cfg_kanban.services.production_resources.eligible_resources',args:{execution_name:execution.name,operator_session_token:state.session_token}});
+            if(state.context?.card?.name!==card)return;
+            if(!response.message?.length)$('<p></p>').text(__('No eligible resource. Review QC, holds and empty/cleaning gates.')).appendTo(box);
+            for(const resource of response.message||[])$('<button type="button" class="btn btn-default m-1"></button>').text(resource.resource_name+' · '+resource.status).appendTo(box).on('click',()=>open_material_run_dialog(execution.name,resource.qr_payload));
+            $('<small class="d-block"></small>').text(__('Selection prepares a dialog only; Confirm reserves the resource. Start Operation is still manual.')).appendTo(box);
+        }catch(error){$('<p class="text-danger"></p>').text(__('Resource readiness could not be refreshed; use Start Material Run to recheck.')).appendTo(box);}
+    }
+
+    async function open_production_resource(initialScan=null,preferredAction=null){
+        if(!state.operator)return show_operator_login(false);
+        let current=null,busy=false,pendingRequest=null,requestToken=frappe.utils.get_random(24),physicalConfirmed=false;
+        const rpc=async(method,args)=>(await frappe.call({method:'cfg_kanban.services.production_resources.'+method,args:{...args,operator_session_token:state.session_token},freeze:true})).message;
+        const focus=()=>{if(dialog.$wrapper.is(':visible'))window.setTimeout(()=>dialog.get_field('scanner_command').set_focus(),80);};
+        const outflows=['Sample','Loss','Reject','Residual'];
+        const dialog=new frappe.ui.Dialog({title:__('Production Resource Control'),fields:[
+            {fieldname:'guide',fieldtype:'HTML'},
+            {fieldname:'resource_scan',label:__('Permanent Resource QR'),fieldtype:'Data',reqd:1},
+            {fieldname:'read_resource',label:__('Read Resource QR'),fieldtype:'Button',click:()=>load(dialog.get_value('resource_scan'))},
+            {fieldname:'action',label:__('Controlled Action'),fieldtype:'Select',options:'\n',change:()=>choose(dialog.get_value('action'))},
+            {fieldname:'physical_qty',label:__('Verified physical count in balance UOM (including zero)'),fieldtype:'Float'},
+            {fieldname:'quantity',label:__('Approved outflow quantity in balance UOM'),fieldtype:'Float'},
+            {fieldname:'outflow_kind',label:__('Outflow kind'),fieldtype:'Select',options:'\n'+outflows.join('\n')},
+            {fieldname:'reason',label:__('Floor-visible reason / cleaning confirmation'),fieldtype:'Small Text'},
+            {fieldname:'scanner_command',label:__('Scan choice, quantity, reason, Confirm or Cancel'),fieldtype:'Data'},
+        ],primary_action_label:__('Confirm Resource Action'),primary_action:async()=>{
+            if(busy)return;
+            const action=dialog.get_value('action');
+            if(!current||!current.actions.includes(action))return frappe.throw(__('Read the current resource and choose an authorised action.'));
+            const reason=String(dialog.get_value('reason')||'').trim();if(!reason)return frappe.throw(__('Scan or enter a floor-visible reason.'));
+            if(['Confirm Empty','Clear Operational Hold'].includes(action)&&!physicalConfirmed)return frappe.throw(__('Scan or enter the verified physical count, including zero.'));
+            const args={resource_name:current.resource,resource_scan:current.qr_payload,expected_basis:current.basis,action,reason,event_token:requestToken,physical_qty:physicalConfirmed?Number(dialog.get_value('physical_qty')):null,quantity:action==='Record Outflow'?Number(dialog.get_value('quantity')):null,quantity_uom:current.stock_uom,outflow_kind:dialog.get_value('outflow_kind')||null};
+            if(pendingRequest&&JSON.stringify(pendingRequest)!==JSON.stringify(args))return frappe.throw(__('Retry the original request or Cancel and rescan before changing data.'));
+            pendingRequest=args;busy=true;
+            try{await rpc('act',args);dialog.hide();frappe.show_alert({message:__('Resource action recorded; no operation was started.'),indicator:'green'});if(state.context?.card)await load_card(state.context.card.qr_code||state.context.card.card_number);}
+            catch(error){if(error?.exc_type||error?.responseJSON?.exc_type)pendingRequest=null;throw error;}
+            finally{busy=false;focus();}
+        }});
+        function paint(){
+            const e=frappe.utils.escape_html;
+            dialog.get_field('guide').$wrapper.html(current?`<div class="alert alert-info"><b>${e(current.resource_name)} · ${e(current.resource_cycle||__('No active contents'))}</b><br>${e(current.status)} · ${e(current.remaining_qty==null?'—':String(current.remaining_qty))} ${e(current.stock_uom)}<br>${e(current.blocking_reason||'')}<br>${current.actions.map((a,i)=>`${i+1}. ${e(a)}`).join(' · ')}<br><small>${__('Select action with CFG:SELECT:n or its RESOURCE command. Outflow then selects 1 Sample / 2 Loss / 3 Reject / 4 Residual. Scan quantity/count, reason and Confirm. Cancel records nothing.')}</small></div>`:`<div class="alert alert-info">${__('Scan the permanent CFG:RESOURCE QR. Current contents and gates will be resolved on the server.')}</div>`);
+            dialog.set_df_property('physical_qty','hidden',!['Confirm Empty','Clear Operational Hold'].includes(dialog.get_value('action')));
+            for(const name of ['quantity','outflow_kind'])dialog.set_df_property(name,'hidden',dialog.get_value('action')!=='Record Outflow');
+            const host=dialog.get_field('guide').$wrapper;
+            if(current?.qc_task)$('<button type="button" class="btn btn-primary mt-2"></button>').text(__('Open current occupancy QC · CFG:CMD:RESOURCE_QC')).appendTo(host).on('click',openQC);
+        }
+        async function choose(action){
+            if(busy||pendingRequest)return;
+            physicalConfirmed=false;requestToken=frappe.utils.get_random(24);await dialog.set_value('physical_qty',null);await dialog.set_value('quantity',null);await dialog.set_value('outflow_kind','');paint();focus();
+        }
+        async function load(value){
+            if(busy||pendingRequest)return frappe.throw(__('Finish the current request or Cancel before changing resource.'));
+            const next=await rpc('context',{resource_scan:value});
+            current=next;await dialog.set_value('resource_scan',next.qr_payload);dialog.set_df_property('action','options','\n'+next.actions.join('\n'));await dialog.set_value('action','');physicalConfirmed=false;requestToken=frappe.utils.get_random(24);
+            if(preferredAction==='Open QC Task'){preferredAction=null;return openQC();}
+            if(preferredAction&&next.actions.includes(preferredAction)){await dialog.set_value('action',preferredAction);preferredAction=null;}
+            paint();focus();
+        }
+        async function openQC(){if(!current?.qc_task)return frappe.throw(__('No current, authorised resource QC task is available.'));if(busy||pendingRequest)return;const task=current.qc_task;dialog.hide();await load_process_task_scan('CFG:PROCESS_TASK:'+task);}
+        dialog.cfg_require_prefixed_selection=true;
+        dialog.cfg_numbered_selection_handler=async index=>{
+            if(!current||index<0||index>9||busy||pendingRequest)return;
+            if(dialog.get_value('action')==='Record Outflow'&&!dialog.get_value('outflow_kind')){if(outflows[index])await dialog.set_value('outflow_kind',outflows[index]);}
+            else if(current.actions[index])await dialog.set_value('action',current.actions[index]);
+            paint();
+        };
+        dialog.cfg_quantity_handler=async(qty,additive)=>{if(busy||pendingRequest)return;const field=dialog.get_value('action')==='Record Outflow'?'quantity':'physical_qty';await dialog.set_value(field,(additive?Number(dialog.get_value(field)||0):0)+qty);if(field==='physical_qty')physicalConfirmed=true;};
+        dialog.cfg_raw_scanner_handler=async value=>{
+            const command=String(value||'').trim();
+            if(/^CFG:RESOURCE:/i.test(command))return load(command);
+            if(command==='CFG:CMD:RESOURCE_QC')return openQC();
+            const action=resourceCommands[command.replace(/^CFG:CMD:/,'')];if(action){if(!current)return frappe.throw(__('Scan the permanent resource first.'));if(!current.actions.includes(action))return frappe.throw(__('This resource action is not authorised.'));return dialog.set_value('action',action);}
+            if(!current)return frappe.throw(__('Scan the permanent Resource QR first.'));
+            if(busy||pendingRequest)return;return dialog.set_value('reason',command);
+        };
+        dialog.show();bind_confirmation_scanner(dialog,true);
+        dialog.get_field('physical_qty').$input.on('input.cfg-resource',()=>{physicalConfirmed=true;});
+        paint();if(initialScan)await load(initialScan);focus();
+    }
+
+	async function open_material_run_dialog(preferred_execution = null, selectedResource = null) {
 		if (!state.context?.cycle || !state.context?.card) return scanner_command_message(__("Scan an active production or Process Card first."));
 		if (!state.operator?.permissions?.report_progress) return scanner_command_message(__("This operator cannot open a Material Run."));
 		const candidates = material_run_candidates().filter(row => !preferred_execution || row.name === preferred_execution);
@@ -2686,6 +2795,10 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 				if (index < 0 || index > 9 || !rule) return frappe.show_alert({message:__("That material choice is not available."),indicator:"orange"});
 				select_rule(rule.rule_row);
 			};
+            if(state.context?.master?.resource_control){
+                const response=await frappe.call({method:'cfg_kanban.services.production_resources.eligible_resources',args:{execution_name:name,operator_session_token:state.session_token}});
+                contexts[name].resources=response.message||[];
+            }
 			dialog.set_df_property("output_serial_boundary","hidden",contexts[name]?.boundary_mode === "None" && !contexts[name]?.boundary_required);
 			refresh();
 		};
@@ -2749,7 +2862,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		dialog.get_field("output_serial_boundary").$input.on("change.cfg_run_boundary",()=>{if(!editable())return;lock();dialog.cfg_material_scan_error="";refresh();});
 		if (candidates.length > 1) dialog.get_field("execution_name").$input.on("change.cfg_material_run",()=>{if(!dialog.cfg_selection_locked)load_context(dialog.get_value("execution_name"));});
 		bind_confirmation_scanner(dialog,true,values,"execution_name");
-		if (candidates.length === 1) await load_context(values[0]);
+		if (candidates.length === 1) {await load_context(values[0]);if(selectedResource)await dialog.cfg_raw_scanner_handler(selectedResource);}
 		else dialog.get_field("material_run_guide").$wrapper.html(`<div class="alert alert-info">${__("Select the exact operation using CFG:SELECT:1 through CFG:SELECT:10.")}<br>${options.map(frappe.utils.escape_html).join("<br>")}</div>`);
 		focus();
 	}
@@ -2808,6 +2921,12 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			const material_index=rules.findIndex(rule=>rule.rule_row===row.rule_row), choice=material_index-page*10;
 			return `<div class="alert ${row.ready ? "alert-success" : "alert-danger"} mt-2 mb-2" data-cfg-run-step="${e(row.kind)}" ${row.rule_row ? `data-cfg-rule="${e(row.rule_row)}"` : ""}><strong>${index+1}. ${e(row.label)} · ${row.ready ? __("Ready") : __("Waiting / check")}</strong><br>${e(row.detail)}${row.rule_row ? `<br><button type="button" class="btn btn-default btn-xs cfg-run-select-material" data-rule="${e(row.rule_row)}">${__("Select material")}${choice >= 0 && choice < 10 ? ` · CFG:SELECT:${choice+1}` : ""}</button>` : ""}</div>`;
 		}).join("")}${dialog.cfg_pending_material_qty > 0 ? `<div class="alert alert-warning">${__("Quantity awaiting a physical source")}: ${e(String(dialog.cfg_pending_material_qty))}</div>` : ""}${dialog.cfg_material_scan_error ? `<div class="alert alert-danger">${e(dialog.cfg_material_scan_error)}</div>` : ""}</div>`);
+        if(context.resources){
+            const choices=$('<div class="alert alert-info cfg-resource-choices"></div>').appendTo(summary.$wrapper);
+            $('<strong></strong>').text(__('Eligible production resources (physical QR or explicit touch choice; final confirmation rechecks gates)')).appendTo(choices);
+            if(!context.resources.length)$('<p></p>').text(__('No eligible resource is available. Review QC, holds and empty/cleaning gates.')).appendTo(choices);
+            for(const resource of context.resources)$('<button type="button" class="btn btn-default m-1"></button>').text(resource.resource_name+' · '+resource.remaining_qty+' '+resource.stock_uom).appendTo(choices).on('click',()=>dialog.cfg_raw_scanner_handler(resource.qr_payload));
+        }
 		if (summary.$wrapper.find) summary.$wrapper.find(".cfg-run-select-material").on("click",event=>dialog.cfg_select_material_rule(event.currentTarget.dataset.rule));
 	}
 
@@ -5159,22 +5278,31 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 				<div class="col-md-3 text-right cfg-task-actions"></div>
 			</div></div>`).appendTo($section);
 			const $buttons = $row.find(".cfg-task-actions");
-			if (task.status === "Ready" && state.operator.permissions.task_start) {
+			if ((!task.resource_cycle||task.can_operate_resource_qc) && task.status === "Ready" && state.operator.permissions.task_start) {
 				add_action($buttons, __("Start Task"), "btn-primary", () => process_task_dialog(task, "Start"));
 			}
-			if (["Ready", "In Progress"].includes(task.status) && state.operator.permissions.task_complete) {
+			if ((!task.resource_cycle||task.can_operate_resource_qc) && (!task.resource_cycle||task.status!=="Ready") && ["Ready", "In Progress"].includes(task.status) && state.operator.permissions.task_complete) {
 				add_action($buttons, __("Complete Task"), "btn-success", () => process_task_dialog(task, "Complete"));
 			}
-			if (task.status === "Awaiting Verification" && state.operator.permissions.task_verify) {
+			if ((!task.resource_cycle||task.can_operate_resource_qc) && task.status === "Awaiting Verification" && state.operator.permissions.task_verify) {
 				add_action($buttons, __("Verify Task"), "btn-warning", () => process_task_dialog(task, "Verify"));
 			}
-			if (task.status === "Blocked" && task.qc_controlled && state.operator.permissions.task_verify) {
+			if ((!task.resource_cycle||task.can_operate_resource_qc) && task.status === "Blocked" && task.qc_controlled && state.operator.permissions.task_verify) {
 				add_action($buttons, __("Authorise Retest"), "btn-warning", () => authorize_qc_retest(task));
 			}
 		});
 	}
 
-	function authorize_qc_retest(task) {
+	async function authorize_qc_retest(task,resourceScan=null) {
+        if(task.resource_cycle){
+            if(!resourceScan){const data=await frappe.call({method:'cfg_kanban.api.process_task.get_task_form',args:{task_name:task.name,capture_on:'Verify',operator_session_token:state.session_token}});resourceScan='CFG:RESOURCE:'+data.message.production_context.production_resource;}
+            const fields=[{fieldname:'reason',label:__('Retest Reason / Corrective Action'),fieldtype:'Small Text',reqd:1},
+                {fieldname:'qc_scanner_guide',fieldtype:'HTML'},{fieldname:'scanner_command',label:__('Scanner Input'),fieldtype:'Data'}];
+            const dialog=new frappe.ui.Dialog({title:__('Authorise Controlled Occupancy QC Retest'),fields,primary_action_label:__('Authorise'),primary_action:async values=>{
+                try{await frappe.call({method:'cfg_kanban.api.process_task.authorize_retest',args:{task_name:task.name,reason:values.reason,operator_session_token:state.session_token},freeze:true});dialog.hide();if(resourceScan)await open_production_resource(resourceScan);}
+                finally{if(dialog.$wrapper.is(':visible'))dialog.get_field('scanner_command').set_focus();}
+            }});dialog.show();bind_resource_qc_scanner(dialog,fields);return;
+        }
 		frappe.prompt([{ fieldname: "reason", label: __("Retest Reason / Corrective Action"), fieldtype: "Small Text", reqd: 1 }],
 			async (values) => {
 				await frappe.call({ method: "cfg_kanban.api.process_task.authorize_retest", args: {
@@ -5211,6 +5339,8 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			{ fieldname: "process_media", fieldtype: "HTML", options: process_media_html(initial_media, action !== "Verify", details.status === "In Progress") },
 			{ fieldname: "notes", label: __("Notes"), fieldtype: "Small Text" },
 		];
+        if(details.resource_cycle)fields.push({fieldname:'qc_scanner_guide',fieldtype:'HTML'},
+            {fieldname:'scanner_command',label:__('Scan a field choice and value, Confirm or Cancel'),fieldtype:'Data'});
 		const method = { Start: "start", Complete: "complete", Verify: "verify" }[action];
 		const dialog = new frappe.ui.Dialog({ title: __(`${action} Process Task`), fields,
 			primary_action_label: __(action), primary_action: async (values) => {
@@ -5227,14 +5357,54 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 					qc_disposition_notes: values.qc_disposition_notes,
 				});
 				if (action === "Complete") args.checklist_results = checklist_results;
-				await frappe.call({ method: `cfg_kanban.api.process_task.${method}`, args, freeze: true });
-				dialog.hide();
-				await load_card(state.context.card.qr_code);
+                try{
+                    await frappe.call({ method: `cfg_kanban.api.process_task.${method}`, args, freeze: true });
+                    dialog.hide();
+                    if(details.resource_cycle)await open_production_resource('CFG:RESOURCE:'+context.production_resource);
+                    else await load_card(state.context.card.qr_code);
+                }finally{if(details.resource_cycle&&dialog.$wrapper.is(':visible'))dialog.get_field('scanner_command').set_focus();}
 			} });
 		dialog.show();
 		configure_dynamic_visibility(dialog, definitions);
 		bind_process_media(dialog, task, action, initial_media);
+        if(details.resource_cycle)bind_resource_qc_scanner(dialog,fields);
 	}
+
+    function bind_resource_qc_scanner(dialog,fields){
+        let page=0,selected=null;
+        const rows=()=>fields.filter(f=>f.fieldname&&f.fieldname!=='scanner_command'&&!f.read_only&&
+            ['Data','Small Text','Text','Long Text','Float','Int','Check','Select','Link','Date','Datetime','Time'].includes(f.fieldtype)&&!dialog.get_field(f.fieldname)?.df?.hidden);
+        const paint=()=>{
+            const all=rows();page=Math.max(0,Math.min(page,Math.max(0,Math.ceil(all.length/10)-1)));
+            const e=frappe.utils.escape_html;
+            dialog.get_field('qc_scanner_guide').$wrapper.html(`<div class="alert alert-info">${__('Scanner ready: select a field, then scan its value. Checkboxes accept 1/0; QC Result accepts Pass/Fail or permitted Conditional Release. Confirm submits; Cancel exits. Next/Previous Material Choices pages fields.')}<br>${all.slice(page*10,page*10+10).map((f,i)=>`${i+1}. ${e(f.label)}${selected===f.fieldname?' ←':''}`).join(' · ')}</div>`);
+        };
+        dialog.cfg_require_prefixed_selection=true;
+        dialog.cfg_numbered_selection_handler=index=>{const f=rows()[page*10+index];if(index>=0&&index<10&&f)selected=f.fieldname;paint();};
+        dialog.cfg_raw_scanner_handler=async value=>{
+            if(/^CFG:CMD:(NEXT|PREVIOUS)_MATERIALS$/i.test(value)){page+=value.toUpperCase().includes(':NEXT_')?1:-1;paint();return;}
+            const f=rows().find(f=>f.fieldname===selected);if(!f)return frappe.throw(__('Select the numbered visible field before scanning its value.'));
+            if(/^CFG:/i.test(value))return frappe.throw(__('Scan a field value, Confirm or Cancel.'));
+            let actual=value;
+            if(f.fieldtype==='Check'){
+                if(!/^(1|0|yes|no|true|false)$/i.test(value))return frappe.throw(__('Scan 1 or 0 for this checklist item.'));
+                actual=/^(1|yes|true)$/i.test(value)?1:0;
+            }else if(['Float','Int'].includes(f.fieldtype)){
+                actual=Number(value);if(!Number.isFinite(actual)||f.fieldtype==='Int'&&!Number.isInteger(actual))return frappe.throw(__('Scan a valid numeric field value.'));
+            }else if(f.fieldtype==='Select'){
+                const choices=Array.isArray(f.options)?f.options:String(f.options||'').split('\n');
+                actual=choices.find(x=>String(x.value??x).toLowerCase()===String(value).toLowerCase());
+                if(actual===undefined)return frappe.throw(__('Scan one of the displayed allowed choices.'));
+                actual=actual.value??actual;
+            }
+            await dialog.set_value(f.fieldname,actual);paint();
+        };
+        dialog.cfg_quantity_handler=async(qty,additive)=>{
+            const f=rows().find(f=>f.fieldname===selected);if(!f||!['Float','Int'].includes(f.fieldtype))return frappe.throw(__('Select a numeric QC field before scanning its quantity.'));
+            return dialog.cfg_raw_scanner_handler(String((additive?Number(dialog.get_value(selected)||0):0)+qty));
+        };
+        paint();bind_confirmation_scanner(dialog,true);
+    }
 
 	function process_media_html(rows, can_upload, can_camera) {
 		return `<div class="cfg-task-media-evidence">${can_upload ? `<div class="cfg-media-actions">

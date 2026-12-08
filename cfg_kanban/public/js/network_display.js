@@ -87,7 +87,7 @@
         clearTimeout(this.timer);
         this.timer = setTimeout(function () { self.poll(); }, seconds * 1000 * (0.85 + Math.random() * 0.3));
     };
-    Display.prototype.receive = function (error, data) {
+    Display.prototype.receive = function (error, data, roundTripSeconds) {
         this.busy = false;
         if (error) {
             if (error.csrf) {
@@ -104,6 +104,7 @@
                 this.main.firstChild.appendChild(reloadButton);
                 return;
             }
+            if(this.data && this.data.mode==='process_synchronization')this.clear('Resource readiness unavailable · reconnecting');
             this.failures += 1;
             if (error.denied) {
                 this.clear('Authorization Required'); this.label('Authorization Required', true);
@@ -115,7 +116,10 @@
         if (data.state === 'Active' && data.stations) {
             this.pairing = false;
             this.data = data;
-            this.received = this.now() - Number(data.data_age_seconds || 0) * 1000;
+            this.received = this.now() - (Number(data.data_age_seconds || 0) + (data.mode==='process_synchronization'?Number(roundTripSeconds||0):0)) * 1000;
+            if(data.mode==='process_synchronization' && this.now()-this.received>=Number(data.device.stale_seconds)*1000){
+                this.clear('Data Stale · resource readiness cleared');this.label('Data Stale',true);this.schedule(5);return;
+            }
             if (this.turned === undefined) { this.turned = this.now(); }
             if (this.reloadRevision !== null && this.reloadRevision !== data.device.reload_revision) {
                 this.clear('Reloading display'); root.location.reload(); return;
@@ -207,12 +211,12 @@
     Display.prototype.poll = function () {
         if (this.busy || this.needsReload || document.hidden) { return; }
         this.busy = true;
-        var self = this, epoch = ++this.epoch, sent = this.pendingAck;
+        var self = this, epoch = ++this.epoch, sent = this.pendingAck, started = this.now();
         this.transport(this.pairing ? 'pairing_status' : 'display_data', function (e, d) {
             if (epoch !== self.epoch) { return; }
             if (!e && d.acknowledged && self.pendingAck === sent) { self.pendingAck = null; }
             if (!e && sent && !d.acknowledged) { self.reportedLive = false; }
-            self.receive(e, d);
+            self.receive(e, d, Math.max(0,self.now()-started)/1000);
         }, this.pairing || !sent ? {} : {render_receipt: sent});
     };
     Display.prototype.tick = function () {
@@ -235,7 +239,7 @@
     Display.prototype.render = function () {
         var data = this.data;
         if (!data) { return; }
-        if (data.mode === 'sales_order_delivery' || data.mode === 'service_task_floor') {
+        if (data.mode === 'sales_order_delivery' || data.mode === 'service_task_floor' || data.mode === 'process_synchronization') {
             var queue = root.CFGDashboardList.render(data, {network:true, page:this.page, scale:data.device.display_scale});
             this.page = queue.page;
             while (this.main.firstChild) { this.main.removeChild(this.main.firstChild); }

@@ -151,8 +151,12 @@ def profile_scope(name, company, user):
     _readable('CFG Kanban Dashboard Profile', name, user)
     profile = frappe.get_doc('CFG Kanban Dashboard Profile', name)
     if not profile.active or profile.company != company or profile.view_type not in (
-            'Station Display', 'Plant Queue', 'Supervisor Sequence Control', 'Sales Order Delivery Queue', 'Service Task Floor'):
+            'Station Display', 'Plant Queue', 'Supervisor Sequence Control', 'Sales Order Delivery Queue', 'Service Task Floor', 'Process Synchronization Board'):
         frappe.throw('Use an active supported Dashboard Profile with this exact Company', frappe.PermissionError)
+    if profile.view_type == 'Process Synchronization Board':
+        from cfg_kanban.services.process_sync_board import validate_scope
+        validate_scope(profile,user)
+        return profile
     if profile.view_type == 'Service Task Floor':
         from cfg_kanban.services.service_task_floor import validate_scope
         validate_scope(profile, user)
@@ -404,7 +408,10 @@ def display_data(render_receipt=None):
         profile = profile_scope(device.dashboard_profile, device.company, device.authorized_by)
         if render_receipt:
             acknowledged = health.acknowledge(device, profile, render_receipt)
-        if profile.view_type == 'Service Task Floor':
+        if profile.view_type == 'Process Synchronization Board':
+            from cfg_kanban.services.process_sync_board import snapshot as resource_snapshot
+            result = resource_snapshot(profile,device.authorized_by)
+        elif profile.view_type == 'Service Task Floor':
             from cfg_kanban.services.service_task_floor import snapshot as task_snapshot
             result = task_snapshot(profile, device.authorized_by)
         elif profile.view_type == 'Sales Order Delivery Queue':
@@ -422,7 +429,7 @@ def display_data(render_receipt=None):
     receipt = health.issue(device, profile, result)
     return dict(state='Active', render_receipt=receipt, acknowledged=acknowledged, device=dict(name=device.device_name, location=device.location,
         display_scale=device.display_scale, display_theme=device.display_theme, page_seconds=device.page_seconds,
-        stale_seconds=device.stale_seconds, reload_revision=device.reload_revision), **result)
+        stale_seconds=min(device.stale_seconds,result['profile']['stale_seconds']) if result.get('mode')=='process_synchronization' else device.stale_seconds, reload_revision=device.reload_revision), **result)
 
 
 @frappe.whitelist(allow_guest=True, methods=['POST'])

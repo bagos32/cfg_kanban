@@ -11,7 +11,7 @@ SIGNS = {"Produced": 1, "Released": 1, "Consumed": -1, "Returned": 1, "Rejected"
 
 def append_entry(cycle, transaction_type, qty, *, source_execution=None, destination_execution=None,
                  source_operation=None, destination_operation=None,
-                 item_code=None, stock_uom=None, source_progress=None, notes=None):
+                 item_code=None, stock_uom=None, source_progress=None, notes=None, resource_cycle=None, operation_hopper_fill=None):
     if transaction_type not in SIGNS:
         frappe.throw("Unsupported WIP transaction type")
     entry = frappe.get_doc({
@@ -21,6 +21,7 @@ def append_entry(cycle, transaction_type, qty, *, source_execution=None, destina
         "item_code": item_code, "transaction_type": transaction_type, "qty": flt(qty),
         "stock_uom": stock_uom, "posting_datetime": now_datetime(),
         "source_progress": source_progress, "notes": notes,
+        "resource_cycle": resource_cycle, "operation_hopper_fill": operation_hopper_fill,
     }).insert(ignore_permissions=True)
     event = record(f"WIP {transaction_type}", cycle=cycle, execution=source_execution,
                    qty=qty, reference_doctype=entry.doctype, reference_name=entry.name)

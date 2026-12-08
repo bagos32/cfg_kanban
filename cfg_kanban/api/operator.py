@@ -161,6 +161,15 @@ def _scanner_command_catalog(quantity_steps=None):
             ("Correct Actual Material Use", "CFG:CMD:CORRECT_MATERIAL_USE", ""),
             ("Recover Material Run", "CFG:CMD:RECOVER_MATERIAL_RUN", ""),
             ("Recover Hopper", "CFG:CMD:RECOVER_HOPPER", ""),
+            ("Production Resource Control", "CFG:CMD:RESOURCE_CONTROL", ""),
+            ("Resource: Confirm Empty", "CFG:CMD:RESOURCE_EMPTY", ""),
+            ("Resource: Confirm Cleaning", "CFG:CMD:RESOURCE_CLEAN", ""),
+            ("Resource: Report Discrepancy", "CFG:CMD:RESOURCE_DISCREPANCY", ""),
+            ("Resource: Maintenance Hold", "CFG:CMD:RESOURCE_HOLD", ""),
+            ("Resource: Clear Operational Hold", "CFG:CMD:RESOURCE_RECONCILE", ""),
+            ("Resource: Record Approved Outflow", "CFG:CMD:RESOURCE_OUTFLOW", ""),
+            ("Resource: Close Disposed QC", "CFG:CMD:RESOURCE_DISPOSE_QC", ""),
+            ("Resource: Open Occupancy QC", "CFG:CMD:RESOURCE_QC", ""),
             ("Bundle / Tag Finished Output", "CFG:CMD:PACK_FINISHED_OUTPUT", ""),
             ("Output: Scan Station Next", "CFG:CMD:OUTPUT_STATION", ""),
             ("Output: Scan Main Tag Next", "CFG:CMD:OUTPUT_TAG", ""),
@@ -812,10 +821,14 @@ def get_card_context(token, operator_session_token=None):
             fields=["name", "task_name", "sequence", "task_type", "trigger_point",
                     "linked_operation", "status", "blocking", "workstation",
                     "verification_required", "valid_until", "reused_from_task",
-                    "qc_controlled", "qc_result", "sample_id", "test_method",
+                    "qc_controlled", "qc_result", "sample_id", "test_method", "resource_cycle", "responsible_role",
                     "specification_reference", "exception"],
             order_by="sequence asc, creation asc",
         )
+        for task in process_tasks:
+            if task.get('resource_cycle'):
+                from cfg_kanban.services.production_resources import can_access_qc_task
+                task['can_operate_resource_qc']=can_access_qc_task(task,profile)
         work_orders = frappe.get_all("Work Order", filters={"cfg_kanban_cycle": cycle.name,
             "docstatus": ["<", 2]}, fields=["name", "status", "docstatus"], order_by="creation asc")
         effective_work_order = None
@@ -1013,6 +1026,7 @@ def get_card_context(token, operator_session_token=None):
     return {
         "card": card.as_dict(),
         "master": {"name": master.name, "kanban_name": master.kanban_name,
+                   "resource_control": bool(frappe.db.table_exists("CFG Kanban Production Resource") and frappe.db.exists("CFG Kanban Production Resource", {"kanban_master":master.name})),
                    "item_code": master.item_code,
                    "automation_level": automation_policy["effective_level"],
                    "automation_policy_source": automation_policy["source"],
@@ -2009,6 +2023,9 @@ def submit_progress(execution_name, good_qty, reject_qty=0, processed_qty=None,
                     values=None, notes=None, event_token=None, operator_session_token=None, material_usage=None):
     execution = frappe.get_doc("CFG Kanban Process Execution", execution_name)
     profile, session = require_operator(operator_session_token, "report_progress", execution=execution)
+    if execution.get('material_run_hopper_mode')in('Fill Hopper','Consume Hopper') and frappe.db.exists('CFG Kanban Production Resource',{'kanban_master':execution.kanban_master}):
+        from cfg_kanban.services.production_resources import assert_execution_scope
+        assert_execution_scope(execution,profile)
     from cfg_kanban.services.production_certificates import (
         assert_pre_use_certificate_gates,
         finalize_execution_certificate_result,
@@ -2102,6 +2119,9 @@ def _job_card_progress_payload(execution, progress, event_token=None, employee=N
 def run_job_card_action(execution_name, action, event_token=None, operator_session_token=None):
     execution = frappe.get_doc("CFG Kanban Process Execution", execution_name)
     profile, session = require_operator(operator_session_token, action, execution=execution)
+    if execution.get('material_run_hopper_mode')in('Fill Hopper','Consume Hopper') and frappe.db.exists('CFG Kanban Production Resource',{'kanban_master':execution.kanban_master}):
+        from cfg_kanban.services.production_resources import assert_execution_scope
+        assert_execution_scope(execution,profile)
     if not execution.job_card:
         frappe.throw("This execution is not linked to an ERPNext Job Card")
     crew_result = enforce_execution_crew(

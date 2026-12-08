@@ -1,0 +1,33 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Dashboard Resource",
+ "module": "CFG Kanban",
+ "engine": "InnoDB",
+ "field_order": [
+  "production_resource",
+  "enabled",
+  "display_order"
+ ],
+ "fields": [
+  {
+   "fieldname": "production_resource",
+   "label": "Production Resource",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Production Resource",
+   "reqd": 1
+  },
+  {
+   "fieldname": "enabled",
+   "label": "Enabled",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "display_order",
+   "label": "Display Order",
+   "fieldtype": "Int"
+  }
+ ],
+ "permissions": [],
+ "istable": 1
+}

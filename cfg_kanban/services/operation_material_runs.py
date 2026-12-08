@@ -431,6 +431,9 @@ def identify_material_run_scan(execution_name, scan_value, quantity=0,
     value = str(scan_value or "").strip()
     if not value or value.upper().startswith(("CFG:CMD:", "CFG:QTY:", "CFG:SELECT:")):
         frappe.throw(_("Scan a physical source identity or the new output boundary"))
+    if value.upper().startswith('CFG:RESOURCE:'):
+        from cfg_kanban.services.operation_hoppers import preview_scanner_hopper
+        return {"scan_type":"Hopper","preview":preview_scanner_hopper(execution_name,value,operator_session_token)}
     boundary_mode = execution.material_run_output_boundary or "None"
     if str(capture_boundary).lower() in ("1", "true"):
         if boundary_mode == "None":
@@ -447,7 +450,7 @@ def identify_material_run_scan(execution_name, scan_value, quantity=0,
     unit = frappe.get_doc("CFG Kanban Handling Unit", identity["name"])
     mode = execution.get("material_run_hopper_mode") or "None"
     if (mode in ("Fill Hopper", "Consume Hopper") and unit.tag_kind == "Reusable Container"
-            and unit.handling_unit_type == "Hopper"
+            and (unit.handling_unit_type == "Hopper" or unit.get("production_resource"))
             and unit.reusable_container_role == "Production Output Container"):
         from cfg_kanban.services.container_contents import active_container_contents
         if not active_container_contents(unit.name):
@@ -483,6 +486,9 @@ def start_scanner_run(
     profile, session = require_operator(
         operator_session_token, "report_progress", execution=execution
     )
+    if execution.get('material_run_hopper_mode')in('Fill Hopper','Consume Hopper') and frappe.db.exists('CFG Kanban Production Resource',{'kanban_master':execution.kanban_master}):
+        from cfg_kanban.services.production_resources import assert_execution_scope
+        assert_execution_scope(execution,profile)
     _assert_enabled(execution)
     if frappe.db.get_value("CFG Kanban Cycle", execution.kanban_cycle, "status") in ("Completed", "Cancelled"):
         frappe.throw("This Cycle is closed; scan the current active Card Cycle")
@@ -608,6 +614,9 @@ def cancel_scanner_run(
     profile, session = require_operator(
         operator_session_token, "report_progress", execution=execution
     )
+    if execution.get('material_run_hopper_mode')in('Fill Hopper','Consume Hopper') and frappe.db.exists('CFG Kanban Production Resource',{'kanban_master':execution.kanban_master}):
+        from cfg_kanban.services.production_resources import assert_execution_scope
+        assert_execution_scope(execution,profile)
     run = _open_run(execution.name)
     if not run:
         return {"execution": execution.name, "cancelled": False, "already_closed": True}

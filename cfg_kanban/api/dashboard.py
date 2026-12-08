@@ -44,6 +44,9 @@ def get_dashboard(profile_name):
     profile.check_permission("read")
     if not profile.active:
         frappe.throw("Dashboard Profile is inactive")
+    if profile.view_type == "Process Synchronization Board":
+        from cfg_kanban.services.process_sync_board import snapshot
+        return snapshot(profile, frappe.session.user)
     if profile.view_type == "Service Task Floor":
         from cfg_kanban.services.service_task_floor import snapshot
         return snapshot(profile, frappe.session.user)
@@ -223,6 +226,10 @@ def get_view_columns(view_type):
     """Only the approved view catalogue, never arbitrary DocType field discovery."""
     _require_dashboard_role()
     frappe.has_permission('CFG Kanban Dashboard Profile', 'read', throw=True)
+    if view_type == 'Process Synchronization Board':
+        from cfg_kanban.services.process_sync_board import COLUMNS, DEFAULT_COLUMNS, model
+        return dict(columns=[dict(key=k,label=v[0],kind=v[1],available=True)for k,v in COLUMNS.items()],defaults=DEFAULT_COLUMNS,
+            rules=[dict(resource_status=status,display_label=status,display_colour=values[0],next_action=values[1],responsible_operation=values[2],display_priority=values[3])for status,values in model.DEFAULTS.items()])
     if view_type == 'Service Task Floor':
         from cfg_kanban.services.service_task_floor import COLUMNS, DEFAULT_COLUMNS, metadata
         info = metadata()

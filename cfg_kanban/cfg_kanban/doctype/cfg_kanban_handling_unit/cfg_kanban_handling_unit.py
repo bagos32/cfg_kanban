@@ -117,6 +117,10 @@ class CFGKanbanHandlingUnit(Document):
             inherit_split_certificates(parent, self, self.qty, f"handling-unit-activation:{self.name}")
 
     def validate(self):
+        before=self.get_doc_before_save()
+        if self.get('production_resource') or before and before.get('production_resource'):
+            from cfg_kanban.services.production_resources import protect_unit
+            protect_unit(self)
         from cfg_kanban.services.batch_rotation import validate_handling_unit_isolation
         validate_handling_unit_isolation(self)
         if self.tag_kind == "Reusable Container":

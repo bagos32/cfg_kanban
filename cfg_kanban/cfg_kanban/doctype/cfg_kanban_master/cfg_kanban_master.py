@@ -139,6 +139,8 @@ class CFGKanbanMaster(Document):
         if len(task_sequences) != len(set(task_sequences)):
             frappe.throw("Process Task Profile sequences must be unique")
         for row in self.process_task_profiles:
+            if row.get('task_scope') not in (None,'','Production Cycle','Resource Cycle'):frappe.throw('Choose a supported Process Task occurrence scope')
+            if row.get('task_scope')=='Resource Cycle' and (not row.qc_controlled or not row.linked_operation or row.reuse_while_valid):frappe.throw('Resource Cycle tasks require controlled QC, a linked operation and no validity reuse')
             if row.linked_operation and row.linked_operation not in operations:
                 frappe.throw(f"Process Task {row.task_name} references an operation outside this route")
             if row.trigger_point in ("Before Operation Start", "After Operation Complete",

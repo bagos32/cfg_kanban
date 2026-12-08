@@ -26,6 +26,9 @@ def _context(material_run, token, lock=False):
         run = frappe.get_doc('CFG Kanban Operation Material Run', material_run)
         execution = frappe.get_doc('CFG Kanban Process Execution', run.process_execution)
     profile, session = require_operator(token, 'override', execution=execution)
+    if execution.get('material_run_hopper_mode')in('Fill Hopper','Consume Hopper') and frappe.db.exists('CFG Kanban Production Resource',{'kanban_master':execution.kanban_master}):
+        from cfg_kanban.services.production_resources import assert_execution_scope
+        assert_execution_scope(execution,profile)
     if run.process_execution != execution.name or run.kanban_cycle != execution.kanban_cycle:
         frappe.throw('Material Run execution/Cycle identity requires reconciliation')
     if frappe.db.get_value('Job Card',execution.job_card,'work_order') != run.work_order:
@@ -121,6 +124,7 @@ def _reconstruct(run, execution, hopper_scan, physical_qty):
     transient = frappe._dict(execution.as_dict())
     transient.material_run_hopper_warehouse = source.material_run_hopper_warehouse
     unit, _order = _unit(transient,hopper_scan,lock=True)
+    if unit.get('production_resource'):frappe.throw('Register resources while empty; historical reconstruction remains in the legacy Hopper recovery workflow')
     native = frappe.db.sql("select name from `tabCFG Kanban Container Content` where container_handling_unit=%s and state='Loaded' for update",unit.name)
     if native:frappe.throw('The Hopper already contains ERP-manufactured stock')
     if _active_fill(unit.name,lock=True):

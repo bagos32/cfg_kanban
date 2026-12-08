@@ -1,56 +1,436 @@
 {
- "doctype":"DocType","name":"CFG Kanban Process Task","module":"CFG Kanban","autoname":"KPT-.YYYY.-.#####","title_field":"task_name","track_changes":1,
- "field_order":["kanban_cycle","kanban_master","task_key","task_name","sequence","task_category","task_type","trigger_point","linked_operation","linked_process_execution","status","mandatory","blocking","responsible_role","workstation","asset","assigned_employee","production_context_section","item_code","batch_no","work_order","process_qr_payload","sample_id","sample_qr_payload","qc_controlled","test_method","specification_reference","allow_conditional_release","qc_result","qc_disposition_notes","qc_attempt","qc_attempt_history","started_by","started_on","completed_by","completed_on","checklist","checklist_results","execution_values","attachments_notes","media_evidence_html","verification_required","verified_by","verified_on","valid_until","reused_from_task","blocked","exception","notes"],
- "fields":[
-  {"fieldname":"kanban_cycle","label":"Kanban Cycle","fieldtype":"Link","options":"CFG Kanban Cycle","reqd":1,"in_list_view":1,"in_standard_filter":1},
-  {"fieldname":"kanban_master","label":"Kanban Master","fieldtype":"Link","options":"CFG Kanban Master","reqd":1,"in_standard_filter":1},
-  {"fieldname":"task_key","label":"Task Key","fieldtype":"Data","reqd":1},
-  {"fieldname":"task_name","label":"Task Name","fieldtype":"Data","reqd":1,"in_list_view":1},
-  {"fieldname":"sequence","label":"Sequence","fieldtype":"Int","reqd":1},
-  {"fieldname":"task_category","label":"Category","fieldtype":"Data","in_standard_filter":1},
-  {"fieldname":"task_type","label":"Task Type","fieldtype":"Select","options":"Prerequisite\nIntermediate\nPost Process","in_standard_filter":1},
-  {"fieldname":"trigger_point","label":"Trigger Point","fieldtype":"Select","options":"Before Cycle Start\nBefore Operation Start\nAfter Operation Complete\nBefore WIP Release\nBefore FG Release\nBefore Cycle Close","reqd":1,"in_list_view":1,"in_standard_filter":1},
-  {"fieldname":"linked_operation","label":"Linked Operation","fieldtype":"Link","options":"Operation","in_list_view":1,"in_standard_filter":1},
-  {"fieldname":"linked_process_execution","label":"Linked Process Execution","fieldtype":"Link","options":"CFG Kanban Process Execution"},
-  {"fieldname":"status","label":"Status","fieldtype":"Select","options":"Not Ready\nReady\nIn Progress\nAwaiting Verification\nCompleted\nBlocked\nCancelled\nExpired","default":"Not Ready","reqd":1,"in_list_view":1,"in_standard_filter":1},
-  {"fieldname":"mandatory","label":"Mandatory","fieldtype":"Check","default":"1","read_only":1},
-  {"fieldname":"blocking","label":"Blocking","fieldtype":"Check","default":"1","read_only":1},
-  {"fieldname":"responsible_role","label":"Responsible Role","fieldtype":"Link","options":"Role"},
-  {"fieldname":"workstation","label":"Workstation","fieldtype":"Link","options":"Workstation","in_list_view":1,"in_standard_filter":1},
-  {"fieldname":"asset","label":"Asset","fieldtype":"Link","options":"Asset","in_standard_filter":1},
-  {"fieldname":"assigned_employee","label":"Assigned Employee","fieldtype":"Link","options":"Employee","in_standard_filter":1},
-  {"fieldname":"production_context_section","label":"Production / Sample Context","fieldtype":"Section Break"},
-  {"fieldname":"item_code","label":"Item","fieldtype":"Link","options":"Item","read_only":1,"in_list_view":1,"in_standard_filter":1},
-  {"fieldname":"batch_no","label":"Batch","fieldtype":"Link","options":"Batch","read_only":1,"in_standard_filter":1},
-  {"fieldname":"work_order","label":"Work Order","fieldtype":"Link","options":"Work Order","read_only":1,"in_standard_filter":1},
-  {"fieldname":"process_qr_payload","label":"Process Task QR Payload","fieldtype":"Data","read_only":1},
-  {"fieldname":"sample_id","label":"Sample ID","fieldtype":"Data","read_only":1,"in_list_view":1},
-  {"fieldname":"sample_qr_payload","label":"Sample Traveller QR Payload","fieldtype":"Data","read_only":1},
-  {"fieldname":"qc_controlled","label":"Controlled QC Task","fieldtype":"Check","read_only":1,"in_standard_filter":1},
-  {"fieldname":"test_method","label":"Test Method","fieldtype":"Data","read_only":1},
-  {"fieldname":"specification_reference","label":"Specification Reference","fieldtype":"Data","read_only":1},
-  {"fieldname":"allow_conditional_release","label":"Conditional Release Permitted","fieldtype":"Check","read_only":1},
-  {"fieldname":"qc_result","label":"QC Result","fieldtype":"Select","options":"Pending\nPass\nFail\nConditional Release","default":"Pending","read_only":1,"in_list_view":1,"in_standard_filter":1},
-  {"fieldname":"qc_disposition_notes","label":"QC Disposition / Hold Notes","fieldtype":"Text","read_only":1},
-  {"fieldname":"qc_attempt","label":"QC Attempt","fieldtype":"Int","default":"1","read_only":1},
-  {"fieldname":"qc_attempt_history","label":"Prior QC Attempt Evidence","fieldtype":"Long Text","read_only":1,"description":"Immutable JSON snapshots retained when a supervisor authorises a retest."},
-  {"fieldname":"started_by","label":"Started By","fieldtype":"Link","options":"Employee","read_only":1},
-  {"fieldname":"started_on","label":"Started On","fieldtype":"Datetime","read_only":1},
-  {"fieldname":"completed_by","label":"Completed By","fieldtype":"Link","options":"Employee","read_only":1},
-  {"fieldname":"completed_on","label":"Completed On","fieldtype":"Datetime","read_only":1},
-  {"fieldname":"checklist","label":"Checklist Definition","fieldtype":"Small Text","read_only":1},
-  {"fieldname":"checklist_results","label":"Checklist Results","fieldtype":"Long Text"},
-  {"fieldname":"execution_values","label":"Dynamic Form Values","fieldtype":"Table","options":"CFG Kanban Execution Value"},
-  {"fieldname":"attachments_notes","label":"Attachment Notes","fieldtype":"Small Text"},
-  {"fieldname":"media_evidence_html","label":"Private Media Evidence","fieldtype":"HTML"},
-  {"fieldname":"verification_required","label":"Verification Required","fieldtype":"Check","read_only":1},
-  {"fieldname":"verified_by","label":"Verified By","fieldtype":"Link","options":"Employee","read_only":1},
-  {"fieldname":"verified_on","label":"Verified On","fieldtype":"Datetime","read_only":1},
-  {"fieldname":"valid_until","label":"Valid Until","fieldtype":"Datetime","read_only":1,"in_list_view":1},
-  {"fieldname":"reused_from_task","label":"Reused From Task","fieldtype":"Link","options":"CFG Kanban Process Task","read_only":1},
-  {"fieldname":"blocked","label":"Blocked","fieldtype":"Check","read_only":1},
-  {"fieldname":"exception","label":"Exception","fieldtype":"Link","options":"CFG Kanban Exception","read_only":1},
-  {"fieldname":"notes","label":"Notes","fieldtype":"Text"}
+ "doctype": "DocType",
+ "name": "CFG Kanban Process Task",
+ "module": "CFG Kanban",
+ "autoname": "KPT-.YYYY.-.#####",
+ "title_field": "task_name",
+ "track_changes": 1,
+ "field_order": [
+  "kanban_cycle",
+  "kanban_master",
+  "task_key",
+  "task_name",
+  "sequence",
+  "task_category",
+  "task_type",
+  "trigger_point",
+  "linked_operation",
+  "linked_process_execution",
+  "status",
+  "mandatory",
+  "blocking",
+  "responsible_role",
+  "workstation",
+  "asset",
+  "assigned_employee",
+  "production_context_section",
+  "item_code",
+  "batch_no",
+  "work_order",
+  "process_qr_payload",
+  "sample_id",
+  "sample_qr_payload",
+  "qc_controlled",
+  "test_method",
+  "specification_reference",
+  "allow_conditional_release",
+  "qc_result",
+  "qc_disposition_notes",
+  "qc_attempt",
+  "qc_attempt_history",
+  "started_by",
+  "started_on",
+  "completed_by",
+  "completed_on",
+  "checklist",
+  "checklist_results",
+  "execution_values",
+  "attachments_notes",
+  "media_evidence_html",
+  "verification_required",
+  "verified_by",
+  "verified_on",
+  "valid_until",
+  "reused_from_task",
+  "blocked",
+  "exception",
+  "notes",
+  "resource_cycle",
+  "resource_task_key",
+  "resource_profile_json"
  ],
- "permissions":[{"role":"Manufacturing User","read":1},{"role":"Manufacturing Manager","read":1,"write":1,"create":1},{"role":"System Manager","read":1,"write":1,"create":1}]
+ "fields": [
+  {
+   "fieldname": "kanban_cycle",
+   "label": "Kanban Cycle",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Cycle",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "kanban_master",
+   "label": "Kanban Master",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Master",
+   "reqd": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "task_key",
+   "label": "Task Key",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "task_name",
+   "label": "Task Name",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "sequence",
+   "label": "Sequence",
+   "fieldtype": "Int",
+   "reqd": 1
+  },
+  {
+   "fieldname": "task_category",
+   "label": "Category",
+   "fieldtype": "Data",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "task_type",
+   "label": "Task Type",
+   "fieldtype": "Select",
+   "options": "Prerequisite\nIntermediate\nPost Process",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "trigger_point",
+   "label": "Trigger Point",
+   "fieldtype": "Select",
+   "options": "Before Cycle Start\nBefore Operation Start\nAfter Operation Complete\nBefore WIP Release\nBefore FG Release\nBefore Cycle Close",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "linked_operation",
+   "label": "Linked Operation",
+   "fieldtype": "Link",
+   "options": "Operation",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "linked_process_execution",
+   "label": "Linked Process Execution",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Process Execution"
+  },
+  {
+   "fieldname": "status",
+   "label": "Status",
+   "fieldtype": "Select",
+   "options": "Not Ready\nReady\nIn Progress\nAwaiting Verification\nCompleted\nBlocked\nCancelled\nExpired\nDisposed",
+   "default": "Not Ready",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "mandatory",
+   "label": "Mandatory",
+   "fieldtype": "Check",
+   "default": "1",
+   "read_only": 1
+  },
+  {
+   "fieldname": "blocking",
+   "label": "Blocking",
+   "fieldtype": "Check",
+   "default": "1",
+   "read_only": 1
+  },
+  {
+   "fieldname": "responsible_role",
+   "label": "Responsible Role",
+   "fieldtype": "Link",
+   "options": "Role"
+  },
+  {
+   "fieldname": "workstation",
+   "label": "Workstation",
+   "fieldtype": "Link",
+   "options": "Workstation",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "asset",
+   "label": "Asset",
+   "fieldtype": "Link",
+   "options": "Asset",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "assigned_employee",
+   "label": "Assigned Employee",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "production_context_section",
+   "label": "Production / Sample Context",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "item_code",
+   "label": "Item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "batch_no",
+   "label": "Batch",
+   "fieldtype": "Link",
+   "options": "Batch",
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "work_order",
+   "label": "Work Order",
+   "fieldtype": "Link",
+   "options": "Work Order",
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "process_qr_payload",
+   "label": "Process Task QR Payload",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sample_id",
+   "label": "Sample ID",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "sample_qr_payload",
+   "label": "Sample Traveller QR Payload",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "qc_controlled",
+   "label": "Controlled QC Task",
+   "fieldtype": "Check",
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "test_method",
+   "label": "Test Method",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "specification_reference",
+   "label": "Specification Reference",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "allow_conditional_release",
+   "label": "Conditional Release Permitted",
+   "fieldtype": "Check",
+   "read_only": 1
+  },
+  {
+   "fieldname": "qc_result",
+   "label": "QC Result",
+   "fieldtype": "Select",
+   "options": "Pending\nPass\nFail\nConditional Release",
+   "default": "Pending",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "qc_disposition_notes",
+   "label": "QC Disposition / Hold Notes",
+   "fieldtype": "Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "qc_attempt",
+   "label": "QC Attempt",
+   "fieldtype": "Int",
+   "default": "1",
+   "read_only": 1
+  },
+  {
+   "fieldname": "qc_attempt_history",
+   "label": "Prior QC Attempt Evidence",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "description": "Immutable JSON snapshots retained when a supervisor authorises a retest."
+  },
+  {
+   "fieldname": "started_by",
+   "label": "Started By",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "started_on",
+   "label": "Started On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "completed_by",
+   "label": "Completed By",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "completed_on",
+   "label": "Completed On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "checklist",
+   "label": "Checklist Definition",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "checklist_results",
+   "label": "Checklist Results",
+   "fieldtype": "Long Text"
+  },
+  {
+   "fieldname": "execution_values",
+   "label": "Dynamic Form Values",
+   "fieldtype": "Table",
+   "options": "CFG Kanban Execution Value"
+  },
+  {
+   "fieldname": "attachments_notes",
+   "label": "Attachment Notes",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "media_evidence_html",
+   "label": "Private Media Evidence",
+   "fieldtype": "HTML"
+  },
+  {
+   "fieldname": "verification_required",
+   "label": "Verification Required",
+   "fieldtype": "Check",
+   "read_only": 1
+  },
+  {
+   "fieldname": "verified_by",
+   "label": "Verified By",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "verified_on",
+   "label": "Verified On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "valid_until",
+   "label": "Valid Until",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "reused_from_task",
+   "label": "Reused From Task",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Process Task",
+   "read_only": 1
+  },
+  {
+   "fieldname": "blocked",
+   "label": "Blocked",
+   "fieldtype": "Check",
+   "read_only": 1
+  },
+  {
+   "fieldname": "exception",
+   "label": "Exception",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Exception",
+   "read_only": 1
+  },
+  {
+   "fieldname": "notes",
+   "label": "Notes",
+   "fieldtype": "Text"
+  },
+  {
+   "fieldname": "resource_cycle",
+   "label": "Resource Cycle",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Resource Cycle",
+   "read_only": 1
+  },
+  {
+   "fieldname": "resource_task_key",
+   "label": "Resource Task Identity",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "resource_profile_json",
+   "label": "Effective Resource Task Configuration",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Manufacturing User",
+   "read": 1
+  },
+  {
+   "role": "Manufacturing Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  }
+ ]
 }

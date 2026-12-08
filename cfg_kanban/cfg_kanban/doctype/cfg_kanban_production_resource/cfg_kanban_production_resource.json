@@ -1,0 +1,297 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Production Resource",
+ "module": "CFG Kanban",
+ "engine": "InnoDB",
+ "field_order": [
+  "resource_name",
+  "resource_type",
+  "active",
+  "company",
+  "kanban_master",
+  "handling_unit",
+  "asset",
+  "physical_location",
+  "production_line",
+  "workstation",
+  "responsible_department",
+  "capacity",
+  "capacity_uom",
+  "stock_uom",
+  "capacity_stock_qty",
+  "filling_operation",
+  "consuming_operation",
+  "require_qc_release",
+  "qc_task_key",
+  "allow_partial_withdrawal",
+  "allow_refill_before_empty",
+  "require_empty_confirmation",
+  "require_cleaning_before_refill",
+  "resource_sequence",
+  "qr_payload",
+  "current_cycle",
+  "readiness_state",
+  "hold_kind",
+  "hold_reason",
+  "hold_by",
+  "state_since",
+  "last_empty_by",
+  "last_empty_on",
+  "last_cleaned_by",
+  "last_cleaned_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "resource_name",
+   "label": "Resource Name",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "resource_type",
+   "label": "Resource Type",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Production Resource Type",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "active",
+   "label": "Active",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "kanban_master",
+   "label": "Kanban Master",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Master",
+   "reqd": 1
+  },
+  {
+   "fieldname": "handling_unit",
+   "label": "Permanent Physical Identity",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Handling Unit",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "asset",
+   "label": "Asset (Optional)",
+   "fieldtype": "Link",
+   "options": "Asset"
+  },
+  {
+   "fieldname": "physical_location",
+   "label": "Physical Location",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "production_line",
+   "label": "Production Line",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "workstation",
+   "label": "Workstation",
+   "fieldtype": "Link",
+   "options": "Workstation"
+  },
+  {
+   "fieldname": "responsible_department",
+   "label": "Responsible Department / Team",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "capacity",
+   "label": "Capacity",
+   "fieldtype": "Float",
+   "reqd": 1
+  },
+  {
+   "fieldname": "capacity_uom",
+   "label": "Capacity UOM",
+   "fieldtype": "Link",
+   "options": "UOM",
+   "reqd": 1
+  },
+  {
+   "fieldname": "stock_uom",
+   "label": "Balance UOM",
+   "fieldtype": "Link",
+   "options": "UOM",
+   "read_only": 1
+  },
+  {
+   "fieldname": "capacity_stock_qty",
+   "label": "Capacity in Balance UOM",
+   "fieldtype": "Float",
+   "read_only": 1
+  },
+  {
+   "fieldname": "filling_operation",
+   "label": "Filling Operation",
+   "fieldtype": "Link",
+   "options": "Operation",
+   "reqd": 1
+  },
+  {
+   "fieldname": "consuming_operation",
+   "label": "Consuming Operation",
+   "fieldtype": "Link",
+   "options": "Operation",
+   "reqd": 1
+  },
+  {
+   "fieldname": "require_qc_release",
+   "label": "Require QC Release",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "qc_task_key",
+   "label": "Resource QC Process Task Key",
+   "fieldtype": "Data",
+   "description": "An explicitly Resource Cycle scoped controlled QC row on this Master; no reuse of an earlier occupancy."
+  },
+  {
+   "fieldname": "allow_partial_withdrawal",
+   "label": "Allow Partial Withdrawal",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "allow_refill_before_empty",
+   "label": "Allow Refill Before Empty",
+   "fieldtype": "Check",
+   "default": "0",
+   "read_only": 1,
+   "description": "Unsupported in this release. One material occupancy per permanent resource; no mixing or top-up."
+  },
+  {
+   "fieldname": "require_empty_confirmation",
+   "label": "Require Physical Empty Confirmation",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "require_cleaning_before_refill",
+   "label": "Require Cleaning Before Refill",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "resource_sequence",
+   "label": "Resource Sequence",
+   "fieldtype": "Int",
+   "default": "1"
+  },
+  {
+   "fieldname": "qr_payload",
+   "label": "Permanent Resource QR",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "current_cycle",
+   "label": "Current Resource Cycle",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Resource Cycle",
+   "read_only": 1
+  },
+  {
+   "fieldname": "readiness_state",
+   "label": "Empty Resource Readiness",
+   "fieldtype": "Select",
+   "options": "Empty Confirmation\nCleaning Required\nAvailable",
+   "default": "Empty Confirmation",
+   "read_only": 1
+  },
+  {
+   "fieldname": "hold_kind",
+   "label": "Operational Hold",
+   "fieldtype": "Select",
+   "options": "\nMaintenance Hold\nReconciliation Required",
+   "read_only": 1
+  },
+  {
+   "fieldname": "hold_reason",
+   "label": "Floor-visible Blocking Reason",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "hold_by",
+   "label": "Hold Actor",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "state_since",
+   "label": "State Since",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_empty_by",
+   "label": "Last Empty Confirmation By",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_empty_on",
+   "label": "Last Empty Confirmation",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_cleaned_by",
+   "label": "Last Cleaning Confirmation By",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_cleaned_on",
+   "label": "Last Cleaning Confirmation",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "print": 1
+  },
+  {
+   "role": "Manufacturing User",
+   "read": 1,
+   "report": 1,
+   "print": 1
+  },
+  {
+   "role": "Manufacturing Manager",
+   "read": 1,
+   "report": 1,
+   "print": 1
+  }
+ ],
+ "autoname": "PRSC-.#####",
+ "track_changes": 1,
+ "title_field": "resource_name"
+}

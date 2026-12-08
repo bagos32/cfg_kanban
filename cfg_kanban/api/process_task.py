@@ -11,26 +11,33 @@ from cfg_kanban.services.printing import get_qr_svg
 
 @frappe.whitelist()
 def get_cycle_tasks(cycle_name, operator_session_token=None):
-    require_operator(operator_session_token)
+    profile,_session=require_operator(operator_session_token)
     ensure_tasks(cycle_name)
     refresh_task_readiness(cycle_name)
-    return frappe.get_all(
+    rows=frappe.get_all(
         "CFG Kanban Process Task", filters={"kanban_cycle": cycle_name},
         fields=["name", "task_key", "task_name", "sequence", "task_category", "task_type",
-                "trigger_point", "linked_operation", "status", "mandatory", "blocking",
+                "trigger_point", "linked_operation", "resource_cycle", "status", "mandatory", "blocking",
                 "responsible_role", "workstation", "asset", "assigned_employee",
                 "started_on", "completed_on", "verification_required", "verified_by",
                 "verified_on", "valid_until", "reused_from_task"],
         order_by="sequence asc, creation asc",
     )
 
+    if not any(row.get('resource_cycle')for row in rows):return rows
+    from cfg_kanban.services.production_resources import can_access_qc_task
+    return [row for row in rows if not row.get('resource_cycle') or can_access_qc_task(row,profile)]
+
 
 @frappe.whitelist()
 def get_task_form(task_name, capture_on="Complete", operator_session_token=None):
     task = frappe.get_doc("CFG Kanban Process Task", task_name)
     action = {"Start": "task_start", "Verify": "task_verify"}.get(capture_on, "task_complete")
-    require_operator(operator_session_token, action, operation=task.linked_operation,
+    profile,_session=require_operator(operator_session_token, action, operation=task.linked_operation,
                      workstation=task.workstation)
+    if task.get('resource_cycle'):
+        from cfg_kanban.services.process_tasks import _authorize_resource_task
+        _authorize_resource_task(task,profile)
     result = task_form(task_name, capture_on)
     result["media"] = list_reference_media(
         "CFG Kanban Process Task", task.name, permission_checked=True
@@ -79,11 +86,17 @@ def resolve_scan(scan_value, operator_session_token):
             value = value[len(marker):]
             break
     task = frappe.get_doc("CFG Kanban Process Task", value)
-    require_operator(operator_session_token, operation=task.linked_operation,
+    profile,_session=require_operator(operator_session_token, operation=task.linked_operation,
                      workstation=task.workstation)
+    if task.get('resource_cycle'):
+        from cfg_kanban.services.process_tasks import _authorize_resource_task
+        _authorize_resource_task(task,profile)
     cycle = frappe.get_doc("CFG Kanban Cycle", task.kanban_cycle)
     card_qr = frappe.db.get_value("CFG Kanban Card", cycle.kanban_card, "qr_code")
-    return {"task": task.as_dict(), "cycle": cycle.name, "card": cycle.kanban_card,
+    resource_scan=None
+    if task.get('resource_cycle'):
+        resource_scan='CFG:RESOURCE:'+frappe.db.get_value('CFG Kanban Resource Cycle',task.resource_cycle,'production_resource')
+    return {"resource_scan":resource_scan,"task": task.as_dict(), "cycle": cycle.name, "card": cycle.kanban_card,
             "card_qr": card_qr}
 
 

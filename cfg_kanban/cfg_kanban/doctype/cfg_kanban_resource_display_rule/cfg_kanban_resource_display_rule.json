@@ -1,0 +1,64 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Resource Display Rule",
+ "module": "CFG Kanban",
+ "engine": "InnoDB",
+ "field_order": [
+  "resource_status",
+  "display_label",
+  "display_colour",
+  "next_action",
+  "responsible_operation",
+  "display_priority",
+  "warning_minutes",
+  "critical_minutes"
+ ],
+ "fields": [
+  {
+   "fieldname": "resource_status",
+   "label": "Actual Resource Status",
+   "fieldtype": "Select",
+   "options": "Available\nReserved for Filling\nFilling\nAwaiting QC\nQC Testing\nAwaiting Verification\nQC Released\nReady for Consumption\nReserved for Consumption\nPackaging Consumption\nEmpty Confirmation\nCleaning Required\nQC Hold\nMaintenance Hold\nReconciliation Required\nUnavailable",
+   "reqd": 1
+  },
+  {
+   "fieldname": "display_label",
+   "label": "Display Label",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "display_colour",
+   "label": "Display Colour",
+   "fieldtype": "Color"
+  },
+  {
+   "fieldname": "next_action",
+   "label": "Next Action Message",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "responsible_operation",
+   "label": "Responsible Operation / Department",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "display_priority",
+   "label": "Display Priority",
+   "fieldtype": "Int"
+  },
+  {
+   "fieldname": "warning_minutes",
+   "label": "Waiting Warning (Minutes)",
+   "fieldtype": "Int",
+   "default": "0"
+  },
+  {
+   "fieldname": "critical_minutes",
+   "label": "Critical Waiting (Minutes)",
+   "fieldtype": "Int",
+   "default": "0"
+  }
+ ],
+ "permissions": [],
+ "istable": 1
+}

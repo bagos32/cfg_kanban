@@ -148,7 +148,7 @@ class TestProcessTaskContract(TestCase):
         self.assertIn("def assert_service_task_execution_access", access)
         self.assertIn("def supervisor_assistance_scope_allowed", access)
         self.assertIn("def workstation_allowed", access)
-        self.assertIn("if not workstation_allowed(task.workstation, profile)", access)
+        self.assertIn("not workstation_allowed(task.workstation, profile)", access)
         self.assertIn('task.status == "Awaiting Verification"', access)
         self.assertIn('task.status not in ("In Progress", "Overdue", "Correction Required")', access)
         self.assertIn("View All Service Tasks", access)

@@ -239,3 +239,9 @@ for _mobile_event in ('before_insert', 'validate', 'before_submit'):
 # after commit and uses a separate dependency environment, never stock actions.
 doc_events.setdefault("CFG Kanban Task", {})["on_update"] = "cfg_kanban.services.mobile_notifications.capture_task"
 scheduler_events["cron"]["* * * * *"].append("cfg_kanban.services.mobile_notifications.dispatch_due")
+
+# Resource status observes an explicitly initiated operation; it starts no work.
+_resource_events=doc_events.setdefault('CFG Kanban Process Execution',{})
+for _resource_event in ('on_update','on_change'):
+    _resource_old=_resource_events.get(_resource_event,[])
+    _resource_events[_resource_event]=([_resource_old]if isinstance(_resource_old,str)else list(_resource_old))+['cfg_kanban.services.production_resources.execution_changed']

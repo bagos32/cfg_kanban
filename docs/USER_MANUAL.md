@@ -1,13 +1,21 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.45
+**Guide version:** 2.46
 
-**Updated:** 5 December 2026
+**Updated:** 8 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.46 Process Synchronization Board:** Permanent reusable production resources now reference
+existing Handling Units, incremental Material Runs and the authoritative hopper WIP ledger.
+Each occupancy has independent controlled QC, physical empty/cleaning gates and audited
+supervisor recovery. The shared read-only Floor/paired-TV view shows actual status, reported
+material balance and next action. Cards and operations continue to start manually. See
+[Process Synchronization Board setup and pilot acceptance](PROCESS_SYNCHRONIZATION_BOARD.md).
+Live database concurrency, scanner-only fullscreen and actual floor/TV acceptance remain pending.
 
 **2.45 consolidated Certificate Process progress:** A Certificate Process Master can select
 **Progress and ERP Consolidation = Consolidated Partial Progress**. Every scanner-reported
@@ -7962,3 +7970,132 @@ network and browser settings, so My Tasks remains the authoritative current queu
 
 Exact setup, sample tasks and separate live/device acceptance record:
 [TEST_MOBILE_TASK_NOTIFICATIONS.md](TEST_MOBILE_TASK_NOTIFICATIONS.md).
+
+
+## Process Synchronization Board — permanent production resources
+
+This is another view in the same **CFG Kanban Dashboard Profile** architecture as
+**Sales Order Delivery Queue** and **Service Task Floor**. It monitors reusable physical
+resources and their independent material occupancies. It does not create a second Work Order,
+start an operation, approve QC or post ERP stock.
+
+### Set up the filling/consuming pilot
+
+1. On one Production Master, configure the existing matched **Fill Hopper / Consume Hopper**
+   Operation Profiles: `production_material_mode = Skip WIP Transfer`, incremental output,
+   `material_run_control = Required Before Progress`, the same production WIP warehouse,
+   filling **Digital Quantity Handoff** to its consuming operation, and consuming
+   **Minimum Qty Available** from that filling operation. Use one real submitted Work Order
+   with sufficient Job Card demand. Release new runtime allocations to capture changed settings.
+2. In **CFG Kanban Process Task Profile**, explicitly set `task_scope = Resource Cycle`
+   for a controlled QC test with a unique `task_key`, named responsibility, linked operation,
+   approved test/specification and optional independent verification. Disable validity reuse.
+   Existing `Production Cycle` scoped QC remains unchanged and may still block the whole Cycle.
+3. As System Manager, create **CFG Kanban Production Resource Type** (`type_name`, `active`,
+   `shape`), then four **CFG Kanban Production Resource** records. Each links a distinct empty
+   **CFG Kanban Handling Unit**: Reusable Container, Production Output Container role, correct
+   Company/warehouse, Active identity and Released quality. Logistics/WIP-bin roles keep
+   their original workflows. Do not register loaded stock or open-manifest containers.
+4. Configure `resource_name`, `resource_type`, `company`, `kanban_master`, unique `handling_unit`,
+   `capacity`, `capacity_uom`, `filling_operation`, `consuming_operation`, `require_qc_release`,
+   `qc_task_key`, `allow_partial_withdrawal`, `require_empty_confirmation`,
+   `require_cleaning_before_refill`, `resource_sequence`. Optional placement: `asset`,
+   `physical_location`, `production_line`, `workstation`, `responsible_department`.
+   Capacity conversion needs an explicit positive Item UOM factor. Balance uses Item Stock UOM.
+5. **Print Permanent Resource QR → Print Permanent QR** prints its `CFG:RESOURCE:<PRSC name>`
+   label. Initial readiness requires physical Empty Confirmation and any configured cleaning;
+   registration does not imply the physical resource is ready. Current state/occupancy/balance
+   fields are controlled, including from generic DocType forms.
+
+### Operator, QC and supervisor workflow
+
+On the **Production Operator Panel**, use **Operator Tools → Production Resources**, or scan
+`CFG:CMD:RESOURCE_CONTROL` then the permanent Resource QR. The dialog resolves current contents
+and permits only actions authorized for the active Employee's Company, operation/workstation
+and action permissions. Individuals need Employee-based operator profiles and valid sessions;
+the underlying terminal's established ERP production permissions remain in force.
+
+Manually scan the filling Process Card. Eligible resources appear without starting work.
+Choose one in **Start Material Run**, scan the actual material sources/quantities and Confirm
+its reservation. **Start Operation** is separate and manual. Report actual production output;
+positive fill creates an independent **CFG Kanban Resource Cycle** and controlled Process Task.
+
+QC scans the same physical Resource QR and opens its **Current Occupancy QC**. Existing Start,
+result, evidence, Verify and authorized Retest actions apply to that exact material instance.
+The QR opens that original Task even if the filling Card has moved to a newer Cycle. Resource
+QC forms accept numbered visible fields, scanned values, Confirm/Cancel and Next/Previous Material
+Choices for longer forms. QC Result uses Pass/Fail (or permitted Conditional Release), checklist
+fields use 1/0, numeric fields use their value. Private media requests repeat the same scope check.
+No previous fill approval is inherited. Packaging chooses only current released contents,
+from the owning Work Order, and reports actual withdrawals. Partial use leaves material occupied.
+Job Card completion is not empty confirmation. At zero balance, Confirm Empty and then cleaning
+as required; the next fill creates another occupancy and fresh QC.
+
+The printable Operator command-label catalogue and Scanner Help include:
+
+- `CFG:CMD:RESOURCE_CONTROL` and `CFG:CMD:RESOURCE_QC`.
+- `CFG:CMD:RESOURCE_EMPTY`, `CFG:CMD:RESOURCE_CLEAN`, `CFG:CMD:RESOURCE_DISCREPANCY`.
+- Supervisor `CFG:CMD:RESOURCE_HOLD`, `CFG:CMD:RESOURCE_RECONCILE`,
+  `CFG:CMD:RESOURCE_OUTFLOW`, `CFG:CMD:RESOURCE_DISPOSE_QC`.
+
+Inside the dialog use numbered `CFG:SELECT:1`–`10` or the explicit action command,
+`CFG:QTY:MATERIAL:<quantity>` (explicit `CFG:QTY:MATERIAL:0` for empty), scan a reason and
+`CFG:CMD:CONFIRM`. Outflow choices are 1 Sample / 2 Loss / 3 Reject / 4 Residual. Counts use
+the displayed balance UOM. `CFG:CMD:CANCEL` safely returns scanner focus. A selection or scan
+alone does not reserve, withdraw or approve material. Touch uses the same server endpoints.
+
+Wrong unstarted reservations use existing Material Run recovery. A discrepancy blocks use;
+Supervisor hold clearance requires verified count and authoritative evidence to agree.
+There is no manual quantity add-back. Samples/losses/rejects/residuals append existing WIP
+Rejected evidence once and reduce the original fill balance, without another ERP Stock Entry.
+Fully disposed unconsumed failed material can have QC closed as **Disposed**, with independent
+approval and retained actual result; it is never represented as a Pass. Resolve native ERP loss
+and correction requirements through the owning production workflow. Breakdown uses Maintenance
+Hold. Replacement equipment gets a new permanent identity; history is retained.
+
+Existing Production Cycle holds remain authoritative, including a failed hopper's hold on
+other occupancies sharing that source Cycle. Normal completed source Card Cycles may leave valid
+released WIP for their still-open Work Order; cancellation/closed Work Orders require recovery.
+Top-up, mixing, moving dedicated contents to another resource/Work Order and arbitrary UOM/yield
+conversion are not implemented. Incompatible or unprovable recovery remains blocked for office review.
+
+### Dashboard Profile and paired TV settings
+
+Create a Dashboard Profile with `view_type = Process Synchronization Board`, required `company`
+and `access_mode = Read Only`. Use `sync_master`, `sync_production_line`, `sync_resource_type`
+and optional enabled **CFG Kanban Dashboard Resource** rows in `sync_resources` to select/order
+resources. Profiles are capped at 50 resources. The pilot uses `sync_layout = Resource Tiles`,
+`sync_tiles_per_page = 4`, `sync_tile_columns = 2`, `sync_text_scale = 100`, and
+`refresh_interval_seconds = 5`. Other layouts are Horizontal Rows, List and Process Stages;
+`sync_sort` supports Resource Sequence, Next Action Priority and State Age.
+
+`sync_columns` reuses **CFG Kanban Dashboard Column** visibility/order/weight/alignment/format.
+Core Resource Name, Current Status and Next Action remain visible. Other approved columns show
+resource type, reported quantity/capacity/percentage, Batch, current actor/operation/department,
+QC status, state/wait age, blocking reason, occupancy, Work Order and location. Percentages are
+reported material balances, not sensor readings. No personnel contacts/private QC evidence is exposed.
+
+**Reset Default Columns** initializes columns. **Load Pilot Status Rules** populates editable
+**CFG Kanban Resource Display Rule** rows in `sync_rules`: `resource_status`, `display_label`,
+`display_colour`, `next_action`, `responsible_operation`, `display_priority`, `warning_minutes`,
+`critical_minutes`. Lower priority numbers sort first. Rules only change appearance; actual state
+always remains visible. Built-ins: blue Available, yellow Filling, purple QC/verification, green
+Released, teal Consumption, orange Empty/Cleaning, red Holds/Reconciliation, grey Unavailable.
+Warnings are text/outlines rather than colour alone or flashing.
+
+Use **Open Saved Screen** for Kanban Floor. In **Kanban Display Manager**, assign this profile
+to a browser-paired display at `/kanban-display`. Company/approver permissions, device revocation,
+heartbeat, auto-reconnect and readonly TV credentials remain unchanged. Different area profiles
+can prioritize Filling, QC or Packaging using rules, while sharing the same real source data.
+
+One bulk provider shares cached facts by effective user/profile/filter scope, with two-second TTL,
+after-commit invalidation and native permission checks on every hit. Five-second pilot polling is
+jittered. Default stale readiness clears after 12 seconds, counting cache age and request time;
+failed refresh clears immediately. Refresh may be configured 5–300 seconds, but freshness is capped
+at 30 seconds, so very slow polling intentionally has blank stale periods. Validate actual server
+load before enabling five-second refresh on many displays.
+
+Follow the technical specification and shareable four-hopper acceptance checklist in
+[PROCESS_SYNCHRONIZATION_BOARD.md](PROCESS_SYNCHRONIZATION_BOARD.md). Offline tests are development
+evidence; real SQL concurrency, native production/ERP reconciliation, scanner-only fullscreen and
+actual paired-TV acceptance must be recorded on the deployed revision.

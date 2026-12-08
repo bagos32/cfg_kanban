@@ -94,7 +94,7 @@ async function runTests(root=path.resolve(__dirname,'../..')) {
     });
     test('stable command has global dispatch, touch toolbar and printable catalogue',async()=>{
         assert(panel.includes('RECOVER_HOPPER: open_hopper_recovery'));
-        assert(panel.includes('page.add_inner_button(__("Recover Hopper"), open_hopper_recovery)'));
+        assert(panel.includes('page.add_inner_button(__("Recover Hopper"), open_hopper_recovery,'));
         assert(panel.includes('Closed-Work-Order Hopper recovery: CFG:CMD:RECOVER_HOPPER'));
         assert(fs.readFileSync(path.join(root,'cfg_kanban/api/operator.py'),'utf8').includes('("Recover Hopper", "CFG:CMD:RECOVER_HOPPER", "")'));
         assert(fs.readFileSync(path.join(root,'docs/USER_MANUAL.md'),'utf8').includes('`CFG:CMD:RECOVER_HOPPER`'));

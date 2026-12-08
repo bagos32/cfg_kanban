@@ -32,8 +32,12 @@ def _unit(execution, scan, *, lock=False, by_name=False):
     from cfg_kanban.services.container_contents import (
         active_container_contents, assert_container_not_in_open_manifest,
     )
-    identity = ({"identity_type": "Handling Unit", "name": scan}
-                if by_name else resolve_logistics_scan(scan))
+    resource_unit = None
+    if str(scan or '').upper().startswith('CFG:RESOURCE:'):
+        from cfg_kanban.services.production_resources import scan_unit
+        resource_unit = scan_unit(scan)
+    identity = ({"identity_type": "Handling Unit", "name": resource_unit or scan}
+                if by_name or resource_unit else resolve_logistics_scan(scan))
     if not identity or identity.get("identity_type") != "Handling Unit":
         frappe.throw("Scan the physical Hopper identity")
     current = frappe.db.sql("select * from `tabCFG Kanban Handling Unit` where name=%s for update",
@@ -43,7 +47,7 @@ def _unit(execution, scan, *, lock=False, by_name=False):
     unit = frappe.get_doc("CFG Kanban Handling Unit", identity["name"])
     if current:
         unit.update(current[0])
-    if (unit.tag_kind != "Reusable Container" or unit.handling_unit_type != "Hopper"
+    if (unit.tag_kind != "Reusable Container" or (unit.handling_unit_type != "Hopper" and not unit.get("production_resource"))
             or unit.reusable_container_role != "Production Output Container"):
         frappe.throw("Use a reusable Hopper with role Production Output Container for operation WIP")
     if unit.get("movement_state") in ("Internal Transit", "Intercompany Transit", "Delivered", "Quarantined"):
@@ -56,6 +60,9 @@ def _unit(execution, scan, *, lock=False, by_name=False):
     if active_container_contents(unit.name):
         frappe.throw("This Hopper already contains ERP-manufactured stock; empty it before operation WIP use")
     assert_container_not_in_open_manifest(unit.name, "using it as an operation Hopper")
+    if unit.get('production_resource'):
+        from cfg_kanban.services.production_resources import assert_configuration
+        assert_configuration(execution, unit)
     return unit, order
 
 
@@ -104,12 +111,19 @@ def _allocation_context(execution):
 def preview_scanner_hopper(execution_name, scan_value, operator_session_token=None):
     from cfg_kanban.services.operator_auth import require_operator
     execution = frappe.get_doc("CFG Kanban Process Execution", execution_name)
-    require_operator(operator_session_token, "report_progress", execution=execution)
+    profile,_session=require_operator(operator_session_token, "report_progress", execution=execution)
     mode = hopper_mode(execution)
     if mode not in (FILL, CONSUME):
         frappe.throw("This execution has no operation Hopper mode; configure and release a new Cycle")
     unit, order = _unit(execution, scan_value)
     fill = _active_fill(unit.name)
+    if unit.get('production_resource'):
+        from cfg_kanban.services.production_resources import for_unit, _active, status, assert_execution_scope
+        assert_execution_scope(execution,profile)
+        resource=for_unit(unit);occupancy=_active(resource)
+        current,reason=status(resource,occupancy,fill,unit)
+        allowed=('Available',) if mode==FILL else ('QC Released','Ready for Consumption')
+        if current not in allowed:frappe.throw('Resource is not ready: '+current+' '+reason)
     if mode == FILL and fill:
         frappe.throw("The Hopper is filling or still contains operation WIP; select an empty Hopper")
     available = _check_fill(execution, fill, order) if mode == CONSUME else 0
@@ -138,6 +152,9 @@ def prepare_run_hopper(execution, run, scan):
         frappe.throw("Scan the physical Hopper before confirming this Material Run")
     unit, order = _unit(execution, scan, lock=True)
     fill = _active_fill(unit.name, lock=True)
+    if unit.get('production_resource'):
+        from cfg_kanban.services.production_resources import before_prepare
+        before_prepare(execution,unit,run,fill)
     if mode == FILL:
         if fill:
             frappe.throw("The Hopper is filling or still contains operation WIP; select an empty Hopper")
@@ -164,6 +181,9 @@ def prepare_run_hopper(execution, run, scan):
                             "reserved_qty", flt(fill.reserved_qty) + reserved)
     run.db_set({"operation_hopper": unit.name, "operation_hopper_fill": fill.name,
                 "hopper_reserved_qty": reserved, "hopper_used_qty": 0}, update_modified=False)
+    if unit.get('production_resource'):
+        from cfg_kanban.services.production_resources import prepared
+        prepared(execution,unit,run,fill)
     _sync_unit(fill.name)
     record("Operation Hopper Prepared", cycle=execution.kanban_cycle, execution=execution.name,
            handling_unit=unit.name, work_order=order.name, qty=reserved,
@@ -182,6 +202,9 @@ def validate_run_hopper(execution, run, good_qty, processed_qty):
     fill = _active_fill(unit.name, lock=True)
     if not fill or fill.name != run.operation_hopper_fill:
         frappe.throw("The Hopper fill changed; cancel and rescan this Material Run")
+    if unit.get('production_resource'):
+        from cfg_kanban.services.production_resources import validate_progress
+        validate_progress(execution,run,fill,good_qty,processed_qty)
     if mode == FILL:
         from cfg_kanban.services.crew_authorization import release_execution_wip_if_authorized
         if not release_execution_wip_if_authorized(execution.name):
@@ -231,12 +254,15 @@ def apply_run_hopper(execution, run, progress):
         owner_cycle = frappe.db.get_value("Work Order", fill.get("current_work_order") or fill.work_order, "cfg_kanban_cycle")
         if owner_cycle:
             from cfg_kanban.services.wip import append_entry
+            trace={}
+            resource=frappe.db.get_value("CFG Kanban Handling Unit",fill.get("current_handling_unit")or fill.handling_unit,'production_resource')
+            if resource:trace=dict(resource_cycle=frappe.db.get_value('CFG Kanban Production Resource',resource,'current_cycle'),operation_hopper_fill=fill.name)
             append_entry(owner_cycle, "Consumed", qty, source_execution=(fill.get("current_source_execution") or fill.source_execution),
                          destination_execution=execution.name, source_operation=fill.source_operation,
                          destination_operation=fill.destination_operation, source_progress=progress.name,
-                         stock_uom=fill.stock_uom, notes=f"Operation Hopper fill {fill.name}")
+                         stock_uom=fill.stock_uom, notes=f"Operation Hopper fill {fill.name}", **trace)
         event_type = "Operation Hopper Consumed"
-    _sync_unit(fill.name)
+    _sync_unit(fill.name,resource_consumer=progress.get('operator')if mode==CONSUME else None)
     record(event_type, cycle=execution.kanban_cycle, execution=execution.name,
            handling_unit=(fill.get("current_handling_unit") or fill.handling_unit), work_order=(fill.get("current_work_order") or fill.work_order), qty=qty,
            reference_doctype="CFG Kanban Operation Hopper Fill", reference_name=fill.name,
@@ -267,7 +293,7 @@ def cancel_run_hopper(run_name, reason):
            notes=reason, idempotency_key=canonical_key("cancel-operation-hopper", run.name))
 
 
-def _sync_unit(fill_name):
+def _sync_unit(fill_name,resource_consumer=None):
     fill = frappe.get_doc("CFG Kanban Operation Hopper Fill", fill_name)
     remaining = max(0, flt(fill.qty) - flt(fill.used_qty) - flt(fill.get("cleared_qty")))
     frappe.db.set_value("CFG Kanban Handling Unit", (fill.get("current_handling_unit") or fill.handling_unit), {
@@ -278,6 +304,10 @@ def _sync_unit(fill_name):
         "movement_state": ("Reserved" if fill.status == "Filling" else
                            "Loaded" if fill.status == "Ready" else "Empty"),
     }, update_modified=False)
+    unit=frappe.get_doc("CFG Kanban Handling Unit",fill.get("current_handling_unit") or fill.handling_unit)
+    if unit.get('production_resource'):
+        from cfg_kanban.services.production_resources import synchronize
+        synchronize(fill_name,consuming_operator=resource_consumer)
 
 
 def assert_no_open_hoppers(work_order):
@@ -322,6 +352,8 @@ def validate_hopper_profiles(master):
 
 
 def assert_no_operation_fill(unit_name, action):
+    if frappe.db.table_exists('CFG Kanban Production Resource') and frappe.db.get_value('CFG Kanban Handling Unit',unit_name,'production_resource'):
+        frappe.throw('This permanent identity is dedicated to production resource control; use its resource recovery workflow before '+action)
     if not frappe.db.table_exists("CFG Kanban Operation Hopper Fill"):
         return
     if frappe.db.exists("CFG Kanban Operation Hopper Fill", {"active_hopper_key": unit_name}):
@@ -353,4 +385,7 @@ def assert_hopper_prepared(execution):
     run = frappe.get_doc("CFG Kanban Operation Material Run", run_name) if run_name else None
     if not run or run.status != "Open" or not run.get("operation_hopper_fill"):
         frappe.throw("Prepare Start Material Run and scan its Hopper before starting physical work")
-    _unit(execution, run.operation_hopper, lock=True, by_name=True)
+    unit,_order_doc=_unit(execution, run.operation_hopper, lock=True, by_name=True)
+    if unit.get('production_resource'):
+        from cfg_kanban.services.production_resources import validate_start
+        validate_start(execution,unit,run)

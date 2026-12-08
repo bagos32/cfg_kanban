@@ -431,6 +431,9 @@ def _authorize_process_task(task_name, operator_session_token, action=None):
         operator_session_token, action, operation=task.linked_operation,
         workstation=task.workstation,
     )
+    if task.get('resource_cycle'):
+        from cfg_kanban.services.process_tasks import _authorize_resource_task
+        _authorize_resource_task(task,profile)
     return task, profile, session
 
 

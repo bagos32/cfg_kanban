@@ -10,6 +10,7 @@ async function fixture(){
  const css=await fs.readFile(path.join(repo,'cfg_kanban/public/css/kanban_operator.css'),'utf8');
  await fs.mkdir(path.join(folder,'css'));
  await fs.writeFile(path.join(folder,'css/kanban_operator.css'),css);
+ await fs.copyFile(path.join(repo,'cfg_kanban/public/css/sales_delivery_queue.css'),path.join(folder,'css/sales_delivery_queue.css'));
  return {folder,css,entry:path.join(folder,'cfg_kanban.bundle.scss')};
 }
 
@@ -64,6 +65,7 @@ test('display Sass builds native normal/RTL assets and keeps its public CSS key 
  const source=path.join(folder,'css/network_display.css');
  await fs.mkdir(path.dirname(source));
  await fs.copyFile(path.join(repo,'cfg_kanban/public/cfg_network_display.bundle.scss'),entry);
+ await fs.copyFile(path.join(repo,'cfg_kanban/public/css/sales_delivery_queue.css'),path.join(folder,'css/sales_delivery_queue.css'));
  const css=await fs.readFile(path.join(repo,'cfg_kanban/public/css/network_display.css'),'utf8');
  await fs.writeFile(source,css);
  const html=await fs.readFile(path.join(repo,'cfg_kanban/www/kanban-display.html'),'utf8');
@@ -76,7 +78,7 @@ test('display Sass builds native normal/RTL assets and keeps its public CSS key 
   assert.match(path.basename(asset.file),/^cfg_network_display\.bundle\.[A-Z0-9]+\.css$/);
   const output=await fs.readFile(asset.file,'utf8');
   assert.doesNotMatch(output,/@import\b/);
-  for(const selector of ['.station-grid','.pair-code','.job','.status'])assert(output.includes(selector),selector);
+  for(const selector of ['.station-grid','.pair-code','.job','.status','.cfg-sync-board','.cfg-sync-tile'])assert(output.includes(selector),selector);
   if(!rtl)first=asset;
  }
  await fs.writeFile(source,css+'\n.cfg-display-cache-regression { color: #123456; }\n');

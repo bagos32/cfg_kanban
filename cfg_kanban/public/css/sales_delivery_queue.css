@@ -6,3 +6,23 @@
 .cfg-service-row{border-left:5px solid transparent}.cfg-service-group td{background:#8198b818;border-top:2px solid #8198b855;padding:9px}.cfg-service-group small{display:block;font-size:.75em;padding-top:4px}.cfg-service-floor .cfg-soq-due{font-weight:600}.cfg-service-floor .cfg-soq-value{white-space:pre-line}
 
 @media(orientation:portrait){.cfg-soq-network .cfg-soq-table{font-size:1em}.cfg-soq-network .cfg-soq-value{font-size:1em}.cfg-soq-network .cfg-soq-row.overdue{border-left-color:#db5959}.cfg-soq-network .cfg-soq-row.due-today{border-left-color:#38a779}.cfg-soq-network .cfg-soq-row.due-tomorrow{border-left-color:#3c92d5}.cfg-soq-network .cfg-soq-row.on-hold,.cfg-soq-network .cfg-soq-row.missing-date{border-left-color:#db9442}}
+
+/* Process Synchronization Board: shared Floor/TV strategy, no operational controls. */
+.cfg-sync-board{display:flex;flex-direction:column;gap:12px;--sync-scale:1;color:#0f172a;font-size:calc(clamp(16px,1.55vw,54px)*var(--sync-scale));}
+.cfg-sync-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;background:transparent;color:inherit;padding:0;}
+.cfg-sync-heading h2{font-size:1.25em;margin:0;}.cfg-sync-heading small{font-size:.6em;}
+.cfg-sync-statistics{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:.7em;font-weight:700;}
+.cfg-sync-grid{display:grid;grid-template-columns:repeat(var(--sync-columns,2),minmax(0,1fr));gap:16px;}
+.cfg-sync-tile{border:3px solid var(--resource-color);border-radius:16px;padding:16px;background:#fff;display:flex;flex-direction:column;min-width:0;gap:10px;box-shadow:0 2px 7px #0002;}
+.cfg-sync-title{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}.cfg-sync-title h3{font-size:1.15em;font-weight:800;margin:0;overflow-wrap:anywhere;}
+.cfg-sync-state{padding:8px 12px;border-radius:8px;font-size:.8em;}.cfg-sync-tile-body{display:flex;gap:20px;align-items:center;flex:1;}
+.cfg-sync-shape{background:linear-gradient(to top,var(--resource-color) var(--resource-level),#e2e8f0 var(--resource-level));height:5em;width:4em;flex:0 0 4em;border:3px solid #64748b;display:flex;align-items:center;justify-content:center;border-radius:8px;position:relative;}
+.cfg-sync-shape span{font-size:.75em;font-weight:800;background:#fffffff0;color:#111827;border-radius:4px;padding:4px;}.cfg-sync-shape-hopper{clip-path:polygon(0 0,100% 0,100% 65%,65% 100%,35% 100%,0 65%);border-radius:0;}.cfg-sync-shape-tank,.cfg-sync-shape-vessel{border-radius:40% / 12%;}.cfg-sync-shape-rack{border-radius:0;border-top:8px double #64748b;border-bottom:8px double #64748b;}
+.cfg-sync-details{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:5px 14px;font-size:.65em;margin:0;flex:1;}.cfg-sync-details dt{font-weight:500;color:#475569;}.cfg-sync-details dd{font-weight:700;margin:0;overflow-wrap:anywhere;}
+.cfg-sync-next-action{font-size:.9em;font-weight:800;margin:0;padding-top:8px;border-top:2px solid #e2e8f0;}.cfg-sync-blocking,.cfg-sync-waiting{font-size:.65em;color:#991b1b;margin:0;}.cfg-sync-basis{font-size:.5em;color:#475569;}
+.cfg-sync-warning{background:#fef3c7;color:#78350f;padding:8px;}.cfg-sync-critical{outline:4px double #dc2626;}.cfg-sync-warning.cfg-sync-tile{outline:3px dashed #c2410c;background:#fff;}
+.cfg-sync-stage{grid-column:1/-1;margin:0;font-size:.8em;}.cfg-sync-rows{grid-template-columns:1fr;}.cfg-sync-rows .cfg-sync-tile-body{align-items:center;}.cfg-sync-rows .cfg-sync-details{grid-template-columns:repeat(4,minmax(0,1fr));}.cfg-sync-rows .cfg-sync-shape{height:3em;}
+.cfg-sync-table{width:100%;border-collapse:collapse;font-size:.65em;}.cfg-sync-table th,.cfg-sync-table td{padding:10px;border:1px solid #cbd5e1;overflow-wrap:anywhere;}.cfg-sync-table tr{border-left:6px solid transparent;}
+.cfg-sync-network{height:100%;overflow:hidden;}.cfg-sync-network .cfg-sync-grid{flex:1;min-height:0;}.cfg-sync-network .cfg-sync-tile{min-height:0;}
+body .cfg-sync-network{color:var(--text,#e2e8f0);}.cfg-sync-network .cfg-sync-tile{color:#0f172a;}
+@media(max-width:700px){.cfg-sync-heading{align-items:flex-start;flex-direction:column;}.cfg-sync-tile-body{gap:8px;}.cfg-sync-shape{width:3em;flex-basis:3em;}.cfg-sync-details{font-size:.8em;}.cfg-sync-grid{grid-template-columns:1fr;}.cfg-sync-table{font-size:.75em;}}

@@ -1,7 +1,7 @@
 /* Shared allowlisted list-view configuration; operational actions live elsewhere. */
 (function(){
-    const listViews=['Sales Order Delivery Queue','Service Task Floor'];
-    function table(frm){return frm.doc.view_type==='Service Task Floor'?'service_columns':'delivery_columns';}
+    const listViews=['Sales Order Delivery Queue','Service Task Floor','Process Synchronization Board'];
+    function table(frm){return frm.doc.view_type==='Process Synchronization Board'?'sync_columns':frm.doc.view_type==='Service Task Floor'?'service_columns':'delivery_columns';}
     async function catalogue(frm){
         const view=frm.doc.view_type;
         const response=await frappe.call({method:'cfg_kanban.api.dashboard.get_view_columns',args:{view_type:view}});
@@ -25,12 +25,12 @@
         $('<small></small>').text(rows.length+' '+__('visible columns')).appendTo(target);
     }
     async function view(frm){
-        const type=frm.doc.view_type,service=type==='Service Task Floor',list=listViews.includes(type);
+        const type=frm.doc.view_type,sync=type==='Process Synchronization Board',service=type==='Service Task Floor',list=listViews.includes(type);
         frm.toggle_display(['workstations','queue_depth','column_count','show_completed'],!list);
         frm.toggle_display('default_shift',service?frm.doc.service_completed_retention==='Current Shift':!list);
-        frm.toggle_display(['production_line','warehouse','customer','item_group'],!service);
-        if(service&&frm.doc.access_mode!=='Read Only')await frm.set_value('access_mode','Read Only');
-        frm.toggle_enable('access_mode',!service);
+        frm.toggle_display(['production_line','warehouse','customer','item_group'],!service&&!sync);
+        if((service||sync)&&frm.doc.access_mode!=='Read Only')await frm.set_value('access_mode','Read Only');
+        frm.toggle_enable('access_mode',!service&&!sync);
         if(!list)return;
         const request=(frm.__cfg_list_request||0)+1;frm.__cfg_list_request=request;
         const info=await catalogue(frm);if(frm.doc.view_type!==type||frm.__cfg_list_request!==request)return;
@@ -48,14 +48,19 @@
         refresh(frm){
             view(frm).catch(error=>frappe.msgprint(error.message||__('Could not load approved Dashboard columns.')));
             if(listViews.includes(frm.doc.view_type))frm.add_custom_button(__('Reset Default Columns'),()=>fill(frm));
+            if(frm.doc.view_type==='Process Synchronization Board')frm.add_custom_button(__('Load Pilot Status Rules'),async()=>{
+                const info=await catalogue(frm);if(frm.doc.view_type!=='Process Synchronization Board')return;
+                frm.clear_table('sync_rules');for(const rule of info.rules)frm.add_child('sync_rules',rule);frm.refresh_field('sync_rules');
+            });
             if(frm.is_new()||!frm.doc.active)return;
             frm.add_custom_button(__('Open Saved Screen'),()=>window.open('/app/kanban-floor?profile='+encodeURIComponent(frm.doc.name),'_blank')).addClass('btn-primary');
         },
-        view_type:view, service_completed_retention:view,
+        async view_type(frm){if(frm.doc.view_type==='Process Synchronization Board')await frm.set_value('refresh_interval_seconds',5);return view(frm);}, service_completed_retention:view,
     });
     frappe.ui.form.on('CFG Kanban Dashboard Column',{
         column:preview,width_weight:preview,enabled:preview,alignment:preview,display_format:preview,
         delivery_columns_add:preview,delivery_columns_remove:preview,delivery_columns_move:preview,
         service_columns_add:preview,service_columns_remove:preview,service_columns_move:preview,
+        sync_columns_add:preview,sync_columns_remove:preview,sync_columns_move:preview,
     });
 }());

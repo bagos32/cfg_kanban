@@ -1,0 +1,304 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Resource Cycle",
+ "module": "CFG Kanban",
+ "engine": "InnoDB",
+ "field_order": [
+  "production_resource",
+  "active_resource_key",
+  "company",
+  "kanban_master",
+  "kanban_cycle",
+  "work_order",
+  "handling_unit",
+  "hopper_fill",
+  "source_execution",
+  "source_material_run",
+  "source_progress",
+  "runtime_allocation",
+  "item_code",
+  "batch_no",
+  "stock_uom",
+  "filled_qty",
+  "withdrawn_qty",
+  "outflow_qty",
+  "remaining_qty",
+  "reserved_qty",
+  "active_consuming_run",
+  "qc_task",
+  "status",
+  "state_since",
+  "policy_json",
+  "filling_operator",
+  "last_consuming_operator",
+  "started_on",
+  "filled_on",
+  "qc_released_on",
+  "empty_confirmed_on",
+  "empty_confirmed_by",
+  "cleaned_on",
+  "cleaned_by",
+  "closed_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "production_resource",
+   "label": "Production Resource",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Production Resource",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "active_resource_key",
+   "label": "Active Resource Key",
+   "fieldtype": "Data",
+   "unique": 1,
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "read_only": 1
+  },
+  {
+   "fieldname": "kanban_master",
+   "label": "Kanban Master",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Master",
+   "read_only": 1
+  },
+  {
+   "fieldname": "kanban_cycle",
+   "label": "Production Cycle",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Cycle",
+   "read_only": 1
+  },
+  {
+   "fieldname": "work_order",
+   "label": "Work Order",
+   "fieldtype": "Link",
+   "options": "Work Order",
+   "read_only": 1
+  },
+  {
+   "fieldname": "handling_unit",
+   "label": "Physical Identity",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Handling Unit",
+   "read_only": 1
+  },
+  {
+   "fieldname": "hopper_fill",
+   "label": "Authoritative Material Occupancy",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Operation Hopper Fill",
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "source_execution",
+   "label": "Filling Execution",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Process Execution",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_material_run",
+   "label": "Filling Material Run",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Operation Material Run",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_progress",
+   "label": "Filling Progress",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Operation Progress",
+   "read_only": 1
+  },
+  {
+   "fieldname": "runtime_allocation",
+   "label": "Runtime Allocation",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Runtime Allocation",
+   "read_only": 1
+  },
+  {
+   "fieldname": "item_code",
+   "label": "Material / Production Item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "read_only": 1
+  },
+  {
+   "fieldname": "batch_no",
+   "label": "Batch",
+   "fieldtype": "Link",
+   "options": "Batch",
+   "read_only": 1
+  },
+  {
+   "fieldname": "stock_uom",
+   "label": "Material Balance UOM",
+   "fieldtype": "Link",
+   "options": "UOM",
+   "read_only": 1
+  },
+  {
+   "fieldname": "filled_qty",
+   "label": "Reported Filled Quantity",
+   "fieldtype": "Float",
+   "read_only": 1
+  },
+  {
+   "fieldname": "withdrawn_qty",
+   "label": "Reported Withdrawn Quantity",
+   "fieldtype": "Float",
+   "read_only": 1
+  },
+  {
+   "fieldname": "outflow_qty",
+   "label": "Approved Other Outflows",
+   "fieldtype": "Float",
+   "read_only": 1
+  },
+  {
+   "fieldname": "remaining_qty",
+   "label": "Reported Remaining Quantity",
+   "fieldtype": "Float",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reserved_qty",
+   "label": "Reserved Quantity",
+   "fieldtype": "Float",
+   "read_only": 1
+  },
+  {
+   "fieldname": "active_consuming_run",
+   "label": "Active Consuming Run",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Operation Material Run",
+   "read_only": 1
+  },
+  {
+   "fieldname": "qc_task",
+   "label": "Occupancy QC Task",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Process Task",
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "Actual Lifecycle Status",
+   "fieldtype": "Select",
+   "options": "Available\nReserved for Filling\nFilling\nAwaiting QC\nQC Testing\nAwaiting Verification\nQC Released\nReady for Consumption\nReserved for Consumption\nPackaging Consumption\nEmpty Confirmation\nCleaning Required\nQC Hold\nMaintenance Hold\nReconciliation Required\nUnavailable\nClosed",
+   "read_only": 1
+  },
+  {
+   "fieldname": "state_since",
+   "label": "State Since",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "policy_json",
+   "label": "Effective Configuration",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "filling_operator",
+   "label": "Filling Operator",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_consuming_operator",
+   "label": "Last Consuming Operator",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "started_on",
+   "label": "Occupancy Started",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "filled_on",
+   "label": "Filled On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "qc_released_on",
+   "label": "QC Released On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "empty_confirmed_on",
+   "label": "Empty Confirmed",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "empty_confirmed_by",
+   "label": "Empty Confirmed By",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cleaned_on",
+   "label": "Cleaning Confirmed",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cleaned_by",
+   "label": "Cleaned By",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "closed_on",
+   "label": "Occupancy Closed",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Manufacturing User",
+   "read": 1,
+   "report": 1,
+   "print": 1
+  },
+  {
+   "role": "Manufacturing Manager",
+   "read": 1,
+   "report": 1,
+   "print": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "print": 1
+  }
+ ],
+ "autoname": "RSCY-.YYYY.-.#####",
+ "track_changes": 1
+}

@@ -1,6 +1,6 @@
 frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Kanban Floor"), single_column: true });
-	const state = { profile: null, timer: null, profiles: [], data: null, dragged: null, salesPage: 0 };
+	const state = { profile: null, timer: null, profiles: [], data: null, dragged: null, salesPage: 0, staleTimer: null, syncExpires: 0 };
 	const profile_field = page.add_field({
 		label: __("Display Profile"), fieldtype: "Select", fieldname: "profile",
 		change: () => select_profile(profile_field.get_value()),
@@ -27,6 +27,7 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 
 	async function select_profile(name) {
 		if (!name) return;
+		if(state.profile!==name){clearTimeout(state.staleTimer);state.syncExpires=0;state.data=null;$root.empty();}
 		state.profile = name; state.salesPage=0;
 		history.replaceState(null, "", `${location.pathname}?profile=${encodeURIComponent(name)}`);
 		await load_dashboard();
@@ -34,23 +35,30 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 
 	async function load_dashboard() {
 		if (!state.profile) return;
-		const requested_profile=state.profile;
+		const requested_profile=state.profile, requested_at=performance.now();
 		let response;
         try { response = await frappe.call({
 			method: "cfg_kanban.api.dashboard.get_dashboard", args: { profile_name: state.profile },
 			freeze: !state.timer, freeze_message: __("Loading production floor..."),
 		}); } catch(error) {
             if(state.profile!==requested_profile)return;
-            if(['sales_order_delivery','service_task_floor'].includes(state.data?.mode) || ['Sales Order Delivery Queue','Service Task Floor'].includes(state.profiles.find(p=>p.name===requested_profile)?.view_type)){
-                state.data=null;$root.empty().text(__('Dashboard list could not refresh. Review access or profile scope, then Refresh.'));schedule(30);return;
+            if(['sales_order_delivery','service_task_floor','process_synchronization'].includes(state.data?.mode) || ['Sales Order Delivery Queue','Service Task Floor','Process Synchronization Board'].includes(state.profiles.find(p=>p.name===requested_profile)?.view_type)){
+                clearTimeout(state.staleTimer);state.data=null;$root.empty().text(__('Dashboard list could not refresh. Review access or profile scope, then Refresh.'));schedule(30);return;
             }
             throw error;
         }
 		if (state.profile!==requested_profile) return;
-		if (["sales_order_delivery", "service_task_floor"].includes(response.message.mode)) {
+		if (["sales_order_delivery", "service_task_floor", "process_synchronization"].includes(response.message.mode)) {
             await frappe.require("cfg_sales_delivery_queue.bundle.js");
             if(state.profile!==requested_profile)return;
-            state.data=response.message;render_sales();
+            clearTimeout(state.staleTimer);
+            state.data=response.message;
+            if(state.data.mode==='process_synchronization'){
+                state.syncExpires=requested_at+(Number(state.data.profile.stale_seconds)||12)*1000-Number(state.data.data_age_seconds||0)*1000;
+                if(!check_sync_age()){schedule(5);return;}
+                state.staleTimer=setTimeout(check_sync_age,Math.max(0,state.syncExpires-performance.now()));
+            }else state.syncExpires=0;
+            render_sales();
             schedule(response.message.profile.refresh_interval_seconds||30);return;
         }
 		if (response.message.mode === "logistics") {
@@ -65,7 +73,16 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 		schedule(response.message.profile.refresh_interval_seconds || 30);
 	}
 
+    function check_sync_age(){
+        if(state.syncExpires && performance.now()>=state.syncExpires){
+            state.data=null;$root.empty().text(__('Data Stale · resource readiness cleared. Reconnecting…'));return false;
+        }
+        return true;
+    }
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)check_sync_age();});
+
     function render_sales(){
+        if(!state.data||!check_sync_age())return;
         const queue=window.CFGDashboardList.render(state.data,{page:state.salesPage});
         state.salesPage=queue.page;$root.empty().removeClass("cfg-supervisor");$root[0].appendChild(queue.element);
         const nav=$("<div class='d-flex my-3' style='gap:8px'></div>").appendTo($root);
@@ -75,7 +92,7 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 
 	function schedule(seconds) {
 		if (state.timer) clearTimeout(state.timer);
-		state.timer = setTimeout(load_dashboard, Math.max(10, seconds) * 1000);
+		state.timer = setTimeout(load_dashboard, Math.max(state.data?.mode==='process_synchronization'?5:10, seconds) * 1000 * (state.data?.mode==='process_synchronization'?0.85+Math.random()*0.3:1));
 	}
 
 	function render(data) {
@@ -256,6 +273,6 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 		return "orange";
 	}
 
-	$(window).on("beforeunload.cfg-kanban-floor", () => state.timer && clearTimeout(state.timer));
+	$(window).on("beforeunload.cfg-kanban-floor", () => {clearTimeout(state.timer);clearTimeout(state.staleTimer);});
 	initialise();
 };
