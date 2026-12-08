@@ -1,0 +1,92 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Mobile Task Event",
+ "module": "CFG Kanban",
+ "autoname": "hash",
+ "engine": "InnoDB",
+ "field_order": [
+  "task",
+  "company",
+  "kind",
+  "task_modified",
+  "assignment_hash",
+  "recipients_json",
+  "event_key",
+  "state",
+  "expires_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "task",
+   "label": "Task",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Kanban Task",
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "search_index": 1
+  },
+  {
+   "fieldname": "kind",
+   "label": "Kind",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "New Assignment\nReassignment"
+  },
+  {
+   "fieldname": "task_modified",
+   "label": "Task Assignment Revision",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "assignment_hash",
+   "label": "Assignment Hash",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "recipients_json",
+   "label": "Assigned Employees",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "event_key",
+   "label": "Event Identity",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "state",
+   "label": "State",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Pending\nExpanded",
+   "default": "Pending"
+  },
+  {
+   "fieldname": "expires_on",
+   "label": "Expires On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1
+  }
+ ]
+}

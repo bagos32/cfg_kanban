@@ -11,3 +11,7 @@
 .cfg-mobile-validation h2{font-size:1.25rem;margin-top:0}
 .cfg-mobile-validation li{margin:.4rem 0}
 .cfg-mobile-adhoc [aria-invalid=true]{border:2px solid #a84608;background:#fff4e6}
+
+#mobile-task-notice {padding:12px;margin:8px;border:2px solid #155e45;border-radius:8px;background:#edf8f1;color:#163b2d;}
+.cfg-mobile-notifications {margin-top:18px;padding:12px;border:1px solid #9ca3af;border-radius:8px;}
+.cfg-mobile-notifications button {margin:4px 6px 4px 0;}

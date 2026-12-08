@@ -38,7 +38,8 @@
   "mobile_section",
   "mobile_enabled",
   "mobile_default_panel",
-  "mobile_access"
+  "mobile_access",
+  "mobile_task_notifications"
  ],
  "fields": [
   {
@@ -257,6 +258,13 @@
    "label": "Mobile Access by Company and Panel",
    "fieldtype": "Table",
    "options": "CFG Kanban Mobile Access"
+  },
+  {
+   "fieldname": "mobile_task_notifications",
+   "label": "Allow Personal Mobile Task Notifications",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Administrator allowance for this Employee. The phone must separately opt in; current Company, assignment and My Tasks access remain required."
   }
  ],
  "permissions": [

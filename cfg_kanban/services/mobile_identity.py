@@ -55,6 +55,13 @@ def validate_settings(doc):
         try:number=float(value)
         except (TypeError,ValueError):number=0
         if not number.is_integer() or not low<=number<=high:frappe.throw(name+' is outside its supported limit')
+    for name,low,high,default in [('task_notification_expiry_minutes',5,1440,60)]:
+        value=doc.get(name)
+        if value in (None,''):value=default
+        try:number=float(value)
+        except (TypeError,ValueError):number=0
+        if not number.is_integer() or not low<=number<=high:frappe.throw(name+' is outside its supported limit')
+    if doc.get('allow_task_notifications') and not doc.allow_tasks:frappe.throw('Enable My Tasks before task notifications')
     if not doc.enabled:return
     user=frappe.get_doc('User',doc.terminal_user)
     roles=set(frappe.get_roles(user.name))
@@ -169,7 +176,7 @@ def issue_invitation(operator_profile,companies,nickname,default_panel='My Tasks
 @frappe.whitelist(methods=['POST'])
 def list_devices():
     frappe.only_for('System Manager')
-    rows=frappe.get_list(DEVICE,fields=['name','employee','operator_profile','nickname','state','paired_on','last_activity_on','expires_on'],limit_page_length=100,order_by='modified desc')
+    rows=frappe.get_list(DEVICE,fields=['name','employee','operator_profile','nickname','state','paired_on','last_activity_on','expires_on','task_notifications_allowed','task_notifications_enabled','push_last_state'],limit_page_length=100,order_by='modified desc')
     visible=[]
     for row in rows:
         d=frappe.get_doc(DEVICE,row.name)
@@ -181,7 +188,7 @@ def list_devices():
 
 def _revoke(device,reason,actor):
     if device.state=='Revoked':return
-    device.update(dict(state='Revoked',revoked_by=actor,revoked_on=now_datetime(),revocation_reason=reason,session_hash=None))
+    device.update(dict(state='Revoked',revoked_by=actor,revoked_on=now_datetime(),revocation_reason=reason,session_hash=None,task_notifications_enabled=0,push_subscription=None,push_endpoint_hash=None,push_key_id=None,push_generation=secrets.token_hex(16),push_last_state='Revoked'))
     save(device)
     if device.operator_session:frappe.db.set_value('CFG Kanban Operator Session',device.operator_session,dict(active=0,ended_on=now_datetime(),end_reason='Personal Mobile Revoked'),update_modified=False)
 

@@ -29,7 +29,15 @@
   "session_absolute_on",
   "operator_session",
   "user_handle",
-  "passkey_hash"
+  "passkey_hash",
+  "task_notifications_allowed",
+  "task_notifications_enabled",
+  "push_registered_on",
+  "push_last_state",
+  "push_subscription",
+  "push_endpoint_hash",
+  "push_generation",
+  "push_key_id"
  ],
  "fields": [
   {
@@ -195,6 +203,62 @@
    "hidden": 1,
    "read_only": 1,
    "unique": 1
+  },
+  {
+   "fieldname": "task_notifications_allowed",
+   "label": "Task Notifications Allowed on This Device",
+   "fieldtype": "Check",
+   "default": "1",
+   "read_only": 1,
+   "description": "Administrative ceiling. Changing it uses the Mobile Device manager; allowing still requires the employee to opt in."
+  },
+  {
+   "fieldname": "task_notifications_enabled",
+   "label": "Task Notifications Enabled by Employee",
+   "fieldtype": "Check",
+   "default": "0",
+   "read_only": 1
+  },
+  {
+   "fieldname": "push_registered_on",
+   "label": "Push Registered On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "push_last_state",
+   "label": "Task Notification State",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "push_subscription",
+   "label": "Encrypted Push Subscription",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "push_endpoint_hash",
+   "label": "Push Endpoint Hash",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "push_generation",
+   "label": "Push Subscription Generation",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "push_key_id",
+   "label": "Push Application Key ID",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
   }
  ],
  "permissions": [

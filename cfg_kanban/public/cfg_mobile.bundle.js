@@ -8,4 +8,5 @@ import './js/task_voice_recorder.js';
 import './js/delivery_proof_tools.js';
 import './js/delivery_product_checks.js';
 import './js/dispatch_recovery.js';
+import './js/mobile_task_notifications.js';
 import './js/mobile_app.js';

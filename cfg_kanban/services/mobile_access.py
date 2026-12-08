@@ -21,7 +21,7 @@ def can_operate(profile,company,panel):
 def validate_profile(doc):
     from cfg_kanban.services.permission_bridge_model import fingerprint
     keys=('company','panel','view_enabled','operate_enabled','post_dispatch','receive_transfers','receive_supplier','post_receipts')
-    def signature(value):return dict(enabled=cint(value.get('mobile_enabled')),default=value.get('mobile_default_panel')or'My Tasks',rows=[{k:(cint(r.get(k)) if k in ('view_enabled','operate_enabled','post_dispatch','receive_transfers','receive_supplier','post_receipts') else r.get(k)) for k in keys}for r in value.get('mobile_access')or[]])
+    def signature(value):return dict(notifications=cint(value.get('mobile_task_notifications')),enabled=cint(value.get('mobile_enabled')),default=value.get('mobile_default_panel')or'My Tasks',rows=[{k:(cint(r.get(k)) if k in ('view_enabled','operate_enabled','post_dispatch','receive_transfers','receive_supplier','post_receipts') else r.get(k)) for k in keys}for r in value.get('mobile_access')or[]])
     before=doc.get_doc_before_save()
     if fingerprint(signature(doc))!=fingerprint(signature(before or {})):frappe.only_for('System Manager')
     seen=set()

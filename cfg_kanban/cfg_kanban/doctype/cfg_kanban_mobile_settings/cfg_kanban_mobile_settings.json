@@ -14,7 +14,9 @@
   "device_days",
   "invitation_minutes",
   "allow_pair_without_passkey",
-  "allow_receiving"
+  "allow_receiving",
+  "allow_task_notifications",
+  "task_notification_expiry_minutes"
  ],
  "fields": [
   {
@@ -85,6 +87,19 @@
    "fieldtype": "Check",
    "default": "0",
    "description": "Explicit opt-in. Per-Company mobile matrix and receiving permission bridge are also required."
+  },
+  {
+   "fieldname": "allow_task_notifications",
+   "label": "Allow Task Assignment Notifications",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Opt in after the separate Web Push runtime and VAPID signing keys pass inspection. Employee and device consent are also required."
+  },
+  {
+   "fieldname": "task_notification_expiry_minutes",
+   "label": "Task Alert Expiry (Minutes)",
+   "fieldtype": "Int",
+   "default": "60"
   }
  ],
  "permissions": [

@@ -234,3 +234,8 @@ for _mobile_event in ('before_insert', 'validate', 'before_submit'):
     _mobile_existing = doc_events.setdefault('*', {}).get(_mobile_event, [])
     doc_events['*'][_mobile_event] = ([_mobile_existing] if isinstance(_mobile_existing, str) else list(_mobile_existing)) + [
         'cfg_kanban.services.mobile_operations.protect_receiving']
+
+# Assignment alerts capture metadata in the Task transaction; sending is queued
+# after commit and uses a separate dependency environment, never stock actions.
+doc_events.setdefault("CFG Kanban Task", {})["on_update"] = "cfg_kanban.services.mobile_notifications.capture_task"
+scheduler_events["cron"]["* * * * *"].append("cfg_kanban.services.mobile_notifications.dispatch_due")

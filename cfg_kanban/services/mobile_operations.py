@@ -53,7 +53,7 @@ DRIVER_OPERATIONS={
  'driver_proof_stamp':('api.media.get_delivery_proof_camera_stamp',False),
  'driver_road':('services.google_route_application.driver_road_view',False),
 }
-LOCAL={'adhoc_context','adhoc_draft','task_list','task_detail','logistics_list','logistics_lookup','driver_list'}
+LOCAL={'notification_open','adhoc_context','adhoc_draft','task_list','task_detail','logistics_list','logistics_lookup','driver_list'}
 OPERATIONS={**TASK_OPERATIONS,**ADHOC_OPERATIONS,**LOGISTICS_OPERATIONS,**DRIVER_OPERATIONS,**RECEIVING_OPERATIONS}
 WRITE={name for name,(_method,writing)in OPERATIONS.items()if writing}
 DRIVER_ACTIONS=frozenset(('Start Route','Begin Delivery','Begin Open Sale','Verify Delivery Goods','Confirm Allocations','Create Delivery Note',
@@ -174,6 +174,9 @@ def authorize(actor,operation,args):
     if not isinstance(args,dict) or len(frappe.as_json(args))>250000:identity.deny('Invalid mobile request')
     if any(k in args for k in ('operator_session_token','user','terminal_user','employee','roles','method','doctype')):identity.deny('Mobile identity and execution targets are server-controlled')
     company=None
+    if operation=='notification_open':
+        from cfg_kanban.services.mobile_notifications import notice_reference
+        company=notice_reference(actor,args.get('notice_id'))['company']
     if operation in RECEIVING_OPERATIONS:
         from cfg_kanban.services.mobile_receiving import authorize as receiving_authorize
         company=receiving_authorize(actor,operation,args)
@@ -358,6 +361,9 @@ def _result_scope(actor,operation,args):
 
 def _current_result(actor,operation,value,args=None):
     """An already-calculated list cannot retain access revoked since calculation."""
+    if operation=='notification_open':
+        from cfg_kanban.services.mobile_notifications import notice_reference
+        return notice_reference(actor,args.get('notice_id'))
     if operation in ('receive_list','receive_lookup'):
         from cfg_kanban.services.mobile_receiving import invoke as receiving_invoke
         return receiving_invoke(actor,operation,args,None)
@@ -379,6 +385,9 @@ def _current_result(actor,operation,value,args=None):
 
 
 def _invoke(actor,operation,args,nonce):
+    if operation=='notification_open':
+        from cfg_kanban.services.mobile_notifications import notice_reference
+        return notice_reference(actor,args.get('notice_id'),opened=True)
     if operation in RECEIVING_OPERATIONS:
         from cfg_kanban.services.mobile_receiving import invoke as receiving_invoke
         return receiving_invoke(actor,operation,args,nonce)

@@ -71,6 +71,44 @@
   const content=document.getElementById('mobile-content'),message=document.getElementById('mobile-message'),nav=document.getElementById('mobile-panels'),person=document.getElementById('mobile-person');
   let roadView=null;let identity=null,company=null,panel=null,context=root.history.state?.cfgMobile||{},epoch=0,form=null,pending=null,working=false,timer=null,activeCamera=null,installPrompt=null;
   const contexts=new Map(),drafts=new Map();
+  const notices=root.cfg_mobile_task_notifications;
+  const queryNotice=new URL(root.location.href).searchParams.get('notice');
+  let pendingNotice=notices?.validNotice(queryNotice)?queryNotice:null,noticeOpening=false,unfinishedServerWork=false;
+  // Only the opaque pointer survives a lock/unlock in memory. No push credentials
+  // or business data are put in browser storage or in a notification URL.
+  if(queryNotice)root.history.replaceState(root.history.state,'','/kanban-mobile');
+  const notificationBanner=document.createElement('aside');notificationBanner.id='mobile-task-notice';notificationBanner.hidden=true;notificationBanner.setAttribute('role','status');content.before(notificationBanner);
+  const notificationControls=notices?.create({rpc});
+  function drawNotice(){
+   notificationBanner.replaceChildren();notificationBanner.hidden=!pendingNotice;
+   if(!pendingNotice)return;
+   text(notificationBanner,'p',identity?'Task update received. Open it when your current work is safe.':'Task update received. Unlock this paired device to check your current assignment.');
+   if(identity)notificationBanner.append(button('Open task notification',()=>openNotice(true),true));
+  }
+  function noticeBlocked(){return notices?.blocked({pending:pending||unfinishedServerWork,working,dirty:form?.dirty,recording:voiceWidgets().some(v=>v.isBusy()),submitting:form?.submitting||form?.busy?.()});}
+  async function openNotice(explicit=false){
+   drawNotice();if(!pendingNotice||!identity||noticeOpening)return;
+   if(noticeBlocked()){
+    // Never navigate, cancel or discard an unsaved form/recording automatically.
+    if(!explicit||unfinishedServerWork||!await leave())return;
+   }
+   if(!await leave())return;
+   const id=pendingNotice;noticeOpening=true;
+   try{
+    const result=await op('notification_open',{notice_id:id});
+    if(id===pendingNotice)pendingNotice=null;
+    if(!identity.companies.includes(result.company))throw Error('This task Company is outside the current pairing');
+    if(company===result.company)contexts.set(panel,{...context});else contexts.clear();
+    company=result.company;context={task:result.task};panel='My Tasks';epoch++;contextSave();drawNav();await render();
+   }catch(error){
+    if(!pending&&id===pendingNotice)pendingNotice=null;
+    tell(errorText(error));
+   }finally{noticeOpening=false;drawNotice();}
+  }
+  function receiveNotice(id){if(!notices?.validNotice(id))return;pendingNotice=id;drawNotice();run(()=>openNotice());}
+  navigator.serviceWorker?.addEventListener('message',event=>{
+   if(event.data?.kind==='cfg_task_notice')receiveNotice(event.data.notice_id);
+  });
   const voiceWidgets=()=>[form?.voice,...Object.values(form?.voices||{})].filter(Boolean);
   const disposeVoices=()=>{voiceWidgets().forEach(v=>v.dispose());for(const photo of form?.photos||[])URL.revokeObjectURL(photo.url);if(form?.photos)form.photos=[];};
   const allowedPanels=()=>identity?.panels_by_company?.[company]||identity?.panels||[];
@@ -104,14 +142,14 @@
   async function switchPanel(next,values={}){if(!await leave())return;if(next!=='Home'&&!allowedPanels().includes(next))throw new Error('This panel is not authorised');epoch++;panel=next;context={...(contexts.get(next)||{}),...values};contextSave();tell('');drawNav();await render();}
   function drawNav(){nav.replaceChildren();if(!identity)return;for(const p of allowedPanels()){const b=button(p,()=>switchPanel(p));b.setAttribute('aria-pressed',String(panel===p));nav.append(b);}person.textContent=identity.employee_name+' · '+identity.employee+' · '+(company||'')+' · '+identity.device_name;}
   async function boot(){let r;try{r=await rpc(ID+'bootstrap');}catch(error){r={state:'Unpaired'};tell(errorText(error));}epoch++;disposeVoices();form=null;identity=null;nav.replaceChildren();person.textContent='';document.getElementById('mobile-signout').hidden=true;
-   if(r.state!=='Active'){clearContent();if(r.state==='Locked'){text(content,'h2','Unlock '+r.employee_name);text(content,'p',r.companies.join(', '));if(r.has_passkey)content.append(button('Unlock with passkey',async()=>{const options=await rpc(ID+'unlock_options'),credential=await navigator.credentials.get({publicKey:publicOptions(options)});await rpc(ID+'unlock',{credential:credentialJSON(credential)});await boot();},true));else text(content,'p','This temporary pairing requires authorised re-pairing after expiry.');}await pairingForm();return;}
-   identity=r;company=r.companies.includes(context.company)?context.company:r.companies.includes(company)?company:r.companies[0];document.getElementById('mobile-signout').hidden=false;panel=allowedPanels().includes(context.panel)?context.panel:allowedPanels().includes(identity.default_panel)?identity.default_panel:allowedPanels().includes('My Tasks')?'My Tasks':allowedPanels()[0]||'Home';drawNav();await render();const jobs=await rpc(OPS+'pending');if(jobs.length){tell('There are unfinished server requests. Review their outcomes before new work.');for(const job of jobs)content.prepend(button(job.operation+' · '+job.state+' · Check',async()=>{const value=await poll(job.name);tell('Recorded. Refresh the relevant task/document.');return value;}));}}
+   if(r.state!=='Active'){drawNotice();clearContent();if(r.state==='Locked'){text(content,'h2','Unlock '+r.employee_name);text(content,'p',r.companies.join(', '));if(r.has_passkey)content.append(button('Unlock with passkey',async()=>{const options=await rpc(ID+'unlock_options'),credential=await navigator.credentials.get({publicKey:publicOptions(options)});await rpc(ID+'unlock',{credential:credentialJSON(credential)});await boot();},true));else text(content,'p','This temporary pairing requires authorised re-pairing after expiry.');}await pairingForm();return;}
+   identity=r;company=r.companies.includes(context.company)?context.company:r.companies.includes(company)?company:r.companies[0];document.getElementById('mobile-signout').hidden=false;panel=allowedPanels().includes(context.panel)?context.panel:allowedPanels().includes(identity.default_panel)?identity.default_panel:allowedPanels().includes('My Tasks')?'My Tasks':allowedPanels()[0]||'Home';drawNav();await render();const jobs=await rpc(OPS+'pending');unfinishedServerWork=Boolean(jobs.length);drawNotice();if(jobs.length){tell('There are unfinished server requests. Review their outcomes before new work.');for(const job of jobs)content.prepend(button(job.operation+' · '+job.state+' · Check',async()=>{const value=await poll(job.name);unfinishedServerWork=Boolean((await rpc(OPS+'pending')).length);drawNotice();tell('Recorded. Refresh the relevant task/document.');return value;}));}else if(pendingNotice)await openNotice();}
   async function pairingForm(){text(content,'h2','Pair this personal device');text(content,'p','Install on the Home Screen first if that is how you will use Mobile. On iPhone use Share → Add to Home Screen. Complete pairing inside the installed app.');if(installPrompt)content.append(button('Add to Home Screen',async()=>{await installPrompt.prompt();installPrompt=null;}));
    const f=document.createElement('form');f.innerHTML='<label>Single-use invitation code<input class="pair-code" name="code" autocomplete="off" maxlength="80" required></label>';content.append(f);
    f.append(button('Review invitation',async()=>{const r=await rpc(ID+'pairing_preview',{code:f.elements.code.value});clearContent();text(content,'h2','Confirm pairing');text(content,'p',r.employee_name+' · '+r.employee);text(content,'p',r.companies.join(', ')+' · '+r.nickname);text(content,'p','Continue only if this is your employee identity and approved Company scope.');
     content.append(button('Confirm identity and create passkey',async()=>{const c=await navigator.credentials.create({publicKey:publicOptions(r.options)});await rpc(ID+'finish_pairing',{credential:credentialJSON(c)});context={};await boot();},true));
     if(r.temporary_allowed)content.append(button('Temporary session without passkey',async()=>{if(!root.confirm('This session cannot renew automatically. The office must issue a new invitation after it expires. Continue?'))return;await rpc(ID+'finish_pairing',{acknowledge_temporary:1});context={};await boot();}));content.append(button('Cancel',boot));},true));f.append(button('Scan invitation QR',()=>camera(value=>{f.elements.code.value=value;})));f.onsubmit=e=>e.preventDefault();}
-  function home(){clearContent();text(content,'h2','Choose your work');const select=document.createElement('select');select.setAttribute('aria-label','Company');for(const c of identity.companies){const option=new Option(c,c);option.selected=c===company;select.add(option);}select.onchange=async()=>{if(!await leave()){select.value=company;return;}company=select.value;contexts.clear();context={};drawNav();home();};content.append(select);for(const p of allowedPanels())content.append(button(p,()=>switchPanel(p),true));text(content,'small','Online work only. Receive Stock appears only for explicitly authorised employees and Companies.');}
+  function home(){clearContent();text(content,'h2','Choose your work');const select=document.createElement('select');select.setAttribute('aria-label','Company');for(const c of identity.companies){const option=new Option(c,c);option.selected=c===company;select.add(option);}select.onchange=async()=>{if(!await leave()){select.value=company;return;}company=select.value;contexts.clear();context={};drawNav();home();};content.append(select);for(const p of allowedPanels())content.append(button(p,()=>switchPanel(p),true));text(content,'small','Online work only. Receive Stock appears only for explicitly authorised employees and Companies.');notificationControls?.render(content);}
   async function render(){if(!identity)return;if(panel==='Home')return home();if(panel==='My Tasks'){if(context.adhoc_launch&&!identity.can_create_adhoc?.[company]){context={};contextSave();tell('Supervisor launch access changed. Your permitted My Tasks view remains available.');}return context.adhoc_launch?adhocHome(context.adhoc_card,context.adhoc_draft):context.task?taskDetail(context.task):tasks();}if(panel==='Logistics')return context.delivery_session?delivery(context):context.manifest?manifest(context.manifest):logistics();if(panel==='Driver Route')return context.trip?trip(context.trip):trips();if(panel==='Receive Stock')return context.receipt_name?receiptDetail():receiving();}
   async function tasks(){const version=epoch,rows=await op('task_list',{company});if(version!==epoch)return;clearContent();text(content,'h2','My Tasks');content.append(button('Refresh',tasks));if(identity.can_create_adhoc?.[company])content.append(button('New Ad Hoc Task',()=>adhocHome(),true));
    for(const section of [['Active Work',r=>r.directly_assigned&&r.started_on],['Assigned to me / helper',r=>r.directly_assigned&&!r.started_on],['Supervisor follow-up',r=>!r.directly_assigned&&r.assignment_role==='Supervisor'],['Team queue / available work',r=>!r.directly_assigned&&r.assignment_role!=='Supervisor']]){const relevant=rows.filter(section[1]);if(!relevant.length)continue;text(content,'h3',section[0]);for(const row of relevant){const a=document.createElement('article');a.className=row.overdue?'overdue':row.directly_assigned?'active':'readonly';text(a,'h3',row.task_name);text(a,'p',row.name+' · '+row.status+' · '+row.assignment_role);text(a,'p','In charge: '+row.owner_name+' · Helpers: '+(row.helpers||[]).map(x=>x.name||x.employee).join(', '));text(a,'p','Follow-up Supervisor: '+(row.assigned_supervisor_name||row.assigned_supervisor||'Unassigned'));text(a,'p',(row.due_on?'Due '+row.due_on:'Undated')+(row.overdue?' · Overdue':''));if(row.status==='Ad Hoc Draft'&&row.can_manage&&identity.can_create_adhoc?.[company])a.append(button('Continue private draft',()=>adhocHome(row.adhoc_card,row.name)));else if(row.can_view_detail)a.append(button('Instructions / Progress',async()=>{context.task=row.name;contextSave();await taskDetail(row.name,row);}));else text(a,'small','Team summary only; task actions and private evidence are restricted.');content.append(a);}}
@@ -342,7 +380,7 @@
   content.addEventListener('input',()=>{if(form)form.dirty=true;});
   root.frappe={utils:{get_random:()=>nonce()},call:async({method,args})=>{const name=String(method).replace('cfg_kanban.services.task_voice.',''),operation=voiceMethods[name];if(!operation)throw new Error('Unsupported mobile voice operation');const clean={...args};delete clean.operator_session_token;return {message:await op(operation,clean)};}};
   document.getElementById('mobile-home').onclick=()=>run(()=>switchPanel('Home'));
-  document.getElementById('mobile-signout').onclick=()=>run(async()=>{if(!await leave())return;await rpc(ID+'sign_out');company=null;contexts.clear();forgetDrafts();context={};await boot();});
+  document.getElementById('mobile-signout').onclick=()=>run(async()=>{if(!await leave())return;await rpc(ID+'sign_out');pendingNotice=null;drawNotice();company=null;contexts.clear();forgetDrafts();context={};await boot();});
   root.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;});root.addEventListener('beforeunload',event=>{if(form?.dirty||working||pending){event.preventDefault();event.returnValue='';}});
   document.addEventListener('visibilitychange',()=>{if(document.hidden){activeCamera?.stop();return;}if(identity&&!form&&!working&&!pending)run(async()=>{const status=await rpc(ID+'bootstrap');if(status.state!=='Active')await boot();});});
   timer=setInterval(()=>{if(identity&&panel==='My Tasks'&&!context.task&&!context.adhoc_launch&&!form&&!working&&!pending&&!document.hidden)run(tasks);},30000);

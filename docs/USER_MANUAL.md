@@ -7527,7 +7527,8 @@ tablet/scanner acceptance are recorded separately from local tests.
 online, installable app with **My Tasks**, **Logistics** and **Driver Route**.
 An Employee needs an active **CFG Kanban Operator Profile**, not a personal
 ERPNext Desk login. TV Browser Pairing and shared scanner-terminal logins remain
-separate. Production and assignment notifications remain excluded. Receipt access is an opt-in
+separate. Production remains excluded. Task assignment alerts are an opt-in
+Phase 2 extension documented below. Receipt access is an opt-in
 extension documented in **Mobile Receive Stock** below; existing Phase 1 grants
 do not enable it.
 
@@ -7633,7 +7634,7 @@ Full setup, sample people/tasks, mobile matrix, action list and acceptance recor
 Home Screen and native ERP posting acceptance remain pending until recorded on the
 deployed revision. This is a pilot implementation, not a production acceptance.
 Receive Stock is now an optional extension; see **Mobile Receive Stock** below.
-Opt-in assignment push notifications remain the next separate Phase 2 increment.
+Opt-in task assignment notifications are documented in **Mobile Phase 2 — Task Notifications** below.
 
 
 ### Mobile supervisors: create and publish Ad Hoc assignments
@@ -7868,5 +7869,96 @@ data is held in memory only, with no offline stock replay.
 Setup matrix, permission checklist, test fixtures and native/device acceptance:
 [TEST_MOBILE_RECEIVING.md](TEST_MOBILE_RECEIVING.md). This development increment
 is not production acceptance; Package L1 same-Company Transfer Kanban remains
-partially tested against its existing acceptance guide. Opt-in assignment push
-notifications remain a separate pending increment.
+partially tested against its existing acceptance guide. Task assignment alerts are a separate
+opt-in feature documented below.
+
+
+## Mobile Phase 2 — Task Notifications
+
+Personal paired devices can opt in to **new named assignments and reassignments**
+for Service Tasks. This reuses `/kanban-mobile`, Employee identity, the existing
+Task access rules, controlled Ad Hoc publication and scheduled Task creation.
+No Employee ERPNext User, manager role or new User Permission is created.
+
+### Setup controls
+
+1. Owner installs `cfg_kanban/integrations/mobile_push_requirements.txt` in a
+   separate Python 3.12 venv. Set site keys `cfg_mobile_push_python`,
+   `cfg_mobile_push_private_key` (private PEM file), `cfg_mobile_push_public_key`
+   (public VAPID key), and `cfg_mobile_push_contact` (`mailto:` contact). Keep
+   Bench, Google, passkey and voice dependencies unchanged. Generate the signing
+   key once with `mobile_push_helper.py --generate-key`; never put the private key
+   in Git, a browser, an API request or a chat. The guide below has exact commands.
+2. **CFG Kanban Mobile Settings → Check Task Notification Runtime** validates
+   local isolation, key matching and sender SDK without contacting a push service.
+   Keep Mobile/My Tasks enabled; then enable **Allow Task Assignment Notifications**
+   (`allow_task_notifications`, default Off).
+3. For approved Employees only, enable **CFG Kanban Operator Profile → Allow
+   Personal Mobile Task Notifications** (`mobile_task_notifications`, default
+   Off). System Manager controls changes. My Tasks View remains required in the
+   existing Company mobile matrix; notification permission does not grant Operate.
+4. **Pair Mobile Device** lists the administrative per-phone allowance,
+   employee opt-in and subscription state. **Pause task alerts** clears that
+   phone's subscription. **Allow task alerts** only restores eligibility; it
+   cannot opt in for the employee. Device `task_notifications_allowed` defaults
+   On, while `task_notifications_enabled` defaults Off.
+5. On the employee's paired phone, open **Home → Task notifications → Enable task
+   alerts**, then accept the browser/OS prompt. **Disable task alerts on this
+   device** stops future sends without signing out. On iPhone/iPad, use the
+   installed Home Screen app on iOS/iPadOS 16.4+ and pair within that app. A normal
+   Safari tab and an installed app may not share pairing storage.
+
+### Recipients, scope and safe opening
+
+A published Task notifies its named `assigned_employee`, `adhoc_helpers.employee`
+and `assigned_supervisor`, deduplicating an Employee with several roles. Each
+eligible opted-in paired phone receives its own notice. A floating scheduled Task
+can notify its named supervisor without inventing an operator. Existing tasks are
+not broadcast merely because notifications are enabled. Draft saves, progress,
+completion, no-op reassignment and taking an unassigned scheduled task do not
+create assignment alerts. This increment has no overdue reminder/escalation rule.
+
+The lock screen shows only a fixed **CFG Kanban task update** message. Task names,
+instructions, Company, personnel, evidence and media URLs are excluded from the
+push payload. Opening passes an opaque notice pointer through the existing fixed
+mobile operation worker; current pairing, Employee, Company, channel and exact
+Task access are checked again before returning a Task reference. A locked phone
+must unlock first. Removing/replacing an assignment invalidates its old notice.
+Alerts never start, acknowledge, progress, complete or post stock for the user.
+
+Clicking an alert focuses the open mobile app rather than replacing it. Unsaved
+forms, active recordings, uploads and pending requests keep the task update in a
+separate banner. The employee chooses **Open task notification** when safe; the
+existing discard confirmation and busy guards remain. Normal My Tasks refresh and
+shared scanner-terminal identities remain independent of notifications.
+
+Explicit Sign out pauses future sends until the pairing is unlocked again; an
+expired short operating session alone does not end the phone's opted-in pairing.
+Revocation, replacement, Employee/profile deactivation, Company removal and
+administrative device pause prevent future sending. A generic alert already
+accepted by a browser provider or displayed by the OS cannot be reliably recalled;
+opening it still checks current access.
+
+### Delivery and retention
+
+`CFG Kanban Mobile Task Event` captures assignment metadata in the Task transaction.
+After commit, long-queue workers create device-bound `CFG Kanban Mobile Task Notice`
+records and invoke the isolated sender. A minute scheduler recovers pending events
+and eligible queued work. Unique event/device keys and locked state transitions
+prevent ordinary duplicate submissions; provider-busy retries reuse one notice ID
+and notification tag. Only explicit 429/503 rejections have bounded retries (three
+attempts); uncertain network/worker outcomes are **Unknown**, never blindly replayed.
+**Accepted** means the push provider accepted the request, not that the phone
+received it or the employee read/acknowledged/completed the Task. `opened_on` is a
+separate application-open audit fact, not confirmation of work.
+
+**Task Alert Expiry (Minutes)** (`task_notification_expiry_minutes`) defaults to
+60, supported 5–1440. Provider TTL is five minutes; a phone offline beyond that may
+never display its alert. Notification Event/Notice metadata remains under the site's existing audit and
+backup policy; this increment does not automatically delete those records.
+Encrypted subscriptions are stored only on their controlled Mobile Device; no
+business payload is cached offline. Notification delivery depends on device/OS,
+network and browser settings, so My Tasks remains the authoritative current queue.
+
+Exact setup, sample tasks and separate live/device acceptance record:
+[TEST_MOBILE_TASK_NOTIFICATIONS.md](TEST_MOBILE_TASK_NOTIFICATIONS.md).
