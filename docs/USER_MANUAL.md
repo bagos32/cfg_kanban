@@ -1,13 +1,18 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.46
+**Guide version:** 2.47
 
-**Updated:** 8 December 2026
+**Updated:** 9 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.47 Setup and Permissions workspace:** Open **CFG Kanban → CFG Kanban Setup and
+Permissions**, or use **Setup & Permissions** under **Configuration & Authorization** on the main
+workspace. This directory collects existing permission, operator, production, service, logistics,
+mobile, display and integration configuration screens. Each screen keeps its existing access checks.
 
 **2.46 Process Synchronization Board:** Permanent reusable production resources now reference
 existing Handling Units, incremental Material Runs and the authoritative hopper WIP ledger.
@@ -560,9 +565,59 @@ From ERPNext Desk, open **CFG Kanban** in the sidebar. The workspace is organize
   cycles, demand, and production exceptions.
 - **Service & Maintenance Supervisor:** service tasks, schedules, maintenance register, and
   compliance evidence.
-- **System Setup:** Masters, Cards, operator profiles, dashboard profiles, and global settings.
+- **Configuration & Authorization:** a **Setup & Permissions** shortcut to the complete setup
+  directory, plus the existing frequently used configuration shortcuts.
 - **Detailed Records & Audit:** production execution, WIP, ERP documents, operator sessions, and
   event history.
+
+### Setup and Permissions workspace
+
+Expand **CFG Kanban** in the Desk sidebar and select **CFG Kanban Setup and Permissions**.
+Alternatively, open **CFG Kanban → Configuration & Authorization → Setup & Permissions**.
+The direct Desk route is `/app/cfg-kanban-setup-and-permissions` on the current site.
+
+The workspace has shortcuts for **Permission Bridge**, **Operator Profiles**, **Kanban Settings**,
+**Mobile Settings**, **Dashboard Profiles**, **Network Display Manager**, **Pair Mobile Device**
+and **User Manual**, followed by these grouped links:
+
+| Group | Existing configuration screens |
+|---|---|
+| Permissions and Operator Access | `CFG Kanban Permission Bridge`, `CFG Kanban Operator Profile`, `CFG Kanban Responsibility`, `CFG Kanban Authority Role`, `CFG Kanban Job Code` |
+| Core and Production Setup | `CFG Kanban Settings`, `CFG Kanban Master`, `CFG Kanban Production Resource Type`, `CFG Kanban Production Resource` |
+| Cards and Service Task Setup | `CFG Kanban Card` for reusable Cards, Ad Hoc settings and reporting presets; `CFG Kanban Task Schedule` for scheduled work |
+| Skills and Crew Setup | `CFG Kanban Skill`, `CFG Kanban Employee Competency`, `CFG Kanban Crew Requirement Profile`, `CFG Kanban Workstation Crew Requirement`, `CFG Kanban Crew Template` |
+| Logistics, Routes and Printing | `CFG Kanban Dispatch Profile`, `CFG Kanban Logistics Route`, `CFG Kanban Customer Scan Point`, `CFG Kanban Route Template`, `CFG Kanban Route Planner Settings`, `CFG Kanban Mobile Print Profile`, `CFG Kanban Print Browser` |
+| Tags, WIP and Certificates | `CFG Kanban Material Trace Policy`, `CFG Kanban WIP Bin Pool`, `CFG Kanban Tag Range Registry`, `CFG Kanban Tag Family`, `CFG Process Certificate Type`, `CFG Process Certificate Set` |
+| Mobile and Floor Displays | `CFG Kanban Mobile Settings`, **Pair Mobile Device** (`kanban-mobile-admin`), `CFG Kanban Mobile Device`, `CFG Kanban Dashboard Profile`, **Network Display Manager** (`kanban-display-manager`), `CFG Kanban Display Device` |
+| Controlled DocType Actions | `CFG Kanban DocType Action Policy`, `CFG Kanban DocType Action Profile` |
+| ERPNext Access Administration | Standard **Role**, **Role Permissions Manager** (`permission-manager`), **User Permission** and **User** screens |
+
+For Company bridge configuration, open **Permission Bridge**, then the Company's existing record.
+Maintain an Employee's scoped mirrored ERP roles and mobile-panel permissions in **Operator
+Profiles**. **Authority Roles** and **Kanban Responsibilities** remain their separate existing
+configuration records. Adding this directory does not assign roles, create User Permissions, enable
+a bridge or change Company, driver-assignment or operational authorization rules. Direct ERPNext
+forms retain their existing permissions; the bridge remains scoped to its supported Kanban workflows.
+
+Use an account already authorized for the screen being configured. For example, **Permission
+Bridge**, **Mobile Settings** and **Pair Mobile Device** retain their System Manager access rules.
+Links can be hidden or access refused according to the signed-in ERPNext user's existing rights.
+Scanning an operator card does not grant access to administration screens.
+
+**Kanban Settings and Private Media** opens the existing `CFG Kanban Settings` singleton, including
+its **Private Media Storage** and **Upload and Retention Policy** sections. Company routing options
+remain in **Company Route Planner Settings**. Server-only connection profiles, isolated Python
+interpreters and credentials still use their documented server configuration; this workspace does
+not copy them into menu content. **Paired Print Browsers** and certificate sets open their existing
+registry/history screens and do not create records merely by opening them.
+
+The standard child Workspace and main-workspace shortcut are delivered through the normal app
+migration. After the owner deploys and clears the site cache, reload Desk and expand **CFG Kanban**.
+Verify as Administrator that **Setup & Permissions** opens the child workspace, **Permission Bridge**
+opens the existing Company list, the two Settings shortcuts open their forms, and the mobile/TV
+management links open their existing pages. Then check an ordinary operator account: it must retain
+its existing administration restrictions. Existing operational shortcuts on **CFG Kanban**,
+**CFG Dispatch Control** and **CFG Job Architecture** remain available as before.
 
 The separate **CFG Job Architecture** workspace appears under **CFG Kanban** after migration. Use it
 for the implemented workforce and shared-execution foundation: operator identity, skills,
@@ -5038,6 +5093,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.47 | 9 December 2026 | Added the CFG Kanban Setup and Permissions child workspace and parent shortcut, grouping existing bridge, operator, production resource, service, logistics, mobile, TV and native ERPNext permission screens without changing authorization |
 | 2.45 | 11 November 2026 | Added scanner-first consolidated Certificate Process partial progress, immutable micro-lot audit, one Repack at Card closure, immediate Pending ERP Consolidation visibility, compatible output-tag accumulation, and Process Certificate Set/posting filters in Kanban Operational Inventory Balance without double-counting provisional quantity |
 | 2.44 | 11 November 2026 | Corrected Certificate Process Repack target Inventory Dimension, enabled compatible existing output-tag accumulation with recovery-safe prior-quantity snapshots, and restored persistent scanner-ready focus in Certificate dialogs |
 | 2.43 | 11 November 2026 | Connected direct ERPNext submission of a no-BOM Certificate Process Repack to the authoritative Kanban reconciliation so reservation release, output-tag activation, certificate issuance, Run/Cycle completion and Card release cannot be skipped |

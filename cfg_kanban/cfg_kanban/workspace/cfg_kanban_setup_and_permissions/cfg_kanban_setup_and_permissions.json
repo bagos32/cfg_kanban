@@ -1,0 +1,517 @@
+{
+ "charts": [],
+ "content": "[{\"id\":\"setup_permissions_header\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Setup &amp; Permissions</b></span><br><span class=\\\"text-muted\\\">Configure CFG Kanban access, production, service tasks, logistics, mobile devices and floor displays. Each screen uses its existing ERPNext permissions.</span>\",\"col\":12}},{\"id\":\"setup_bridge\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Permission Bridge\",\"col\":3}},{\"id\":\"setup_operators\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Operator Profiles\",\"col\":3}},{\"id\":\"setup_settings\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Kanban Settings\",\"col\":3}},{\"id\":\"setup_mobile\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Mobile Settings\",\"col\":3}},{\"id\":\"setup_dashboards\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Dashboard Profiles\",\"col\":3}},{\"id\":\"setup_display_manager\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Network Display Manager\",\"col\":3}},{\"id\":\"setup_mobile_pairing\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Pair Mobile Device\",\"col\":3}},{\"id\":\"setup_manual\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"User Manual\",\"col\":3}},{\"id\":\"setup_groups_header\",\"type\":\"header\",\"data\":{\"text\":\"<div style=\\\"padding-top:18px\\\"><span class=\\\"h4\\\"><b>Configuration Directory</b></span><br><span class=\\\"text-muted\\\">Operator role assignments are maintained on Operator Profiles. Company bridge settings are maintained on Permission Bridge. Private media storage is configured in Kanban Settings.</span></div>\",\"col\":12}},{\"id\":\"setup_access_card\",\"type\":\"card\",\"data\":{\"card_name\":\"Permissions and Operator Access\",\"col\":4}},{\"id\":\"setup_production_card\",\"type\":\"card\",\"data\":{\"card_name\":\"Core and Production Setup\",\"col\":4}},{\"id\":\"setup_tasks_card\",\"type\":\"card\",\"data\":{\"card_name\":\"Cards and Service Task Setup\",\"col\":4}},{\"id\":\"setup_crew_card\",\"type\":\"card\",\"data\":{\"card_name\":\"Skills and Crew Setup\",\"col\":4}},{\"id\":\"setup_logistics_card\",\"type\":\"card\",\"data\":{\"card_name\":\"Logistics, Routes and Printing\",\"col\":4}},{\"id\":\"setup_material_card\",\"type\":\"card\",\"data\":{\"card_name\":\"Tags, WIP and Certificates\",\"col\":4}},{\"id\":\"setup_devices_card\",\"type\":\"card\",\"data\":{\"card_name\":\"Mobile and Floor Displays\",\"col\":4}},{\"id\":\"setup_actions_card\",\"type\":\"card\",\"data\":{\"card_name\":\"Controlled DocType Actions\",\"col\":4}},{\"id\":\"setup_erp_card\",\"type\":\"card\",\"data\":{\"card_name\":\"ERPNext Access Administration\",\"col\":4}}]",
+ "doctype": "Workspace",
+ "for_user": "",
+ "hide_custom": 0,
+ "icon": "setting",
+ "idx": 0,
+ "indicator_color": "purple",
+ "is_hidden": 0,
+ "label": "CFG Kanban Setup and Permissions",
+ "links": [
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Permissions and Operator Access",
+   "link_count": 5,
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Kanban Permission Bridge",
+   "link_to": "CFG Kanban Permission Bridge",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Operator Profiles and Mirrored Roles",
+   "link_to": "CFG Kanban Operator Profile",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Kanban Responsibilities",
+   "link_to": "CFG Kanban Responsibility",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Authority Roles",
+   "link_to": "CFG Kanban Authority Role",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Job Codes",
+   "link_to": "CFG Kanban Job Code",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Core and Production Setup",
+   "link_count": 4,
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Kanban Settings and Private Media",
+   "link_to": "CFG Kanban Settings",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Kanban Masters",
+   "link_to": "CFG Kanban Master",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Production Resource Types",
+   "link_to": "CFG Kanban Production Resource Type",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Production Resources",
+   "link_to": "CFG Kanban Production Resource",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Cards and Service Task Setup",
+   "link_count": 2,
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Kanban Cards and Ad Hoc Presets",
+   "link_to": "CFG Kanban Card",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Service Task Schedules",
+   "link_to": "CFG Kanban Task Schedule",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Skills and Crew Setup",
+   "link_count": 5,
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Skill Registry",
+   "link_to": "CFG Kanban Skill",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Employee Competencies",
+   "link_to": "CFG Kanban Employee Competency",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Crew Requirement Profiles",
+   "link_to": "CFG Kanban Crew Requirement Profile",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Workstation Crew Requirements",
+   "link_to": "CFG Kanban Workstation Crew Requirement",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Crew Templates",
+   "link_to": "CFG Kanban Crew Template",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Logistics, Routes and Printing",
+   "link_count": 7,
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Dispatch Profiles",
+   "link_to": "CFG Kanban Dispatch Profile",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Logistics Routes",
+   "link_to": "CFG Kanban Logistics Route",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Customer Scan Points",
+   "link_to": "CFG Kanban Customer Scan Point",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Standard Route Templates",
+   "link_to": "CFG Kanban Route Template",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Company Route Planner Settings",
+   "link_to": "CFG Kanban Route Planner Settings",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Mobile Print Profiles",
+   "link_to": "CFG Kanban Mobile Print Profile",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Paired Print Browsers",
+   "link_to": "CFG Kanban Print Browser",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Tags, WIP and Certificates",
+   "link_count": 6,
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Material Trace Policies",
+   "link_to": "CFG Kanban Material Trace Policy",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "WIP Bin Pools",
+   "link_to": "CFG Kanban WIP Bin Pool",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Stock Tag Range Registries",
+   "link_to": "CFG Kanban Tag Range Registry",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Stock Tag Families",
+   "link_to": "CFG Kanban Tag Family",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Process Certificate Types",
+   "link_to": "CFG Process Certificate Type",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Process Certificate Sets",
+   "link_to": "CFG Process Certificate Set",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Mobile and Floor Displays",
+   "link_count": 6,
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Mobile Settings",
+   "link_to": "CFG Kanban Mobile Settings",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Pair Mobile Device",
+   "link_to": "kanban-mobile-admin",
+   "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Paired Mobile Devices",
+   "link_to": "CFG Kanban Mobile Device",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Dashboard Profiles",
+   "link_to": "CFG Kanban Dashboard Profile",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Network Display Manager",
+   "link_to": "kanban-display-manager",
+   "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Paired Display Devices",
+   "link_to": "CFG Kanban Display Device",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Controlled DocType Actions",
+   "link_count": 2,
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "DocType Action Policies",
+   "link_to": "CFG Kanban DocType Action Policy",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "DocType Action Profiles",
+   "link_to": "CFG Kanban DocType Action Profile",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "ERPNext Access Administration",
+   "link_count": 4,
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "ERPNext Roles",
+   "link_to": "Role",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "ERPNext Role Permissions Manager",
+   "link_to": "permission-manager",
+   "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "ERPNext User Permissions",
+   "link_to": "User Permission",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "ERPNext Users",
+   "link_to": "User",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  }
+ ],
+ "module": "CFG Kanban",
+ "name": "CFG Kanban Setup and Permissions",
+ "number_cards": [],
+ "parent_page": "CFG Kanban",
+ "public": 1,
+ "quick_lists": [],
+ "roles": [],
+ "sequence_id": 4,
+ "shortcuts": [
+  {
+   "color": "Purple",
+   "label": "Permission Bridge",
+   "link_to": "CFG Kanban Permission Bridge",
+   "type": "DocType",
+   "doc_view": "List"
+  },
+  {
+   "color": "Cyan",
+   "label": "Operator Profiles",
+   "link_to": "CFG Kanban Operator Profile",
+   "type": "DocType",
+   "doc_view": "List"
+  },
+  {
+   "color": "Blue",
+   "label": "Kanban Settings",
+   "link_to": "CFG Kanban Settings",
+   "type": "DocType"
+  },
+  {
+   "color": "Green",
+   "label": "Mobile Settings",
+   "link_to": "CFG Kanban Mobile Settings",
+   "type": "DocType"
+  },
+  {
+   "color": "Blue",
+   "label": "Dashboard Profiles",
+   "link_to": "CFG Kanban Dashboard Profile",
+   "type": "DocType",
+   "doc_view": "List"
+  },
+  {
+   "color": "Orange",
+   "label": "Network Display Manager",
+   "link_to": "kanban-display-manager",
+   "type": "Page"
+  },
+  {
+   "color": "Green",
+   "label": "Pair Mobile Device",
+   "link_to": "kanban-mobile-admin",
+   "type": "Page"
+  },
+  {
+   "color": "Grey",
+   "label": "User Manual",
+   "link_to": "cfg-kanban-user-manual",
+   "type": "Page"
+  }
+ ],
+ "title": "CFG Kanban Setup and Permissions"
+}
