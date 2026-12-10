@@ -1,13 +1,21 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.47
+**Guide version:** 2.48
 
-**Updated:** 9 December 2026
+**Updated:** 10 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.48 Take & Return office pilot:** Opt-in individually tracked Shared Item Loans
+now use permanent item labels, named Employee custody, exact-loan confirmations,
+overdue views and audited supervision in the shared Service Task Panel. Setup and
+native label printing are under **Take & Return Items** in the Setup and Permissions
+workspace. No stock/accounting posting or paired-mobile custody is added. See
+[setup and operating guide](USER_GUIDE_TAKE_AND_RETURN.md) and
+[pilot acceptance](TEST_TAKE_AND_RETURN_CARD.md). Live-site acceptance remains pending.
 
 **2.47 Setup and Permissions workspace:** Open **CFG Kanban → CFG Kanban Setup and
 Permissions**, or use **Setup & Permissions** under **Configuration & Authorization** on the main
@@ -5093,6 +5101,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.48 | 10 December 2026 | Added opt-in Shared Item Loan custody: permanent item identity/label, named borrower and custodian scope, separate loans/events, Take, reported and confirmed returns, overdue views, policy snapshots, lost/damaged recovery, exact-request replay and scanner/touch controls in the shared Service Task Panel. Paired-mobile custody and later workflow types remain planned. |
 | 2.47 | 9 December 2026 | Added the CFG Kanban Setup and Permissions child workspace and parent shortcut, grouping existing bridge, operator, production resource, service, logistics, mobile, TV and native ERPNext permission screens without changing authorization |
 | 2.45 | 11 November 2026 | Added scanner-first consolidated Certificate Process partial progress, immutable micro-lot audit, one Repack at Card closure, immediate Pending ERP Consolidation visibility, compatible output-tag accumulation, and Process Certificate Set/posting filters in Kanban Operational Inventory Balance without double-counting provisional quantity |
 | 2.44 | 11 November 2026 | Corrected Certificate Process Repack target Inventory Dimension, enabled compatible existing output-tag accumulation with recovery-safe prior-quantity snapshots, and restored persistent scanner-ready focus in Certificate dialogs |
@@ -8155,3 +8164,105 @@ Follow the technical specification and shareable four-hopper acceptance checklis
 [PROCESS_SYNCHRONIZATION_BOARD.md](PROCESS_SYNCHRONIZATION_BOARD.md). Offline tests are development
 evidence; real SQL concurrency, native production/ERP reconciliation, scanner-only fullscreen and
 actual paired-TV acceptance must be recorded on the deployed revision.
+
+## Take & Return — shared Service Task Panel office pilot
+
+Package 1 tracks an individually identified reusable object such as an office key.
+It creates **CFG Kanban Custody Loan**, not a Service Task, Handling Unit, customer
+return record or stock transaction. The entry point is **Service Task Panel**
+(`/app/kanban-tasks`) → **Take & Return**, or its dedicated permanent item QR.
+Scanning only reads the item. Every custody mutation needs a reviewed confirmation.
+
+As System Manager, enable **CFG Kanban Settings → Take & Return Pilot → Enable
+Take & Return** (`enable_take_return`, default off), keeping the application's
+`enabled` flag on. Open **CFG Kanban → CFG Kanban Setup and Permissions → Cards and
+Service Task Setup → Take & Return Items** to maintain **CFG Kanban Custody Item**.
+No extra Python environment or media service is needed for this package.
+
+| Item configuration | Internal fields / behavior |
+| --- | --- |
+| Permanent identity and scope | `item_reference`, `display_name`, `card_type` = Shared Item Loan, `company`, `active` (default off), optional same-Company `asset`, `home_point`. Company/reference are immutable after registration. |
+| Eligible borrowers | `borrower_responsibility` OR `borrowers.employee` in **CFG Kanban Custody Borrower**. |
+| Custodians | `custodian_employee` OR `custodian_responsibility`. A custodian may issue to another eligible Employee and receive physical returns. |
+| Scoped supervisors | `supervisor_responsibility`, Kanban Supervisor role and profile `can_override` for exceptions. `supervisor_can_receive` is a separate explicit opt-in. |
+| Return policy | `return_policy` = Custodian Confirmation or Self-service Return; `allow_return_report` controls the borrower's optional office hand-in report. |
+| Self-service home check | `require_home_scan` and `home_location_card`: an existing active, unblocked, same-Company **CFG Kanban Card** of type **Location Card**. |
+| Due rule | `due_policy` = Fixed Minutes or No Deadline; `due_minutes` is a positive whole number up to 525600. No automatic shift-end deadline is inferred. |
+
+Use active Employees/profiles and active Responsibilities. The current Employee's
+Company (or explicit current Company-scoped Kanban Authority) and the terminal's
+native Company restrictions apply on every request. Checkout requires profile
+`can_start`; return/report require `can_complete`. Native ERP manager roles, QR
+possession and Administrator development proxy do not grant floor custody authority.
+No Employee User Permission records or roles are created for borrowers.
+
+Save, then use **Custody → Print Item Label** with **CFG Take and Return Label**.
+This native A6 format shows the reference, neutral display label, type and QR without
+holder details. Reprints retain the identity. **Replace Compromised QR** requires a
+reason, revokes the old QR, and preserves any open loan/history. These setup/print
+controls use System Manager and native Company permissions. Prefer neutral key
+labels over confidential room or security descriptions.
+
+**Take** creates one `KCLN-…` loan recording borrower/holder, issuing Employee,
+timestamps, `due_on`, `initial_due_on`, and immutable `policy_json`. An authorized
+custodian can choose the borrower; ordinary borrowers issue only to themselves.
+The `return_policy`, home point/Location Card, return-report option and custodian
+scope are copied onto that loan, so later setup changes affect future checkouts.
+
+For office receipt, **Report Returned** changes the loan to **Awaiting Return
+Confirmation** without releasing it. The custodian physically receives it and
+uses **Confirm Return**; a prior borrower report is optional. Record a known
+hand-in Employee or honestly leave it unknown. `accepted_by` identifies the
+receiver separately from holder, issuer and optional `handed_in_by`. A self-service
+return belongs to the current borrower and enforces the Location Card saved on
+that loan when required.
+
+The initial **My Open Loans** view is Employee-specific. **Available Items** serves
+eligible borrowers/custodians. Custodians/supervisors have **Open Loans**, **Overdue**,
+**Awaiting Return Confirmation** and **Unavailable**, with exact Company/home-point
+filters. Permitted holder, checkout, deadline and latest-action facts are displayed.
+Other eligible borrowers see availability without another person's loan/history.
+Overdue is calculated alongside open status, including reported/held loans; no
+deadline means no overdue flag. Lists refresh every ten seconds when safe, with
+confirmation, typing, camera, scroll and operator-switch safeguards.
+
+**Mark Lost / Missing** and **Mark Damaged** require scoped supervisor Override and
+a reason, hold the item Unavailable, and retain its open holder. **Found / Return
+to Service** requires physical verification and an explicit choice to keep the loan
+or confirm physical return; closing also requires receiving authority. A return
+can close the loan while leaving a hold in place for later recovery. **Correct Due
+Time** preserves the initial deadline; **Reassign Loan Custodian** records the
+effective named custodian and reason while retaining the original policy. A saved
+custodian responsibility still grants its members access. Items/history cannot be
+deleted, and an open loan blocks deactivation.
+
+**CFG Kanban Custody Event** is the immutable action/configuration audit, also linked
+to **CFG Kanban Event**. Raw QR and session credentials are excluded. Item state
+and QR changes cannot be made by direct form/API edits. Loan/Event writes use only
+the controlled service. Floor APIs are fixed authenticated POST methods under
+`cfg_kanban.api.custody`; native DocType/report visibility remains System Manager.
+One per-item lock and a unique `open_item_key` fence active custody. Confirmations
+bind item, expected loan/version, actor and stable request ID. A replay recovers
+the old receipt and separately projects current custody, never returning a later
+loan accidentally. After a lost response use **Check Last Request** before a new
+confirmation; the browser retains a scoped receipt reference, not the action's
+payload or credentials. Shared reads are batched and authorization caching is
+limited to the current request, so revocation is rechecked on the next request.
+
+Print **Take and Return Custody** commands in **Scanner Help → Print Command
+Labels**. `CUSTODY_OPEN`, `CUSTODY_MY_LOANS`, `CUSTODY_TAKE`, `CUSTODY_REPORT_RETURN`,
+`CUSTODY_RETURN`, `CUSTODY_HISTORY`, `CUSTODY_LOST`, `CUSTODY_DAMAGED`,
+`CUSTODY_RECOVER`, `CUSTODY_CORRECT_DUE`, `CUSTODY_REASSIGN_CUSTODIAN`,
+`CUSTODY_FIELDS`, `CUSTODY_CLEAR_FIELD`, `CUSTODY_RETRY` and `CUSTODY_READBACK` use
+the `CFG:CMD:` prefix. `CFG:SELECT:1`–`CFG:SELECT:10` choose numbered items, actions,
+inputs and values. General `CONFIRM`, `CANCEL`, `NEXT_MATERIALS` and
+`PREVIOUS_MATERIALS` finish/dismiss or page choices. For non-Select inputs, select
+the field then scan its value and Enter. Touch and camera use the same workflow.
+
+See [exact sample setup and scanner steps](USER_GUIDE_TAKE_AND_RETURN.md) and
+[T01–T12 / E01–E07 acceptance](TEST_TAKE_AND_RETURN_CARD.md). Real SQL concurrency,
+native permissions, physical hand-in, label printing and scanner-only fullscreen
+acceptance are pending on a deployed revision. Paired-mobile custody, handover,
+employee assignment, kits, repair/calibration, reservations, customer returnables
+and media are later packages, not selectable features of this pilot. No ERP stock,
+asset accounting, Google or existing customer-return flow is changed.

@@ -361,6 +361,23 @@ def _scanner_command_catalog(quantity_steps=None):
             ('Print','PRINT'),('Read Back','READBACK'),('Void Pending Create','VOID'),('Scan with Camera','CAMERA')]],
     ]))
     command_groups.extend([
+        ("Take and Return Custody", [
+            ("Open Take & Return", "CFG:CMD:CUSTODY_OPEN", ""),
+            ("My Open Loans", "CFG:CMD:CUSTODY_MY_LOANS", ""),
+            ("Take Selected Item", "CFG:CMD:CUSTODY_TAKE", ""),
+            ("Report Item Returned", "CFG:CMD:CUSTODY_REPORT_RETURN", ""),
+            ("Confirm Physical Return", "CFG:CMD:CUSTODY_RETURN", ""),
+            ("Mark Item Lost / Missing", "CFG:CMD:CUSTODY_LOST", ""),
+            ("Mark Item Damaged", "CFG:CMD:CUSTODY_DAMAGED", ""),
+            ("Found / Return to Service", "CFG:CMD:CUSTODY_RECOVER", ""),
+            ("Correct Loan Due Time", "CFG:CMD:CUSTODY_CORRECT_DUE", ""),
+            ("Reassign Loan Custodian", "CFG:CMD:CUSTODY_REASSIGN_CUSTODIAN", ""),
+            ("Custody History", "CFG:CMD:CUSTODY_HISTORY", ""),
+            ("Custody Input Fields", "CFG:CMD:CUSTODY_FIELDS", ""),
+            ("Clear Custody Input", "CFG:CMD:CUSTODY_CLEAR_FIELD", ""),
+            ("Retry Original Custody Request", "CFG:CMD:CUSTODY_RETRY", ""),
+            ("Check Custody Request Result", "CFG:CMD:CUSTODY_READBACK", ""),
+        ]),
         ("Ad Hoc Service Tasks", [
             ("New Ad Hoc Task", "CFG:CMD:ADHOC_TASK_NEW", ""),
             ("Save Private Task Draft", "CFG:CMD:ADHOC_TASK_DRAFT", ""),

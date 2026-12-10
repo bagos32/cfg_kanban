@@ -1,0 +1,282 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Custody Item",
+ "module": "CFG Kanban",
+ "engine": "InnoDB",
+ "fields": [
+  {
+   "fieldname": "item_reference",
+   "label": "Item Reference",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "Permanent reference, for example KEY-007. Use a neutral label for sensitive keys."
+  },
+  {
+   "fieldname": "display_name",
+   "label": "Display Label",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "card_type",
+   "label": "Card Type",
+   "fieldtype": "Select",
+   "options": "Shared Item Loan",
+   "default": "Shared Item Loan",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "active",
+   "label": "Active",
+   "fieldtype": "Check",
+   "default": "0",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "asset",
+   "label": "Optional ERPNext Asset",
+   "fieldtype": "Link",
+   "options": "Asset",
+   "unique": 1,
+   "description": "Reference only. This feature posts no stock or asset accounting transaction."
+  },
+  {
+   "fieldname": "home_point",
+   "label": "Home Return Point",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "scope_section",
+   "label": "Eligible People",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "borrower_responsibility",
+   "label": "Borrower Responsibility",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Responsibility",
+   "description": "A matching responsibility OR an explicit named borrower grants eligibility, subject to Company scope."
+  },
+  {
+   "fieldname": "borrowers",
+   "label": "Named Eligible Borrowers",
+   "fieldtype": "Table",
+   "options": "CFG Kanban Custody Borrower"
+  },
+  {
+   "fieldname": "custodian_employee",
+   "label": "Named Custodian",
+   "fieldtype": "Link",
+   "options": "Employee"
+  },
+  {
+   "fieldname": "custodian_responsibility",
+   "label": "Custodian Responsibility",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Responsibility"
+  },
+  {
+   "fieldname": "supervisor_responsibility",
+   "label": "Supervisor Responsibility",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Responsibility",
+   "reqd": 1,
+   "description": "Exceptions require this responsibility, Kanban Supervisor and Override authority."
+  },
+  {
+   "fieldname": "supervisor_can_receive",
+   "label": "Allow Scoped Supervisors to Receive Returns",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "policy_section",
+   "label": "Shared Item Loan Policy",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "return_policy",
+   "label": "Return Confirmation",
+   "fieldtype": "Select",
+   "options": "Custodian Confirmation\nSelf-service Return",
+   "default": "Custodian Confirmation",
+   "reqd": 1
+  },
+  {
+   "fieldname": "allow_return_report",
+   "label": "Borrower Can Report Returned",
+   "fieldtype": "Check",
+   "default": "1",
+   "depends_on": "eval:doc.return_policy=='Custodian Confirmation'"
+  },
+  {
+   "fieldname": "require_home_scan",
+   "label": "Require Home Location Scan",
+   "fieldtype": "Check",
+   "default": "0",
+   "depends_on": "eval:doc.return_policy=='Self-service Return'"
+  },
+  {
+   "fieldname": "home_location_card",
+   "label": "Home Location Card",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Card",
+   "depends_on": "eval:doc.return_policy=='Self-service Return'",
+   "description": "Optional existing active Location Card in this Company; required only when Home Location Scan is enabled."
+  },
+  {
+   "fieldname": "due_policy",
+   "label": "Default Due Policy",
+   "fieldtype": "Select",
+   "options": "Fixed Minutes\nNo Deadline",
+   "default": "Fixed Minutes",
+   "reqd": 1
+  },
+  {
+   "fieldname": "due_minutes",
+   "label": "Default Due in Minutes",
+   "fieldtype": "Int",
+   "default": "60",
+   "depends_on": "eval:doc.due_policy=='Fixed Minutes'"
+  },
+  {
+   "fieldname": "state_section",
+   "label": "Current Custody \u2014 Service Maintained",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "availability",
+   "label": "Availability",
+   "fieldtype": "Select",
+   "options": "Available\nOn Loan\nAwaiting Return Confirmation\nUnavailable",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "current_loan",
+   "label": "Current Loan",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Custody Loan",
+   "read_only": 1
+  },
+  {
+   "fieldname": "state_revision",
+   "label": "State Version",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "hold_kind",
+   "label": "Hold",
+   "fieldtype": "Select",
+   "options": "\nLost / Missing\nDamaged",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "hold_reason",
+   "label": "Hold Reason",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "hold_by",
+   "label": "Hold Recorded By",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "hold_on",
+   "label": "Hold Recorded On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "qr_payload",
+   "label": "Permanent QR Payload",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "scan_id",
+   "label": "Opaque Scan Identity",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "unique": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "reference_key",
+   "label": "Company Reference Identity",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "unique": 1,
+   "no_copy": 1
+  }
+ ],
+ "field_order": [
+  "item_reference",
+  "display_name",
+  "card_type",
+  "company",
+  "active",
+  "asset",
+  "home_point",
+  "scope_section",
+  "borrower_responsibility",
+  "borrowers",
+  "custodian_employee",
+  "custodian_responsibility",
+  "supervisor_responsibility",
+  "supervisor_can_receive",
+  "policy_section",
+  "return_policy",
+  "allow_return_report",
+  "require_home_scan",
+  "home_location_card",
+  "due_policy",
+  "due_minutes",
+  "state_section",
+  "availability",
+  "current_loan",
+  "state_revision",
+  "hold_kind",
+  "hold_reason",
+  "hold_by",
+  "hold_on",
+  "qr_payload",
+  "scan_id",
+  "reference_key"
+ ],
+ "autoname": "format:KCIT-{#####}",
+ "title_field": "display_name",
+ "search_fields": "item_reference,display_name,company,home_point",
+ "track_changes": 0,
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "print": 1
+  }
+ ]
+}

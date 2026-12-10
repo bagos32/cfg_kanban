@@ -36,6 +36,7 @@ permission_query_conditions = {
 }
 
 doctype_js = {
+    "CFG Kanban Custody Item": "public/js/cfg_kanban_custody_item.js",
     "CFG Kanban Permission Bridge": "public/js/cfg_kanban_permission_bridge.js",
     "BOM": "public/js/bom.js",
     "CFG Kanban Master": "public/js/cfg_kanban_master.js",

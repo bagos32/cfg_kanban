@@ -29,6 +29,8 @@
   "enable_administrator_operator_bypass",
   "command_retry_limit",
   "exception_email_role",
+  "custody_section",
+  "enable_take_return",
   "purchase_automation_section",
   "maximum_purchase_automation",
   "maximum_auto_submit_po_value",
@@ -152,6 +154,18 @@
    "label": "Exception Email Role",
    "fieldtype": "Link",
    "options": "Role"
+  },
+  {
+   "fieldname": "custody_section",
+   "label": "Take & Return Pilot",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "enable_take_return",
+   "label": "Enable Take & Return",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Opt-in Shared Item Loan custody in the shared Service Task Panel. No stock posting, mobile custody or later workflow types are enabled."
   },
   {
    "fieldname": "purchase_automation_section",

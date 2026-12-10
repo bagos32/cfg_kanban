@@ -1,0 +1,170 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Custody Event",
+ "module": "CFG Kanban",
+ "engine": "InnoDB",
+ "fields": [
+  {
+   "fieldname": "item",
+   "label": "Custody Item",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Custody Item",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "loan",
+   "label": "Exact Loan",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Custody Loan",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "card_type",
+   "label": "Workflow Type",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "event_type",
+   "label": "Action",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "occurred_on",
+   "label": "Server Time",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "Actual Employee",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "operator_session",
+   "label": "Operator Session Record",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Operator Session",
+   "read_only": 1
+  },
+  {
+   "fieldname": "terminal_user",
+   "label": "Authenticated Terminal User",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "previous_state",
+   "label": "Previous Availability",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "new_state",
+   "label": "Resulting Availability",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "previous_holder",
+   "label": "Previous Holder",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "new_holder",
+   "label": "Resulting Holder",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "Reason",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "details_json",
+   "label": "Recorded Details",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "receipt_json",
+   "label": "Original Action Receipt",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "Request Identity Hash",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "unique": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_hash",
+   "label": "Request Content Hash",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  }
+ ],
+ "field_order": [
+  "item",
+  "loan",
+  "company",
+  "card_type",
+  "event_type",
+  "occurred_on",
+  "actor",
+  "operator_session",
+  "terminal_user",
+  "previous_state",
+  "new_state",
+  "previous_holder",
+  "new_holder",
+  "reason",
+  "details_json",
+  "receipt_json",
+  "request_key",
+  "request_hash"
+ ],
+ "autoname": "hash",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1
+  }
+ ],
+ "sort_field": "occurred_on",
+ "sort_order": "DESC"
+}

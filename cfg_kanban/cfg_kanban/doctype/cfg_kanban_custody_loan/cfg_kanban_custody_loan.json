@@ -1,0 +1,233 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Custody Loan",
+ "module": "CFG Kanban",
+ "engine": "InnoDB",
+ "fields": [
+  {
+   "fieldname": "item",
+   "label": "Custody Item",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Custody Item",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "card_type",
+   "label": "Active Workflow Type",
+   "fieldtype": "Select",
+   "options": "Shared Item Loan",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "item_reference_snapshot",
+   "label": "Issued Item Reference",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "item_name_snapshot",
+   "label": "Issued Item Label",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "Loan Status",
+   "fieldtype": "Select",
+   "options": "On Loan\nAwaiting Return Confirmation\nReturned",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "borrower",
+   "label": "Original Borrower",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "holder",
+   "label": "Accountable Holder",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "issued_by",
+   "label": "Issued By",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "issued_on",
+   "label": "Issued On",
+   "fieldtype": "Datetime",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "due_on",
+   "label": "Due By",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "initial_due_on",
+   "label": "Original Due By",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "return_policy",
+   "label": "Saved Return Policy",
+   "fieldtype": "Select",
+   "options": "Custodian Confirmation\nSelf-service Return",
+   "read_only": 1
+  },
+  {
+   "fieldname": "home_point",
+   "label": "Saved Home Return Point",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "home_location_card",
+   "label": "Saved Home Location Card",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Card",
+   "read_only": 1
+  },
+  {
+   "fieldname": "require_home_scan",
+   "label": "Saved Home Scan Requirement",
+   "fieldtype": "Check",
+   "read_only": 1
+  },
+  {
+   "fieldname": "allow_return_report",
+   "label": "Saved Borrower Return Reporting",
+   "fieldtype": "Check",
+   "read_only": 1
+  },
+  {
+   "fieldname": "custodian_employee",
+   "label": "Effective Named Custodian",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "custodian_responsibility",
+   "label": "Saved Custodian Responsibility",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Responsibility",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reported_return_by",
+   "label": "Return Reported By",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reported_return_on",
+   "label": "Return Reported On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "handed_in_by",
+   "label": "Known Hand-in Employee",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1,
+   "description": "Blank means unknown or not recorded; do not infer the physical hand-in actor."
+  },
+  {
+   "fieldname": "accepted_by",
+   "label": "Return Accepted By",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "returned_on",
+   "label": "Return Confirmed On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "policy_json",
+   "label": "Policy Snapshot",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "open_item_key",
+   "label": "Exclusive Open Item Identity",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "unique": 1
+  }
+ ],
+ "field_order": [
+  "item",
+  "company",
+  "card_type",
+  "item_reference_snapshot",
+  "item_name_snapshot",
+  "status",
+  "borrower",
+  "holder",
+  "issued_by",
+  "issued_on",
+  "due_on",
+  "initial_due_on",
+  "return_policy",
+  "home_point",
+  "home_location_card",
+  "require_home_scan",
+  "allow_return_report",
+  "custodian_employee",
+  "custodian_responsibility",
+  "reported_return_by",
+  "reported_return_on",
+  "handed_in_by",
+  "accepted_by",
+  "returned_on",
+  "policy_json",
+  "open_item_key"
+ ],
+ "autoname": "format:KCLN-{YYYY}-{#####}",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1
+  }
+ ],
+ "sort_field": "issued_on",
+ "sort_order": "DESC"
+}

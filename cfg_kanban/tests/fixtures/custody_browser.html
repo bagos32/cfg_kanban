@@ -1,0 +1,142 @@
+<!doctype html><meta charset="utf-8"><title>Offline Take & Return fixture</title>
+<style>body{font:15px Arial;padding:20px}.modal{padding:16px;margin:8px;background:#f5f6f7;border:1px solid #aaa}.field{margin:10px 0}label{display:block}input,select,textarea{padding:8px;max-width:100%;box-sizing:border-box}.btn,button{padding:9px;margin:4px}.cfg-custody-item{display:flex;flex-direction:column;text-align:left}.cfg-custody-panel{max-height:55vh;overflow:auto}.cfg-custody-confirmation{background:#e8f3ff}.alert{padding:10px;border:1px solid #bbb}</style>
+<h2>Offline shared-terminal custody</h2><p>Simulated records only. No ERPNext, stock or physical custody is connected.</p><pre id="result">Running…</pre>
+<script>
+class Wrap {
+ constructor(nodes){this.nodes=nodes;nodes.forEach((n,i)=>this[i]=n);this.length=nodes.length;}
+ find(selector){return new Wrap(this.nodes.flatMap(n=>[...n.querySelectorAll(selector)]));}
+ html(value){this.nodes.forEach(n=>n.innerHTML=value);return this;}
+ text(value){this.nodes.forEach(n=>n.textContent=value);return this;}
+ append(value){this.nodes.forEach(n=>n.insertAdjacentHTML('beforeend',value));return this;}
+ prop(name,value){this.nodes.forEach(n=>n[name]=value);return this;}
+ addClass(name){this.nodes.forEach(n=>n.classList.add(name));return this;}
+ on(type,fn){for(const n of this.nodes)n.addEventListener(type.split('.')[0],fn);return this;}
+ one(type,fn){for(const n of this.nodes)n.addEventListener(type.split('.')[0],fn,{once:true});return this;}
+}
+window.$=n=>new Wrap(typeof n==='string'?[...document.querySelectorAll(n)]:[n]);
+const checks=[],calls=[],dialogs=[],events=[],pollers=[];let employee='Aina',focuses=0,loss=false,performDelay=null,listSize=1;
+window.setInterval=(fn,ms)=>{pollers.push({fn,ms});return pollers.length;};window.clearInterval=()=>{};
+const qr='CFG:CUSTODY:ITEM:'+'a'.repeat(32);
+let item={item:'KEY',item_reference:'KEY-007',display_name:'Test key <img src=x onerror="window.bad=true">',company:'C1',card_type:'Shared Item Loan',active:true,home_point:'Office Key Desk',availability:'Available',state_revision:1,due_on:null,overdue:false,can_issue:false,can_receive:false,loan:null};
+function current(){const c=structuredClone(item);c.can_receive=employee==='Farah';c.actions={take:c.availability==='Available',report_return:c.loan?.holder===employee&&c.loan.status==='On Loan',return:c.can_receive&&!!c.loan,lost:employee==='Lim',damaged:employee==='Lim',recover:false,correct_due:false,reassign_custodian:false};if(c.loan){c.loan.holder_name=c.loan.holder;c.loan.issuer_name='Office';}c.own_loan=c.loan?.holder===employee;return c;}
+function check(value,message){if(!value)throw new Error(message);checks.push(message);}
+class Dialog {
+ constructor(options){this.options=options;this.fields=options.fields;this.fields_dict={};this.wrapper=document.createElement('section');this.wrapper.className='modal';this.$wrapper=$(this.wrapper);document.body.append(this.wrapper);this.wrapper.innerHTML='<h3></h3>';this.set_title(options.title);
+  for(const df of this.fields){const host=document.createElement('div');host.className='field';this.wrapper.append(host);if(df.fieldtype==='HTML'){host.innerHTML=df.options||'';this.fields_dict[df.fieldname]={df,$wrapper:$(host)};continue;}
+   const label=document.createElement('label');label.textContent=df.label;host.append(label);const input=document.createElement(df.fieldtype==='Select'?'select':df.fieldtype==='Small Text'?'textarea':'input');input.dataset.field=df.fieldname;if(df.fieldtype==='Check')input.type='checkbox';host.append(input);
+   if(df.fieldtype==='Select')for(const r of df.options||[]){const option=document.createElement('option');option.value=typeof r==='string'?r:r.value;option.innerHTML=typeof r==='string'?r:r.label;input.append(option);}
+   const control={df,$wrapper:$(host),$input:$(input),get_value:()=>df.fieldtype==='Check'?Number(input.checked):input.value,set_value:value=>{if(df.fieldtype==='Check')input.checked=Boolean(value);else input.value=value??'';return Promise.resolve();}};
+   this.fields_dict[df.fieldname]=control;if(df.default!==undefined)control.set_value(df.default);input.readOnly=Boolean(df.read_only);
+  }
+  this.primary=document.createElement('button');this.primary.textContent=options.primary_action_label;this.primary.className='primary';this.wrapper.append(this.primary);this.primary.onclick=()=>Promise.resolve(options.primary_action()).catch(e=>window.fixtureError=e);dialogs.push(this);
+ }
+ get_field(name){return this.fields_dict[name];}get_value(name){return this.get_field(name)?.get_value?.();}set_value(name,value){return this.get_field(name).set_value(value);}
+ get_values(){const result={};for(const df of this.fields){if(df.fieldtype==='HTML')continue;const value=this.get_value(df.fieldname);if(df.reqd&&!value)return null;result[df.fieldname]=value;}return result;}
+ set_title(title){this.wrapper.querySelector('h3').innerHTML=title;}
+ show(){this.wrapper.hidden=false;}hide(){if(this.wrapper.hidden)return;this.wrapper.hidden=true;this.wrapper.dispatchEvent(new Event('hidden'));}
+}
+window.frappe={session:{user:'terminal'},get_route:()=>['kanban-tasks'],ui:{Dialog,Scanner:class{constructor(options){window.lastCamera=options;}}},utils:{escape_html:value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))},call:async({method,args})=>{
+ calls.push({method,args:structuredClone(args)});const name=method.split('.').at(-1);
+ if(name==='list_items')return{message:{rows:item.loan?Array.from({length:listSize},()=>current()):[],timezone:'Asia/Kuala_Lumpur'}};
+ if(name==='context')return{message:current()};
+ if(name==='people')return{message:[{value:'Aina',label:'Aina'},{value:'Kumar',label:'Kumar'}]};
+ if(name==='history')return{message:events.map(e=>({event_type:e.action,card_type:'Shared Item Loan',occurred_on:'2026-12-10 09:00:00',actor_name:employee,loan:e.loan,previous_state:'Available',new_state:e.state}))};
+ if(name==='receipt'){const found=events.find(e=>e.request===args.request_token);return{message:found?{state:'Recorded',receipt:found,current:current()}:{state:'Not Recorded',current:current()}};}
+ if(name==='perform'){
+  const existing=events.find(e=>e.request===args.request_token);if(existing)return{message:{state:'Recorded',replayed:true,receipt:existing,current:current()}};
+  if(args.action==='lost'&&!args.values.reason)throw {exc_type:'ValidationError',message:'A reason is required'};
+  if(args.expected_revision!==item.state_revision)throw {exc_type:'ValidationError',message:'Custody changed; refresh the item'};
+  if(performDelay)await performDelay;
+  if(args.action==='take'){item.availability='On Loan';item.loan={name:'LOAN-'+(events.length+1),status:'On Loan',holder:args.values.borrower||employee,return_policy:'Custodian Confirmation'};}
+  else if(args.action==='report_return'){item.availability=item.loan.status='Awaiting Return Confirmation';}
+  else if(args.action==='return'){item.availability='Available';item.loan=null;}
+  item.state_revision++;const receipt={action:args.action,loan:item.loan?.name||'LOAN-1',loan_status:item.loan?.status||'Returned',state:item.availability,request:args.request_token};events.push(receipt);
+  if(loss){loss=false;throw new Error('Synthetic response lost');}
+  return{message:{state:'Recorded',receipt,current:current()}};
+ }
+ throw new Error(name);
+}};
+</script>
+<script src="../../public/js/custody_panel.js"></script>
+<script>
+window.runCustodyTests=async()=>{try{
+ const env={token:()=>employee,employee:()=>employee,focus:()=>focuses++};
+ const tick=()=>new Promise(resolve=>setTimeout(resolve,30));
+ const input=async(dialog,value)=>{const el=dialog.get_field('custody_scan').$input[0];el.value=value;el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await tick();};
+ localStorage.setItem('cfg_kanban_operator_session',employee);
+ let panel=await cfg_custody.open(env,{scan:qr});await tick();
+ check(panel.dialog.wrapper.textContent.includes('Available'),'Item QR opens current state');
+ check(!events.length,'Scanning creates no loan');
+ check(!panel.dialog.wrapper.querySelector('img'),'Item labels are escaped as text');
+ await panel.scan('CFG:CMD:CUSTODY_TAKE');let confirm=dialogs.at(-1);
+ check(confirm.options.title==='Take','Take scanner command opens a confirmation');
+ const beforeRefresh=calls.length;panel.state.lastInput=0;pollers.findLast(r=>r.ms===10000).fn();await tick();
+ check(calls.length===beforeRefresh,'Background refresh pauses while confirmation is open');
+ await input(confirm,'CFG:CMD:CANCEL');
+ check(!events.length&&confirm.wrapper.hidden,'Cancel leaves custody unchanged');
+ await panel.scan('CFG:CMD:CUSTODY_TAKE');confirm=dialogs.at(-1);loss=true;
+ await input(confirm,'CFG:CMD:CONFIRM');
+ check(events.length===1&&panel.dialog.wrapper.textContent.includes('Available'),'Lost response does not invent a successful current-state display');
+ check(confirm.wrapper.textContent.includes('uncertain'),'Lost response is visible beside the confirmation');
+ const original=calls.filter(c=>c.method.endsWith('.perform')).at(-1).args.request_token;
+ check(Boolean(localStorage.getItem(cfg_custody.pendingKey(employee))),'Uncertain request retains a recoverable receipt reference');
+ await input(confirm,'CFG:CMD:CONFIRM');
+ check(events.length===1,'Retry original confirmation creates no second loan');
+ check(calls.filter(c=>c.method.endsWith('.perform')).at(-1).args.request_token===original,'Retry preserves the original request identity');
+ check(panel.dialog.wrapper.textContent.includes('On Loan'),'Successful readback shows the authoritative current loan');
+ check(!localStorage.getItem(cfg_custody.pendingKey(employee)),'Recorded result clears only its own pending reference');
+ listSize=10;await panel.scan('CFG:CMD:CUSTODY_MY_LOANS');await tick();
+ panel.dialog.wrapper.querySelector('.cfg-custody-panel').scrollTop=120;
+ const oldScroll=panel.dialog.wrapper.querySelector('.cfg-custody-panel').scrollTop;
+ panel.state.lastInput=0;pollers.findLast(r=>r.ms===10000).fn();await tick();
+ check(oldScroll>0&&panel.dialog.wrapper.querySelector('.cfg-custody-panel').scrollTop===oldScroll,'Safe list refresh preserves its scroll position');
+ listSize=1;await panel.scan(qr);
+ await panel.scan('CFG:CMD:CUSTODY_REPORT_RETURN');confirm=dialogs.at(-1);await input(confirm,'CFG:CMD:CONFIRM');
+ check(item.availability==='Awaiting Return Confirmation','Borrower report leaves physical receipt pending');
+ panel.dialog.hide();await tick();
+ employee='Farah';localStorage.setItem('cfg_kanban_operator_session',employee);
+ panel=await cfg_custody.open(env,{scan:qr});await panel.scan('CFG:CMD:CUSTODY_RETURN');confirm=dialogs.at(-1);
+ await input(confirm,'CFG:SELECT:1');await input(confirm,'CFG:SELECT:2');
+ check(confirm.get_value('handed_in_by')==='Aina','Numbered scanner choices select an explicit hand-in Employee');
+ await input(confirm,'CFG:CMD:CONFIRM');check(item.availability==='Available','Custodian confirms physical receipt');
+ panel.dialog.hide();employee='Aina';localStorage.setItem('cfg_kanban_operator_session',employee);
+ panel=await cfg_custody.open(env,{scan:qr});await panel.scan('CFG:CMD:CUSTODY_TAKE');confirm=dialogs.at(-1);loss=true;
+ await input(confirm,'CFG:CMD:CONFIRM');confirm.hide();panel.dialog.hide();
+ const postedBeforeRead=calls.filter(c=>c.method.endsWith('.perform')).length;
+ panel=await cfg_custody.open(env,{scan:qr});await panel.scan('CFG:CMD:CUSTODY_READBACK');
+ check(!localStorage.getItem(cfg_custody.pendingKey(employee)),'Reopened panel can recover the prior committed result');
+ check(calls.filter(c=>c.method.endsWith('.perform')).length===postedBeforeRead,'Readback never resubmits a custody action');
+ panel.dialog.hide();employee='Farah';localStorage.setItem('cfg_kanban_operator_session',employee);
+ panel=await cfg_custody.open(env,{scan:qr});await panel.scan('CFG:CMD:CUSTODY_RETURN');confirm=dialogs.at(-1);await input(confirm,'CFG:CMD:CONFIRM');
+ localStorage.setItem(cfg_custody.pendingKey(employee),JSON.stringify({item:'KEY',action:'return',request_token:'not-recorded-request-00001'}));
+ await panel.scan('CFG:CMD:CUSTODY_READBACK');
+ check(Boolean(localStorage.getItem(cfg_custody.pendingKey(employee))),'Not-recorded readback retains the review requirement');
+ panel.dialog.wrapper.querySelector('[data-custody-clear-pending]').click();
+ check(!localStorage.getItem(cfg_custody.pendingKey(employee)),'Explicit review allows a new confirmation after an uncommitted request');
+ await panel.scan('CFG:CMD:CUSTODY_OPEN');await tick();
+ const before=calls.filter(c=>c.method.endsWith('.perform')).length;
+ panel.dialog.wrapper.querySelector('[data-custody-camera]').click();check(Boolean(window.lastCamera),'Camera/touch entry is available');
+ await window.lastCamera.on_scan({decodedText:qr});await tick();
+ check(calls.filter(c=>c.method.endsWith('.perform')).length===before,'Camera lookup performs no custody action');
+ panel.dialog.hide();employee='Lim';localStorage.setItem('cfg_kanban_operator_session',employee);
+ panel=await cfg_custody.open(env,{scan:qr});await panel.scan('CFG:CMD:CUSTODY_LOST');confirm=dialogs.at(-1);
+ await input(confirm,'CFG:CMD:CONFIRM');check(calls.filter(c=>c.method.endsWith('.perform')).length===before,'Missing supervisor reason is blocked before sending');
+ await input(confirm,'CFG:SELECT:1');await input(confirm,'Physical inspection required');
+ check(confirm.get_value('reason')==='Physical inspection required','Scanner can enter the required reason');
+ await input(confirm,'CFG:CMD:CANCEL');
+ panel.dialog.hide();employee='Aina';localStorage.setItem('cfg_kanban_operator_session',employee);
+ panel=await cfg_custody.open(env,{scan:qr});await panel.scan('CFG:CMD:CUSTODY_TAKE');confirm=dialogs.at(-1);
+ let release;performDelay=new Promise(resolve=>release=resolve);confirm.primary.click();await tick();
+ employee='Kumar';localStorage.setItem('cfg_kanban_operator_session',employee);release();await tick();performDelay=null;
+ check(panel.state.context.availability==='Available','Late response does not replace the new operator view');
+ check(!calls.some(c=>c.args.operator_session_token==='Kumar'&&c.method.endsWith('.perform')),'Operator switching cannot submit the old form as the new Employee');
+ pollers.findLast(r=>r.ms===1000).fn();
+ check(panel.state.closed&&panel.state.context===null,'Identity guard closes the old operator view independently of list refresh');
+ check(focuses>0,'Closing restores the Service Panel scanner');
+ check(!panel.dialog.wrapper.textContent&&!confirm.wrapper.textContent,'Closing scrubs protected item and confirmation content');
+ check(!window.bad,'Untrusted item label did not execute');
+ document.querySelector('#result').textContent=JSON.stringify({passed:checks.length,checks},null,2);
+ const result={passed:checks.length,checks};if(location.search.includes('report=1'))await fetch('/__result',{method:'POST',body:JSON.stringify(result)});return result;
+}catch(error){const result={error:String(error),stack:error.stack};document.querySelector('#result').textContent=JSON.stringify(result,null,2);if(location.search.includes('report=1'))await fetch('/__result',{method:'POST',body:JSON.stringify(result)});throw error;}};
+if(new URLSearchParams(location.search).get('run')==='1')window.runCustodyTests();
+</script>

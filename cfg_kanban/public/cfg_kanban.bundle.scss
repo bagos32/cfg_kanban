@@ -3,3 +3,12 @@
 @import "./css/kanban_operator";
 
 @import "./css/sales_delivery_queue";
+
+/* Take & Return is an office Service Panel workflow, separate from stock. */
+.cfg-custody-panel { max-height: 58vh; overflow: auto; padding: .5rem; }
+.cfg-custody-items { display: grid; grid-template-columns: repeat(auto-fit,minmax(240px,1fr)); gap: .6rem; }
+.cfg-custody-item { display: flex; flex-direction: column; white-space: normal; text-align: left; gap: .35rem; min-height: 100px; }
+.cfg-custody-filters,.cfg-custody-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin: .7rem 0; }
+.cfg-custody-panel article { border-bottom: 1px solid var(--border-color); padding: .5rem; }
+.cfg-custody-dialog .modal-dialog,.cfg-custody-confirmation .modal-dialog { width: 96vw; max-width: 1100px; }
+.cfg-custody-choices { background: var(--subtle-fg); padding: .7rem; margin: .4rem 0; }

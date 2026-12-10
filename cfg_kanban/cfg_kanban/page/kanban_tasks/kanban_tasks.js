@@ -2,6 +2,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Kanban Service Tasks"), single_column: true });
 	const session_key = "cfg_kanban_operator_session";
 	const live_poll_ms = 15000;
+	const custody_ready = frappe.require(["/assets/cfg_kanban/js/custody_panel.js"]);
 	const adhoc_ready = frappe.require(["/assets/cfg_kanban/js/adhoc_task_panel.js", "/assets/cfg_kanban/js/task_voice_recorder.js"]);
 	const state = { token: localStorage.getItem(session_key), operator: null, tasks: [],
 		live_timer: null, live_revision: null, live_request: false, task_filter: null,
@@ -28,6 +29,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		<button class="btn btn-default refresh-tasks"><span class="octicon octicon-sync"></span> ${__("Refresh")}</button>
 		<button class="btn btn-primary identify-operator">${__("Scan / Switch Operator")}</button>
 		<button class="btn btn-success create-service-task">${__("Create Task")}</button>
+		<button class="btn btn-success open-custody">${__("Take & Return")}</button>
 		<button class="btn btn-primary create-adhoc-task">${__("New Ad Hoc Task")}</button>
 	</div>`).appendTo(page.main);
 	const $root = $("<div class='cfg-kanban-tasks cfg-service-ready-work'></div>").appendTo(page.main);
@@ -41,6 +43,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 	$mobile_actions.find(".refresh-tasks").on("click", load);
 	$mobile_actions.find(".identify-operator").on("click", identify_operator);
 	$mobile_actions.find(".create-service-task").on("click", create_task);
+	$mobile_actions.find(".open-custody").on("click", () => open_custody());
 	$mobile_actions.find(".create-adhoc-task").on("click", () => open_adhoc_task());
 	$scanner.find(".find-service-task").on("click", process_scanner_value);
 	$scanner.find(".camera-service-task").on("click", scan_service_code);
@@ -241,11 +244,13 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 			</div></div>`);
 		$identity.find(".switch-operator").on("click", identify_operator);
 		$identity.find(".end-session").on("click", confirm_end_session);
+		$mobile_actions.find('.open-custody').show();
 		$mobile_actions.find('.create-adhoc-task').toggle(state.operator.kanban_role === 'Supervisor');
 		update_scanner_mode();
 	}
 
 	function show_login_required(message) {
+		$mobile_actions.find(".open-custody").hide();
 		state.tasks = [];
 		update_scanner_mode();
 		$identity.html(`<div class="alert alert-warning cfg-service-identity"><div>
@@ -261,7 +266,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 	}
 
 	function service_scanner_help() {
-		frappe.msgprint({title: __("Service Task Scanner Help"), message: __("Identify the operator first. Scan a reusable Ad Hoc Task Card or CFG:CMD:ADHOC_TASK_NEW to launch. Scan an exact Task ID before SERVICE_TASK_START, SERVICE_TASK_PROGRESS or SERVICE_TASK_COMPLETE. SERVICE_TASK_ASSIGN changes the named operator/follow-up supervisor with a reason; choose an exact Task first. In the form, CFG:SELECT:1–10 selects a field, then a listed value for operator, follow-up supervisor or helpers. Scan text values then Enter. ADHOC_TASK_FIELDS returns to field choices. NEXT_MATERIALS/PREVIOUS_MATERIALS changes field page. ADHOC_TASK_CLEAR_FIELD clears that field. CONFIRM publishes/submits, ADHOC_TASK_DRAFT saves privately, and CANCEL closes. Ad Hoc Publish requires written Task & Briefing, safety, prerequisites and handover; private drafts may omit them. Named helpers can report after Start; starting requires the task responsibility and Start permission. Commands use the CFG:CMD: prefix. Select an instruction or Notes field before VOICE_RECORD, VOICE_STOP, VOICE_PLAY or VOICE_REMOVE. Photos use the camera/file picker. Print commands from the standard command-label catalogue."), onhide: focus_scanner});
+		frappe.msgprint({title: __("Service Task Scanner Help"), message: __("Identify the operator first. Take & Return uses its dedicated CFG:CUSTODY:ITEM QR and the Take & Return button or CUSTODY_OPEN command. Select a visible item/action with CFG:SELECT:1–10; TAKE and RETURN always open a confirmation. CONFIRM submits; CANCEL closes; CUSTODY_FIELDS selects an input; CUSTODY_READBACK checks an uncertain request. A return report keeps the loan open until physical receipt. Scan a reusable Ad Hoc Task Card or CFG:CMD:ADHOC_TASK_NEW to launch. Scan an exact Task ID before SERVICE_TASK_START, SERVICE_TASK_PROGRESS or SERVICE_TASK_COMPLETE. SERVICE_TASK_ASSIGN changes the named operator/follow-up supervisor with a reason; choose an exact Task first. In the form, CFG:SELECT:1–10 selects a field, then a listed value for operator, follow-up supervisor or helpers. Scan text values then Enter. ADHOC_TASK_FIELDS returns to field choices. NEXT_MATERIALS/PREVIOUS_MATERIALS changes field page. ADHOC_TASK_CLEAR_FIELD clears that field. CONFIRM publishes/submits, ADHOC_TASK_DRAFT saves privately, and CANCEL closes. Ad Hoc Publish requires written Task & Briefing, safety, prerequisites and handover; private drafts may omit them. Named helpers can report after Start; starting requires the task responsibility and Start permission. Commands use the CFG:CMD: prefix. Select an instruction or Notes field before VOICE_RECORD, VOICE_STOP, VOICE_PLAY or VOICE_REMOVE. Photos use the camera/file picker. Print commands from the standard command-label catalogue."), onhide: focus_scanner});
 	}
 
 	async function process_scanner_value() {
@@ -274,6 +279,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		if (raw.toUpperCase() === 'CFG:CMD:SERVICE_TASK_ASSIGN') { const selected=state.tasks.find(task=>task.name===state.task_filter);if(!selected?.can_assign){restore_task_scanner(__('Scan one exact Task with Supervisor assignment authority first.'));return;}await adhoc_ready;await window.cfg_adhoc_tasks.reassign(adhoc_environment(),selected);return; }
 		const service_action = {'CFG:CMD:SERVICE_TASK_START':'Start','CFG:CMD:SERVICE_TASK_PROGRESS':'Progress','CFG:CMD:SERVICE_TASK_COMPLETE':'Complete'}[raw.toUpperCase()];
 		if (service_action) { const selected = state.tasks.find(task => task.name === state.task_filter); if (!selected) { restore_task_scanner(__('Scan one exact Task ID before choosing its action.')); return; } await task_dialog(selected, service_action); return; }
+		if (/^CFG:CUSTODY:ITEM:/i.test(raw) || /^CFG:CMD:CUSTODY_/i.test(raw)) { await open_custody(raw); return; }
 		const operator = operator_token_from_url(raw);
 		if (!operator && await load_service_card(raw)) return;
 		if (!state.token || operator) {
@@ -594,6 +600,12 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		}
 		clear_session();
 		show_login_required(__("Operator session ended. Scan the next operator credential."));
+	}
+
+	async function open_custody(scan = null) {
+		if (!state.token || !state.operator) { restore_task_scanner(__("Identify the operator before opening Take & Return.")); return; }
+		try { await custody_ready; await window.cfg_custody.open(adhoc_environment(), {scan}); }
+		catch (error) { scanner_error(error.message || __("Could not open Take & Return. Your operator login is retained.")); }
 	}
 
 	function adhoc_environment() {

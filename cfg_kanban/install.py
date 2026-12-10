@@ -37,6 +37,7 @@ def after_install():
     _ensure_responsibilities()
     _ensure_service_task_display_indexes()
     _ensure_mobile_indexes()
+    _ensure_custody_indexes()
 
 
 def after_migrate():
@@ -407,3 +408,12 @@ def _custom_fields():
             {"fieldname": "sales_demand", "label": "Sales Demand", "fieldtype": "Link", "options": "CFG Kanban Demand", "read_only": 1, "insert_after": "kanban_cycle", "module": "CFG Kanban"},
         ],
     }
+
+
+def _ensure_custody_indexes():
+    """Read/list indexes only; unique open-item/request identities live in metadata."""
+    if frappe.db.exists('DocType', 'CFG Kanban Custody Loan'):
+        frappe.db.add_index('CFG Kanban Custody Loan', ['company', 'status', 'due_on'], 'cfg_custody_due')
+        frappe.db.add_index('CFG Kanban Custody Loan', ['holder', 'status'], 'cfg_custody_holder')
+    if frappe.db.exists('DocType', 'CFG Kanban Custody Event'):
+        frappe.db.add_index('CFG Kanban Custody Event', ['item', 'occurred_on'], 'cfg_custody_history')
