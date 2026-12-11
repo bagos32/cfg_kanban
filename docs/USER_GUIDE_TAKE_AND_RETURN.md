@@ -1,11 +1,13 @@
 # Take & Return — Package 1 office key pilot
 
-Prepared 10 December 2026 against base revision `734b6bd`. The owner must record the
-new committed/deployed revision in [the acceptance guide](TEST_TAKE_AND_RETURN_CARD.md).
+Updated 11 December 2026. Package 1 is committed as `e8604eb`; the paired-mobile
+extension is prepared against that base. The owner must record its new
+committed/deployed revision in [the acceptance guide](TEST_TAKE_AND_RETURN_CARD.md).
 This is a development pilot, with live-site acceptance still pending.
 
 Package 1 runs in **Service Task Panel** (`/app/kanban-tasks`) on an authenticated
-shared terminal. Each physical object has a permanent QR. Scanning reads its current
+shared terminal. The mobile extension also offers **My Tasks → Take & Return** on
+an existing paired phone (`/kanban-mobile`); see section 8. Each physical object has a permanent QR. Scanning reads its current
 custody; a separate confirmation issues or returns it. Each checkout creates its own
 **CFG Kanban Custody Loan**, rather than a Service Task or a stock movement.
 
@@ -14,7 +16,8 @@ needed. The owner handles the normal migration/build/cache/restart deployment.
 
 ## 1. Enable and prepare people
 
-1. As a System Manager, open **CFG Kanban Settings**. Keep the application **Enabled**
+1. As Administrator, or a setup account with native **CFG Kanban System Maintenance**
+   permissions, open **CFG Kanban Settings**. Keep the application **Enabled**
    and select **Enable Take & Return** (`enable_take_return`). Save.
    The new option is off by default. Existing custody history remains retained when
    it is off, but floor reads and actions are disabled.
@@ -24,7 +27,7 @@ needed. The owner handles the normal migration/build/cache/restart deployment.
    They do not each need an ERPNext Desk account.
 3. For a small test, create or reuse these active **CFG Kanban Responsibility** records:
    `Office Borrowers`, `Office Custodians`, and `Office Custody Supervisors`.
-   Assign them in the profiles' Responsibilities table.
+   Assign them in the profiles' **Responsible Roles** table (`responsibilities`).
 4. Use this sample matrix. The names are examples; select actual Employee records.
 
 | Employee | Kanban role | Responsibility | Profile authority |
@@ -156,8 +159,9 @@ employee loses access, a scoped custodian/supervisor must follow up their open l
 ## 6. Scanner and touch controls
 
 From **Kanban Operator → Scanner Help → Print Command Labels**, select the
-**Take and Return Custody** group and required general commands. Operate custody
-from the **Service Task Panel**, not from Production or a personal paired mobile.
+**Take and Return Custody** group and required general commands. Use these labels
+in the **Service Task Panel**. Paired mobile uses its touch/camera controls over
+the same service and does not use a shared-terminal operator token.
 
 | Payload | Use |
 | --- | --- |
@@ -218,10 +222,29 @@ completed loans, native direct-write denial, scanner-only fullscreen, camera,
 printer layout, browser interruption and operator/Company revocation on the
 deployed Frappe site. The offline suite does not prove those live integrations.
 
-Only **Shared Item Loan** is selectable. Package 2 paired-mobile custody and shift
-handover; Package 3 employee assignments/kits/repair/reservations; and Package 4
+Only **Shared Item Loan** is selectable. Paired mobile is the first Package 2
+increment; recipient-confirmed shift handover remains unshipped. Package 3 employee
+assignments/kits/repair/reservations and Package 4
 customer returnables remain planned in [the handover](TAKE_AND_RETURN_CARD_HANDOVER.md).
 Photos, audio, shift-end due rules and accounting integration are not shipped in
 Package 1. Customer-return QC custody and Handling Units keep their existing flows.
 Before broader CFG Kanban production go-live, separately complete the partially
 tested [Package L1 same-Company Transfer gate](TEST_PACKAGE_L1_TRANSFER_KANBAN.md).
+
+## 8. Paired mobile — same permissions and loans
+
+Open **My Tasks → Take & Return** in the existing paired app. Site **Allow Tasks**,
+profile **Personal Mobile Enabled**, paired Company scope and the profile's
+**My Tasks / View** row must permit the channel. **Operate** is additionally
+required for mutations; the existing item borrower/custodian/supervisor grants
+and Start/Complete/Override rules still decide which actions are allowed.
+
+Use the same printed item QR and the same Loan records as the shared terminal.
+There is no new environment, API key, role or Permission Bridge setup. Existing
+pairings can be reused after deployment and app refresh/unlock. **Recent custody
+requests** reopens the original device-bound outcome and separately shows current
+custody; checking never repeats a write, including after the result cache expires.
+
+Follow the exact configuration, phone workflow and M01–M12 acceptance steps in
+[Paired Mobile Take & Return](USER_GUIDE_MOBILE_TAKE_AND_RETURN.md). Shift Handover
+and other custody types remain separate later increments.

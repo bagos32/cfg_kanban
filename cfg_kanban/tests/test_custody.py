@@ -179,7 +179,7 @@ class Environment:
                       get_datetime=datetime, add_to_date=lambda date,minutes:date+dt.timedelta(minutes=minutes))
         import math
         self.model = load('services/custody_model.py', {'math': math})
-        self.access = load('services/custody_access.py', {**common, 'model': self.model, 'contextvars':contextvars, 'functools':functools})
+        self.access = load('services/custody_access.py', {**common, 'model': self.model, 'contextlib':contextlib, 'contextvars':contextvars, 'functools':functools})
         canonical = lambda ns,*parts:hashlib.sha256(json.dumps([ns,*parts],sort_keys=True,default=str).encode()).hexdigest()
         self.custody = load('services/custody.py', {**common, 'access': self.access, 'model': self.model,
             'contextlib':contextlib,'contextvars':contextvars,'json':json,'re':re,'secrets':secrets,

@@ -1,19 +1,28 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.48
+**Guide version:** 2.49
 
-**Updated:** 10 December 2026
+**Updated:** 11 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
 
+**2.49 Paired mobile Take & Return:** Existing paired **My Tasks** now has a
+**Take & Return** entry using the same item, loan, borrower/custodian/supervisor
+checks and exact-request protections as the Service Task Panel. My Tasks View and
+Operate intersect those permissions. Recent device-bound receipts can be checked
+without repeating a write. No new environment or ERP role is required. Shift
+Handover remains a later increment. See the
+[mobile configuration and test guide](USER_GUIDE_MOBILE_TAKE_AND_RETURN.md).
+
 **2.48 Take & Return office pilot:** Opt-in individually tracked Shared Item Loans
 now use permanent item labels, named Employee custody, exact-loan confirmations,
 overdue views and audited supervision in the shared Service Task Panel. Setup and
 native label printing are under **Take & Return Items** in the Setup and Permissions
-workspace. No stock/accounting posting or paired-mobile custody is added. See
+workspace. That office-pilot increment added no stock/accounting posting or
+paired-mobile custody; the mobile extension is described above. See
 [setup and operating guide](USER_GUIDE_TAKE_AND_RETURN.md) and
 [pilot acceptance](TEST_TAKE_AND_RETURN_CARD.md). Live-site acceptance remains pending.
 
@@ -5101,6 +5110,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.49 | 11 December 2026 | Added paired My Tasks Take & Return over the existing custody service, intersected View/Operate and Company/item scope, QR normalization before queue storage, device-bound confirmation identity, fresh scoped receipt reopening and mobile acceptance guidance. No shift handover or new native permissions. |
 | 2.48 | 10 December 2026 | Added opt-in Shared Item Loan custody: permanent item identity/label, named borrower and custodian scope, separate loans/events, Take, reported and confirmed returns, overdue views, policy snapshots, lost/damaged recovery, exact-request replay and scanner/touch controls in the shared Service Task Panel. Paired-mobile custody and later workflow types remain planned. |
 | 2.47 | 9 December 2026 | Added the CFG Kanban Setup and Permissions child workspace and parent shortcut, grouping existing bridge, operator, production resource, service, logistics, mobile, TV and native ERPNext permission screens without changing authorization |
 | 2.45 | 11 November 2026 | Added scanner-first consolidated Certificate Process partial progress, immutable micro-lot audit, one Repack at Card closure, immediate Pending ERP Consolidation visibility, compatible output-tag accumulation, and Process Certificate Set/posting filters in Kanban Operational Inventory Balance without double-counting provisional quantity |
@@ -8173,7 +8183,8 @@ return record or stock transaction. The entry point is **Service Task Panel**
 (`/app/kanban-tasks`) → **Take & Return**, or its dedicated permanent item QR.
 Scanning only reads the item. Every custody mutation needs a reviewed confirmation.
 
-As System Manager, enable **CFG Kanban Settings → Take & Return Pilot → Enable
+As Administrator, or an account with native CFG Kanban System Maintenance access,
+enable **CFG Kanban Settings → Take & Return Pilot → Enable
 Take & Return** (`enable_take_return`, default off), keeping the application's
 `enabled` flag on. Open **CFG Kanban → CFG Kanban Setup and Permissions → Cards and
 Service Task Setup → Take & Return Items** to maintain **CFG Kanban Custody Item**.
@@ -8262,7 +8273,43 @@ the field then scan its value and Enter. Touch and camera use the same workflow.
 See [exact sample setup and scanner steps](USER_GUIDE_TAKE_AND_RETURN.md) and
 [T01–T12 / E01–E07 acceptance](TEST_TAKE_AND_RETURN_CARD.md). Real SQL concurrency,
 native permissions, physical hand-in, label printing and scanner-only fullscreen
-acceptance are pending on a deployed revision. Paired-mobile custody, handover,
+acceptance are pending on a deployed revision. Recipient-confirmed handover,
 employee assignment, kits, repair/calibration, reservations, customer returnables
 and media are later packages, not selectable features of this pilot. No ERP stock,
 asset accounting, Google or existing customer-return flow is changed.
+
+### Paired My Tasks custody — mobile extension
+
+The paired app at `/kanban-mobile` offers **My Tasks → Take & Return** using those
+same Items, Loans, Events and printed QR identities. Keep **CFG Kanban Mobile
+Settings → Enabled / Allow Tasks** (`allow_tasks`) on; the active Operator Profile
+must have **Personal Mobile Enabled** (`mobile_enabled`) and a paired Company
+**My Tasks / View** row in `mobile_access`. **Operate** is additionally required
+for custody mutations and people-selection forms. Start/Complete/Override, actual
+borrower/custodian/supervisor assignment and current Company restrictions remain
+authoritative. No new panel, ERP manager role, executor or Python environment is added.
+
+The phone identifies the paired Employee, not a shared-terminal badge. It uses
+camera/manual QR lookup, a separate action confirmation, scoped lists/history and
+**Recent custody requests**. A mobile loan blocks shared-terminal checkout and a
+return on either channel closes that exact loan. Read-only mobile access masks
+actions and is enforced server-side.
+
+Fixed operations are `custody_list`, `custody_context`, `custody_history`,
+`custody_people`, `custody_perform`, `custody_receipt` and `custody_requests` in the
+existing mobile queue. Only `custody_perform` is a write. It delegates to the
+existing custody transition with a device-bound server request key. Item/home QR
+inputs are normalized before encrypted queue storage; caller identity/ERP methods
+are never delegated. Fresh result projection uses the private terminal's Company
+restrictions without changing the HTTP user or generic DocType permissions.
+
+Completed receipts are rebuilt from native custody under current pairing/profile/
+Company/item access, even after cache expiry. **Check original request** and
+recent request reopening never repeat the business write; original outcome and
+current custody are shown separately. No private payload or response is cached
+offline. Existing mobile review still handles interrupted Needs Review requests.
+
+Follow [mobile setup and operation](USER_GUIDE_MOBILE_TAKE_AND_RETURN.md) and record
+M01–M12 in the custody acceptance guide. This is the mobile portion of Package 2;
+Shift Handover remains unimplemented. Actual phone/passkey/camera, SQL concurrency
+and deployment acceptance remain pending.

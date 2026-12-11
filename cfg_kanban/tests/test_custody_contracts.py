@@ -32,7 +32,7 @@ class CustodyContracts(unittest.TestCase):
             field=next(f for f in meta['fields']if f['fieldname']==key)
             self.assertTrue(field['unique']);self.assertTrue(field['read_only'])
 
-    def test_endpoints_are_fixed_authenticated_post_and_mobile_is_not_enabled(self):
+    def test_endpoints_are_fixed_authenticated_post_and_mobile_uses_only_fixed_worker_adapter(self):
         tree=ast.parse((ROOT/'api/custody.py').read_text())
         for node in tree.body:
             if isinstance(node,ast.FunctionDef):
@@ -42,6 +42,7 @@ class CustodyContracts(unittest.TestCase):
                 self.assertEqual(kwargs,{'methods':['POST']})
         mobile=(ROOT/'services/mobile_operations.py').read_text()
         self.assertNotIn('api.custody',mobile)
+        self.assertIn('services.mobile_custody.invoke',mobile)
 
     def test_service_panel_dispatches_custody_before_operator_fallback(self):
         source=(ROOT/'cfg_kanban/page/kanban_tasks/kanban_tasks.js').read_text()

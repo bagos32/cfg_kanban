@@ -35,6 +35,8 @@ LOGISTICS_OPERATIONS={
  'manifest_requirements':('api.logistics.get_dispatch_requirements',False),'manifest_dispatch':('api.logistics.confirm_dispatch',True),
 }
 RECEIVING_OPERATIONS={name:('services.mobile_receiving.invoke',name in ('receive_transfer_scan','receive_transfer_confirm','receive_supplier_confirm')) for name in ('receive_list','receive_lookup','receive_transfer','receive_transfer_scan','receive_transfer_confirm','receive_supplier','receive_supplier_confirm')}
+CUSTODY_OPERATIONS={name:('services.mobile_custody.invoke',name=='custody_perform') for name in
+ ('custody_list','custody_context','custody_history','custody_people','custody_perform','custody_receipt','custody_requests')}
 DRIVER_OPERATIONS={
  'driver_trip':('services.driver_routes.get_driver_trip',False),
  'driver_context':('services.driver_route_actions.driver_action_context',False),
@@ -54,7 +56,7 @@ DRIVER_OPERATIONS={
  'driver_road':('services.google_route_application.driver_road_view',False),
 }
 LOCAL={'notification_open','adhoc_context','adhoc_draft','task_list','task_detail','logistics_list','logistics_lookup','driver_list'}
-OPERATIONS={**TASK_OPERATIONS,**ADHOC_OPERATIONS,**LOGISTICS_OPERATIONS,**DRIVER_OPERATIONS,**RECEIVING_OPERATIONS}
+OPERATIONS={**TASK_OPERATIONS,**ADHOC_OPERATIONS,**LOGISTICS_OPERATIONS,**DRIVER_OPERATIONS,**RECEIVING_OPERATIONS,**CUSTODY_OPERATIONS}
 WRITE={name for name,(_method,writing)in OPERATIONS.items()if writing}
 DRIVER_ACTIONS=frozenset(('Start Route','Begin Delivery','Begin Open Sale','Verify Delivery Goods','Confirm Allocations','Create Delivery Note',
  'Open Proof','Submit Proof','Complete Stop','Collect Old Return','Request Stop Cancellation','Cancel Customer Stop','Add Assistant'))
@@ -174,6 +176,9 @@ def authorize(actor,operation,args):
     if not isinstance(args,dict) or len(frappe.as_json(args))>250000:identity.deny('Invalid mobile request')
     if any(k in args for k in ('operator_session_token','user','terminal_user','employee','roles','method','doctype')):identity.deny('Mobile identity and execution targets are server-controlled')
     company=None
+    if operation in CUSTODY_OPERATIONS:
+        from cfg_kanban.services.mobile_custody import authorize as custody_authorize
+        company=custody_authorize(actor,operation,args)
     if operation=='notification_open':
         from cfg_kanban.services.mobile_notifications import notice_reference
         company=notice_reference(actor,args.get('notice_id'))['company']
@@ -217,9 +222,9 @@ def authorize(actor,operation,args):
     if company:
         from cfg_kanban.services.mobile_access import can_operate,grant
         if _panel(operation)not in panels(actor,company):identity.deny('This mobile panel is disabled for the selected Company')
-        if (operation in WRITE or operation in ('task_form','task_team_context','manifest_requirements')) and not can_operate(actor['profile'],company,_panel(operation)):identity.deny('This profile permits mobile viewing only for this Company and panel')
+        if (operation in WRITE or operation in ('custody_people','task_form','task_team_context','manifest_requirements')) and not can_operate(actor['profile'],company,_panel(operation)):identity.deny('This profile permits mobile viewing only for this Company and panel')
         if operation=='manifest_dispatch' and not cint(grant(actor['profile'],company,'Logistics').post_dispatch):identity.deny('Post Outbound Dispatch is not enabled in this profile mobile matrix')
-        target=TASK if _panel(operation)=='My Tasks' else 'CFG Kanban Delivery Trip' if _panel(operation)=='Driver Route' else 'CFG Kanban Movement Manifest'
+        target='CFG Kanban Custody Item' if operation in CUSTODY_OPERATIONS else TASK if _panel(operation)=='My Tasks' else 'CFG Kanban Delivery Trip' if _panel(operation)=='Driver Route' else 'CFG Kanban Movement Manifest'
         allowed=frappe.permissions.get_allowed_docs_for_doctype(frappe.permissions.get_user_permissions(actor['session'].terminal_user).get('Company',[]),target)
         if allowed and company not in allowed:identity.deny('Company is outside the private terminal Company permissions')
     return company
@@ -385,6 +390,9 @@ def _current_result(actor,operation,value,args=None):
 
 
 def _invoke(actor,operation,args,nonce):
+    if operation in CUSTODY_OPERATIONS:
+        from cfg_kanban.services.mobile_custody import invoke
+        return invoke(actor,operation,args,nonce)
     if operation=='notification_open':
         from cfg_kanban.services.mobile_notifications import notice_reference
         return notice_reference(actor,args.get('notice_id'),opened=True)
@@ -519,7 +527,12 @@ def receipt(job):
     result=_receipt(row)
     if row.state=='Completed':
         value=frappe.cache.get_value('cfg-mobile-result:'+row.name,expires=True)
-        if value is None:result.update(expired=True,message='Recorded result expired. Check the current task/document before entering a new request.')
+        if row.operation in CUSTODY_OPERATIONS:
+            # Native custody receipts/history can be rebuilt after result-cache
+            # expiry. Never replay the business write just to reopen a result.
+            from cfg_kanban.services.mobile_custody import current_result
+            result['value']=current_result(actor,row.operation,args,row.request_key)
+        elif value is None:result.update(expired=True,message='Recorded result expired. Check the current task/document before entering a new request.')
         else:
             current=None if isinstance(value,dict) and value.get('mobile_reviewed') else _result_scope(actor,row.operation,args)
             if current is not None and current!=frappe.cache.get_value('cfg-mobile-result-scope:'+row.name,expires=True):identity.deny('Driver permissions or route inputs changed; refresh the current workflow')

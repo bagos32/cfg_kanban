@@ -1,8 +1,9 @@
 # Take & Return Card acceptance test
 
 This guide accompanies the [development handover](TAKE_AND_RETURN_CARD_HANDOVER.md).
-Package 1 is implemented for development-site acceptance; later packages remain
-planned. Follow [the exact setup/operating guide](USER_GUIDE_TAKE_AND_RETURN.md)
+Package 1 is committed as `e8604eb`. The paired-mobile portion of Package 2 is
+implemented against that base for development-site acceptance; Shift Handover and
+other later workflows remain planned. Follow [the exact setup/operating guide](USER_GUIDE_TAKE_AND_RETURN.md)
 before running the cases below. Record the actual committed/deployed revision.
 
 Implemented entry points: **CFG Kanban Settings → Enable Take & Return** (default
@@ -164,3 +165,62 @@ For an exception, retain the failing request's sanitized reference and server
 error without copying QR/session credentials. Do not edit current state, delete
 Loans/Events, or turn a lost response into a fresh Take without first reading back
 the original request and checking the physical item.
+
+## 8. Paired Mobile increment — 11 December 2026
+
+Scope: **My Tasks → Take & Return**, same Shared Item Loan service and physical
+labels. No Shift Handover, new custody type, native ERP permission or offline work
+is added. Source base is `e8604eb`; owner commit/deployment revision is pending.
+Use [the mobile setup guide](USER_GUIDE_MOBILE_TAKE_AND_RETURN.md).
+
+Existing Company/Employee item grants and Start/Complete/Override still apply.
+Mobile adds an intersection with enabled pairing, site Allow Tasks, profile
+Personal Mobile Enabled and that Company's My Tasks View/Operate. All reads and
+receipt reopening recheck current access. No direct shared-terminal API was made
+Guest-accessible. Item/home QR input is normalized before the Job is stored.
+
+| Offline verification | Result |
+| --- | --- |
+| Mobile custody adapter/RPC | **Pass — 20 tests.** Same borrower/custodian/recovery rules, Company and My Tasks View/Operate, QR normalization, device request identity, private worker/HTTP identity separation, cache-expired native receipts, revoked device/panel denial and safe recent-request projection. |
+| Shared custody and related mobile regression | **Pass — 133 tests**, combined with the above for **153 Python tests**. Includes Package 1 custody/contracts, mobile identity, Ad Hoc, receiving and task notifications. |
+| Browser-side contracts and native asset pipeline | **Pass — 29 Node tests**, including My Tasks/voice/notification regressions and normal/RTL styles through the installed Frappe PostCSS build helper. Mobile JS bundle also built with the installed esbuild toolchain. No dependency upgrade. |
+| Isolated Chrome phone fixture | **Pass — 28 checks**, 390px viewport. Existing mobile shell plus custody component: scan/cancel, lost response, same request recovery, old receipt versus later loan, custodian selection/receipt, self-service location rejection, required reason, read-only actions and safe refresh/camera. Synthetic data/fake camera only. |
+
+Reproduce from the app checkout:
+
+```bash
+python3 -B -m unittest cfg_kanban.tests.test_mobile_custody cfg_kanban.tests.test_custody cfg_kanban.tests.test_custody_contracts cfg_kanban.tests.test_mobile_phase1 cfg_kanban.tests.test_mobile_adhoc cfg_kanban.tests.test_mobile_receiving cfg_kanban.tests.test_mobile_task_notifications -q
+node --test cfg_kanban/tests/test_mobile_custody_ui.cjs cfg_kanban/tests/test_personal_mobile_ui.cjs cfg_kanban/tests/test_mobile_task_notifications.cjs cfg_kanban/tests/test_adhoc_task_ui.cjs
+node cfg_kanban/tests/run_mobile_custody_browser.mjs
+```
+
+For the native stylesheet check, set `CFG_FRAPPE_NODE_MODULES` to an existing
+Frappe-compatible Node dependency directory if there is no sibling Bench. The
+browser runner uses an isolated local fixture and temporary browser profile, not
+the tester's ERP cookies. The existing mobile authentication runtime is still
+required on the real site; the fixture does not validate production passkeys.
+
+Record all mobile site cases below as Pending until tested on the deployed
+revision. Include actual iPhone Safari/Home Screen, Android Chrome, and one shared
+Service Task terminal. Use separate paired devices/Employees for the race.
+
+| ID | Steps | Expected result | Site result |
+| --- | --- | --- | --- |
+| M01 | Enable custody/Allow Tasks; give Aina a paired Company My Tasks View row. Open My Tasks. Repeat with feature or View disabled. | Entry point appears only in the permitted Company/channel. Direct requests also reject disabled access. | Pending |
+| M02 | With View + Operate, scan the existing KEY-007 label on Aina's phone. Cancel once, then confirm Take. | Scan/cancel creates nothing. One saved loan identifies the paired Employee, correct Company and deadline. | Pending |
+| M03 | Read the mobile loan on a shared terminal. Try taking the same key there as Kumar. Then receive through Farah on either channel. | Same loan/state, no second issue; permitted receipt closes exactly that loan. | Pending |
+| M04 | As Farah on her paired phone, issue Available KEY-007 to Kumar, then receive directly without a borrower report. | Named borrower and issuer are distinct; the saved scope and physical receipt rule remain enforced. | Pending |
+| M05 | As Aina, Report Returned. Check Farah's pending-return view and physically receive. | Pending report remains open and overdue if applicable; Farah's receipt closes it. Ordinary borrower cannot accept office receipt. | Pending |
+| M06 | Take RAD-003 with optional required saved home Location Card. Attempt return as another borrower and at the wrong location; then correct owner/location. | Unauthorized/wrong-location return leaves the loan unchanged. Correct confirmed self-service return succeeds. | Pending |
+| M07 | Downgrade My Tasks to View-only; try known write and people-form calls directly as well as UI. | Permitted lists/history remain, actions are masked and writes/roster form are denied. No generic ERP rights are added. | Pending |
+| M08 | Remove item/Company/panel/profile access or revoke the phone after a result is cached. Open its old receipt and direct item/context/history calls. | Affected next requests fail; cached data is not returned after revoked scope. Other authorized devices retain access. | Pending |
+| M09 | Lose the response after Take/Return; check the original request, leave/reopen, check Recent custody requests, and retry after result-cache expiry. Open an old return after a newer loan begins. | Original device-bound outcome is read once without another write; current custody is shown separately and a later loan stays intact. | Pending |
+| M10 | Lim marks lost/damaged and recovers with reason/physical verification. Try closing without receive authority; then test the explicit receive option if approved. | Same supervisor/Override and separate receiving checks as the shared terminal. Keeping the loan does not release holder accountability. | Pending |
+| M11 | Keep a form, typed scan, camera or task recording open across refresh/push events. Switch Company/panel or lock/sign out when safe. | No automatic navigation, input loss, false completion or old-Employee content. Real camera permissions and narrow-screen layout work. | Pending |
+| M12 | Race mobile against shared terminal and two phones on the same Available item; repeat an identical request and run ordinary Tasks/voice/notifications/receiving/Driver Route. | One active loan, no duplicate event; unrelated behavior and generic native DocType access remain unchanged. | Pending |
+
+Capture item/loan/Mobile Operation references, timestamps, actual browser/device and
+deployed Git revision. Do not record QR credentials, session cookies or raw private
+payloads in acceptance evidence. Needs Review uses the existing office review path,
+not deletion or a second blind mutation. The separate Package L1 production gate
+remains independent of custody/mobile acceptance.

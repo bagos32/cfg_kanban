@@ -165,7 +165,7 @@
    "label": "Enable Take & Return",
    "fieldtype": "Check",
    "default": "0",
-   "description": "Opt-in Shared Item Loan custody in the shared Service Task Panel. No stock posting, mobile custody or later workflow types are enabled."
+   "description": "Opt-in Shared Item Loan custody in the shared Service Task Panel and authorised paired My Tasks. Mobile View/Operate and existing custody permissions both apply. No stock posting or later workflow types are enabled."
   },
   {
    "fieldname": "purchase_automation_section",

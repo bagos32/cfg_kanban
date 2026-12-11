@@ -153,6 +153,10 @@ def _projection(item, profile, loan=None, latest=None):
 
 def context(operator_session_token, item_name=None, scan_value=None):
     profile, _session = _operator(operator_session_token)
+    return _context(profile, item_name, scan_value)
+
+
+def _lookup(item_name=None, scan_value=None):
     if bool(item_name) == bool(scan_value):
         frappe.throw("Choose one exact item or scan its permanent QR")
     if scan_value:
@@ -162,7 +166,11 @@ def context(operator_session_token, item_name=None, scan_value=None):
         item_name = frappe.db.get_value(ITEM, {"scan_id": scan[len(PREFIX):]}, "name")
         if not item_name:
             access.deny("This custody identity is unavailable or has been replaced")
-    item = _item(item_name)
+    return _item(item_name)
+
+
+def _context(profile, item_name=None, scan_value=None):
+    item = _lookup(item_name, scan_value)
     return _projection(item, profile, _active(item))
 
 
@@ -353,6 +361,10 @@ def _read_receipt(item, profile, event, replayed=False):
 
 def receipt(item_name, request_token, operator_session_token):
     profile, _session = _operator(operator_session_token)
+    return _receipt(profile, item_name, request_token)
+
+
+def _receipt(profile, item_name, request_token):
     if not isinstance(request_token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", request_token):
         frappe.throw("Use the original custody request identifier")
     item = _lock(ITEM, item_name)
@@ -363,9 +375,13 @@ def receipt(item_name, request_token, operator_session_token):
     return _read_receipt(item, profile, event, True) if event else dict(state="Not Recorded", current=_projection(item, profile, loan))
 
 
-@access.batched_reads
 def history(item_name, operator_session_token):
     profile, _session = _operator(operator_session_token)
+    return _history(profile, item_name)
+
+
+@access.batched_reads
+def _history(profile, item_name):
     item = _item(item_name)
     access.scope(item, profile, _active(item))
     loans = {}
@@ -394,9 +410,13 @@ def history(item_name, operator_session_token):
     return result
 
 
-@access.batched_reads
 def list_items(operator_session_token, mode="My Open Loans", company=None, home_point=None):
     profile, _session = _operator(operator_session_token)
+    return _list_items(profile, mode, company, home_point)
+
+
+@access.batched_reads
+def _list_items(profile, mode="My Open Loans", company=None, home_point=None):
     modes = ("My Open Loans", "Available Items", "Open Loans", "Overdue", "Awaiting Return Confirmation", "Unavailable")
     if mode not in modes:
         frappe.throw("Choose a supported custody view")
@@ -447,9 +467,13 @@ def list_items(operator_session_token, mode="My Open Loans", company=None, home_
     return dict(rows=results, mode=mode, timezone=frappe.db.get_single_value("System Settings", "time_zone") or "UTC")
 
 
-@access.batched_reads
 def people(item_name, purpose, operator_session_token):
     profile, _session = _operator(operator_session_token)
+    return _people(profile, item_name, purpose)
+
+
+@access.batched_reads
+def _people(profile, item_name, purpose):
     item = _item(item_name)
     loan = _active(item)
     rights = access.scope(item, profile, loan)

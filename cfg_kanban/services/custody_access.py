@@ -1,4 +1,5 @@
 """Employee-based custody scope. Native ERP roles never substitute for floor authority."""
+import contextlib
 import contextvars
 import functools
 
@@ -9,6 +10,20 @@ from cfg_kanban.services import custody_model as model
 ITEM = "CFG Kanban Custody Item"
 LOAN = "CFG Kanban Custody Loan"
 READS = contextvars.ContextVar("cfg_custody_reads", default=None)
+COMPANY_USER = contextvars.ContextVar("cfg_custody_company_user", default=None)
+
+
+@contextlib.contextmanager
+def company_permissions(user):
+    """Select only custody Company restrictions for a server-validated mobile actor.
+
+    Does not change frappe.session.user, roles, or generic DocType permissions.
+    """
+    token = COMPANY_USER.set(user)
+    try:
+        yield
+    finally:
+        COMPANY_USER.reset(token)
 
 
 def batched_reads(function):
@@ -47,7 +62,7 @@ def responsibilities(profile):
 
 
 def company_allowed(profile, company, responsibility=None):
-    return _read(("scope", profile.employee, company, responsibility),
+    return _read(("scope", COMPANY_USER.get() or frappe.session.user, profile.employee, company, responsibility),
                  lambda: _company_allowed(profile, company, responsibility))
 
 
@@ -60,10 +75,11 @@ def _company_allowed(profile, company, responsibility):
         resolved = resolve_authorities(profile, dict(company=company, responsibility=responsibility), include_legacy=False)
         if not any(r["company"] == company and r["capabilities"] for r in resolved["roles"]):
             return False
-    restrictions = _read(("user_companies", frappe.session.user),
-                        lambda: frappe.permissions.get_user_permissions(frappe.session.user).get("Company", []))
+    user = COMPANY_USER.get() or frappe.session.user
+    restrictions = _read(("user_companies", user),
+                        lambda: frappe.permissions.get_user_permissions(user).get("Company", []))
     for doctype in (ITEM, LOAN):
-        allowed = _read(("allowed_companies", frappe.session.user, doctype),
+        allowed = _read(("allowed_companies", user, doctype),
                         lambda: frappe.permissions.get_allowed_docs_for_doctype(restrictions, doctype))
         if allowed and company not in allowed:
             return False

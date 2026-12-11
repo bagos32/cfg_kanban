@@ -1,0 +1,100 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline mobile custody</title>
+<link rel="stylesheet" href="../../public/css/mobile_app.css"></head><body>
+<header>CFG Kanban Mobile<button id="mobile-home">Home</button><button id="mobile-signout" hidden>Sign out</button></header>
+<div id="mobile-person"></div><div id="mobile-message" role="status"></div><nav id="mobile-panels"></nav><main id="mobile-content"></main>
+<script>
+const checks=[],calls=[],jobs=new Map(),requests=new Map(),events=[];
+const timers=[],nativeInterval=window.setInterval.bind(window);window.setInterval=(fn,ms,...args)=>{timers.push({fn,ms});return nativeInterval(fn,ms,...args);};
+let employee='Aina',operate=true,enabled=true,loss=false,nextJob=0,mutationDelay=null,cameraValue=null;
+const qr='CFG:CUSTODY:ITEM:'+'a'.repeat(32),radioQr='CFG:CUSTODY:ITEM:'+'b'.repeat(32);
+const items={KEY:{item:'KEY',item_reference:'KEY-007',display_name:'Test <img src=x onerror="window.bad=1">',company:'C1',card_type:'Shared Item Loan',active:true,home_point:'Office Key Desk',availability:'Available',state_revision:1,loan:null},RADIO:{item:'RADIO',item_reference:'RAD-003',display_name:'Test radio',company:'C1',card_type:'Shared Item Loan',active:true,home_point:'Office Key Desk',availability:'Available',state_revision:1,loan:null}};
+const actor=()=>employee==='Farah'?'custodian':employee==='Lim'?'supervisor':employee==='Outsider'?'outsider':'borrower';
+function project(name){if(actor()==='outsider')throw Error('Outside item scope');const row=structuredClone(items[name]),own=row.loan?.holder===employee;
+ row.can_issue=operate&&actor()==='custodian';row.can_receive=operate&&actor()==='custodian';row.overdue=false;row.due_on=row.loan?.due_on||null;
+ row.actions={take:operate&&!row.loan&&row.availability==='Available'&&actor()!=='supervisor',report_return:operate&&own&&name==='KEY'&&row.loan.status==='On Loan',return:operate&&!!row.loan&&(row.can_receive||(name==='RADIO'&&own)),lost:operate&&actor()==='supervisor',damaged:false,recover:operate&&actor()==='supervisor'&&row.availability==='Unavailable',correct_due:false,reassign_custodian:false};
+ if(row.loan&&(own||actor()==='custodian'||actor()==='supervisor'))Object.assign(row.loan,{holder_name:row.loan.holder,issuer_name:row.loan.issued_by});else row.loan=null;return row;
+}
+function perform(args,id){const row=items[args.item_name];if(args.expected_revision!==row.state_revision)throw Error('Custody changed since confirmation');
+ if(args.action==='take'){if(row.loan)throw Error('Already on loan');row.loan={name:'LOAN-'+(events.length+1),holder:args.values.borrower||employee,issued_by:employee,issued_on:'2026-12-11 09:00:00',due_on:args.item_name==='KEY'?'2026-12-11 10:00:00':null,return_policy:args.item_name==='KEY'?'Custodian Confirmation':'Self-service Return',require_home_scan:args.item_name==='RADIO',status:'On Loan'};row.availability='On Loan';}
+ if(args.action==='report_return')row.availability=row.loan.status='Awaiting Return Confirmation';
+ const name=row.loan?.name||null;
+ if(args.action==='return'){if(args.item_name==='RADIO'&&args.values.location_scan!=='HOME')throw Error('Scan the exact home Location Card');row.loan=null;row.availability='Available';}
+ if(args.action==='lost'){if(!args.values.reason)throw Error('A reason is required');row.availability='Unavailable';row.hold_kind='Lost / Missing';row.hold_reason=args.values.reason;}
+ if(args.action==='recover'){if(!args.values.physical_verified||!args.values.loan_disposition)throw Error('Physical verification and disposition required');row.availability=row.loan?'On Loan':'Available';row.hold_kind=null;}
+ row.state_revision++;const receipt={action:args.action,item:row.item,loan:name,loan_status:row.loan?.status||'Returned',state:row.availability,occurred_on:'2026-12-11 09:05:00'};events.push({receipt,employee,args:structuredClone(args),job:id});return{state:'Recorded',receipt,current:project(row.item)};
+}
+function value(operation,args){
+ if(operation==='task_list')return[];
+ if(operation==='custody_list'){let rows=Object.keys(items).map(project);if(args.mode==='My Open Loans')rows=rows.filter(r=>r.loan?.holder===employee);if(args.mode==='Available Items')rows=rows.filter(r=>r.availability==='Available');if(args.mode==='Open Loans')rows=rows.filter(r=>r.loan);return{rows,timezone:'Asia/Kuala_Lumpur'};}
+ if(operation==='custody_context'){const key=args.scan_value===qr?'KEY':args.scan_value===radioQr?'RADIO':args.item_name;if(!items[key])throw Error('Invalid custody QR');return project(key);}
+ if(operation==='custody_people')return[{value:'Aina',label:'Aina Name'},{value:'Kumar',label:'Kumar Name'}];
+ if(operation==='custody_history')return events.filter(e=>e.args.item_name===args.item_name).map(e=>({event_type:e.receipt.action,card_type:'Shared Item Loan',occurred_on:e.receipt.occurred_on,actor_name:e.employee,loan:e.receipt.loan,new_state:e.receipt.state}));
+ if(operation==='custody_requests')return events.filter(e=>e.employee===employee).map(e=>({name:e.job,state:'Completed',requested_on:e.receipt.occurred_on,item:e.args.item_name,item_reference:items[e.args.item_name].item_reference,action:e.receipt.action}));
+ throw Error('Unknown fixture operation '+operation);
+}
+window.BarcodeDetector=class{async detect(){return cameraValue?[{rawValue:cameraValue}]:[];}};
+window.fetch=async(url,options={})=>{
+ if(!String(url).includes('/api/method/'))return new Response('',{status:200});
+ const method=String(url).split('/').at(-1),args=JSON.parse(options.body||'{}');calls.push({method,args:structuredClone(args)});
+ const result=message=>new Response(JSON.stringify({message}),{headers:{'Content-Type':'application/json'}});
+ if(method.endsWith('mobile_identity.bootstrap'))return result({state:'Active',employee,employee_name:employee+' Name',companies:['C1'],device_name:'Fixture phone',panels:['My Tasks'],panels_by_company:{C1:['My Tasks']},default_panel:'My Tasks',mobile_permissions:{C1:{'My Tasks':{operate}}},take_return_by_company:{C1:enabled}});
+ if(method.endsWith('mobile_identity.sign_out'))return result({signed_out:true});
+ if(method.endsWith('mobile_operations.pending'))return result([]);
+ if(method.endsWith('mobile_operations.submit')){
+  if(requests.has(args.request_id))return result({job:requests.get(args.request_id),state:'Completed'});
+  const id='MOBILE-'+(++nextJob);requests.set(args.request_id,id);let response;
+  try{if(args.operation==='custody_perform'&&mutationDelay)await mutationDelay;response=args.operation==='custody_perform'?perform(args.arguments,id):value(args.operation,args.arguments);jobs.set(id,{operation:args.operation,args:args.arguments,value:response,state:'Completed',employee});}
+  catch(e){jobs.set(id,{state:'Failed',message:e.message,employee});}
+  if(loss&&args.operation==='custody_perform'){loss=false;throw Error('Synthetic lost response');}
+  return result({job:id,state:'Completed'});
+ }
+ if(method.endsWith('mobile_operations.receipt')){const job=jobs.get(args.job);if(!job)throw Error('Missing job');if(job.employee!==employee)throw Error('Receipt belongs to another employee');
+  const fresh=job.operation==='custody_perform'?{...job.value,current:project(job.args.item_name)}:job.value;return result({job:args.job,state:job.state,message:job.message||'Recorded',value:fresh});}
+ throw Error(method);
+};
+window.alert=()=>{};window.confirm=()=>true;
+</script>
+<script src="../../public/js/mobile_custody.js"></script><script src="../../public/js/mobile_app.js"></script>
+<script>
+window.runMobileCustodyTests=async()=>{
+ const until=async(predicate)=>{for(let i=0;i<200;i++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw Error('Timed out: '+String(predicate));};
+ const has=label=>[...document.querySelectorAll('button')].some(b=>b.textContent===label&&!b.disabled);
+ const click=async label=>{await until(()=>has(label));[...document.querySelectorAll('button')].find(b=>b.textContent===label&&!b.disabled).click();await new Promise(r=>setTimeout(r,35));};
+ const check=(condition,label)=>{if(!condition)throw Error(label);checks.push(label);};
+ const set=(name,data)=>{const input=document.querySelector('[name="'+name+'"]');if(!input)throw Error('Missing input '+name);input.value=data;input.dispatchEvent(new Event('input',{bubbles:true}));};
+ const refreshIdentity=async who=>{employee=who;await click('Sign out');await until(()=>document.getElementById('mobile-person').textContent.includes(who+' Name'));};
+ await until(()=>has('Take & Return'));check(document.getElementById('mobile-person').textContent.includes('Aina'),'Paired Employee identity is displayed');
+ await click('Take & Return');await until(()=>has('Find custody item'));check(document.body.textContent.includes('No authorised items'),'Initial My Open Loans view can be empty');
+ set('custody_scan',qr);const readsBeforeTyping=calls.length;timers.findLast(t=>t.ms===30000).fn();await new Promise(r=>setTimeout(r,30));check(calls.length===readsBeforeTyping&&document.querySelector('[name=custody_scan]').value===qr,'Safe refresh preserves an unfinished custody scan instead of returning to Tasks');await click('Find custody item');await until(()=>has('Take'));check(!events.length,'Scanning reads custody without checkout');check(!document.querySelector('#mobile-content img'),'Untrusted item label is displayed as text');
+ await click('Take');await until(()=>has('Confirm Take — item in hand'));check(document.querySelector('[name=borrower]').value==='Aina'&&document.querySelector('[name=borrower]').readOnly,'Borrower comes from the paired Employee');
+ const readsBeforeForm=calls.length;timers.findLast(t=>t.ms===30000).fn();await new Promise(r=>setTimeout(r,30));check(calls.length===readsBeforeForm&&has('Confirm Take — item in hand'),'Automatic task refresh does not replace a custody confirmation');
+ await click('Cancel custody confirmation');check(!events.length,'Cancellation leaves custody unchanged');
+ await click('Take');loss=true;await click('Confirm Take — item in hand');await until(()=>has('Check original request'));check(events.length===1,'Lost reply retains one committed checkout');
+ const original=calls.filter(c=>c.args.operation==='custody_perform').at(-1).args.request_id;
+ await click('Check original request');await until(()=>has('Report Returned'));check(events.length===1,'Checking the original request does not repeat Take');
+ check(calls.filter(c=>c.args.operation==='custody_perform').at(-1).args.request_id===original,'Recovery retains the original mobile request identity');
+ await click('My Open Loans');await until(()=>has('Open KEY-007'));check(document.body.textContent.includes('Holder: Aina'),'Own open loan is visible immediately');
+ await click('Recent custody requests');await until(()=>has('Check '+events[0].job));await click('Check '+events[0].job);await until(()=>has('Open current custody'));check(document.body.textContent.includes('Original custody result'),'Recent requests reopen the original receipt without a write');
+ await click('Open current custody');await click('Report Returned');await click('Confirm Report Returned');await until(()=>document.body.textContent.includes('Awaiting Return Confirmation'));check(items.KEY.loan.status==='Awaiting Return Confirmation','Reported return remains an open loan');
+ await refreshIdentity('Farah');await click('Take & Return');set('custody_scan',qr);await click('Find custody item');await click('Confirm Return');
+ set('handed_in_by','Aina');await click('Confirm Physical Return');await until(()=>has('Take'));check(!items.KEY.loan&&items.KEY.availability==='Available','Custodian confirms physical receipt');
+ await click('Take');set('borrower','Kumar');await click('Confirm Take — item in hand');await until(()=>document.body.textContent.includes('Holder: Kumar'));check(items.KEY.loan.issued_by==='Farah','Custodian can issue to a named eligible borrower');
+ const oldReturn=events.find(e=>e.receipt.action==='return'),countBeforeOldReceipt=events.length;
+ await click('Recent custody requests');await until(()=>has('Check '+oldReturn.job));await click('Check '+oldReturn.job);await until(()=>has('Open current custody'));
+ check(document.body.textContent.includes('Returned')&&document.body.textContent.includes('Holder: Kumar')&&events.length===countBeforeOldReceipt,'Old return receipt shows original outcome separately from a later current loan');await click('Open current custody');
+ await click('Confirm Return');await click('Confirm Physical Return');await until(()=>has('Take'));
+ await refreshIdentity('Aina');await click('Take & Return');await click('Scan custody QR');const readsBeforeCamera=calls.length;timers.findLast(t=>t.ms===30000).fn();check(has('Cancel camera')&&calls.length===readsBeforeCamera,'Automatic refresh leaves an active custody camera open');cameraValue=radioQr;await until(()=>document.body.textContent.includes('RAD-003')&&has('Take'));check(true,'Phone camera routes a decoded item QR through custody lookup');cameraValue=null;
+ await click('Take');await click('Confirm Take — item in hand');await until(()=>has('Confirm Return'));await click('Confirm Return');
+ set('location_scan','WRONG');await click('Confirm Physical Return');await until(()=>document.getElementById('mobile-message').textContent.includes('exact home Location'));check(items.RADIO.loan!==null,'Wrong home location does not close self-service custody');
+ await click('Cancel custody confirmation');await click('Confirm Return');set('location_scan','HOME');await click('Confirm Physical Return');await until(()=>has('Take'));check(items.RADIO.loan===null,'Correct self-service return closes the radio loan');
+ await refreshIdentity('Lim');await click('Take & Return');set('custody_scan',qr);await click('Find custody item');await click('Mark Lost / Missing');
+ const before=events.length;await click('Confirm Mark Lost / Missing');check(events.length===before,'Required supervisor reason blocks the empty confirmation');
+ set('reason','Physical key missing');await click('Confirm Mark Lost / Missing');await until(()=>document.body.textContent.includes('Unavailable'));check(items.KEY.availability==='Unavailable','Supervisor hold uses an explicit reason');
+ await refreshIdentity('Aina');operate=false;await refreshIdentity('Aina');await click('Take & Return');set('custody_scan',radioQr);await click('Find custody item');check(!has('Take')&&!has('Confirm Return'),'View-only My Tasks hides all custody writes');
+ enabled=false;await refreshIdentity('Aina');check(!has('Take & Return'),'Disabled custody removes the entry point');
+ check(document.documentElement.scrollWidth<=innerWidth,'Custody views fit a 390-pixel phone viewport');
+ check(!window.bad,'Untrusted label never executes');
+ check(![...calls].some(c=>JSON.stringify(c.args).includes('operator_session_token')),'The phone sends no shared-terminal operator token');
+ return{passed:checks.length,checks,physical_devices:'Not tested',native_erp:'Not connected'};
+};
+</script></body></html>
