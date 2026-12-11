@@ -234,6 +234,7 @@ def reserve_dispatch_tag(dispatch_plan, dispatch_plan_line, scan_value, qty=0,
         frappe.throw("Scan an active Stock Tag Handling Unit")
     _lock_erp_bin(line.item_code,plan.source_warehouse)
     unit = frappe.get_doc("CFG Kanban Handling Unit", identity["name"],for_update=True)
+    balance_reader = _reservation_stock_reader(plan, line, unit, operator, session)
     key = canonical_key(
         "dispatch-plan-tag-reserve", plan.name, line.name, unit.name, event_token or ""
     )
@@ -271,7 +272,10 @@ def reserve_dispatch_tag(dispatch_plan, dispatch_plan_line, scan_value, qty=0,
             f"Serialized Stock Tag {unit.handling_unit_id} must be reserved in full; "
             "split it into exact physical identities first"
         )
-    assert_erp_stock(unit, plan.source_warehouse, requested)
+    if balance_reader is None:
+        assert_erp_stock(unit, plan.source_warehouse, requested)
+    else:
+        assert_erp_stock(unit, plan.source_warehouse, requested, balance_reader=balance_reader)
     _assert_not_in_open_manifest(unit.name)
     before_state = unit.movement_state
     allocation = frappe.get_doc({
@@ -336,6 +340,7 @@ def reserve_dispatch_untagged(dispatch_plan, dispatch_plan_line, qty, batch_no=N
     _reservation_uom(qty,line.stock_uom)
     if qty <= 0:
         frappe.throw("Untagged reservation quantity must be positive")
+    _reservation_stock_reader(plan, line, None, operator, session, batch_no=batch_no or line.batch_no)
     inventory = frappe.db.get_value(
         "Item", line.item_code, ["is_stock_item", "has_serial_no", "has_batch_no"],
         as_dict=True,
@@ -1451,6 +1456,17 @@ def _view_all(operator):
         operator.get("view_all_responsibilities") and
         operator.kanban_role in ("Supervisor", "Development Proxy")
     )
+
+
+def _reservation_stock_reader(plan, line, unit, operator, session, batch_no=None):
+    # An opt-in adapter only for these locked reservation actions. All other
+    # stock reads retain their native permissions and public utility path.
+    name = frappe.db.get_value('CFG Kanban Permission Bridge',
+        {'company': plan.company, 'enabled': 1, 'allow_dispatch_reservations': 1}, 'name')
+    if not name:
+        return None
+    from cfg_kanban.services.dispatch_stock_bridge import reader
+    return reader(name, plan, line, unit, operator, session, batch_no=batch_no)
 
 
 def _assert_plan_lines(plan):

@@ -1,13 +1,19 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.55
+**Guide version:** 2.56
 
 **Updated:** 11 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.56 Dispatch Stock Reservation mirror bridge:** Tagged Plan reservations can
+use a Company-opted, quantity-only ERP stock read after validating the current
+operator, source, mirrored role fields and private execution-user Read. The
+same authority gates cover untagged Plan reservation. Native ERP access and
+stock posting remain separate. See [setup and tests](TEST_DISPATCH_STOCK_BRIDGE.md).
 
 **2.55 Supervisor Dispatch Approval:** The Action Centre has a **Dispatch Approval**
 Signal Type backed by pending Dispatch Plans. A signed-in Kanban Supervisor can
@@ -4713,6 +4719,60 @@ operator login and allow a deliberate retry. Navigation/user switching discards
 stale client responses. TV and paired-mobile credentials gain no new write API.
 Run [the dedicated acceptance guide](TEST_SUPERVISOR_DISPATCH_APPROVAL.md)
 after the owner deploys matching code, Page/DocType metadata and assets.
+
+### Dispatch Stock Reservation with mirrored Item permissions
+
+A Stock Tag scanned into a Plan's picking mode calls
+`cfg_kanban.services.dispatch_planning.reserve_dispatch_tag`; it is a reservation,
+not just a read-only tag lookup. The non-Batch ERP stock check previously called
+ERPNext `get_stock_balance`, which explicitly requires native Item Read. A
+mirrored Item role alone did not reach that native utility.
+
+A System Manager may opt the Company into **CFG Kanban Permission Bridge →
+Enable Dispatch Stock Reservation Bridge** (`allow_dispatch_reservations`,
+default off). This is separate from `allow_dispatch_approvals`, Driver Route and
+Mobile Logistics switches. In the picking employee's active Operator Profile,
+configure a current Company-scoped **Mirrored ERP Roles** (`erp_bridge_roles`)
+row and the Plan's **Dispatch Responsibility**. An explicitly scoped role row
+must match that responsibility; operation/workstation-specific rows do not
+cover this office/logistics reservation context. The operator needs **Can
+Start**; Supervisor/Override is not required for routine reservation.
+
+The selected mirrored roles and dedicated private execution user need Read on
+the exact **CFG Kanban Dispatch Plan**, **Company**, **Warehouse**, **Item** and,
+for tagged stock, **CFG Kanban Handling Unit**. A Batch requires **Batch** Read.
+Required parent/child/input fields must also be readable. The adapter enforces
+terminal Company User Permissions, current Employee/session/profile identity,
+role dates/active state, Plan responsibility, exact saved line, source
+Warehouse/Company, Item/Stock UOM and optional Batch. A disabled, group or foreign
+source Warehouse is refused. No Role, User Permission or generic DocType Write
+is granted to the terminal. An enabled bridge never silently falls back to
+native rights after its mirror check fails.
+
+The adapter is internal to these locked Plan reservation endpoints, not a new
+browser Item catalogue or stock-balance API. For a non-Batch stock Item it calls
+the same ERPNext `get_previous_sle` quantity source used by `get_stock_balance`,
+with a locking current read after the existing Bin/Plan/tag locks. It returns
+only `qty_after_transaction`, never valuation or stock value. Batch stock uses
+the existing exact `get_batch_qty` calculation; non-stock operational inventory
+retains its existing Handling Unit balance. The untagged reservation keeps its
+current locking ERP/bundle/commitment calculation and receives the same bridge
+authority checks.
+
+The existing foundation comparison still rejects insufficient ERP quantity.
+Tag availability, requested quantity, whole-UOM/serial requirements, prepared
+commitments, expiry/QC, conflict checks, idempotency, Allocation/ledger writes
+and actual operator/session/terminal Event audit remain in the original
+reservation workflow. Approval, stock reservation and ERP posting remain
+separate actions. Other callers of `assert_erp_stock`, public ERP balance
+queries, shared Logistics actions and direct Item/Warehouse forms keep their
+native checks unless their own adapter supports them.
+
+After the owner's normal migration/build/reload, enable this switch, verify the
+input Read matrix and retry the same picking scan. A rolled-back permission
+failure needs no stock adjustment. Keep the original request token for an
+uncertain response. Use [the dedicated setup and regression guide](TEST_DISPATCH_STOCK_BRIDGE.md)
+to record live limited-account, Batch/serial, two-tablet and audit checks.
 
 ### Dispatch Control E1–E3 — Plan, reservation, late lorry claim and loading
 

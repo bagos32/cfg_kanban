@@ -25,17 +25,21 @@ def validate_price_list_mode(price_list, mode, label):
         frappe.throw(f"{label} {price_list} is not enabled for {mode.title()} transactions")
 
 
-def assert_erp_stock(unit, warehouse, qty):
+def assert_erp_stock(unit, warehouse, qty, *, balance_reader=None):
     """Confirm that ERPNext can support a tagged-stock reservation.
 
     Handling Unit balances are the physical trace layer. ERPNext remains the
     stock authority, so every operational reservation must pass both checks.
+    balance_reader is an internal, exact-source adapter authorised by the
+    owning operation; it is never accepted as a browser argument.
     """
     if not frappe.db.get_value("Item", unit.item_code, "is_stock_item"):
         # ERPNext deliberately has no Bin/Stock Ledger balance for this Item.
         # Its physical quantity is controlled only by the CFG Handling Unit ledger.
         return None
-    if unit.batch_no:
+    if balance_reader is not None:
+        balance = balance_reader(unit, warehouse)
+    elif unit.batch_no:
         from erpnext.stock.doctype.batch.batch import get_batch_qty
 
         balance = get_batch_qty(

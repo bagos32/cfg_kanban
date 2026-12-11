@@ -11,6 +11,7 @@
   "allow_doctype_actions",
   "allow_driver_routes",
   "allow_dispatch_approvals",
+  "allow_dispatch_reservations",
   "notes",
   "allow_mobile_logistics",
   "allow_mobile_receiving"
@@ -80,6 +81,13 @@
    "fieldtype": "Check",
    "default": "0",
    "description": "Fixed incoming Manifest and Kanban-linked supplier PO receipts only. Native ERPNext access remains unchanged."
+  },
+  {
+   "fieldname": "allow_dispatch_reservations",
+   "fieldtype": "Check",
+   "label": "Enable Dispatch Stock Reservation Bridge",
+   "default": "0",
+   "description": "Exact Dispatch Plan tagged/untagged reservations only. Requires current operator Start/responsibility, Company, mirrored input Read and private execution-user Read. Reads quantity from ERPNext; no native terminal grants, valuation or ERP posting."
   }
  ],
  "permissions": [
