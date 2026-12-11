@@ -2,6 +2,8 @@
 import math
 
 TYPE = "Shared Item Loan"
+HANDOVER = "Shift Handover"
+HANDOVER_DOC = "CFG Kanban Custody Handover"
 OPEN = ("On Loan", "Awaiting Return Confirmation")
 RETURN_POLICIES = ("Custodian Confirmation", "Self-service Return")
 ACTIONS = {
@@ -13,13 +15,19 @@ ACTIONS = {
     "recover": ("Found / Return to Service", {"reason", "physical_verified", "loan_disposition", "handed_in_by"}),
     "correct_due": ("Correct Due Time", {"reason", "due_on"}),
     "reassign_custodian": ("Reassign Loan Custodian", {"reason", "custodian_employee"}),
+    "propose_handover": ("Propose Handover", {"recipient", "condition_note", "handover_reference"}),
+    "accept_handover": ("Accept Handover", {"handover_request", "item_scan", "physical_verified"}),
+    "reject_handover": ("Reject Handover", {"handover_request", "reason"}),
+    "cancel_handover": ("Cancel Handover", {"handover_request", "reason"}),
+    "expire_handover": ("Expire Handover", {"handover_request"}),
 }
-REGISTRY = {TYPE: {"version": 1, "actions": ACTIONS}}
+HANDOVER_ACTIONS = frozenset(("propose_handover", "accept_handover", "reject_handover", "cancel_handover", "expire_handover"))
+REGISTRY = {TYPE: {"version": 2, "actions": ACTIONS}, HANDOVER: {"version": 1, "actions": ACTIONS}}
 POLICY_FIELDS = ("company", "card_type", "item_reference", "display_name", "home_point",
                  "borrower_responsibility", "custodian_employee", "custodian_responsibility",
                  "supervisor_responsibility", "supervisor_can_receive", "return_policy",
                  "allow_return_report", "require_home_scan", "home_location_card", "due_policy",
-                 "due_minutes")
+                 "due_minutes", "allow_shift_handover", "handover_expiry_minutes")
 CONTROLLED = ("scan_id", "qr_payload", "availability", "current_loan", "state_revision",
               "hold_kind", "hold_reason", "hold_by", "hold_on")
 
@@ -48,10 +56,14 @@ def values(action, raw):
             if value is not None and not isinstance(value, str):
                 raise ValueError("Enter text for " + name)
             result[name] = (value or "").strip()
-            if len(result[name]) > (1000 if name == "reason" else 300):
+            if len(result[name]) > (1000 if name in ("reason", "condition_note") else 140 if name in ("recipient", "handover_request", "handover_reference") else 300):
                 raise ValueError("Custody input is too long")
-    if action in ("lost", "damaged", "recover", "correct_due", "reassign_custodian") and not result.get("reason"):
-        raise ValueError("A reason is required for this supervised action")
+    if action in ("lost", "damaged", "recover", "correct_due", "reassign_custodian", "reject_handover", "cancel_handover") and not result.get("reason"):
+        raise ValueError("A reason is required for this action")
+    if action == "propose_handover" and not result.get("recipient"):
+        raise ValueError("Choose one eligible incoming Employee")
+    if action in HANDOVER_ACTIONS - {"propose_handover"} and not result.get("handover_request"):
+        raise ValueError("Choose the exact pending handover request")
     return result
 
 
@@ -64,6 +76,11 @@ def availability(item, loan=None):
 def overdue(loan, now, parse):
     return bool(loan and loan.get("status") in OPEN and loan.get("due_on")
                 and parse(loan.get("due_on")) < now)
+
+
+def handover_expired(request, now, parse):
+    return bool(request and request.get("status") == "Pending" and request.get("expires_on")
+                and parse(request.get("expires_on")) <= now)
 
 
 def loan_order(row, now, parse):

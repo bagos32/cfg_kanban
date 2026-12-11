@@ -190,6 +190,29 @@
    "read_only": 1,
    "hidden": 1,
    "unique": 1
+  },
+  {
+   "fieldname": "handover_enabled",
+   "label": "Shift Handover Enabled at Issue",
+   "fieldtype": "Check",
+   "default": "0",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "handover_expiry_minutes",
+   "label": "Saved Handover Acceptance Window (Minutes)",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "pending_handover",
+   "label": "Pending Handover",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Custody Handover",
+   "read_only": 1,
+   "no_copy": 1
   }
  ],
  "field_order": [
@@ -218,6 +241,9 @@
   "accepted_by",
   "returned_on",
   "policy_json",
+  "handover_enabled",
+  "handover_expiry_minutes",
+  "pending_handover",
   "open_item_key"
  ],
  "autoname": "format:KCLN-{YYYY}-{#####}",

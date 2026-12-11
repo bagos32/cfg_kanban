@@ -95,7 +95,7 @@ class DB:
         kind = query.split('`tab', 1)[1].split('`', 1)[0]
         if kind == self.e.custody.ITEM:
             key = ('item', args[0])
-        elif kind == self.e.custody.LOAN and 'WHERE name=' in query:
+        elif kind in (self.e.custody.LOAN,self.e.model.HANDOVER_DOC) and 'WHERE name=' in query:
             key = ('loan', args[0])
         else:
             key = None
@@ -136,11 +136,11 @@ class Doc(Row):
         return self.save(**kwargs)
     def save(self, **kwargs):
         e = self._environment
-        if self.doctype in (e.custody.LOAN, e.custody.EVENT):
+        if self.doctype in (e.custody.LOAN, e.custody.EVENT, e.model.HANDOVER_DOC):
             e.setup.guard_transaction(self)
         if self.doctype == e.custody.ITEM:
             e.setup.validate_item(self)
-        unique = 'open_item_key' if self.doctype == e.custody.LOAN else 'request_key' if self.doctype == e.custody.EVENT else 'scan_id'
+        unique = 'open_item_key' if self.doctype in (e.custody.LOAN,e.model.HANDOVER_DOC) else 'request_key' if self.doctype == e.custody.EVENT else 'scan_id'
         value = self.get(unique)
         if value and any(r.get(unique) == value and r.name != self.name for r in e.docs.get(self.doctype, {}).values()):
             raise ValueError('Unique identity collision')
@@ -173,6 +173,7 @@ class Environment:
             DoesNotExistError=KeyError, PermissionError=PermissionError,
             as_json=lambda value: json.dumps(value, default=str, sort_keys=True),
             parse_json=lambda value: json.loads(value) if isinstance(value, str) else value,
+            local=Row(request=None),log_error=lambda **kw:None,
             permissions=Row(get_user_permissions=lambda user: {'Company': []},
                 get_allowed_docs_for_doctype=lambda restrictions,doctype:self.allowed_companies))
         common = dict(frappe=self.frappe, cint=lambda v:int(v or 0), now_datetime=lambda:self.now,
@@ -184,6 +185,9 @@ class Environment:
         self.custody = load('services/custody.py', {**common, 'access': self.access, 'model': self.model,
             'contextlib':contextlib,'contextvars':contextvars,'json':json,'re':re,'secrets':secrets,
             'canonical_key':canonical,'record':self.record,'require_operator':self.operator})
+        self.handover = load('services/custody_handover.py', {**common,'core':self.custody,'access':self.access,'model':self.model,
+            'contextlib':contextlib,'contextvars':contextvars})
+        self.custody.handover=self.handover
         self.setup = load('services/custody_setup.py', {**common,'custody':self.custody,'access':self.access,'model':self.model,'secrets':secrets})
         self.tokens = {}
         for employee, role, groups, company in [('Aina','Operator',['Borrowers'],'C1'),('Kumar','Operator',['Borrowers'],'C1'),
@@ -209,14 +213,14 @@ class Environment:
             custodian_responsibility='Custodians',supervisor_responsibility='Supervisors',supervisor_can_receive=0,
             return_policy='Custodian Confirmation',allow_return_report=1,require_home_scan=0,home_location_card=None,
             due_policy='Fixed Minutes',due_minutes=60,availability='Available',state_revision=1,current_loan=None,
-            hold_kind=None,scan_id=secrets.token_hex(16))
+            hold_kind=None,scan_id=secrets.token_hex(16),allow_shift_handover=0,handover_expiry_minutes=30)
         base.update(values)
         base['qr_payload']=self.custody.PREFIX+base['scan_id']
         return self.add(self.custody.ITEM,name,**base)
     def get_doc(self, kind, name=None, **kwargs):
         if isinstance(kind,dict):
             return Doc(self,Row(kind),True)
-        if getattr(self,'simulate_old_snapshot',False) and kind in (self.custody.LOAN,self.custody.EVENT) and not kwargs.get('for_update'):
+        if getattr(self,'simulate_old_snapshot',False) and kind in (self.custody.LOAN,self.custody.EVENT,self.model.HANDOVER_DOC) and not kwargs.get('for_update'):
             raise KeyError('Old consistent snapshot cannot see the new row')
         if name not in self.docs.get(kind,{}):
             raise KeyError(name)
@@ -227,7 +231,9 @@ class Environment:
         else:
             rows=[Row(copy.deepcopy(r))for r in self.docs.get(kind,{}).values()]
         for field,value in (filters or {}).items():
-            rows=[r for r in rows if r.get(field) in value[1]] if isinstance(value,list) and value[0]=='in' else [r for r in rows if r.get(field)==value]
+            if isinstance(value,list) and value[0]=='in':rows=[r for r in rows if r.get(field) in value[1]]
+            elif isinstance(value,list) and value[0]=='<=':rows=[r for r in rows if r.get(field) is not None and r.get(field)<=value[1]]
+            else:rows=[r for r in rows if r.get(field)==value]
         if order_by and 'desc' in order_by:
             rows.reverse()
         return rows[:limit_page_length] if limit_page_length else rows

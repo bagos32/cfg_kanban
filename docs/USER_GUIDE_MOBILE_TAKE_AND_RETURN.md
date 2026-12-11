@@ -1,9 +1,10 @@
 # Paired Mobile Take & Return — setup and test
 
-Prepared 11 December 2026 against base `e8604eb`. This extension is the mobile
-portion of Package 2, using the existing **Shared Item Loan** workflow. It does
-not implement Shift Handover. Owner commit/deployment and live acceptance remain
-to be recorded in `docs/TEST_TAKE_AND_RETURN_CARD.md`.
+Updated 11 December 2026. Package 2A paired mobile is committed as `9b60057`.
+This guide covers its existing Shared Item Loan setup. Package 2B adds
+[recipient-confirmed Shift Handover](USER_GUIDE_CUSTODY_HANDOVER.md) through the
+same paired My Tasks permissions and permanent item QR. Record each deployed
+revision and live acceptance in `docs/TEST_TAKE_AND_RETURN_CARD.md`.
 
 ## 1. Prerequisites
 
@@ -154,3 +155,24 @@ This release does not add recipient-confirmed handover, new custody types, media
 evidence or offline posting. No Google or ERP stock/asset accounting setup changes
 are needed. Deployment/device acceptance must be recorded separately from the
 offline test results.
+
+
+## 9. Package 2B — Shift Handover
+
+Keep the pairing and permissions above. Before a fresh checkout enable
+**CFG Kanban Custody Item → Allow Shift Handover**, or choose primary **Card Type =
+Shift Handover**. The 30-minute default **Handover Acceptance Window (Minutes)**
+is separate from loan Due By and is copied onto each new Loan. Existing Loans
+keep their saved policy; return/reissue before using a newly enabled option.
+
+The current holder uses **Propose Shift Handover** to name an eligible incoming
+Employee. That Employee opens **Take & Return → Incoming Handovers**, scans the
+physical object again in **Accept Shift Handover**, confirms physical receipt and
+accepts. The same Loan now belongs to the recipient, with original issuer/time/
+deadline intact. Until then the outgoing holder remains responsible. The reverse
+channel works too: mobile proposal and shared-terminal acceptance under the
+recipient's own active operator identity. Rejection/cancellation require a reason;
+expiry never transfers custody. Read-only My Tasks cannot perform these actions.
+
+Use [the Package 2B guide](USER_GUIDE_CUSTODY_HANDOVER.md) for exact setup, scanner
+commands, exceptions, privacy and H01–H16 acceptance cases.

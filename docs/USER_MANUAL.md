@@ -1,13 +1,22 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.49
+**Guide version:** 2.50
 
 **Updated:** 11 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.50 Recipient-confirmed Shift Handover:** The shared Service Task Panel and
+paired My Tasks now offer a named-recipient handover on the same item QR and open
+Loan. The current holder remains accountable until the recipient scans and
+confirms physical receipt. Incoming/pending views, rejection/cancellation,
+acceptance expiry and auditable exceptions share the existing Company/profile
+rules. No new environment or ERP role is required. See the
+[Package 2B setup and operating guide](USER_GUIDE_CUSTODY_HANDOVER.md) and
+[H01–H16 acceptance](TEST_TAKE_AND_RETURN_CARD.md#package-2b--shift-handover-acceptance).
 
 **2.49 Paired mobile Take & Return:** Existing paired **My Tasks** now has a
 **Take & Return** entry using the same item, loan, borrower/custodian/supervisor
@@ -5110,6 +5119,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.50 | 11 December 2026 | Added opt-in recipient-confirmed Shift Handover on the existing Item/Loan in shared terminal and paired My Tasks; exact QR/physical receipt, incoming inbox, proposal expiry and audited rejection/cancellation without resetting the loan or due clock. |
 | 2.49 | 11 December 2026 | Added paired My Tasks Take & Return over the existing custody service, intersected View/Operate and Company/item scope, QR normalization before queue storage, device-bound confirmation identity, fresh scoped receipt reopening and mobile acceptance guidance. No shift handover or new native permissions. |
 | 2.48 | 10 December 2026 | Added opt-in Shared Item Loan custody: permanent item identity/label, named borrower and custodian scope, separate loans/events, Take, reported and confirmed returns, overdue views, policy snapshots, lost/damaged recovery, exact-request replay and scanner/touch controls in the shared Service Task Panel. Paired-mobile custody and later workflow types remain planned. |
 | 2.47 | 9 December 2026 | Added the CFG Kanban Setup and Permissions child workspace and parent shortcut, grouping existing bridge, operator, production resource, service, logistics, mobile, TV and native ERPNext permission screens without changing authorization |
@@ -8273,8 +8283,8 @@ the field then scan its value and Enter. Touch and camera use the same workflow.
 See [exact sample setup and scanner steps](USER_GUIDE_TAKE_AND_RETURN.md) and
 [T01–T12 / E01–E07 acceptance](TEST_TAKE_AND_RETURN_CARD.md). Real SQL concurrency,
 native permissions, physical hand-in, label printing and scanner-only fullscreen
-acceptance are pending on a deployed revision. Recipient-confirmed handover,
-employee assignment, kits, repair/calibration, reservations, customer returnables
+acceptance are pending on a deployed revision. Recipient-confirmed handover is
+described below. Employee assignment, kits, repair/calibration, reservations, customer returnables
 and media are later packages, not selectable features of this pilot. No ERP stock,
 asset accounting, Google or existing customer-return flow is changed.
 
@@ -8310,6 +8320,87 @@ current custody are shown separately. No private payload or response is cached
 offline. Existing mobile review still handles interrupted Needs Review requests.
 
 Follow [mobile setup and operation](USER_GUIDE_MOBILE_TAKE_AND_RETURN.md) and record
-M01–M12 in the custody acceptance guide. This is the mobile portion of Package 2;
-Shift Handover remains unimplemented. Actual phone/passkey/camera, SQL concurrency
-and deployment acceptance remain pending.
+M01–M12 in the custody acceptance guide. Package 2B adds the handover described
+below. Actual phone/passkey/camera, SQL concurrency and deployment acceptance
+remain pending.
+
+
+### Package 2B — recipient-confirmed Shift Handover
+
+Use the existing **CFG Kanban Custody Item**, QR, Company, borrower/custodian scope
+and **Take & Return** entry in both shared Service Task Panel and paired My Tasks.
+No extra Python environment, media setup, ERP role, User Permission or separate
+Loan is created for a handover. This is development implementation; deployed
+acceptance is recorded separately.
+
+On an Available Item, select primary **Card Type = Shift Handover**, or keep
+**Shared Item Loan** and check **Allow Shift Handover** (`allow_shift_handover`).
+The primary Shift Handover type forces that checkbox on. Set **Handover Acceptance
+Window (Minutes)** (`handover_expiry_minutes`, default 30, whole range 1–1440).
+The Item form's **Recipient-confirmed Shift Handover** section supplies these
+fields. Existing open Loans remain on their saved rules: enable before a fresh
+checkout, or physically return/reissue an old loan. New Loans save
+`handover_enabled` and `handover_expiry_minutes` along with their original policy.
+Open custody blocks primary-type changes, retirement and removal of an enabled
+handover workflow. The permanent QR stays valid when an Available Item's type is
+changed; reprint its human-readable label.
+
+The current eligible holder with Complete authority selects **Propose Shift
+Handover**, one eligible active incoming Employee with Start authority, optional
+`condition_note` and neutral `handover_reference`. No shift or vehicle action is
+triggered by that text. The service creates **CFG Kanban Custody Handover**
+(`KCHV-…`), linking the exact Item, Loan and Company; the Loan's `pending_handover`
+identifies it. Stored statuses are Pending, Accepted, Rejected, Cancelled and
+Expired. The proposal saves `from_employee`, `to_employee`, `proposed_by`,
+`proposed_on`, `expires_on` and `due_on_snapshot`. One unique nullable
+`open_item_key` permits only one pending request per Item.
+
+**Incoming Handovers** lists requests addressed to the signed-in/paired Employee;
+its count also appears on lists. **Pending Handovers** is limited to current
+custodians/supervisors. The request shows named parties, condition/reference and
+acceptance expiry without changing the Item's **On Loan** status. Other eligible
+borrowers receive a generic pending indicator, not these private details.
+
+Only the named incoming Employee can **Accept Shift Handover**. They must scan
+**This Item's Permanent QR** and check physical receipt in the confirmation form;
+lookup alone never accepts. Acceptance checks the server clock, active profile,
+Company/item eligibility, Start authority, exact Loan/request/version, QR and
+physical confirmation under the same Item/Loan/Request locks. Paired mobile also
+requires My Tasks Operate. The private mobile worker receives a server-normalized
+scan marker bound to the exact Item revision and request, never the raw QR in its
+encrypted Job. Public requests cannot supply that marker.
+
+Acceptance changes only `holder` on the same open Loan and records
+`accepted_by`, `accepted_on`, `physical_verified` and resolution facts on the
+Handover. Original borrower, issuer, issue time, current/initial deadline and
+return-policy snapshot are retained. The new holder sees it in My Open Loans;
+the outgoing holder's old receipt stays historical and cannot move it back.
+
+The recipient can reject with a reason. The outgoing holder, completing custodian
+or scoped Override supervisor can cancel with a reason; neither operation moves
+custody. Ordinary Return/Report Returned is blocked while a proposal is pending:
+resolve it, then use the existing physical-return policy. Lost/damaged supervision
+atomically cancels the proposal with audit and retains the accountable holder.
+Expired acceptance is refused immediately at the server deadline. Named parties,
+custodians/supervisors can **Record Handover Expiry**; the background five-minute
+`custody_handover.expire_due` job resolves at most 100 due requests per run,
+committing/auditing each Item independently. It never accepts, returns or changes
+a holder. While awaiting that cleanup, the display marks the pending request
+expired and offers no acceptance.
+
+The existing command catalogue and Scanner Help include
+`CFG:CMD:CUSTODY_HANDOVER_INCOMING`, `CUSTODY_HANDOVER_PROPOSE`,
+`CUSTODY_HANDOVER_ACCEPT`, `CUSTODY_HANDOVER_REJECT`, `CUSTODY_HANDOVER_CANCEL` and
+`CUSTODY_HANDOVER_EXPIRE` (all commands use the `CFG:CMD:` prefix). Confirmations
+retain numbered field/value choices, retry/readback, focus restoration and
+operator-switch safeguards. Lists refresh only when safe; an open form/camera is
+not replaced. Original handover outcomes appear separately from current custody
+in both receipt viewers. Former holders retain their own relevant history, not
+later unrelated transactions. No photo/audio, offline posting, automatic shift
+handoff or stock/asset accounting is added.
+
+Follow [the exact Package 2B setup and cross-channel test](USER_GUIDE_CUSTODY_HANDOVER.md).
+H01–H16 include real two-device MariaDB races, recipient/scanner checks, expiry,
+Company/device revocation, old-loan policy, mobile/terminal parity and regression.
+Before broader CFG Kanban production go-live, separately complete the partially
+tested [Package L1 Transfer acceptance gate](TEST_PACKAGE_L1_TRANSFER_KANBAN.md).

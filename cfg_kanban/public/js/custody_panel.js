@@ -2,12 +2,14 @@
 (function (root) {
  "use strict";
  const API = "cfg_kanban.api.custody.", PREFIX = "CFG:CUSTODY:ITEM:", SESSION = "cfg_kanban_operator_session";
- const MODES = ["My Open Loans", "Available Items", "Open Loans", "Overdue", "Awaiting Return Confirmation", "Unavailable"];
+ const MODES = ["My Open Loans", "Incoming Handovers", "Pending Handovers", "Available Items", "Open Loans", "Overdue", "Awaiting Return Confirmation", "Unavailable"];
  const LABELS = {take:"Take", report_return:"Report Returned", return:"Confirm Return", lost:"Mark Lost / Missing",
-  damaged:"Mark Damaged", recover:"Found / Return to Service", correct_due:"Correct Due Time", reassign_custodian:"Reassign Loan Custodian"};
+  damaged:"Mark Damaged", recover:"Found / Return to Service", correct_due:"Correct Due Time", reassign_custodian:"Reassign Loan Custodian",
+  propose_handover:"Propose Shift Handover", accept_handover:"Accept Shift Handover", reject_handover:"Reject Shift Handover", cancel_handover:"Cancel Shift Handover", expire_handover:"Record Handover Expiry"};
  const COMMANDS = {CUSTODY_TAKE:"take", CUSTODY_REPORT_RETURN:"report_return", CUSTODY_RETURN:"return",
   CUSTODY_LOST:"lost", CUSTODY_DAMAGED:"damaged", CUSTODY_RECOVER:"recover", CUSTODY_CORRECT_DUE:"correct_due",
-  CUSTODY_REASSIGN_CUSTODIAN:"reassign_custodian"};
+  CUSTODY_REASSIGN_CUSTODIAN:"reassign_custodian", CUSTODY_HANDOVER_PROPOSE:"propose_handover",
+  CUSTODY_HANDOVER_ACCEPT:"accept_handover", CUSTODY_HANDOVER_REJECT:"reject_handover", CUSTODY_HANDOVER_CANCEL:"cancel_handover", CUSTODY_HANDOVER_EXPIRE:"expire_handover"};
  let active = null;
  const escape = value => root.frappe.utils.escape_html(String(value ?? ""));
  const id = () => root.crypto.randomUUID().replace(/-/g, "");
@@ -46,6 +48,7 @@
    return result.message;
   }
   const date = value => value ? (root.frappe.datetime?.str_to_user?.(value) || value) : "No deadline";
+  const handoverText = row => !row.handover ? "" : row.handover.name ? "Shift Handover "+row.handover.name+" · "+row.handover.from_name+" → "+row.handover.to_name+" · "+(row.handover.expired?"EXPIRED — awaiting resolution":"Accept by "+date(row.handover.expires_on)) : "Shift Handover pending";
   const activity = row => (row.loan?.issued_on?'<span>'+escape("Checked out: "+date(row.loan.issued_on))+'</span>':"")+
    (row.last_action?.event_type?'<span>'+escape("Latest: "+row.last_action.event_type+" · "+date(row.last_action.occurred_on))+'</span>':"");
   const buttons = (rows, key, label) => rows.map((row,index)=>'<button type="button" class="btn btn-default" data-'+key+'="'+escape(index)+'">'+escape((index+1)+". "+label(row))+'</button>').join("");
@@ -54,7 +57,7 @@
    const oldScroll = body.find(".cfg-custody-panel")[0]?.scrollTop || 0, pageRows = state.rows.slice(state.page*10,state.page*10+10);
    body.html('<div class="cfg-custody-panel"><label>View <select class="form-control" data-custody-mode>'+MODES.map(m=>'<option '+(m===state.mode?'selected':'')+'>'+escape(m)+'</option>').join("")+'</select></label>'+
     '<div class="cfg-custody-filters"><label>Company <input class="form-control" data-custody-company value="'+escape(state.company||"")+'" placeholder="Exact Company or blank"></label><label>Home Return Point <input class="form-control" data-custody-point value="'+escape(state.home_point||"")+'" placeholder="Exact point or blank"></label><button class="btn btn-default" data-custody-filter>Apply Filters</button><button class="btn btn-default" data-custody-camera>Scan with Camera</button></div>'+
-    '<p>'+escape(state.rows.length+" authorized items · "+(state.timezone||"site time"))+'</p><div class="cfg-custody-items">'+(pageRows.length?pageRows.map((row,index)=>'<button type="button" class="btn btn-default cfg-custody-item" data-item-index="'+index+'"><strong>'+escape((index+1)+". "+row.item_reference+" · "+row.display_name)+'</strong><span>'+escape(row.card_type+" · "+row.availability+(row.overdue?" · OVERDUE":""))+'</span><span>'+escape(row.loan?.holder_name?"Holder: "+row.loan.holder_name:row.own_loan?"Your loan":"")+'</span><span>'+escape(row.home_point+" · "+date(row.due_on))+'</span>'+activity(row)+'</button>').join(""):'<p>No authorized items in this view. Scan an eligible item or select Available Items.</p>')+'</div><p>Page '+(state.page+1)+' / '+Math.max(1,Math.ceil(state.rows.length/10))+'</p><button class="btn btn-default" data-custody-prev>Previous</button><button class="btn btn-default" data-custody-next>Next</button><button class="btn btn-default" data-custody-readback>Check Last Request</button></div>');
+    '<p>'+escape(state.rows.length+" authorized items · "+(state.incoming||0)+" incoming handovers · "+(state.timezone||"site time"))+'</p><div class="cfg-custody-items">'+(pageRows.length?pageRows.map((row,index)=>'<button type="button" class="btn btn-default cfg-custody-item" data-item-index="'+index+'"><strong>'+escape((index+1)+". "+row.item_reference+" · "+row.display_name)+'</strong><span>'+escape(row.card_type+" · "+row.availability+(row.overdue?" · OVERDUE":""))+'</span><span>'+escape(row.loan?.holder_name?"Holder: "+row.loan.holder_name:row.own_loan?"Your loan":"")+'</span><span>'+escape(row.home_point+" · "+date(row.due_on))+'</span>'+activity(row)+'<span>'+escape(handoverText(row))+'</span></button>').join(""):'<p>No authorized items in this view. Scan an eligible item or select Available Items.</p>')+'</div><p>Page '+(state.page+1)+' / '+Math.max(1,Math.ceil(state.rows.length/10))+'</p><button class="btn btn-default" data-custody-prev>Previous</button><button class="btn btn-default" data-custody-next>Next</button><button class="btn btn-default" data-custody-readback>Check Last Request</button></div>');
    body.find("[data-item-index]").on("click",e=>showItem(pageRows[Number(e.currentTarget.dataset.itemIndex)].item));
    body.find("[data-custody-mode]").on("change",e=>{state.mode=e.currentTarget.value;state.page=0;browse(false);});
    body.find("[data-custody-filter]").on("click",()=>{state.company=body.find("[data-custody-company]")[0].value.trim();state.home_point=body.find("[data-custody-point]")[0].value.trim();state.page=0;browse(false);});
@@ -69,7 +72,7 @@
    try {
     const result=await call("list_items",{mode:state.mode,company:state.company||null,home_point:state.home_point||null});
     if(epoch!==state.epoch||state.child)return;
-    state.rows=result.rows;state.timezone=result.timezone;state.page=Math.min(state.page,Math.max(0,Math.ceil(state.rows.length/10)-1));
+    state.rows=result.rows;state.timezone=result.timezone;state.incoming=result.incoming_count||0;state.page=Math.min(state.page,Math.max(0,Math.ceil(state.rows.length/10)-1));
     paintList();status(pending(employee)?"An earlier submission needs a result check. Use Check Last Request before another action.":"Scan a permanent item QR, or choose an item. Scanning alone changes nothing.");
    } catch(error) {status(errorText(error),true);} finally {state.busy=false;if(!automatic)focus();}
   }
@@ -79,10 +82,12 @@
    const permitted=Object.keys(LABELS).filter(action=>c.actions[action]);state.actionChoices=permitted;
    body.html('<div class="cfg-custody-panel"><h3>'+escape(c.item_reference+" · "+c.display_name)+'</h3><p><strong>'+escape(c.card_type+" · "+c.availability+(c.overdue?" · OVERDUE":""))+'</strong></p><p>Home: '+escape(c.home_point)+' · Due: '+escape(date(c.due_on))+'</p><p>'+activity(c)+'</p>'+
     (c.loan?'<p>Holder: <strong>'+escape(c.loan.holder_name)+'</strong> · Issued by '+escape(c.loan.issuer_name)+' · '+escape(date(c.loan.issued_on))+'</p><p>Loan: '+escape(c.loan.name)+' · '+escape(c.loan.return_policy)+'</p>':'<p>'+escape(c.availability==="On Loan"||c.availability==="Awaiting Return Confirmation"?"Holder details are restricted to the assigned person and authorized custodians/supervisors.":"")+'</p>')+
+    (c.handover?'<div class="alert alert-info">'+escape(handoverText(c))+'<p>'+escape(c.handover.condition_note||'')+'</p><p>'+escape(c.handover.handover_reference||'')+'</p><strong>The current holder remains responsible until the named recipient accepts the physical item.</strong></div>':'')+
     (c.hold_kind?'<div class="alert alert-warning">'+escape(c.hold_kind+" · "+(c.hold_reason||"Office review required"))+'</div>':'')+
-    '<div class="cfg-custody-actions">'+buttons(permitted,"custody-action",action=>LABELS[action])+'</div><hr><button class="btn btn-default" data-custody-browse>My Open Loans</button><button class="btn btn-default" data-custody-history>History</button><button class="btn btn-default" data-custody-camera>Scan with Camera</button><button class="btn btn-default" data-custody-readback>Check Last Request</button></div>');
+    '<div class="cfg-custody-actions">'+buttons(permitted,"custody-action",action=>LABELS[action])+'</div><hr><button class="btn btn-default" data-custody-browse>My Open Loans</button><button class="btn btn-default" data-custody-incoming>Incoming Handovers</button><button class="btn btn-default" data-custody-history>History</button><button class="btn btn-default" data-custody-camera>Scan with Camera</button><button class="btn btn-default" data-custody-readback>Check Last Request</button></div>');
    body.find("[data-custody-action]").on("click",e=>openAction(permitted[Number(e.currentTarget.dataset.custodyAction)]));
    body.find("[data-custody-browse]").on("click",()=>{state.mode="My Open Loans";browse(false);});
+   body.find("[data-custody-incoming]").on("click",()=>{state.mode="Incoming Handovers";browse(false);});
    body.find("[data-custody-history]").on("click",showHistory);body.find("[data-custody-camera]").on("click",camera);body.find("[data-custody-readback]").on("click",readBack);
   }
   async function showItem(item, scanValue=null) {
@@ -94,7 +99,7 @@
   async function showHistory() {
    if(!state.context||state.busy)return;state.busy=true;
    try {const rows=await call("history",{item_name:state.context.item});state.view="history";
-    body.html('<div class="cfg-custody-panel"><h3>Authorized Custody History</h3>'+rows.map(row=>'<article><strong>'+escape(row.event_type+" · "+row.card_type)+'</strong><p>'+escape(date(row.occurred_on)+" · "+(row.actor_name||"Office setup")+" · "+(row.loan||"Item setup"))+'</p><p>'+escape(row.holder_name?"Holder: "+row.holder_name+" · Issuer: "+row.issuer_name:"")+'</p><p>'+escape(row.accepted_by_name?"Accepted by: "+row.accepted_by_name+" · Hand-in: "+(row.handed_in_name||"Unknown / not recorded"):"")+'</p><p>'+escape((row.previous_state||"")+" → "+row.new_state)+'</p><p>'+escape(row.reason||"")+'</p></article>').join("")+'<button class="btn btn-default" data-custody-back>Back to Item</button></div>');
+    body.html('<div class="cfg-custody-panel"><h3>Authorized Custody History</h3>'+rows.map(row=>'<article><strong>'+escape(row.event_type+" · "+row.card_type)+'</strong><p>'+escape(date(row.occurred_on)+" · "+(row.actor_name||"Office setup")+" · "+(row.loan||"Item setup"))+'</p><p>'+escape(row.holder_name?"Holder: "+row.holder_name+" · Issuer: "+row.issuer_name:"")+'</p><p>'+escape(row.accepted_by_name?"Accepted by: "+row.accepted_by_name+" · Hand-in: "+(row.handed_in_name||"Unknown / not recorded"):"")+'</p><p>'+escape((row.previous_state||"")+" → "+row.new_state)+'</p><p>'+escape(row.reason||"")+'</p><p>'+escape([row.handover_request,row.details?.from_employee?row.details.from_employee+" → "+row.details.to_employee:null,row.details?.condition_note,row.details?.handover_reference].filter(Boolean).join(" · "))+'</p></article>').join("")+'<button class="btn btn-default" data-custody-back>Back to Item</button></div>');
     body.find("[data-custody-back]").on("click",()=>{state.view="item";paintItem();focus();});
    }catch(error){status(errorText(error),true);}finally{state.busy=false;focus();}
   }
@@ -103,7 +108,7 @@
    if(state.busy)return;state.busy=true;
    try {const result=await call("receipt",{item_name:ref.item,request_token:ref.request_token});
     state.context=result.current;state.view="item";paintItem();
-    if(result.state==="Recorded") {forget(employee,ref.request_token);status("Original result: "+LABELS[result.receipt.action]+" · "+result.receipt.loan_status+". The item below shows current custody.");}
+    if(result.state==="Recorded") {forget(employee,ref.request_token);status("Original result: "+LABELS[result.receipt.action]+" · "+(result.receipt.handover_status||result.receipt.loan_status)+". The item below shows current custody.");}
     else {status("No committed result was found. Review the current custody below before beginning a fresh confirmation.",true);
      body.append('<button class="btn btn-warning" data-custody-clear-pending>I reviewed the current item — allow a fresh confirmation</button>');
      body.find("[data-custody-clear-pending]").on("click",()=>{forget(employee,ref.request_token);paintItem();status("Current state reviewed. Choose an action only if physical custody agrees.");});}
@@ -123,11 +128,17 @@
      if(c.can_issue)await peopleField("borrower","Named Borrower","borrower",true);
      else fields.push({fieldname:"borrower",label:"Borrower — signed-in Employee",fieldtype:"Data",default:employee,read_only:1});
     }
+    if(action==="propose_handover") {
+     await peopleField("recipient","Named Incoming Employee","handover_recipient",true);
+     fields.push({fieldname:"condition_note",label:"Condition / Handover Notes (optional)",fieldtype:"Small Text"},{fieldname:"handover_reference",label:"Shift / Vehicle / Station Reference (optional)",fieldtype:"Data"});
+    }
+    if(["accept_handover","reject_handover","cancel_handover","expire_handover"].includes(action))fields.push({fieldname:"handover_request",label:"Exact Handover Request",fieldtype:"Data",default:c.handover.name,read_only:1});
+    if(action==="accept_handover")fields.push({fieldname:"item_scan",label:"Scan This Item’s Permanent QR",fieldtype:"Data",reqd:1},{fieldname:"physical_verified",label:"I physically received and checked this item",fieldtype:"Check",reqd:1});
     if(action==="return") {
      if(c.can_receive)await peopleField("handed_in_by","Known Hand-in Employee (optional)","handed_in_by");
      else if(c.loan.require_home_scan)fields.push({fieldname:"location_scan",label:"Scan Saved Home Location Card",fieldtype:"Data",reqd:1});
     }
-    if(["lost","damaged","recover","correct_due","reassign_custodian"].includes(action))fields.push({fieldname:"reason",label:"Reason",fieldtype:"Small Text",reqd:1});
+    if(["lost","damaged","recover","correct_due","reassign_custodian","reject_handover","cancel_handover"].includes(action))fields.push({fieldname:"reason",label:"Reason",fieldtype:"Small Text",reqd:1});
     if(action==="recover") {
      fields.push({fieldname:"physical_verified",label:"I physically verified the item and its condition",fieldtype:"Check",reqd:1});
      if(c.loan){fields.push({fieldname:"loan_disposition",label:"Existing Loan",fieldtype:"Select",options:["","Keep Current Loan",...(c.can_receive?["Confirm Physical Return"]:[])],reqd:1});if(c.can_receive)await peopleField("handed_in_by","Known Hand-in Employee (optional)","handed_in_by");}
@@ -163,7 +174,7 @@
      if(!selected){selected=controls[index]||null;choicePage=0;choices();}
      else{const option=optionsFor(selected)[index];if(option)setField(selected,option.value);}childFocus();return;}
     if(selected){const options=optionsFor(selected);if(options.length){const option=options.find(r=>String(r.value)===raw);if(option)setField(selected,option.value);else childStatus("Choose one of the listed values.");}
-     else if(isScan(raw)&&selected.fieldname!=="location_scan")childStatus("An item QR is not a value for this field.");
+     else if(isScan(raw)&&!["location_scan","item_scan"].includes(selected.fieldname))childStatus("An item QR is not a value for this field.");
      else setField(selected,raw);
     }else childStatus("Choose an input with CFG:SELECT:1–10, or scan CONFIRM / CANCEL.");childFocus();
    }
@@ -177,7 +188,7 @@
     sending=true;childStatus("Confirming exact custody. Keep this dialog open while the result is checked.");
     try {const result=await call("perform",original);forget(employee,original.request_token);if(!valid())return;
      if(state.child!==child){status("The earlier confirmation was recorded. Refresh the item to review its current custody.");return;}
-     state.context=result.current;state.view="item";child.hide();paintItem();status((result.replayed?"Original result recovered. ":"Recorded. ")+LABELS[action]+" · "+result.receipt.state+". Physical custody must agree with the current item shown.");}
+     state.context=result.current;state.view="item";child.hide();paintItem();status((result.replayed?"Original result recovered. ":"Recorded. ")+LABELS[action]+" · "+(result.receipt.handover_status||result.receipt.state)+". Physical custody must agree with the current item shown.");}
     catch(error){if(!valid())return;const type=(error?.responseJSON||error)?.exc_type;
      if(["PermissionError","ValidationError","ValueError","DoesNotExistError"].includes(type)){forget(employee,original.request_token);childStatus(errorText(error)+" Close this confirmation and refresh the item before trying again.");}
      else childStatus(errorText(error)+" Outcome is uncertain. Retry the ORIGINAL request with CONFIRM, or close and use Check Last Request.");
@@ -193,6 +204,7 @@
    const command=raw.toUpperCase().replace(/^CFG:CMD:/,"");
    if(command==="CANCEL"){dialog.hide();return;}
    if(command==="CUSTODY_OPEN"||command==="CUSTODY_MY_LOANS"){state.mode="My Open Loans";await browse(false);return;}
+   if(command==="CUSTODY_HANDOVER_INCOMING"){state.mode="Incoming Handovers";await browse(false);return;}
    if(command==="CUSTODY_READBACK"){await readBack();return;}
    if(command==="CUSTODY_HISTORY"){await showHistory();return;}
    if(COMMANDS[command]){await openAction(COMMANDS[command]);return;}

@@ -23,7 +23,7 @@
    "fieldname": "card_type",
    "label": "Card Type",
    "fieldtype": "Select",
-   "options": "Shared Item Loan",
+   "options": "Shared Item Loan\nShift Handover",
    "default": "Shared Item Loan",
    "reqd": 1,
    "in_list_view": 1
@@ -104,7 +104,7 @@
   },
   {
    "fieldname": "policy_section",
-   "label": "Shared Item Loan Policy",
+   "label": "Custody Loan Policy",
    "fieldtype": "Section Break"
   },
   {
@@ -154,7 +154,7 @@
   },
   {
    "fieldname": "state_section",
-   "label": "Current Custody \u2014 Service Maintained",
+   "label": "Current Custody — Service Maintained",
    "fieldtype": "Section Break"
   },
   {
@@ -229,6 +229,27 @@
    "hidden": 1,
    "unique": 1,
    "no_copy": 1
+  },
+  {
+   "fieldname": "handover_section",
+   "label": "Recipient-confirmed Shift Handover",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "allow_shift_handover",
+   "label": "Allow Shift Handover",
+   "fieldtype": "Check",
+   "default": "0",
+   "depends_on": "eval:doc.card_type=='Shared Item Loan'",
+   "description": "Optional linked workflow. Saved on new loans; existing loans are not silently changed."
+  },
+  {
+   "fieldname": "handover_expiry_minutes",
+   "label": "Handover Acceptance Window (Minutes)",
+   "fieldtype": "Int",
+   "default": "30",
+   "depends_on": "eval:doc.card_type=='Shift Handover'||doc.allow_shift_handover",
+   "description": "1–1440 minutes. The current holder remains responsible until the named recipient scans and accepts. This does not extend the loan deadline."
   }
  ],
  "field_order": [
@@ -253,6 +274,9 @@
   "home_location_card",
   "due_policy",
   "due_minutes",
+  "handover_section",
+  "allow_shift_handover",
+  "handover_expiry_minutes",
   "state_section",
   "availability",
   "current_loan",

@@ -30,9 +30,12 @@ def request_key(actor, request_id):
     return fingerprint(dict(device=actor['device'].name, request=request_id))
 
 
-def authorize(actor, operation, args):
+def authorize(actor, operation, args, *, from_storage=False):
     from cfg_kanban.services import mobile_operations as mobile
-    if operation not in FIELDS or set(args) - FIELDS[operation]:
+    allowed = FIELDS.get(operation, set())
+    if from_storage and operation == 'custody_perform':
+        allowed = allowed | {'verified_item_scan'}
+    if operation not in FIELDS or set(args) - allowed:
         access.deny('Unsupported mobile custody operation or inputs')
     company = args.get('company')
     if not isinstance(company, str) or not company:
@@ -65,6 +68,20 @@ def authorize(actor, operation, args):
                 frappe.throw(str(error))
             if args.get('expected_loan') is not None and not isinstance(args['expected_loan'], str):
                 access.deny('Use one exact expected custody loan')
+            if args.get('action') == 'accept_handover':
+                # Only public submission can supply the physical QR. Resolve it
+                # before encrypted queue storage; clients cannot supply this
+                # server-only marker. Keep the saved revision for exact retry
+                # readback after a successful acceptance changed current state.
+                if from_storage:
+                    if type(args.get('verified_item_scan')) is not int or args['verified_item_scan'] != args['expected_revision']:
+                        access.deny('This mobile handover has no verified item scan')
+                else:
+                    custody.handover.verify_scan(item, args['values'].get('item_scan'))
+                    args['values'].pop('item_scan', None)
+                    args['verified_item_scan'] = args['expected_revision']
+            elif 'verified_item_scan' in args:
+                access.deny('Verified scans are only for recipient handover acceptance')
             if args['values'].get('location_scan'):
                 # A saved Location Card reference is sufficient for the native
                 # service and avoids retaining its scanned QR in queue/audit data.
@@ -94,7 +111,7 @@ def _channel(actor, company, value):
 
 
 def current_result(actor, operation, args, nonce=None):
-    authorize(actor, operation, args)
+    authorize(actor, operation, args, from_storage=True)
     profile = actor['profile']
     with access.company_permissions(actor['session'].terminal_user):
         if operation == 'custody_requests':
@@ -131,10 +148,14 @@ def current_result(actor, operation, args, nonce=None):
 
 
 def invoke(actor, operation, args, nonce):
-    authorize(actor, operation, args)
+    authorize(actor, operation, args, from_storage=True)
     if operation == 'custody_perform':
-        result = custody.perform(item_name=args['item_name'], action=args.get('action'),
-            expected_revision=args.get('expected_revision'), expected_loan=args.get('expected_loan'),
-            request_token=nonce, operator_session_token=None, values=args.get('values'))
+        import contextlib
+        scan = custody.handover.mobile_scan(args['item_name'], args['verified_item_scan'],
+            args['values']['handover_request']) if args.get('action') == 'accept_handover' else contextlib.nullcontext()
+        with scan:
+            result = custody.perform(item_name=args['item_name'], action=args.get('action'),
+                expected_revision=args.get('expected_revision'), expected_loan=args.get('expected_loan'),
+                request_token=nonce, operator_session_token=None, values=args.get('values'))
         return dict(result, current=_channel(actor, args['company'], result['current']))
     return current_result(actor, operation, args, nonce)

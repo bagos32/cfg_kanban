@@ -10,10 +10,10 @@ ROOT = Path(__file__).resolve().parents[1]
 class CustodyContracts(unittest.TestCase):
     def test_registry_and_select_expose_only_released_type(self):
         e = Environment()
-        self.assertEqual(set(e.model.REGISTRY), {'Shared Item Loan'})
+        self.assertEqual(set(e.model.REGISTRY), {'Shared Item Loan','Shift Handover'})
         meta = self.metadata('cfg_kanban_custody_item')
         field = next(f for f in meta['fields'] if f['fieldname'] == 'card_type')
-        self.assertEqual(field['options'], 'Shared Item Loan')
+        self.assertEqual(field['options'], 'Shared Item Loan\nShift Handover')
         self.assertFalse(meta['track_changes'], 'Raw scan identities must not enter generic Version audit')
 
     @staticmethod
@@ -21,13 +21,13 @@ class CustodyContracts(unittest.TestCase):
         return json.loads((ROOT/'cfg_kanban/doctype'/folder/(folder+'.json')).read_text())
 
     def test_native_permissions_are_admin_only_and_records_have_db_fences(self):
-        for folder in ('cfg_kanban_custody_item','cfg_kanban_custody_loan','cfg_kanban_custody_event'):
+        for folder in ('cfg_kanban_custody_item','cfg_kanban_custody_loan','cfg_kanban_custody_event','cfg_kanban_custody_handover'):
             meta=self.metadata(folder)
             self.assertEqual({r['role']for r in meta['permissions']},{'System Manager'})
             self.assertFalse(meta.get('is_submittable'))
             self.assertEqual(set(meta['field_order']),{f['fieldname']for f in meta['fields']})
         for folder, key in [('cfg_kanban_custody_item','scan_id'),('cfg_kanban_custody_item','reference_key'),
-                            ('cfg_kanban_custody_loan','open_item_key'),('cfg_kanban_custody_event','request_key')]:
+                            ('cfg_kanban_custody_loan','open_item_key'),('cfg_kanban_custody_event','request_key'),('cfg_kanban_custody_handover','open_item_key')]:
             meta=self.metadata(folder)
             field=next(f for f in meta['fields']if f['fieldname']==key)
             self.assertTrue(field['unique']);self.assertTrue(field['read_only'])
@@ -54,7 +54,7 @@ class CustodyContracts(unittest.TestCase):
         for command in ('CUSTODY_OPEN','CUSTODY_TAKE','CUSTODY_RETURN','CUSTODY_READBACK','CUSTODY_FIELDS','CONFIRM','CANCEL'):
             self.assertIn(command,ui)
         catalog=(ROOT/'api/operator.py').read_text()
-        for suffix in ('OPEN','TAKE','RETURN','REPORT_RETURN','LOST','DAMAGED','RECOVER','CORRECT_DUE','REASSIGN_CUSTODIAN','HISTORY','FIELDS','CLEAR_FIELD','RETRY','READBACK'):
+        for suffix in ('OPEN','TAKE','RETURN','REPORT_RETURN','LOST','DAMAGED','RECOVER','CORRECT_DUE','REASSIGN_CUSTODIAN','HISTORY','FIELDS','CLEAR_FIELD','RETRY','READBACK','HANDOVER_INCOMING','HANDOVER_PROPOSE','HANDOVER_ACCEPT','HANDOVER_REJECT','HANDOVER_CANCEL','HANDOVER_EXPIRE'):
             self.assertIn('CFG:CMD:CUSTODY_'+suffix,catalog)
         self.assertIn('anotherModal',ui)
         self.assertIn('state.child',ui)
@@ -67,11 +67,23 @@ class CustodyContracts(unittest.TestCase):
         self.assertIn('doc.qr_payload',meta['html'])
         self.assertNotIn('loan.holder',meta['html'])
         names={json.loads(p.read_text())['name']for p in (ROOT/'cfg_kanban/doctype').glob('*/*.json')}
-        for folder in ('cfg_kanban_custody_item','cfg_kanban_custody_loan','cfg_kanban_custody_event','cfg_kanban_custody_borrower'):
+        for folder in ('cfg_kanban_custody_item','cfg_kanban_custody_loan','cfg_kanban_custody_event','cfg_kanban_custody_borrower','cfg_kanban_custody_handover'):
             meta=self.metadata(folder)
             for field in meta['fields']:
                 if field['fieldtype'] in ('Link','Table') and (field.get('options')or'').startswith('CFG '):
                     self.assertIn(field['options'],names)
+
+    def test_handover_records_are_controlled_and_expiry_is_background_only(self):
+        meta=self.metadata('cfg_kanban_custody_handover')
+        self.assertFalse(meta.get('allow_rename'))
+        self.assertTrue(all(f.get('read_only') for f in meta['fields'] if f['fieldtype']!='Section Break'))
+        self.assertFalse(any(p.get('create') or p.get('write') or p.get('delete') for p in meta['permissions']))
+        e=Environment()
+        with self.assertRaises(PermissionError):e.setup.guard_transaction(e.get_doc(dict(doctype=e.model.HANDOVER_DOC)))
+        source=(ROOT/'services/custody_handover.py').read_text()
+        self.assertIn('limit_page_length=100',source)
+        self.assertIn('cfg_kanban.services.custody_handover.expire_due',(ROOT/'hooks.py').read_text())
+        self.assertIn('custody_handover',(ROOT/'install.py').read_text().lower().replace(' ','_'))
 
     def test_setup_rejects_retirement_and_controlled_edits_during_loan(self):
         e=Environment();e.perform('Aina','take')

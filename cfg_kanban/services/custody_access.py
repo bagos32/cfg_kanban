@@ -4,7 +4,7 @@ import contextvars
 import functools
 
 import frappe
-from frappe.utils import cint
+from frappe.utils import cint, get_datetime, now_datetime
 from cfg_kanban.services import custody_model as model
 
 ITEM = "CFG Kanban Custody Item"
@@ -26,15 +26,21 @@ def company_permissions(user):
         COMPANY_USER.reset(token)
 
 
+@contextlib.contextmanager
+def batched_scope():
+    token = READS.set({})
+    try:
+        yield
+    finally:
+        READS.reset(token)
+
+
 def batched_reads(function):
     """Reuse scope lookups inside one list/history request, never across requests."""
     @functools.wraps(function)
     def scoped(*args, **kwargs):
-        token = READS.set({})
-        try:
+        with batched_scope():
             return function(*args, **kwargs)
-        finally:
-            READS.reset(token)
     return scoped
 
 
@@ -49,6 +55,23 @@ def _read(key, lookup):
 
 def employee_name(employee):
     return _read(("name", employee), lambda: frappe.db.get_value("Employee", employee, "employee_name") or employee) if employee else None
+
+
+def cache_handover(request):
+    if request and READS.get() is not None:
+        READS.get()[("handover", request.name)] = request
+
+
+def pending_handover(loan):
+    name = loan.get("pending_handover") if loan else None
+    if not name:
+        return None
+    request = _read(("handover", name), lambda: frappe.get_doc(model.HANDOVER_DOC, name))
+    if (request.status != "Pending" or request.loan != loan.name or request.item != loan.item
+            or request.company != loan.company or request.from_employee != loan.holder
+            or request.open_item_key != loan.item):
+        deny("Custody handover state requires office review")
+    return request
 
 
 def deny(message="This custody item is outside your current Company or item scope"):
@@ -78,7 +101,7 @@ def _company_allowed(profile, company, responsibility):
     user = COMPANY_USER.get() or frappe.session.user
     restrictions = _read(("user_companies", user),
                         lambda: frappe.permissions.get_user_permissions(user).get("Company", []))
-    for doctype in (ITEM, LOAN):
+    for doctype in (ITEM, LOAN, model.HANDOVER_DOC):
         allowed = _read(("allowed_companies", user, doctype),
                         lambda: frappe.permissions.get_allowed_docs_for_doctype(restrictions, doctype))
         if allowed and company not in allowed:
@@ -118,6 +141,8 @@ def scope(item, profile, loan=None, strict=True):
     result = dict(borrower=borrower(item, profile), custodian=custodian(item, profile, loan),
                   supervisor=supervisor(item, profile))
     result["owner"] = bool(result["borrower"] and loan and loan.holder == profile.employee)
+    request = pending_handover(loan)
+    result["incoming"] = bool(result["borrower"] and request and request.to_employee == profile.employee)
     result["receive"] = bool(result["custodian"] or result["supervisor"] and item.get("supervisor_can_receive"))
     if not any(result.values()) and not custodian(item, profile):
         if strict:
@@ -128,7 +153,20 @@ def scope(item, profile, loan=None, strict=True):
 
 def details(item, profile, loan):
     rights = scope(item, profile, loan)
-    return bool(rights["owner"] or rights["custodian"] or rights["supervisor"])
+    return bool(rights["owner"] or rights["incoming"] or rights["custodian"] or rights["supervisor"])
+
+
+def history_event(item, profile, loan, event):
+    rights = scope(item, profile, loan)
+    if rights["owner"] or rights["custodian"] or rights["supervisor"]:
+        return True
+    if profile.employee in (event.get("actor"), event.get("previous_holder"), event.get("new_holder")):
+        return True
+    name = event.get("handover_request")
+    if name:
+        request = _read(("history_handover", name), lambda: frappe.get_doc(model.HANDOVER_DOC, name))
+        return request.loan == loan.name and profile.employee in (request.from_employee, request.to_employee)
+    return False
 
 
 def capabilities(item, profile, loan):
@@ -136,16 +174,24 @@ def capabilities(item, profile, loan):
     start, complete = bool(cint(profile.get("can_start"))), bool(cint(profile.get("can_complete")))
     chief = bool(rights["supervisor"] and cint(profile.get("can_override")))
     active = bool(loan and loan.status in model.OPEN)
+    request = pending_handover(loan)
+    expired = model.handover_expired(request, now_datetime(), get_datetime)
+    live = bool(active and loan.status == "On Loan" and item.active and not item.hold_kind)
     return {
         "take": bool(item.active and not item.hold_kind and not loan and start
                      and (rights["borrower"] or rights["custodian"])),
-        "report_return": bool(active and loan.return_policy == "Custodian Confirmation"
+        "report_return": bool(active and not request and loan.return_policy == "Custodian Confirmation"
                               and loan.allow_return_report and loan.status == "On Loan" and rights["owner"] and complete),
-        "return": bool(active and complete and (rights["receive"] or
+        "return": bool(active and not request and complete and (rights["receive"] or
                        loan.return_policy == "Self-service Return" and rights["owner"])),
         "lost": bool(item.active and chief and item.hold_kind != "Lost / Missing"),
         "damaged": bool(item.active and chief and item.hold_kind != "Damaged"),
         "recover": bool(item.active and chief and item.hold_kind),
         "correct_due": bool(active and chief),
         "reassign_custodian": bool(active and chief and loan.return_policy == "Custodian Confirmation"),
+        "propose_handover": bool(live and loan.get("handover_enabled") and not request and rights["owner"] and complete),
+        "accept_handover": bool(live and request and not expired and rights["incoming"] and start),
+        "reject_handover": bool(request and not expired and rights["incoming"]),
+        "cancel_handover": bool(request and not expired and (rights["owner"] or rights["custodian"] and complete or chief)),
+        "expire_handover": bool(request and expired and (rights["owner"] or rights["incoming"] or rights["custodian"] or rights["supervisor"])),
     }

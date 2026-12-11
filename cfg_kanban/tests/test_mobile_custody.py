@@ -27,6 +27,7 @@ class MobileCustodyTests(unittest.TestCase):
         self.mobile._company=lambda actor,company:self.company(actor,company)
         self.mobile.panels=lambda actor,company=None:['My Tasks'] if actor['settings'].allow_tasks and self.channel.grant(actor['profile'],company or 'C1','My Tasks') else []
         self.identity=types.ModuleType('cfg_kanban.services.mobile_identity');self.identity.JOB='CFG Kanban Mobile Operation'
+        self.identity.ACTOR=contextvars.ContextVar('test_mobile_custody_actor',default=None)
         authority=types.ModuleType('cfg_kanban.services.authority');authority.resolve_authorities=lambda *a,**kw:dict(roles=[])
         scans=types.ModuleType('cfg_kanban.services.doctype_action_runs');scans._scan_identity=lambda raw:raw
         password=types.ModuleType('frappe.utils.password');password.decrypt=lambda raw:raw
@@ -49,12 +50,15 @@ class MobileCustodyTests(unittest.TestCase):
     def invoke(self,operation,args,request='MOBILE-REQUEST-00001',actor=None):
         actor=actor or self.actor
         self.employee=actor['profile'].employee
+        mark=self.identity.ACTOR.set(actor)
         try:
             with self.e.access.company_permissions('mobile-worker'):
                 result=self.adapter.invoke(actor,operation,args,self.adapter.request_key(actor,request))
             self.e.db.commit();return result
         except Exception:
             self.e.db.rollback();raise
+        finally:
+            self.identity.ACTOR.reset(mark)
 
     def context(self,actor=None,item='KEY'):
         return self.invoke('custody_context',dict(company='C1',item_name=item),actor=actor)
@@ -63,6 +67,7 @@ class MobileCustodyTests(unittest.TestCase):
         actor=actor or self.actor;current=basis or self.context(actor,item)
         args=dict(company='C1',item_name=item,action=action,expected_revision=current['state_revision'],
                   expected_loan=current['loan']['name'] if current['loan'] else '',values=values or {})
+        self.adapter.authorize(actor,'custody_perform',args)
         return self.invoke('custody_perform',args,request,actor),args
 
     def test_paired_borrower_uses_same_loan_and_terminal_can_receive_it(self):
@@ -183,12 +188,79 @@ class MobileCustodyTests(unittest.TestCase):
         self.assertEqual(self.invoke('custody_requests',dict(company='C1')),[])
 
 
+class MobileCustodyHandoverTests(unittest.TestCase):
+    setUp=MobileCustodyTests.setUp
+    actor_for=MobileCustodyTests.actor_for
+    company=MobileCustodyTests.company
+    invoke=MobileCustodyTests.invoke
+    context=MobileCustodyTests.context
+    perform=MobileCustodyTests.perform
+
+    def propose(self):
+        self.e.docs[self.e.custody.ITEM]['KEY'].allow_shift_handover=1
+        self.perform('take')
+        value,_=self.perform('propose_handover',dict(recipient='Kumar',condition_note='Checked battery'),request='PROPOSE-REQUEST-001')
+        return value['current']['handover']['name']
+
+    def test_recipient_scans_and_accepts_same_loan_without_storing_qr(self):
+        name=self.propose();old=self.context()['loan'];qr=self.e.docs[self.e.custody.ITEM]['KEY'].qr_payload
+        result,args=self.perform('accept_handover',dict(handover_request=name,item_scan=qr,physical_verified=1),
+            actor=self.actor_for('Kumar'),request='ACCEPT-REQUEST-0001')
+        self.assertNotIn(qr,json.dumps(args));self.assertNotIn('item_scan',args['values'])
+        self.assertEqual(args['verified_item_scan'],result['current']['state_revision']-1)
+        self.assertEqual(result['current']['loan']['holder'],'Kumar')
+        for field in ('name','issued_by','issued_on','due_on','initial_due_on'):
+            self.assertEqual(result['current']['loan'][field],old[field])
+        self.assertEqual(result['receipt']['handover_status'],'Accepted')
+
+    def test_client_cannot_forge_worker_marker_or_supply_wrong_item_scan(self):
+        name=self.propose();basis=self.context(self.actor_for('Kumar'))
+        args=dict(company='C1',item_name='KEY',action='accept_handover',expected_revision=basis['state_revision'],
+            expected_loan=basis['loan']['name'],values=dict(handover_request=name,physical_verified=True))
+        with self.assertRaises(PermissionError):self.adapter.authorize(self.actor_for('Kumar'),'custody_perform',dict(args,verified_item_scan=basis['state_revision']))
+        with self.assertRaises(ValidationError):self.adapter.authorize(self.actor_for('Kumar'),'custody_perform',dict(args,values=dict(args['values'],item_scan='WRONG')))
+        with self.assertRaises(PermissionError):self.adapter.authorize(self.actor_for('Kumar'),'custody_perform',dict(args,verified_item_scan=True),from_storage=True)
+        with self.assertRaises(PermissionError):
+            with self.e.handover.mobile_scan('KEY',basis['state_revision'],name):pass
+        self.assertEqual(self.context()['loan']['holder'],'Aina')
+
+    def test_pending_inbox_is_scoped_and_only_recipient_can_accept(self):
+        name=self.propose();kumar=self.actor_for('Kumar')
+        result=self.invoke('custody_list',dict(company='C1',mode='Incoming Handovers'),actor=kumar)
+        self.assertEqual(result['incoming_count'],1);self.assertEqual(result['rows'][0]['handover']['name'],name)
+        qr=self.e.docs[self.e.custody.ITEM]['KEY'].qr_payload
+        with self.assertRaises(PermissionError):self.perform('accept_handover',dict(handover_request=name,item_scan=qr,physical_verified=True),request='WRONG-ACCEPT-00001')
+        kumar['profile'].mobile_access[0].operate_enabled=0
+        self.assertFalse(self.context(kumar)['actions']['accept_handover'])
+        with self.assertRaises(PermissionError):self.perform('accept_handover',dict(handover_request=name,item_scan=qr,physical_verified=True),actor=kumar,request='READONLY-ACCEPT-001')
+
+    def test_original_acceptance_receipt_rebuilds_after_holder_changes_again(self):
+        name=self.propose();kumar=self.actor_for('Kumar');qr=self.e.docs[self.e.custody.ITEM]['KEY'].qr_payload
+        first,args=self.perform('accept_handover',dict(handover_request=name,item_scan=qr,physical_verified=True),actor=kumar,request='ACCEPT-REQUEST-0001')
+        proposal,_=self.perform('propose_handover',dict(recipient='Aina'),actor=kumar,request='PROPOSE-REQUEST-002')
+        self.perform('accept_handover',dict(handover_request=proposal['current']['handover']['name'],item_scan=qr,physical_verified=True),request='ACCEPT-REQUEST-0002')
+        before=len(self.e.docs[self.e.custody.EVENT])
+        result=self.adapter.current_result(kumar,'custody_perform',args,self.adapter.request_key(kumar,'ACCEPT-REQUEST-0001'))
+        self.assertEqual(result['receipt'],first['receipt']);self.assertEqual(result['receipt']['holder'],'Kumar')
+        self.assertIsNone(result['current']['loan']);self.assertEqual(before,len(self.e.docs[self.e.custody.EVENT]))
+
+    def test_queued_acceptance_is_denied_after_cancel_or_company_revocation(self):
+        name=self.propose();kumar=self.actor_for('Kumar');qr=self.e.docs[self.e.custody.ITEM]['KEY'].qr_payload
+        basis=self.context(kumar)
+        args=dict(company='C1',item_name='KEY',action='accept_handover',expected_revision=basis['state_revision'],expected_loan=basis['loan']['name'],values=dict(handover_request=name,item_scan=qr,physical_verified=True))
+        self.adapter.authorize(kumar,'custody_perform',args)
+        self.perform('cancel_handover',dict(handover_request=name,reason='Shift cancelled'),request='CANCEL-REQUEST-001')
+        with self.assertRaisesRegex(ValidationError,'changed since'):self.invoke('custody_perform',args,'ACCEPT-REQUEST-0001',kumar)
+        self.native_companies['mobile-worker']=['C2']
+        with self.assertRaises(PermissionError):self.invoke('custody_perform',args,'ACCEPT-REQUEST-0001',kumar)
+
+
 class MobileCustodyRPCTests(unittest.TestCase):
     def setUp(self):
         from cfg_kanban.tests.test_mobile_phase1 import Env
         self.e=Env();self.addCleanup(self.e.close);self.device=self.e.pair();self.calls=[]
         self.adapter=types.ModuleType('cfg_kanban.services.mobile_custody')
-        def authorize(actor,operation,args):
+        def authorize(actor,operation,args,**kwargs):
             if args.get('company') not in self.e.identity._companies(actor['device']):raise PermissionError('Wrong paired Company')
             if args.get('scan_value'):
                 args.pop('scan_value');args['item_name']='KEY'

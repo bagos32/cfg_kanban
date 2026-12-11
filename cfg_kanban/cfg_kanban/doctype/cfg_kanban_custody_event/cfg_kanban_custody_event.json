@@ -135,11 +135,20 @@
    "fieldtype": "Data",
    "read_only": 1,
    "hidden": 1
+  },
+  {
+   "fieldname": "handover_request",
+   "label": "Handover Request",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Custody Handover",
+   "read_only": 1,
+   "no_copy": 1
   }
  ],
  "field_order": [
   "item",
   "loan",
+  "handover_request",
   "company",
   "card_type",
   "event_type",

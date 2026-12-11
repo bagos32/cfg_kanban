@@ -1,16 +1,17 @@
 # Take & Return Card acceptance test
 
 This guide accompanies the [development handover](TAKE_AND_RETURN_CARD_HANDOVER.md).
-Package 1 is committed as `e8604eb`. The paired-mobile portion of Package 2 is
-implemented against that base for development-site acceptance; Shift Handover and
-other later workflows remain planned. Follow [the exact setup/operating guide](USER_GUIDE_TAKE_AND_RETURN.md)
+Package 1 is committed as `e8604eb`; Package 2A paired mobile as `9b60057`.
+Package 2B recipient-confirmed Shift Handover is implemented against that working
+base; record its new revision and deployed results below. Other later workflows
+remain planned. Follow [the exact setup/operating guide](USER_GUIDE_TAKE_AND_RETURN.md)
 before running the cases below. Record the actual committed/deployed revision.
 
 Implemented entry points: **CFG Kanban Settings → Enable Take & Return** (default
 off); **CFG Kanban Setup and Permissions → Cards and Service Task Setup → Take &
 Return Items**; **CFG Kanban Custody Item → Custody → Print Item Label**; and
 **Service Task Panel → Take & Return** (`/app/kanban-tasks`). The shipped Card Type
-is **Shared Item Loan** only. `KEY-007` and `RAD-003` are test Item References, not
+choices are **Shared Item Loan** and **Shift Handover**. `KEY-007` and `RAD-003` are test Item References, not
 the generated `KCIT-…` record names. Separate `KCLN-…` Loans and immutable **CFG
 Kanban Custody Events** are the transaction/audit records.
 
@@ -224,3 +225,71 @@ deployed Git revision. Do not record QR credentials, session cookies or raw priv
 payloads in acceptance evidence. Needs Review uses the existing office review path,
 not deletion or a second blind mutation. The separate Package L1 production gate
 remains independent of custody/mobile acceptance.
+
+
+## Package 2B — Shift Handover acceptance
+
+Working base: `9b60057`. Setup and exact two-channel steps:
+[USER_GUIDE_CUSTODY_HANDOVER.md](USER_GUIDE_CUSTODY_HANDOVER.md).
+Package 2A and older offline results above are historical; the following records
+this increment. Offline doubles are not deployed-site or physical-device evidence.
+
+| Deployment fact | Record before live testing |
+| --- | --- |
+| New Package 2B commit / deployed revision | Pending owner commit/deployment |
+| Site / owning Company / site timezone | |
+| Aina / Kumar / Mei / Farah / Lim actual Employee IDs | |
+| SCN-001 native Item / test Loan / Handover IDs | |
+| Terminal account / paired devices / browser versions | |
+| Test date / tester / reviewer | |
+
+| Offline validation | Result |
+| --- | --- |
+| Python custody, handover, mobile, install/workspace, Service/Ad Hoc, receiving and notification regression | Pass — 313 tests, including exact-loan handover, current locking receipt reads, fake-lock competing actions, rollback, recipient/company revocation, immutable issue/deadline, event privacy and trusted mobile scan normalization. No live MariaDB. |
+| Node UI and native mobile stylesheet checks | Pass — 30 tests, including normal/RTL Sass through the existing installed Frappe build dependencies. |
+| Isolated Chrome shared-terminal fixture | Pass — 40 checks, including scanner-only proposal/acceptance/cancellation, required QR/physical/reason, pending responsibility, retry, identity change and safe refresh. Synthetic records. |
+| Isolated Chrome 390px mobile fixture | Pass — 39 checks, including incoming inbox, camera scan, mandatory receipt, same-loan acceptance, reject/expiry, view-only, original receipt and safe refresh. Synthetic records/fake camera. |
+| Source syntax / JS bundle / scoped whitespace | Pass — changed Python/JavaScript/JSON syntax, bundled mobile JavaScript and scoped whitespace; native bench build remains an owner deployment check. |
+
+Reproduce the focused suites from the application checkout:
+
+```bash
+python3 -B -m unittest cfg_kanban.tests.test_custody cfg_kanban.tests.test_custody_handover cfg_kanban.tests.test_custody_contracts cfg_kanban.tests.test_mobile_custody -q
+node --test cfg_kanban/tests/test_mobile_custody_ui.cjs
+node cfg_kanban/tests/run_custody_browser.mjs
+node cfg_kanban/tests/run_mobile_custody_browser.mjs
+```
+
+The full related Python regression also runs `test_installation`,
+`test_setup_workspace`, `test_job_architecture_workspace`, `test_adhoc_tasks`,
+`test_mobile_adhoc`, `test_service_task_lifecycle`, `test_service_location_scans`,
+`test_operator_session_health`, `test_mobile_phase1`, `test_mobile_receiving` and
+`test_mobile_task_notifications`. Node regression includes
+`test_personal_mobile_ui.cjs`, `test_mobile_task_notifications.cjs` and
+`test_adhoc_task_ui.cjs`. Use existing installed build dependencies through
+`CFG_FRAPPE_NODE_MODULES` to run the native normal/RTL check without skipping it;
+do not install or upgrade Bench dependencies just for this feature.
+
+| Case | Procedure | Required outcome | Live result |
+| --- | --- | --- | --- |
+| H01 | Enable Shift Handover on an Available SCN-001; use a 30-minute window. Try 0, fractional and >1440. Also enable the linked checkbox on a Shared Item Loan. | Both supported setups work; invalid windows reject. Only released types are selectable. Existing QR remains identical. | Pending |
+| H02 | Aina takes SCN-001; record Loan, borrower, issuer/time, policy and Due By. Propose to Kumar on shared terminal with condition note/reference. | One Pending KCHV, same open KCLN, Aina still holder; exact named parties/expiry shown. Return/report is blocked while pending. | Pending |
+| H03 | Kumar opens Incoming Handovers on his paired phone; Mei scans the same label. | Kumar sees the request and necessary custody details. Mei gets only the permitted availability/pending indicator, cannot see private notes or accept. | Pending |
+| H04 | As Kumar, try accept without item scan, wrong item's QR, replaced QR or unchecked physical receipt. Try direct requests as Aina, Mei, Farah and Lim. Then scan current SCN-001 and confirm physical receipt as Kumar. | Invalid attempts change nothing. Only Kumar succeeds. Same Loan now has holder Kumar; original borrower, issuer/time, current/initial deadline and policy remain unchanged. | Pending |
+| H05 | Repeat in reverse channels: Kumar proposes on phone, Aina accepts on shared terminal. Complete scanner-only fullscreen using printed command/choice/Confirm labels. | Same policy, recipient check, audit and custody record in both channels; no mouse/keyboard needed beyond scanner for shared flow. | Pending |
+| H06 | Recipient rejects with empty then valid reason. Propose again; sender, completing custodian and scoped Override supervisor cancel separately with reasons. | Missing reason denies; each resolved request retains actor/time/reason; holder unchanged. No supervisor/custodian accepts as recipient. | Pending |
+| H07 | Use a one-minute window on a fresh test Loan. Wait beyond expiry with scheduler paused/delayed. Attempt acceptance, read context, then Record Handover Expiry or resume scheduler. | Clock denies acceptance immediately. Reads do not write. Expired indicator remains until explicit/background resolution; holder and Loan remain unchanged. Scheduler records system audit, never a fictional Employee. | Pending |
+| H08 | Two recipient devices submit the same acceptance simultaneously. Repeat with competing accept/cancel and two simultaneous proposals. | One committed resolution/pending proposal, correct unique nullable open key and clean stale/permission conflict for loser. No deadlock, second holder or duplicate Event. Test real MariaDB, not only fake locks. | Pending |
+| H09 | Lose replies after propose, accept, reject and cancel. Retry original request/readback; reopen old acceptance after another accepted handover and after final return/new Loan. | Original outcome is returned without another transition. Current custody is shown separately. Later holder/Loan stays unchanged. A different payload cannot reuse the nonce. | Pending |
+| H10 | Change target responsibility/profile/Company scope, My Tasks Operate/View, pairing state or private terminal Company restriction after request or before worker runs. | Revalidated request/result access denies as appropriate; no custody loss or privilege escalation. Restoring legitimate scope does not require ERP manager/Employee User Permission grants. | Pending |
+| H11 | Set old Loan handover-disabled, then enable Item default. Change acceptance window during a newer enabled loan. Try remove flag/type/active status. | Old Loan stays disabled until physically returned/reissued. Existing enabled Loan keeps its saved window. Removing in-use workflow/type or retiring rejects. Due policy is not reset by handover. | Pending |
+| H12 | With a pending request, Lim marks lost or damaged with reason. Try recipient acceptance; recover under existing rules. | Pending request atomically cancels with audit, Item holds, same holder remains. Recovery/physical return needs existing explicit authority; no orphan pending fence. | Pending |
+| H13 | Cancel a pending request for physical return, then custodian confirms receipt. Test self-service home scan on a separate item. Issue/return twice more and hand over again. | Correct exact Loan closes once. Subsequent nullable unique keys allow normal issues/proposals; prior QC/stock/Handling Unit flows are untouched. | Pending |
+| H14 | Switch operators/unlock users while a form or camera is open; leave an unfinished form during refresh; open old receipts as a former holder; inspect native forms/API access. | No cross-identity late content/write, draft replacement or token loss. Former holder sees only relevant own history. Direct native roles/reports remain unchanged; Loans/Handovers/Events cannot be arbitrarily edited/deleted. | Pending |
+| H15 | Inspect audit and encrypted queued mobile acceptance safely as admin; test malicious notes and direct extra fields/forged marker. | Actual actor/session/time, exact request and prev/new holder retained. QR/session secrets absent from Event and queued acceptance payload; forged marker/extra fields rejected, notes escaped. Do not paste secrets into test records. | Pending |
+| H16 | Repeat existing T01–T12/E01–E07/M01–M12 where affected, scheduled/Ad Hoc Service Task scans, receiving and task notification workflows; confirm no ERP stock/asset entries from custody. | Existing workflows and permissions work. Physical iPhone Safari/Android Chrome, scanner/printer and network interruption acceptance recorded on deployed revision. | Pending |
+
+Live acceptance is not complete until the table is filled with actual evidence
+and any accepted exception. Before broader CFG Kanban production go-live,
+complete the independently partially tested
+[Package L1 Transfer gate](TEST_PACKAGE_L1_TRANSFER_KANBAN.md).

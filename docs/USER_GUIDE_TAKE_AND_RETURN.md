@@ -1,7 +1,8 @@
 # Take & Return — Package 1 office key pilot
 
 Updated 11 December 2026. Package 1 is committed as `e8604eb`; the paired-mobile
-extension is prepared against that base. The owner must record its new
+extension is committed as `9b60057`. Package 2B adds the
+[recipient-confirmed Shift Handover](USER_GUIDE_CUSTODY_HANDOVER.md). The owner must record its new
 committed/deployed revision in [the acceptance guide](TEST_TAKE_AND_RETURN_CARD.md).
 This is a development pilot, with live-site acceptance still pending.
 
@@ -222,8 +223,9 @@ completed loans, native direct-write denial, scanner-only fullscreen, camera,
 printer layout, browser interruption and operator/Company revocation on the
 deployed Frappe site. The offline suite does not prove those live integrations.
 
-Only **Shared Item Loan** is selectable. Paired mobile is the first Package 2
-increment; recipient-confirmed shift handover remains unshipped. Package 3 employee
+**Shared Item Loan** and **Shift Handover** are selectable in the current code.
+Package 2A adds paired mobile; [Package 2B](USER_GUIDE_CUSTODY_HANDOVER.md) adds
+recipient-confirmed handover with the same QR/Loan. Package 3 employee
 assignments/kits/repair/reservations and Package 4
 customer returnables remain planned in [the handover](TAKE_AND_RETURN_CARD_HANDOVER.md).
 Photos, audio, shift-end due rules and accounting integration are not shipped in
@@ -246,5 +248,7 @@ requests** reopens the original device-bound outcome and separately shows curren
 custody; checking never repeats a write, including after the result cache expires.
 
 Follow the exact configuration, phone workflow and M01–M12 acceptance steps in
-[Paired Mobile Take & Return](USER_GUIDE_MOBILE_TAKE_AND_RETURN.md). Shift Handover
-and other custody types remain separate later increments.
+[Paired Mobile Take & Return](USER_GUIDE_MOBILE_TAKE_AND_RETURN.md). For enabling
+and testing Shift Handover in both channels, follow
+[the Package 2B guide](USER_GUIDE_CUSTODY_HANDOVER.md). Other custody types remain
+separate later increments.

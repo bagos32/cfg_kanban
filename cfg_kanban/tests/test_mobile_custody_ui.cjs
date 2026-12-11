@@ -1,8 +1,17 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const root=path.join(__dirname,'..'),ui=require('../public/js/mobile_custody.js');
 test('paired custody exposes the same shipped workflow and action names',()=>{
- assert.deepEqual(Object.keys(ui.labels),['take','report_return','return','lost','damaged','recover','correct_due','reassign_custodian']);
- assert.deepEqual(ui.modes,['My Open Loans','Available Items','Open Loans','Overdue','Awaiting Return Confirmation','Unavailable']);
+ assert.deepEqual(Object.keys(ui.labels),['take','report_return','return','lost','damaged','recover','correct_due','reassign_custodian','propose_handover','accept_handover','reject_handover','cancel_handover','expire_handover']);
+ assert.deepEqual(ui.modes,['My Open Loans','Incoming Handovers','Pending Handovers','Available Items','Open Loans','Overdue','Awaiting Return Confirmation','Unavailable']);
+});
+test('handover requires exact request, item scan and physical receipt in both channels',()=>{
+ const shared=require('../public/js/custody_panel.js');
+ for(const [suffix,action]of [['PROPOSE','propose_handover'],['ACCEPT','accept_handover'],['REJECT','reject_handover'],['CANCEL','cancel_handover'],['EXPIRE','expire_handover']])assert.equal(shared.commands['CUSTODY_HANDOVER_'+suffix],action);
+ assert.deepEqual(shared.modes,ui.modes);
+ for(const file of ['custody_panel.js','mobile_custody.js']){
+  const source=fs.readFileSync(path.join(root,'public/js',file),'utf8');
+  for(const field of ['handover_request','item_scan','physical_verified','handover_recipient','handover_status'])assert(source.includes(field),file+' '+field);
+ }
 });
 test('mobile custody is bundled before the shell and uses no shared-terminal credential or persistent payload',()=>{
  const bundle=fs.readFileSync(path.join(root,'public/cfg_mobile.bundle.js'),'utf8'),source=fs.readFileSync(path.join(root,'public/js/mobile_custody.js'),'utf8');

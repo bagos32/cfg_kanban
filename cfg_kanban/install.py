@@ -417,3 +417,6 @@ def _ensure_custody_indexes():
         frappe.db.add_index('CFG Kanban Custody Loan', ['holder', 'status'], 'cfg_custody_holder')
     if frappe.db.exists('DocType', 'CFG Kanban Custody Event'):
         frappe.db.add_index('CFG Kanban Custody Event', ['item', 'occurred_on'], 'cfg_custody_history')
+    if frappe.db.exists('DocType', 'CFG Kanban Custody Handover'):
+        frappe.db.add_index('CFG Kanban Custody Handover', ['status', 'expires_on'], 'cfg_custody_handover_expiry')
+        frappe.db.add_index('CFG Kanban Custody Handover', ['loan', 'status'], 'cfg_custody_handover_loan')

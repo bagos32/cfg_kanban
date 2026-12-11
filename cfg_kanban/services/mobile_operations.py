@@ -170,7 +170,7 @@ def _manifest(actor,name):
     return m,route
 
 
-def authorize(actor,operation,args):
+def authorize(actor,operation,args,*,from_storage=False):
     if not isinstance(operation,str) or (operation not in OPERATIONS and operation not in LOCAL):identity.deny('This operation is not available in Mobile Phase 1')
     if _panel(operation) not in panels(actor):identity.deny('This mobile panel is not enabled for this employee')
     if not isinstance(args,dict) or len(frappe.as_json(args))>250000:identity.deny('Invalid mobile request')
@@ -178,7 +178,7 @@ def authorize(actor,operation,args):
     company=None
     if operation in CUSTODY_OPERATIONS:
         from cfg_kanban.services.mobile_custody import authorize as custody_authorize
-        company=custody_authorize(actor,operation,args)
+        company=custody_authorize(actor,operation,args,from_storage=from_storage)
     if operation=='notification_open':
         from cfg_kanban.services.mobile_notifications import notice_reference
         company=notice_reference(actor,args.get('notice_id'))['company']
@@ -523,7 +523,7 @@ def receipt(job):
     actor=identity.authenticate();row=frappe.get_doc(identity.JOB,job)
     if row.device!=actor['device'].name or row.employee!=actor['profile'].employee:identity.deny('This mobile receipt belongs to another device')
     from frappe.utils.password import decrypt
-    args=frappe.parse_json(decrypt(row.encrypted_request));authorize(actor,row.operation,args)
+    args=frappe.parse_json(decrypt(row.encrypted_request));authorize(actor,row.operation,args,from_storage=True)
     result=_receipt(row)
     if row.state=='Completed':
         value=frappe.cache.get_value('cfg-mobile-result:'+row.name,expires=True)
@@ -555,10 +555,10 @@ def execute(job):
     try:
         from frappe.utils.password import decrypt
         from cfg_kanban.services.permission_bridge_model import fingerprint
-        actor=_actor(row.device,lock=True);args=frappe.parse_json(decrypt(row.encrypted_request));authorize(actor,row.operation,args)
+        actor=_actor(row.device,lock=True);args=frappe.parse_json(decrypt(row.encrypted_request));authorize(actor,row.operation,args,from_storage=True)
         if row.request_hash!=fingerprint(dict(operation=row.operation,arguments=args)):identity.deny('Mobile request integrity failed')
         row.state='Running';row.message='Checking the owning workflow';identity.save(row);frappe.db.commit()
-        row=frappe.get_doc(identity.JOB,job,for_update=True);actor=_actor(row.device,lock=True);authorize(actor,row.operation,args)
+        row=frappe.get_doc(identity.JOB,job,for_update=True);actor=_actor(row.device,lock=True);authorize(actor,row.operation,args,from_storage=True)
         with private(actor):value=_invoke(actor,row.operation,args,row.request_key)
         scope=_result_scope(actor,row.operation,args)
         if scope is not None:frappe.cache.set_value('cfg-mobile-result-scope:'+row.name,scope,expires_in_sec=RESULT_SECONDS)

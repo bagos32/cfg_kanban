@@ -1,0 +1,212 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Custody Handover",
+ "module": "CFG Kanban",
+ "engine": "InnoDB",
+ "autoname": "format:KCHV-{YYYY}-{#####}",
+ "track_changes": 0,
+ "allow_rename": 0,
+ "field_order": [
+  "item",
+  "loan",
+  "company",
+  "card_type",
+  "status",
+  "from_employee",
+  "to_employee",
+  "proposed_by",
+  "proposed_on",
+  "expires_on",
+  "due_on_snapshot",
+  "handover_reference",
+  "condition_note",
+  "accepted_by",
+  "accepted_on",
+  "physical_verified",
+  "resolved_by",
+  "resolved_on",
+  "resolution_reason",
+  "open_item_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "item",
+   "label": "Custody Item",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "CFG Kanban Custody Item",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "loan",
+   "label": "Custody Loan",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "CFG Kanban Custody Loan",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Company",
+   "reqd": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "card_type",
+   "label": "Workflow Type",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Shift Handover",
+   "default": "Shift Handover",
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "Status",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Pending\nAccepted\nRejected\nCancelled\nExpired",
+   "default": "Pending",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "from_employee",
+   "label": "Outgoing Holder",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Employee",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "to_employee",
+   "label": "Incoming Employee",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Employee",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "proposed_by",
+   "label": "Proposed By",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Employee",
+   "reqd": 1
+  },
+  {
+   "fieldname": "proposed_on",
+   "label": "Proposed On",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "expires_on",
+   "label": "Acceptance Expires On",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "due_on_snapshot",
+   "label": "Loan Due By at Proposal",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "handover_reference",
+   "label": "Shift / Vehicle / Station Reference",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Neutral operational reference only; this creates no Trip or shift action."
+  },
+  {
+   "fieldname": "condition_note",
+   "label": "Condition / Handover Note",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "accepted_by",
+   "label": "Accepted By",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Employee"
+  },
+  {
+   "fieldname": "accepted_on",
+   "label": "Accepted On",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "physical_verified",
+   "label": "Physical Receipt Confirmed",
+   "fieldtype": "Check",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "resolved_by",
+   "label": "Resolved By",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Employee"
+  },
+  {
+   "fieldname": "resolved_on",
+   "label": "Resolved On",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "resolution_reason",
+   "label": "Resolution Reason",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "open_item_key",
+   "label": "Pending Item Fence",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "unique": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1
+  }
+ ]
+}
