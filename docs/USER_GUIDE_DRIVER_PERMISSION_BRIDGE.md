@@ -323,3 +323,33 @@ That is separate from a genuine document-permission denial. If a read remains
 denied with the login intact, inspect the exact document and add only the reviewed
 minimum mirrored rights where that workflow supports the bridge. See the test
 document for the recorded diagnosis and live acceptance steps.
+
+
+## Mirror identity hint and Warehouse scanning
+
+A small **Mirror configured** badge now appears beside the signed-in operator on
+shared Production, Service Task, Logistics and Driver Route pages. It comes from
+the validated operator profile and exposes no private executor or role names.
+Its tooltip explains that supported actions check current Company, role and
+operation scope. It is a configuration hint, not an approval or effective-access
+indicator. Ordinary profiles without mirrored rows show no badge.
+
+The optional Logistics live revision check no longer raises a Warehouse permission
+popup after a warehouse/lorry Location Card scan when the terminal ERP user lacks
+native Warehouse Read. It quietly omits that Warehouse's stock revision markers.
+The operator login, other authorized work and normal refresh remain available.
+Actual denied actions still block normally; no stock, Warehouse visibility,
+Company permission, native role or User Permission is granted by this change.
+
+Mirrored roles apply only to the bridge adapters enabled for the exact operation.
+The existing Driver Route/DocType Action/mobile adapters remain intact. Legacy
+shared Logistics stock/actions still need their existing native access or a
+separately implemented adapter. **Mirror configured** must not be interpreted as
+proof those legacy operations are bridged. Stock that is not readable remains
+restricted in the inline view rather than being shown as zero.
+
+No permission setup change is needed merely to remove this optional-probe popup.
+Build and reload all affected terminal pages after deployment. For a real denied
+operation, retain its action/Job diagnostic and review that adapter's actual
+Company, role, field and action requirements rather than giving the terminal
+ERPNext manager access.

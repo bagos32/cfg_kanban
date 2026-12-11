@@ -383,12 +383,12 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 		const e = frappe.utils.escape_html;
 		$identity.html(`<div class="alert alert-info cfg-logistics-identity"><div><small>${__("Active operator")}</small>
 			<strong>${e(state.operator.employee_name || state.operator.employee)}</strong>
-			<span>${e(state.operator.kanban_role || "")}</span></div>
+			<span>${e(state.operator.kanban_role || "")}</span>${globalThis.cfg_field_ui?.mirrorBadge?.(state.operator) || ""}</div>
 			<div class="cfg-logistics-session-actions"><button class="btn btn-primary switch cfg-change-operator">${__("Change Operator")}</button>
 			<button class="btn btn-default end">${__("End Session")}</button></div></div>`);
 		$compact_identity.html(`<span class="indicator-pill green">${__("Operator")}</span>
 			<strong>${e(state.operator.employee_name || state.operator.employee)}</strong>
-			<small>${e(state.operator.kanban_role || "")}</small>`);
+			<small>${e(state.operator.kanban_role || "")}</small>${globalThis.cfg_field_ui?.mirrorBadge?.(state.operator) || ""}`);
 		$identity.find(".switch").on("click", identify_operator);
 		$identity.find(".end").on("click", () => frappe.confirm(__("End operator session?"), end_session));
 		window.requestAnimationFrame(update_compact_identity_visibility);

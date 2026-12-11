@@ -498,7 +498,7 @@ def list_trips(operator, session, include_closed=0, start=0, page_length=30):
     offset=max(0,cint(start));size=max(1,min(cint(page_length) or 30,100))
     identity=public_operator(operator,session)
     return dict(trips=rows[offset:offset+size], start=offset, page_length=size, has_more=len(rows)>offset+size,
-        operator=dict({k:identity.get(k) for k in ('employee','employee_name','kanban_role')},
+        operator=dict({k:identity.get(k) for k in ('employee','employee_name','kanban_role','permission_bridge')},
                       can_override=bool(cint(operator.get('can_override')))),
         can_view_all=views._all(operator), refreshed_on=now_datetime(), permission_mode='Mirrored ERP Roles')
 

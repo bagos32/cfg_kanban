@@ -365,3 +365,37 @@ If the issue persists after all pages reload, capture that exact caller rather
 than adding broad ERP/mirrored roles.
 
 Live-site result for this correction: **Pending deployment and repeat test**.
+
+
+## Optional Warehouse probe and mirror identity hint
+
+Working base: `538dca0`, 11 December 2026. New code is pending owner commit and
+site deployment. **365 backend tests and 105 Node test entries passed**, including
+the new quiet-probe/configuration-hint checks, existing Driver bridge tests and
+52 Service Task UI assertions. Python/JavaScript syntax and scoped added-line
+whitespace checks pass. These are offline ORM/RPC/DOM tests; native
+ERP/browser/scanner checks remain site acceptance. No live user roles,
+Company restrictions, stock or transactional records were changed locally.
+
+The reproduced code path was the selected Warehouse revision probe after a
+Warehouse Operations/lorry Location Card scan. It used a throwing native Read
+check under the browser ERP user. A profile with mirrored roles can validly lack
+that native grant. The patch gates only this optional probe and adds an
+informational configuration hint; it is not a full shared Logistics bridge.
+
+One existing vehicle-overview test failed unchanged on the working base because
+it predated Service Task Floor profile visibility. Its expectation now verifies
+all four Sales Order/Task Read combinations against the shipped dashboard filter,
+while still refusing a production view for a Stock User. No dashboard permission
+or production query was changed by this correction.
+
+| ID | Test | Expected | Site result |
+| --- | --- | --- | --- |
+| MW01 | Sign into ERP as a limited Kanban Terminal, scan a named operator with mirrored ERP roles, then scan a warehouse/lorry Location Card. Wait through multiple safe-refresh intervals. | No recurring native Warehouse permission popup from the revision probe. Existing permitted work stays available and operator identity remains signed in. | Pending |
+| MW02 | Deny native Warehouse Read, call the authenticated revision endpoint with a known Warehouse and inspect server-side read counts safely. | `stock_revision_available` false; no application stock-document fetch beyond native permission evaluation and no Warehouse stock marker query. No roles, User Permissions, stock or session activity writes. | Pending |
+| MW03 | Grant an appropriate native Read in a test account, then revoke it while the Warehouse view is selected. | Existing same-Company/Warehouse markers work when allowed; revocation changes the opaque revision and quietly removes that marker scope. | Pending |
+| MW04 | Try an expired/ended/wrong-terminal operator session, a genuinely denied posting, and a direct ERP Warehouse form/API. | Authentication/action/native access remains denied by existing rules. The optional-probe fix grants no bridge or ERP authority. | Pending |
+| MH01 | Configure valid Company/Role rows on an operator; open Logistics, compact Logistics identity, Driver Route, Production and Service Task Panel. | Small Mirror configured badge beside identity; tooltip describes per-operation checks. No private executor, role/Company names, credentials or business values appear in the hint. | Pending |
+| MH02 | Try a plain operator, then remove mirrored rows and normally refresh identity. Switch users while a request is delayed. | Plain profile has no badge. Removed/superseded identity cannot retain the old hint/data through a late reply. | Pending |
+| MH03 | Use expired, disabled or narrowly scoped mirrored rows. | The badge remains configuration-only and says neither active nor authorized. Real adapters continue rejecting out-of-scope/expired/disabled roles. | Pending |
+| MH04 | Invoke an unadapted shared Logistics stock action with only a mirror assignment. | Its real native requirements remain enforced. No global permission hook, browser role elevation or message suppression is introduced. | Pending |

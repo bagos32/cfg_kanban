@@ -16,6 +16,23 @@ def fingerprint(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(',',':'),default=str).encode()).hexdigest()
 
 
+def profile_status(assignments):
+    """Display configuration only; never infer an operation's effective rights.
+
+    Do not return role names, Company names, executor details or credentials.
+    Expired/disabled/scoped roles remain configured; adapters still check them
+    for every real request using selected_roles and the owning workflow rules.
+    """
+    rows = [row for row in assignments if row.get('company') and row.get('erp_role')
+            and row.get('erp_role') not in RESERVED_ROLES]
+    if not rows:
+        return None
+    return dict(state='configured', label='Mirror configured',
+        role_count=len({row.get('erp_role') for row in rows}),
+        company_count=len({row.get('company') for row in rows}),
+        message='Mirrored ERP roles are configured. Each supported Kanban operation checks its current Company, role and action permissions. Direct ERPNext permissions are unchanged.')
+
+
 def selected_roles(assignments, context, active_roles, on_date):
     """Select scoped roles from mapping rows or native Frappe child documents.
 

@@ -22,6 +22,11 @@
   return {color:'orange',label:plan.fulfilment_status==='Completed'?'Delivered — settlement pending':'Settlement pending'};
  }
  function badge(status){return `<span class="cfg-field-badge cfg-field-${esc(status.color)}">${esc(status.label)}</span>`;}
+ function mirrorBadge(operator){
+  const status=operator?.permission_bridge;
+  if(status?.state!=='configured')return '';
+  return `<span class="indicator-pill blue cfg-mirror-role-indicator" title="${esc(status.message||'Mirrored roles are configured; each operation checks its own permissions.')}">${esc(status.label||'Mirror configured')}</span>`;
+ }
  function storageKey(employee){return 'cfg_field_trip:'+String(root.frappe?.session?.user||'')+':'+String(employee||'');}
  function remember(context){
   if(!context?.trip||!context.employee)return;
@@ -69,5 +74,5 @@
    });
   }
  }
- return {manifestStatus,planStatus,badge,remember,lastTrip,navigate,command,switchHTML,mountSwitch,menuShift,toolbar};
+ return {manifestStatus,planStatus,badge,mirrorBadge,remember,lastTrip,navigate,command,switchHTML,mountSwitch,menuShift,toolbar};
 });

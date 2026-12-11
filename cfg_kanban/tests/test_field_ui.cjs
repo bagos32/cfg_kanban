@@ -1,5 +1,22 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const ui=require('../public/js/field_ui.js');
+test('mirror badge identifies configured roles without claiming effective permission',()=>{
+ assert.equal(ui.mirrorBadge(null),'');assert.equal(ui.mirrorBadge({}),'');
+ assert.equal(ui.mirrorBadge({permission_bridge:{state:'active',label:'Admin'}}),'');
+ const html=ui.mirrorBadge({permission_bridge:{state:'configured',label:'Mirror configured',message:'Each action validates its scope'}});
+ assert(html.includes('Mirror configured'));assert(html.includes('cfg-mirror-role-indicator'));
+ assert(!html.includes('Mirror active'));assert(!html.includes('Administrator'));
+});
+test('mirror badge escapes supplied labels and tooltip text',()=>{
+ const html=ui.mirrorBadge({permission_bridge:{state:'configured',label:'<img src=x>',message:'" onmouseover="bad'}});
+ assert(!html.includes('<img'));assert(html.includes('&lt;img'));assert(!html.includes('title="" onmouseover'));
+});
+test('all shared terminal panels render the server-backed hint beside operator identity',()=>{
+ const root=path.resolve(__dirname,'..'),read=name=>fs.readFileSync(path.join(root,name),'utf8');
+ for(const file of ['cfg_kanban/page/kanban_logistics/kanban_logistics.js','cfg_kanban/page/kanban_tasks/kanban_tasks.js',
+  'cfg_kanban/page/kanban_operator/kanban_operator.js','public/js/driver_route.js'])assert(read(file).includes('mirrorBadge?.(state.operator)'),file);
+ for(const file of ['services/driver_routes.py','services/driver_bridge.py'])assert(read(file).includes("'permission_bridge'"));
+});
 test('Manifest loading stays pending until the server confirms that exact source',()=>{
  const manifest={state:'Draft',dispatch_plan_loading:true};
  const row={line_kind:'Tagged Stock',visible_code:'1234',scanned_on:'reservation-time',loading_confirmed:0};

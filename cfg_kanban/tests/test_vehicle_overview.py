@@ -179,11 +179,14 @@ class TestVehicleOverview(unittest.TestCase):
         self.assertEqual(result['vehicles'][0]['plans'][0].name,'DPL')
         self.dashboard['overlay_dispatch'].assert_not_called()
 
-    def test_stock_user_sees_only_logistics_profiles_and_cannot_open_production_view(self):
-        self.frappe.has_permission=lambda doctype,*a,**k:doctype!='Sales Order'
-        self.dashboard['get_profiles']();self.assertEqual(self.queries[-1][1]['view_type'],'Logistics and Delivery')
-        self.frappe.has_permission=lambda *a,**k:True
-        self.dashboard['get_profiles']();self.assertEqual(self.queries[-1][1]['view_type'],['in',['Logistics and Delivery','Sales Order Delivery Queue']])
+    def test_stock_user_sees_only_permitted_logistics_sales_service_profiles_and_not_production(self):
+        for allowed in (set(), {'Sales Order'}, {'CFG Kanban Task'}, {'Sales Order','CFG Kanban Task'}):
+            self.frappe.has_permission=lambda doctype,*a,**k:doctype in allowed
+            self.dashboard['get_profiles']()
+            expected=['Logistics and Delivery']
+            if 'Sales Order' in allowed:expected.append('Sales Order Delivery Queue')
+            if 'CFG Kanban Task' in allowed:expected.append('Service Task Floor')
+            self.assertEqual(self.queries[-1][1]['view_type'],['in',expected])
         self.profile.view_type='Station Display'
         with self.assertRaises(PermissionError):self.dashboard['get_dashboard']('LOGISTICS')
 

@@ -1442,6 +1442,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		$operator_identity.html(`<div class="cfg-production-operator-details"><small>${__("Active operator")}</small>
 			<strong class="cfg-production-operator-name">${e(state.operator.employee_name)}</strong>
 			<span class="cfg-production-operator-meta">${e(state.operator.employee)} · ${e(state.operator.kanban_role || "")}</span>
+			${globalThis.cfg_field_ui?.mirrorBadge?.(state.operator) || ""}
 			${state.operator.development_proxy ? `<span class="indicator-pill orange ml-2">${__("Administrator Proxy")}</span>` : ""}</div>
 			<div class="cfg-production-station"><small>${__("Station")}</small><strong>${e(state.operator.station || "-")}</strong></div>
 			<button class="btn btn-default btn-sm refresh-shared-session" title="${__("Refresh operator session")}" aria-label="${__("Refresh operator session")}">${__("Refresh")}</button>`);

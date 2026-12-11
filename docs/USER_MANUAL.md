@@ -1,13 +1,20 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.53
+**Guide version:** 2.54
 
 **Updated:** 11 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.54 Quiet optional Warehouse checks and mirror identity hint:** The Logistics
+background revision probe skips Warehouse stock markers when the terminal lacks
+native Warehouse Read, rather than raising a recurring permission popup. Shared
+operator identities display **Mirror configured** when their server-side profile
+has mirrored role rows. The hint does not claim current action authority or
+enable unadapted Logistics operations.
 
 **2.53 Home Point Contents and independent return receipt:** Logistics can scan a
 home Location QR/UUID to list authorized custody items and recorded status. A
@@ -5141,6 +5148,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.54 | 11 December 2026 | Replaced the optional Logistics Warehouse revision exception with a quiet native Read gate; added a minimal configured-mirror hint to shared operator identities while preserving bridge checks, Company limits, session handling and direct ERPNext permissions. |
 | 2.53 | 11 December 2026 | Added Logistics Home Point Contents by saved Location Card, box/drawer Company setup, authorized read-only status lists, scanner paging/refresh and independent custody return receipt across shared terminal and paired mobile. |
 | 2.52 | 11 December 2026 | Fixed shared custody Item QR and home Location UUID routing; added scoped read-only confirmation recognition, scanner-prefix/UUID normalization and refresh/cancel protections while retaining explicit confirmation and existing permissions. |
 | 2.51 | 11 December 2026 | Added Employee Assignment on the same Item/Loan in shared terminal and paired My Tasks: named issue/receipt, review versus planned-return dates, recovery of unaccepted issues, scoped follow-up and scanner actions. Corrected native Loan type options to admit all released primary types. |
@@ -8666,3 +8674,55 @@ returns under existing permissions. These rules do not change ERPNext roles or
 Service Task verification behavior.
 
 See [home-point and independent-receipt acceptance](TEST_TAKE_AND_RETURN_CARD.md#home-point-contents-and-independent-return-receipt).
+
+
+### Mirrored roles — identity hint and optional Warehouse refresh
+
+**Mirror configured** appears beside the operator identity in **Kanban Logistics**
+(including its compact header), **Driver Route**, **Production Panel** and
+**Service Task Panel** when the validated profile has Company-scoped mirrored ERP
+Role assignments. The canonical operator response and Driver list projections
+carry a safe `permission_bridge` hint: `state = configured`, label, distinct
+role/Company counts and a fixed explanatory message. No role/Company names,
+private execution-user details, credentials or business values are included.
+A profile without configured mirrored rows has no badge.
+
+The hint describes configuration, not effective authority. Each bridge-supported
+operation still checks its enabled Company adapter, effective assignment dates,
+active roles, field levels, Employee/session scope and action rules. Expired or
+disabled assignments may still be configured; the badge never says **Mirror
+active** or grants a permission. Removing mirrored rows removes the hint on the
+next normal identity refresh. User switching retains the existing identity/data
+clearing safeguards. No new setup, native ERP role or Python environment is
+required for this hint.
+
+Scanning a Warehouse/lorry Location Card can select a Warehouse for the 15-second
+Logistics revision probe. That optional read previously called
+`Warehouse.check_permission('read')`, causing a native permission popup for a
+mirror-only terminal even when other controlled Kanban work remained usable.
+`get_logistics_live_revision` now uses a quiet native record Read check before
+fetching any Warehouse stock markers. If denied, it returns
+`stock_revision_available = false`, omits Stock Ledger Entry/Handling Unit stock
+markers and continues the other authorized revision checks. The opaque revision
+also changes when this availability changes. No selected Warehouse is represented
+by `null`. Background validation does not renew operator activity.
+
+The quiet check uses Frappe's explicit non-throwing permission API; see the
+[Frappe v15.69.2 implementation](https://github.com/frappe/frappe/blob/v15.69.2/frappe/__init__.py#L956).
+This is a scoped optional-probe change, not a global message filter or permission
+hook override. Actual operation denials and expired sessions remain enforced.
+Unavailable stock stays unavailable, not an invented zero or a newly readable
+Warehouse. Native Warehouse forms, reports, role matrices and Company/User
+Permissions are unchanged.
+
+Bridge integration is operation-specific. Driver Route, configured DocType
+Action Cards and enabled paired-mobile adapters use their existing reviewed
+bridges. Legacy shared Logistics stock/actions retain their existing native
+requirements until separately adapted. A configured mirror role alone does not
+convert every Logistics API into a bridge operation. The inline stock-access
+notice remains accurate; do not grant ERP manager roles merely to remove a
+background-popup symptom.
+
+After the owner builds/restarts this update, reload the terminal pages so the
+shared field UI bundle and cached page scripts contain the new hint/probe code.
+See [Warehouse-probe and mirror-hint acceptance](TEST_DRIVER_PERMISSION_BRIDGE.md#optional-warehouse-probe-and-mirror-identity-hint).

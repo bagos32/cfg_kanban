@@ -241,6 +241,7 @@ def close_session(session_token, reason="Operator Logout"):
 
 def public_operator(profile, session):
     from cfg_kanban.services.authority import resolve_authorities
+    from cfg_kanban.services.permission_bridge_model import profile_status
 
     employee_name = frappe.db.get_value("Employee", profile.employee, "employee_name")
     authority = resolve_authorities(profile)
@@ -248,6 +249,7 @@ def public_operator(profile, session):
         "employee": profile.employee,
         "employee_name": employee_name or profile.employee,
         "operator_profile": profile.name,
+        "permission_bridge": profile_status(profile.get("erp_bridge_roles") or []),
         "kanban_role": profile.kanban_role,
         "responsibilities": [row.responsibility for row in profile.responsibilities
                              if row.responsibility],

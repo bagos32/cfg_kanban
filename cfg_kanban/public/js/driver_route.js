@@ -237,7 +237,7 @@
         panelSwitch?.sync();
         if(!state.active||!state.token||!state.operator||!state.detail||state.stale)window.cfg_driver_mobile_print?.forget?.();
         if (action && (!state.active || !state.token || !state.operator || !state.detail || state.stale)) action.close();
-        $root.find('.cfg-driver-identity').text(state.operator ? `${state.operator.employee_name || state.operator.employee} · ${state.operator.employee}` : tr('Sign in with your operator credential'));
+        $root.find('.cfg-driver-identity').html(state.operator ? `${escape(state.operator.employee_name || state.operator.employee)} · ${escape(state.operator.employee)} ${globalThis.cfg_field_ui?.mirrorBadge?.(state.operator) || ''}` : escape(tr('Sign in with your operator credential')));
         $root.find('.cfg-driver-pin').toggle(!state.token); $root.find('.cfg-driver-confirm').prop('disabled', state.busy);
         const source=gps?.controller.state;
         if(state.detail&&source?.binding?.trip===state.detail.trip.name&&source.gps)state.detail.vehicle_locations=[{trip:state.detail.trip,gps:source.gps}];

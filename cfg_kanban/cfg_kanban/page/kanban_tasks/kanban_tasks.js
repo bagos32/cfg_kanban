@@ -237,7 +237,7 @@ frappe.pages["kanban-tasks"].on_page_load = function (wrapper) {
 		const e = frappe.utils.escape_html;
 		$identity.html(`<div class="alert alert-info cfg-service-identity">
 			<div class="cfg-active-operator-details"><small>${__("Active operator")}</small><strong class="cfg-active-operator-name">${e(state.operator.employee_name || state.operator.employee)}</strong>
-			<span>${e(state.operator.kanban_role || "")}</span></div>
+			<span>${e(state.operator.kanban_role || "")}</span>${globalThis.cfg_field_ui?.mirrorBadge?.(state.operator) || ""}</div>
 			<div class="cfg-service-session-actions">
 				<button class="btn btn-primary switch-operator">${__("Switch Operator")}</button>
 				<button class="btn btn-default end-session">${__("End Session")}</button>

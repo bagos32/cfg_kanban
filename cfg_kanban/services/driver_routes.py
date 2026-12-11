@@ -114,7 +114,7 @@ def get_driver_trips(operator_session_token, include_closed=0, start=0, page_len
         rows.append(_header(doc))
     identity = public_operator(operator, session)
     return dict(trips=rows, start=start, page_length=size, has_more=len(names) > size,
-        operator=dict({key: identity.get(key) for key in ('employee', 'employee_name', 'kanban_role')},
+        operator=dict({key: identity.get(key) for key in ('employee', 'employee_name', 'kanban_role', 'permission_bridge')},
                       can_override=bool(cint(operator.get('can_override')))),
         can_view_all=_all(operator), refreshed_on=now_datetime())
 

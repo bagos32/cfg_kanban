@@ -146,12 +146,20 @@ def get_logistics_live_revision(operator_session_token, selected_manifest=None, 
     route_names = _authorized_route_names(profile)
     responsibilities = _responsibilities(profile)
     markers = []
+    stock_revision_available = None
     if selected_warehouse:
-        warehouse=frappe.get_doc("Warehouse",selected_warehouse)
-        warehouse.check_permission("read")
-        for doctype,filters in (("Stock Ledger Entry",{"warehouse":warehouse.name,"company":warehouse.company}),
-                                ("CFG Kanban Handling Unit",{"current_warehouse":warehouse.name,"inventory_company":warehouse.company})):
-            markers.append(doctype+":"+str(frappe.db.get_value(doctype,filters,"max(modified)") or ""))
+        # This is an optional refresh probe, not a request to open Warehouse.
+        # A mirror-only terminal may validly lack native Warehouse Read. Query
+        # its stock markers only when the native record check quietly permits it.
+        stock_revision_available = bool(isinstance(selected_warehouse, str) and len(selected_warehouse) <= 140
+            and frappe.db.exists("Warehouse", selected_warehouse)
+            and frappe.has_permission("Warehouse", ptype="read", doc=selected_warehouse, throw=False))
+        markers.append("warehouse-readable:" + str(stock_revision_available))
+        if stock_revision_available:
+            warehouse=frappe.get_doc("Warehouse",selected_warehouse)
+            for doctype,filters in (("Stock Ledger Entry",{"warehouse":warehouse.name,"company":warehouse.company}),
+                                    ("CFG Kanban Handling Unit",{"current_warehouse":warehouse.name,"inventory_company":warehouse.company})):
+                markers.append(doctype+":"+str(frappe.db.get_value(doctype,filters,"max(modified)") or ""))
     if route_names:
         manifest_filters = {"logistics_route": ["in", list(route_names)]}
         markers.append(
@@ -225,7 +233,7 @@ def get_logistics_live_revision(operator_session_token, selected_manifest=None, 
                     )
 
     revision = hashlib.sha256("|".join(markers).encode("utf-8")).hexdigest()
-    return {"revision": revision, "checked_at": now_datetime()}
+    return {"revision": revision, "checked_at": now_datetime(), "stock_revision_available": stock_revision_available}
 
 
 @frappe.whitelist()
@@ -2205,6 +2213,7 @@ def _can_view_all(profile):
 
 
 def _operator_summary(profile, session):
+    from cfg_kanban.services.permission_bridge_model import profile_status
     return {
         "employee": profile.employee,
         "employee_name": frappe.db.get_value("Employee", profile.employee, "employee_name") or profile.employee,
@@ -2215,6 +2224,7 @@ def _operator_summary(profile, session):
         "can_override": bool(profile.can_override),
         "can_retag": bool(can_stock_retag(profile) and profile.can_start),
         "session": session.name,
+        "permission_bridge": profile_status(profile.get("erp_bridge_roles") or []),
     }
 
 
