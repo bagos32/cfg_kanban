@@ -1,5 +1,13 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const root=path.join(__dirname,'..'),ui=require('../public/js/mobile_custody.js');
+test('shared custody recognises wedge-prefixed Item QR and routes scans before Service fallback',()=>{
+ const shared=require('../public/js/custody_panel.js'),qr='CFG:CUSTODY:ITEM:'+'abcdef01'.repeat(4);
+ for(const raw of [qr,']Q3'+qr,qr.toLowerCase(),'  '+qr+'\r\n'])assert(shared.isScan(raw));
+ assert.equal(shared.normalizeScan(']Q3'+qr),qr);
+ const source=fs.readFileSync(path.join(root,'cfg_kanban/page/kanban_tasks/kanban_tasks.js'),'utf8');
+ assert(source.indexOf('forwardScan?.(custody_raw)')<source.indexOf('load_service_card(raw)'));
+ assert(source.includes('!operator_token_from_url(raw)'));
+});
 test('paired custody exposes the same shipped workflow and action names',()=>{
  assert.deepEqual(Object.keys(ui.labels),['take','report_return','return','lost','damaged','recover','correct_due','reassign_custodian','propose_handover','accept_handover','reject_handover','cancel_handover','expire_handover','issue_assignment','accept_assignment','reject_assignment','cancel_assignment','expire_assignment','clear_assignment','review_assignment','change_assignment_dates','request_assignment_return','receive_assignment']);
  assert.deepEqual(ui.modes,['My Open Loans','My Assigned Items','Assignments Awaiting Me','Active Assignments','Review Due','Return Overdue','Incoming Handovers','Pending Handovers','Available Items','Open Loans','Overdue','Awaiting Return Confirmation','Unavailable']);

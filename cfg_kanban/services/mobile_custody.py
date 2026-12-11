@@ -88,12 +88,15 @@ def authorize(actor, operation, args, *, from_storage=False):
                 old = frappe.get_doc(custody.LOAN, args.get('expected_loan')) if args.get('expected_loan') else loan
                 if not old or old.item != item.name or not old.require_home_scan or not access.details(item, actor['profile'], old):
                     access.deny('Home scanning must belong to this exact permitted self-service loan')
-                location = frappe.get_doc('CFG Kanban Card', old.home_location_card)
-                from cfg_kanban.services.doctype_action_runs import _scan_identity
-                scanned = _scan_identity(args['values']['location_scan'])
-                if scanned not in {location.name, location.get('card_number'), location.get('qr_code'), location.get('uuid')}:
-                    frappe.throw('Scan the exact home Location Card saved on this loan')
-                args['values']['location_scan'] = location.name
+                if from_storage:
+                    # Historical readback is not another physical return. A
+                    # disabled/replaced Location must not hide a saved receipt.
+                    # A fresh worker write still validates it in core.perform.
+                    if args['values']['location_scan'] != old.home_location_card:
+                        access.deny('Stored return identity does not match its saved home Location Card')
+                else:
+                    location = custody._home_location(item, old, args['values']['location_scan'])
+                    args['values']['location_scan'] = location.name
         if operation == 'custody_people':
             custody._people(actor['profile'], item.name, args.get('purpose'))
         if operation == 'custody_receipt':

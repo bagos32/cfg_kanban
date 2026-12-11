@@ -49,7 +49,11 @@ def projection(item, loan, profile, rights):
 
 
 def verify_scan(item, raw):
-    if not isinstance(raw, str) or raw.strip() != core.PREFIX + item.scan_id:
+    try:
+        token = core.scans.item_token(raw)
+    except ValueError:
+        token = None
+    if token != core.PREFIX + item.scan_id:
         frappe.throw("Scan this item's current permanent QR before accepting custody")
 
 

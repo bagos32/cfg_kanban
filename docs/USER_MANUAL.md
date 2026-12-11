@@ -1,13 +1,20 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.51
+**Guide version:** 2.52
 
 **Updated:** 11 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.52 Direct custody identity scanning:** The shared Take & Return panel now
+routes Item QR scans into its open confirmation instead of dropping them. A saved
+home Location Card's printed UUID/QR fills the return field directly, without a
+numbered field choice. Identity checks are read-only; explicit Confirm still
+records the return. Wrong identities cannot switch the open Item/Loan. Standard
+scanner prefixes, uppercase UUIDs, refresh and cancellation safeguards are covered.
 
 **2.51 Employee Assignment:** Custodians can reserve an item for a named Employee,
 who accepts it with their own identity, the permanent Item QR and a physical
@@ -5127,6 +5134,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.52 | 11 December 2026 | Fixed shared custody Item QR and home Location UUID routing; added scoped read-only confirmation recognition, scanner-prefix/UUID normalization and refresh/cancel protections while retaining explicit confirmation and existing permissions. |
 | 2.51 | 11 December 2026 | Added Employee Assignment on the same Item/Loan in shared terminal and paired My Tasks: named issue/receipt, review versus planned-return dates, recovery of unaccepted issues, scoped follow-up and scanner actions. Corrected native Loan type options to admit all released primary types. |
 | 2.50 | 11 December 2026 | Added opt-in recipient-confirmed Shift Handover on the existing Item/Loan in shared terminal and paired My Tasks; exact QR/physical receipt, incoming inbox, proposal expiry and audited rejection/cancellation without resetting the loan or due clock. |
 | 2.49 | 11 December 2026 | Added paired My Tasks Take & Return over the existing custody service, intersected View/Operate and Company/item scope, QR normalization before queue storage, device-bound confirmation identity, fresh scoped receipt reopening and mobile acceptance guidance. No shift handover or new native permissions. |
@@ -8521,3 +8529,49 @@ ERP stock or asset accounting. Live MariaDB races, real device pairing/cameras,
 scanner/printer, native permissions and deployed acceptance remain pending. The
 independent partially tested [Package L1 Transfer gate](TEST_PACKAGE_L1_TRANSFER_KANBAN.md)
 still applies before broader production go-live.
+
+
+### Take & Return — direct Item and home Location scans
+
+In shared **Service Task Panel → Take & Return**, scan the permanent Item QR to
+open its current custody from the list; `CFG:SELECT:n` remains an alternative.
+In **Confirm Return** for a home-scan-required Self-service Loan, scan the saved
+Location Card's printed UUID or QR directly into the Confirmation Scanner. There
+is no need to select the Home field by number first. Scanning into the Home data
+field and pressing Enter also verifies that identity without submitting a return.
+The field resolves to the saved Location Card's native ID; this is expected even
+when its printed UUID was scanned.
+
+Scan **CFG:CMD:CONFIRM** or click the confirmation button after checking the item
+is physically returned. A scan alone never closes a Loan. Scanning the same Item
+QR while the sheet is open acknowledges that exact Item and preserves the sheet.
+A different Item/Location warns immediately, clears invalid scan inputs and
+requires a correct rescan or Cancel; it cannot silently replace the target.
+Explicit cancellation discards late verification replies. Frozen write retries
+retain their original inputs. Item QR scans arriving during a safe list refresh
+are retained until the read finishes; actions wait for that Item lookup.
+
+Item/home identity parsing accepts an optional standard AIM scanner prefix such
+as `]Q3`, UUID hexadecimal case variants, and existing Location Card ID/number/QR/
+UUID aliases. Known Location Card URL forms also resolve. Opaque non-UUID custom
+codes keep exact matching. All location checks still bind the active, unblocked,
+same-Company **Location Card** saved on that exact Loan; they do not infer the
+home from another location or weaken owner/Company/Complete permissions.
+
+`cfg_kanban.api.custody.scan_confirmation` is a fixed authenticated POST read
+endpoint scoped to the current Employee, action, Item, expected Loan and Item
+revision. It returns only the verified input/canonical saved Location reference
+for the open form and creates no custody/audit transaction. A record ID cannot be
+exchanged for an acceptance Item QR. The final `perform` action independently
+rechecks all state and permission rules. Paired mobile uses the same saved-home
+validator before queue normalization; raw UUIDs are not retained in its Job.
+The service panel routes scans to the active custody dialog before its ordinary
+Service Card/credential fallback, retaining explicit operator-URL identification.
+When custody closes, normal Service Location scanning resumes.
+
+After deploying this fix, reload the Service Task Panel to load the updated
+page/script. Test R01–R08 in
+[the custody acceptance guide](TEST_TAKE_AND_RETURN_CARD.md#direct-return-scanning-regression).
+Real USB/Bluetooth scanner and site/browser acceptance remain required. No Item,
+Location or Loan records need to be recreated, and no permission or Python setup
+change is needed.

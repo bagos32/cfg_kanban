@@ -357,3 +357,38 @@ Do not mark the package production-accepted from these offline counts. Record
 actual deployed results and accepted exceptions. The separate partially tested
 [Package L1 Transfer gate](TEST_PACKAGE_L1_TRANSFER_KANBAN.md) must still be
 completed before broader CFG Kanban production go-live.
+
+
+## Direct return scanning regression
+
+Working base: `fd37f9c`. This fix addresses the shared **Take & Return** return
+sheet ignoring direct Item QR and home Location UUID scans. No schema or
+permission change is needed. Record the new commit, deployed site/revision,
+scanner model/prefix configuration, browser and actual results below.
+
+| Offline check | Result |
+| --- | --- |
+| Python related custody/mobile/service regression | Pass — 352 tests, including 11 identity/confirmation cases for UUID versus distinct QR alias, AIM prefix/case/URL forms, exact Item/Loan/action, scope, active same-Company home, no-write recognition and historical receipt readback after Location retirement. |
+| Node UI/asset/Service checks | Pass — 33 test entries; includes 52 existing Service Task UI checks and normal/RTL mobile styles. |
+| Isolated shared Chrome fixture | Pass — 60 checks, including 13 direct-return scanning checks. Uses synthetic records; no real ERP session or physical scanner. |
+| Final source and whitespace | Pass — changed Python/JavaScript syntax and scoped whitespace; deployed asset loading remains an owner check. |
+
+```bash
+python3 -B -m unittest cfg_kanban.tests.test_custody_scans cfg_kanban.tests.test_custody cfg_kanban.tests.test_custody_handover cfg_kanban.tests.test_custody_assignment cfg_kanban.tests.test_mobile_custody cfg_kanban.tests.test_mobile_custody_assignment cfg_kanban.tests.test_custody_contracts -q
+node --test cfg_kanban/tests/test_mobile_custody_ui.cjs cfg_kanban/tests/test_service_task_lifecycle_ui.cjs
+node cfg_kanban/tests/run_custody_browser.mjs
+```
+
+| Case | Procedure | Required outcome | Live result |
+| --- | --- | --- | --- |
+| R01 | Open shared Take & Return and scan the actual Item label while My Open Loans is displayed. Repeat while safe refresh is loading. | Direct Item lookup without numbered selection; scan retained during list refresh; no Take/Return is submitted. | Pending |
+| R02 | Open Confirm Return on a home-scan-required Self-service Loan. Scan the home Location Card's printed UUID into Confirmation Scanner without first choosing a field. Repeat with a distinct printed QR value and uppercase UUID/AIM-prefixed scanner output. | Saved home recognized; field resolves to its native ID; state remains On Loan until explicit Confirm. | Pending |
+| R03 | Scan into the Home Location data field and press Enter; then scan explicit Confirm. | Enter verifies/fills identity only; Confirm closes the exact Loan once. | Pending |
+| R04 | Rescan the current Item through the open sheet/main scanner; then scan another custody Item QR. | Current Item acknowledged without replacing the sheet. Different Item rejected, target fixed and confirmation blocked until correct rescan or Cancel. | Pending |
+| R05 | Scan a different Location, wrong Company Location, inactive/blocked saved Location and an arbitrary ID. Retry correct saved Location. | Invalid inputs cannot return the Item. Existing owner/Company/Complete and saved-home checks stay enforced. Correct rescan remains possible without closing a valid form. | Pending |
+| R06 | Click Confirm during delayed scan verification; cancel/switch identity before a delayed reply arrives. Retry an uncertain original write with its frozen payload. | No premature/duplicate return, stale form refill or cross-identity data. Cancel scrubs old form; original write retry remains fixed. | Pending |
+| R07 | Close custody and scan a normal General Service Point, Task, reusable Action Card and operator credential/URL. Exercise numbered fields, reasons, assignment and handover acceptance. | Existing scanner paths/actions still work; custody does not intercept when closed; explicit operator-URL flow remains available. | Pending |
+| R08 | On a paired phone enter/scan the saved home UUID then confirm return. Inspect private queue/audit safely; test unauthorized read/direct return and record-ID attempt for acceptance. | Same exact-home rules; queue keeps canonical Location reference, not raw UUID. Scoped read creates no transaction, grants no permission and cannot manufacture an Item receipt QR. | Pending |
+
+Actual scanner acceptance and deployed revision: **Pending**. Previous custody and
+separate Package L1 production-acceptance requirements still apply.

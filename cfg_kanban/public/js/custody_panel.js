@@ -13,7 +13,9 @@
  let active = null;
  const escape = value => root.frappe.utils.escape_html(String(value ?? ""));
  const id = () => root.crypto.randomUUID().replace(/-/g, "");
- const isScan = value => String(value || "").startsWith(PREFIX);
+ const normalizeScan = value => String(value || "").trim().replace(/^\][A-Za-z][0-9]/, "").trim();
+ const isScan = value => normalizeScan(value).toUpperCase().startsWith(PREFIX);
+ const isIdentity = value => /^(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|KCRD-|https?:\/\/|\/app\/cfg-kanban-card\/)/i.test(value);
  const user = () => root.frappe.session?.user || root.frappe.boot?.user?.name || "terminal";
  const pendingKey = employee => "cfg_custody_pending_v1:" + user() + ":" + employee;
  function errorText(error) {
@@ -28,10 +30,10 @@
   const token = env.token(), employee = env.employee();
   if (!token || !employee) throw new Error("Identify a Kanban operator before opening Take & Return");
   if (active?.valid() && active.token === token) {
-   active.dialog.show(); if (initial.scan) await active.scan(initial.scan); return active;
+   if(!active.state.child)active.dialog.show(); if (initial.scan) await active.scan(initial.scan); return active;
   }
   active?.dialog.hide();
-  const state = {closed:false, busy:false, epoch:0, mode:"My Open Loans", rows:[], page:0, context:null, view:"list", child:null, lastInput:0};
+  const state = {closed:false, busy:false, epoch:0, mode:"My Open Loans", rows:[], page:0, context:null, view:"list", child:null, childScan:null, queuedItemScan:null, lastInput:0};
   const valid = () => !state.closed && env.token() === token && env.employee() === employee &&
    root.localStorage.getItem(SESSION) === token && root.frappe.get_route()?.[0] === "kanban-tasks";
   const dialog = new root.frappe.ui.Dialog({title:"Take & Return", size:"extra-large", fields:[
@@ -41,6 +43,7 @@
   const body = dialog.get_field("custody_body").$wrapper, statusBox = dialog.get_field("custody_message").$wrapper;
   const status = (text, failed=false) => { if(valid())statusBox.html('<div role="status" class="alert '+(failed?'alert-warning':'alert-info')+'">'+escape(text)+'</div>'); };
   const focus = () => { if(valid() && !state.child && !state.busy)root.setTimeout(()=>{if(valid()&&!state.child)dialog.get_field("custody_scan").$input[0]?.focus({preventScroll:true});},0); };
+  function drainScan(){if(valid()&&!state.busy&&!state.child&&state.queuedItemScan){const raw=state.queuedItemScan;state.queuedItemScan=null;root.setTimeout(()=>{if(valid())scan(raw);},0);}}
   async function call(method, args={}) {
    if (!valid()) throw new Error("Operator changed; reopen custody under the current identity");
    const result = await root.frappe.call({method:API+method,type:"POST",args:{...args,operator_session_token:token},error:()=>{}});
@@ -76,7 +79,7 @@
     if(epoch!==state.epoch||state.child)return;
     state.rows=result.rows;state.timezone=result.timezone;state.incoming=result.incoming_count||0;state.assignments=result.assignment_count||0;state.page=Math.min(state.page,Math.max(0,Math.ceil(state.rows.length/10)-1));
     paintList();status(pending(employee)?"An earlier submission needs a result check. Use Check Last Request before another action.":"Scan a permanent item QR, or choose an item. Scanning alone changes nothing.");
-   } catch(error) {status(errorText(error),true);} finally {state.busy=false;if(!automatic)focus();}
+   } catch(error) {status(errorText(error),true);} finally {state.busy=false;drainScan();if(!automatic)focus();}
   }
   function paintItem() {
    const c=state.context;if(!valid()||!c)return;
@@ -99,14 +102,14 @@
    if(!valid()||state.child||state.busy)return;
    const epoch=++state.epoch;state.busy=true;
    try {const c=await call("context",scanValue?{scan_value:scanValue}:{item_name:item});if(epoch!==state.epoch)return;state.context=c;state.view="item";paintItem();status("Review the item and named person, then choose and confirm an action.");}
-   catch(error){status(errorText(error),true);}finally{state.busy=false;focus();}
+   catch(error){status(errorText(error),true);}finally{state.busy=false;drainScan();focus();}
   }
   async function showHistory() {
    if(!state.context||state.busy)return;state.busy=true;
    try {const rows=await call("history",{item_name:state.context.item});state.view="history";
     body.html('<div class="cfg-custody-panel"><h3>Authorized Custody History</h3>'+rows.map(row=>'<article><strong>'+escape(row.event_type+" · "+row.card_type)+'</strong><p>'+escape(date(row.occurred_on)+" · "+(row.actor_name||"Office setup")+" · "+(row.loan||"Item setup"))+'</p><p>'+escape(row.holder_name?"Holder: "+row.holder_name+" · Issuer: "+row.issuer_name:"")+'</p><p>'+escape(row.accepted_by_name?"Accepted by: "+row.accepted_by_name+" · Hand-in: "+(row.handed_in_name||"Unknown / not recorded"):"")+'</p><p>'+escape((row.previous_state||"")+" → "+row.new_state)+'</p><p>'+escape(row.reason||"")+'</p><p>'+escape([row.handover_request,row.details?.from_employee?row.details.from_employee+" → "+row.details.to_employee:null,row.details?.condition_note,row.details?.handover_reference,row.details?.assignment_recipient,row.details?.assignment_decision,row.details?.unaccepted_disposition,row.details?.review_on?"Review: "+date(row.details.review_on):null,row.details?.planned_return_on?"Planned return: "+date(row.details.planned_return_on):null].filter(Boolean).join(" · "))+'</p></article>').join("")+'<button class="btn btn-default" data-custody-back>Back to Item</button></div>');
     body.find("[data-custody-back]").on("click",()=>{state.view="item";paintItem();focus();});
-   }catch(error){status(errorText(error),true);}finally{state.busy=false;focus();}
+   }catch(error){status(errorText(error),true);}finally{state.busy=false;drainScan();focus();}
   }
   async function readBack() {
    const ref=pending(employee);if(!ref){status("No unresolved custody request is saved in this browser.");return;}
@@ -117,13 +120,14 @@
     else {status("No committed result was found. Review the current custody below before beginning a fresh confirmation.",true);
      body.append('<button class="btn btn-warning" data-custody-clear-pending>I reviewed the current item — allow a fresh confirmation</button>');
      body.find("[data-custody-clear-pending]").on("click",()=>{forget(employee,ref.request_token);paintItem();status("Current state reviewed. Choose an action only if physical custody agrees.");});}
-   }catch(error){status(errorText(error),true);}finally{state.busy=false;focus();}
+   }catch(error){status(errorText(error),true);}finally{state.busy=false;drainScan();focus();}
   }
   function camera() {
    if(!root.frappe.ui.Scanner){status("Camera scanning is unavailable. Use the scanner input.",true);return;}
    new root.frappe.ui.Scanner({dialog:true,multiple:false,on_scan:data=>scan(String(data?.decodedText||""))});
   }
   async function openAction(action) {
+   if(state.busy||state.queuedItemScan){status("Wait for the current item scan to finish before choosing an action.",true);return;}
    const c=state.context;if(!valid()||state.child||!c||!c.actions[action]){status("Scan one eligible item before selecting this action.",true);return;}
    if(pending(employee)){status("Check the previous request's result before starting another custody action.",true);return;}
    state.busy=true;const fields=[{fieldname:"custody_status",fieldtype:"HTML",options:'<p>'+escape(LABELS[action]+" · "+c.item_reference+" · "+c.card_type)+'</p><p>'+escape("Home: "+c.home_point+(c.loan?" · Current holder: "+c.loan.holder_name:""))+'</p>'}];
@@ -161,7 +165,7 @@
     if(action==="reassign_custodian")await peopleField("custodian_employee","Replacement Named Custodian","custodian",true);
    }catch(error){status(errorText(error),true);state.busy=false;return;}
    state.busy=false;if(!valid())return;
-   const controls=fields.filter(f=>f.fieldtype!=="HTML"&&!f.read_only);let selected=null,choicePage=0,sending=false,original=null;
+   const controls=fields.filter(f=>f.fieldtype!=="HTML"&&!f.read_only);let selected=null,choicePage=0,sending=false,verifying=false,scanError="",original=null;
    fields.push({fieldname:"custody_choices",fieldtype:"HTML"},{fieldname:"custody_scan",label:"Confirmation Scanner",fieldtype:"Data",description:"CFG:SELECT:1–10 chooses fields/values; CUSTODY_FIELDS returns to fields; CONFIRM submits; CANCEL closes."});
    const child=new root.frappe.ui.Dialog({title:LABELS[action],fields,primary_action_label:action==="take"?"Confirm Take — item in hand":action==="return"?"Confirm Physical Return":LABELS[action],primary_action:submit});
    state.child=child;child.$wrapper.addClass("cfg-custody-confirmation");
@@ -172,11 +176,30 @@
     const rows=selected?optionsFor(selected):controls.map(f=>({value:f.fieldname,label:f.label}));
     child.get_field("custody_choices").$wrapper.html('<div class="cfg-custody-choices">'+escape(selected?"Input: "+selected.label:"Choose an input field")+'<ol>'+rows.slice(choicePage*10,choicePage*10+10).map(r=>'<li>'+escape(r.label)+'</li>').join("")+'</ol><small>'+escape(selected&&!rows.length?"Scan the value and Enter; then CONFIRM or CUSTODY_FIELDS.":"Scan CFG:SELECT:1–10. NEXT_MATERIALS / PREVIOUS_MATERIALS changes the choice page.")+'</small></div>');
    }
-   function setField(field,value){child.set_value(field.fieldname,value);selected=null;choicePage=0;choices();childFocus();}
+   function setField(field,value){if(!valid()||state.child!==child||sending||original)return;child.set_value(field.fieldname,value);selected=null;choicePage=0;choices();childFocus();}
+   async function verifyIdentity(raw){
+    const itemField=controls.find(f=>f.fieldname==="item_scan"),homeField=controls.find(f=>f.fieldname==="location_scan");
+    verifying=true;childStatus("Checking the scanned identity for this exact item and loan…");
+    try{
+     const result=await call("scan_confirmation",{item_name:c.item,action,expected_revision:c.state_revision,expected_loan:c.loan?.name||"",scan_value:raw});
+     if(!valid()||state.child!==child||original||sending)return;
+     scanError="";
+     if(result.kind==="Item"){
+      if(itemField){setField(itemField,result.value);childStatus("Item QR verified. Confirm physical receipt, then scan CONFIRM.");}
+      else childStatus("Item "+result.item_reference+" recognised. "+(homeField?"Scan its saved home Location Card, then CONFIRM.":"Review this item and scan CONFIRM; custody has not changed."));
+     }else if(result.kind==="Location"&&homeField){setField(homeField,result.value);childStatus("Saved home Location Card verified. Scan CONFIRM to record the return.");}
+     else{scanError="This identity is not an input for this confirmation.";childStatus(scanError);}
+    }catch(error){
+     if(!valid()||state.child!==child)return;
+     scanError=errorText(error);for(const f of [itemField,homeField].filter(Boolean))child.set_value(f.fieldname,"");childStatus(scanError+" Scan the correct identity, or CANCEL. Nothing was submitted.");
+    }finally{verifying=false;childFocus();}
+   }
    async function command(raw) {
-    raw=String(raw||"").trim();const upper=raw.toUpperCase();
+    if(!valid()||state.child!==child)return;
+    raw=normalizeScan(raw);const upper=raw.toUpperCase();
     if(upper==="CFG:CMD:CANCEL"){child.hide();return;}
     if(upper==="CFG:CMD:CUSTODY_READBACK"){child.hide();await readBack();return;}
+    if(verifying){childStatus("Scan verification is still running. Wait for its result before confirming.");return;}
     if(upper==="CFG:CMD:CONFIRM"||upper==="CFG:CMD:CUSTODY_RETRY"){await submit();return;}
     if(sending||original){childStatus("Retry the original submission or read back its result; its inputs are frozen.");childFocus();return;}
     if(upper==="CFG:CMD:CUSTODY_FIELDS"){selected=null;choicePage=0;choices();childFocus();return;}
@@ -187,6 +210,9 @@
     if(choice){const index=choicePage*10+Number(choice[1])-1;
      if(!selected){selected=controls[index]||null;choicePage=0;choices();}
      else{const option=optionsFor(selected)[index];if(option)setField(selected,option.value);}childFocus();return;}
+    const homeField=controls.find(f=>f.fieldname==="location_scan");
+    if(isScan(raw)||(homeField&&(!selected||selected.fieldname==="location_scan"||isIdentity(raw)))){await verifyIdentity(raw);return;}
+    if(isIdentity(raw)&&!selected){childStatus("Scan the custody Item QR or select an input before scanning this barcode.");childFocus();return;}
     if(selected){const options=optionsFor(selected);if(options.length){const option=options.find(r=>String(r.value)===raw);if(option)setField(selected,option.value);else childStatus("Choose one of the listed values.");}
      else if(isScan(raw)&&!["location_scan","item_scan"].includes(selected.fieldname))childStatus("An item QR is not a value for this field.");
      else setField(selected,raw);
@@ -194,6 +220,7 @@
    }
    async function submit() {
     if(!valid()||state.child!==child||sending)return;
+    if(verifying||scanError){childStatus(verifying?"Wait for scan verification before confirming.":scanError+" Scan the correct identity, or CANCEL.");return;}
     if(!original){const values=child.get_values();if(!values){childFocus();return;}const clean={};for(const f of fields)if(!["HTML"].includes(f.fieldtype)&&!["custody_scan"].includes(f.fieldname)&&values[f.fieldname]!==undefined)clean[f.fieldname]=values[f.fieldname];
      original={item_name:c.item,action,expected_revision:c.state_revision,expected_loan:c.loan?.name||"",request_token:id(),values:clean};
      root.localStorage.setItem(pendingKey(employee),JSON.stringify({item:c.item,action,request_token:original.request_token}));
@@ -209,11 +236,23 @@
     }finally{sending=false;childFocus();}
    }
    child.get_field("custody_scan").$input.on("keydown.cfg_custody",event=>{if(event.key==="Enter"){event.preventDefault();const raw=event.target.value;event.target.value="";command(raw);}});
-   child.$wrapper.one("hidden.bs.modal.cfg_custody",()=>{if(state.child===child)state.child=null;child.$wrapper[0].replaceChildren();child.$wrapper[0].remove();focus();});
+   for(const f of controls.filter(f=>["item_scan","location_scan"].includes(f.fieldname))){
+    const input=child.get_field(f.fieldname).$input;
+    input.on("input.cfg_custody",()=>{if(!verifying&&!original)scanError="";});
+    input.on("keydown.cfg_custody",event=>{if(event.key==="Enter"){event.preventDefault();event.stopPropagation();command(event.target.value);}});
+   }
+   state.childScan=command;
+   child.$wrapper.one("hidden.bs.modal.cfg_custody",()=>{if(state.child===child){state.child=null;state.childScan=null;}child.$wrapper[0].replaceChildren();child.$wrapper[0].remove();drainScan();focus();});
    child.show();choices();childFocus();
   }
   async function scan(raw) {
-   if(!valid())return;state.lastInput=Date.now();raw=String(raw||"").trim();
+   if(!valid())return;state.lastInput=Date.now();raw=normalizeScan(raw);
+   if(state.child&&state.childScan){await state.childScan(raw);return;}
+   if(isScan(raw)&&state.busy){
+    if(state.view==="list"&&!state.queuedItemScan){state.queuedItemScan=raw;status("Item QR received. It will open when the current lookup finishes.");}
+    else status("An item lookup is in progress. Wait for its result before another scan.",true);
+    return;
+   }
    if(isScan(raw)){await showItem(null,raw);return;}
    const command=raw.toUpperCase().replace(/^CFG:CMD:/,"");
    if(command==="CANCEL"){dialog.hide();return;}
@@ -233,13 +272,14 @@
   const identityChanged=event=>{if((!event||event.key===SESSION||event.key===null)&&!valid())dialog.hide();};
   root.addEventListener("storage",identityChanged);
   const identityTimer=root.setInterval(()=>identityChanged(),1000);
-  dialog.$wrapper.addClass("cfg-custody-dialog").one("hidden.bs.modal.cfg_custody",()=>{state.closed=true;state.epoch++;root.clearInterval(timer);root.clearInterval(identityTimer);root.removeEventListener("storage",identityChanged);state.child?.hide();state.rows=[];state.context=null;dialog.$wrapper[0].replaceChildren();dialog.$wrapper[0].remove();if(active?.dialog===dialog)active=null;if(env.token()===token&&env.employee()===employee)env.focus?.();});
+  dialog.$wrapper.addClass("cfg-custody-dialog").one("hidden.bs.modal.cfg_custody",()=>{state.closed=true;state.epoch++;state.queuedItemScan=null;root.clearInterval(timer);root.clearInterval(identityTimer);root.removeEventListener("storage",identityChanged);state.child?.hide();state.childScan=null;state.rows=[];state.context=null;dialog.$wrapper[0].replaceChildren();dialog.$wrapper[0].remove();if(active?.dialog===dialog)active=null;if(env.token()===token&&env.employee()===employee)env.focus?.();});
   const timer=root.setInterval(()=>{if(!valid()){dialog.hide();return;}const anotherModal=[...root.document.querySelectorAll(".modal")].some(el=>el!==dialog.$wrapper[0]&&el.getClientRects().length);if(!root.document.hidden&&!anotherModal&&state.view==="list"&&!state.child&&!state.busy&&Date.now()-state.lastInput>2000&&!dialog.get_field("custody_scan").get_value()&&!body.find("input:focus,select:focus,textarea:focus").length)browse(true);},10000);
   active={dialog,token,valid,scan,state};dialog.show();
   if(initial.scan)await scan(initial.scan);else await browse(false);
   return active;
  }
- const exported={open,isScan,pendingKey,commands:COMMANDS,modes:MODES};
+ async function forwardScan(raw){if(!active?.valid())return false;await active.scan(raw);return true;}
+ const exported={open,isScan,normalizeScan,forwardScan,pendingKey,commands:COMMANDS,modes:MODES};
  root.cfg_custody=exported;
  if(typeof module!=="undefined"&&module.exports)module.exports=exported;
 })(typeof globalThis!=="undefined"?globalThis:window);

@@ -185,6 +185,8 @@ class Environment:
         self.custody = load('services/custody.py', {**common, 'access': self.access, 'model': self.model,
             'contextlib':contextlib,'contextvars':contextvars,'json':json,'re':re,'secrets':secrets,
             'canonical_key':canonical,'record':self.record,'require_operator':self.operator})
+        from cfg_kanban.services import custody_scans
+        self.custody.scans=custody_scans
         self.handover = load('services/custody_handover.py', {**common,'core':self.custody,'access':self.access,'model':self.model,
             'contextlib':contextlib,'contextvars':contextvars})
         self.custody.handover=self.handover

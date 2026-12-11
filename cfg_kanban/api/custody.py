@@ -9,6 +9,11 @@ def context(operator_session_token, item_name=None, scan_value=None):
 
 
 @frappe.whitelist(methods=["POST"])
+def scan_confirmation(item_name, action, expected_revision, expected_loan, scan_value, operator_session_token):
+    return service.scan_confirmation(item_name, action, expected_revision, expected_loan, scan_value, operator_session_token)
+
+
+@frappe.whitelist(methods=["POST"])
 def list_items(operator_session_token, mode="My Open Loans", company=None, home_point=None):
     return service.list_items(operator_session_token, mode, company, home_point)
 

@@ -266,3 +266,29 @@ requires QR and physical receipt. Review Due and optional planned-return overdue
 are separate from Shared Loan deadlines. Rejected/expired issues stay reserved
 until physical recovery is confirmed. Kit/repair/reservation types remain later
 increments. No additional environment or native ERP role is needed.
+
+
+## Direct Item and return Location scanning
+
+After the scanner fix is deployed and the Service Task Panel reloaded:
+
+1. Open **Take & Return** and scan the printed **Item QR**. It opens the Item
+   directly; a numbered list-selection code is optional.
+2. For a Self-service Return requiring a home scan, choose **Confirm Return**.
+3. Scan the saved **Location Card's printed UUID/QR** into the confirmation
+   scanner. You do not need to choose its field number first. The field displays
+   the resolved Home Location Card ID and a verified message.
+4. Check physical return and scan **CFG:CMD:CONFIRM**. Identity scanning alone
+   changes no custody.
+
+A rescan of the current Item QR stays in its existing return sheet. A different
+Item cannot replace the target; cancel first if you intend another Item. Wrong
+locations warn and must be corrected. Numbered choices still work for Employee,
+reason and other inputs. Scanning directly into the Home Location data field and
+pressing Enter verifies it without automatic submission. Uppercase UUIDs and
+standard scanner prefixes such as `]Q3` are accepted for the same identity.
+
+Company, owner, active Location Card and exact saved-loan rules still apply.
+This identifies the configured return point; it does not measure physical GPS.
+Run [R01–R08](TEST_TAKE_AND_RETURN_CARD.md#direct-return-scanning-regression) with
+the actual site scanner and printed labels.

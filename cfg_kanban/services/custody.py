@@ -13,6 +13,7 @@ from frappe.utils import add_to_date, cint, get_datetime, now_datetime
 from cfg_kanban.services import custody_access as access, custody_model as model
 from cfg_kanban.services import custody_handover as handover
 from cfg_kanban.services import custody_assignment as assignment
+from cfg_kanban.services import custody_scans as scans
 from cfg_kanban.services.events import record
 from cfg_kanban.services.idempotency import canonical_key
 from cfg_kanban.services.operator_auth import require_operator
@@ -166,13 +167,58 @@ def _lookup(item_name=None, scan_value=None):
     if bool(item_name) == bool(scan_value):
         frappe.throw("Choose one exact item or scan its permanent QR")
     if scan_value:
-        scan = str(scan_value).strip()
-        if not re.fullmatch(re.escape(PREFIX) + r"[0-9a-f]{32}", scan):
+        try:
+            scan = scans.item_token(scan_value)
+        except ValueError:
+            scan = None
+        if not scan:
             frappe.throw("Scan a valid Take & Return item QR")
         item_name = frappe.db.get_value(ITEM, {"scan_id": scan[len(PREFIX):]}, "name")
         if not item_name:
             access.deny("This custody identity is unavailable or has been replaced")
     return _item(item_name)
+
+
+def _home_location(item, loan, scan_value):
+    if not loan or loan.return_policy != "Self-service Return" or not loan.require_home_scan or not loan.home_location_card:
+        frappe.throw("This exact loan does not require a home Location Card scan")
+    location = frappe.get_doc("CFG Kanban Card", loan.home_location_card)
+    try:
+        matched = scans.matches_card(location, scan_value)
+    except ValueError:
+        matched = False
+    if (not location.active or location.card_type != "Location Card" or location.company != item.company
+            or location.get("blocked") or location.get("current_state") == "Inactive" or not matched):
+        frappe.throw("Scan the exact active home Location Card saved on this loan")
+    return location
+
+
+@access.batched_reads
+def scan_confirmation(item_name, action, expected_revision, expected_loan, scan_value, operator_session_token):
+    """Read-only recognition for one open confirmation; never change its target."""
+    profile, _session = _operator(operator_session_token)
+    item = _item(item_name)
+    loan = _active(item)
+    access.scope(item, profile, loan)
+    if not isinstance(action, str) or action not in model.ACTIONS:
+        frappe.throw("Choose a supported custody confirmation")
+    try:
+        revision = model.integer(expected_revision)
+        raw = scans.text(scan_value)
+        token = scans.item_token(raw)
+    except (ValueError, TypeError, OverflowError) as error:
+        frappe.throw(str(error))
+    if revision != cint(item.state_revision) or (expected_loan or None) != (item.current_loan or None):
+        frappe.throw("Custody changed while scanning. Cancel this confirmation and reload the item")
+    if not access.capabilities(item, profile, loan).get(action):
+        access.deny("This confirmation is no longer permitted for the current Employee or custody state")
+    if token:
+        if token != PREFIX + item.scan_id:
+            frappe.throw("That is a different custody item. Cancel this confirmation before choosing another item")
+        # Echo only the verified input, never turn a record ID into a receipt QR.
+        return dict(kind="Item", value=token, item=item.name, item_reference=item.item_reference)
+    location = _home_location(item, loan, raw)
+    return dict(kind="Location", value=location.name, item=item.name, item_reference=item.item_reference)
 
 
 def _context(profile, item_name=None, scan_value=None):
@@ -260,13 +306,7 @@ def _transition(item, loan, action, values, profile):
             if values.get("handed_in_by") not in (None, "", profile.employee):
                 access.deny("Self-service return must identify the signed-in borrower")
             if loan.require_home_scan:
-                from cfg_kanban.services.doctype_action_runs import _scan_identity
-                scanned = _scan_identity(values.get("location_scan") or "")
-                location = frappe.get_doc("CFG Kanban Card", loan.home_location_card)
-                if (not location.active or location.card_type != "Location Card" or location.company != item.company
-                        or location.get("blocked") or location.get("current_state") == "Inactive"
-                        or scanned not in {location.name, location.get("card_number"), location.get("qr_code"), location.get("uuid")}):
-                    frappe.throw("Scan the exact home Location Card saved on this loan")
+                _home_location(item, loan, values.get("location_scan"))
             handed_in = profile.employee
         else:
             handed_in = _hand_in(values, item)
