@@ -191,8 +191,18 @@ def approve_dispatch_plan(dispatch_plan, event_token=None, operator_session_toke
     _require_event_token(event_token)
     operator, session = require_operator(operator_session_token)
     plan = _locked_authorized_plan(dispatch_plan, operator)
+    _approve_locked_plan(plan, operator, session, event_token)
+    return get_dispatch_plan(plan.name, operator_session_token)
+
+
+def _approve_locked_plan(plan, operator, session, event_token):
+    """One controlled transition shared by Logistics and the Supervisor Centre.
+
+    Callers lock and authorize the exact Plan before entering this function.
+    Approval posts no ERP stock and needs no generic DocType Write grant.
+    """
     if plan.state == "Approved" or (plan.get("existing_lorry_stock_only") and plan.state == "Ready for Fulfilment"):
-        return get_dispatch_plan(plan.name, operator_session_token)
+        return
     if plan.state != "Awaiting Approval":
         frappe.throw(f"Dispatch Plan {plan.name} is not awaiting approval")
     if not cint(operator.get("can_override")):
@@ -207,7 +217,6 @@ def approve_dispatch_plan(dispatch_plan, event_token=None, operator_session_toke
         device_id=event_token, operator=operator.employee,
         operator_session=session.name, terminal_user=session.terminal_user,
     )
-    return get_dispatch_plan(plan.name, operator_session_token)
 
 
 @frappe.whitelist(methods=['POST'])

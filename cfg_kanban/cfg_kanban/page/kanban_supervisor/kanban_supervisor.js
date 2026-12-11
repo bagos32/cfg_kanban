@@ -4,21 +4,21 @@ frappe.pages["kanban-supervisor"].on_page_load = function (wrapper) {
 		title: __("Kanban Supervisor Action Centre"),
 		single_column: true,
 	});
-	const state = { active: true, routePanel: null, data: null, timer: null, type: "All", priority: "All", search: "" };
+	const state = { active: true, routePanel: null, dispatchPanel: null, dispatchCount: 0, data: null, timer: null, type: "All", priority: "All", search: "" };
 	const type_field = page.add_field({
 		label: __("Signal Type"), fieldtype: "Select", fieldname: "signal_type",
-		options: ["All", "Production Replenishment", "Certificate Process", "Purchase Replenishment", "Transfer Replenishment", "Stock Withdrawal"],
-		default: "All", change: () => { state.type = type_field.get_value() || "All"; render(); },
+		options: ["All", "Production Replenishment", "Certificate Process", "Purchase Replenishment", "Transfer Replenishment", "Stock Withdrawal", "Dispatch Approval"],
+		default: "All", change: () => { state.type = type_field.get_value() || "All"; filters_changed(); },
 	});
 	const priority_field = page.add_field({
 		label: __("Priority"), fieldtype: "Select", fieldname: "priority",
 		options: ["All", "Urgent", "High", "Normal", "Low"], default: "All",
-		change: () => { state.priority = priority_field.get_value() || "All"; render(); },
+		change: () => { state.priority = priority_field.get_value() || "All"; filters_changed(); },
 	});
 	const search_field = page.add_field({
 		label: __("Find"), fieldtype: "Data", fieldname: "search",
-		placeholder: __("Item, card, cycle, supplier or warehouse"),
-		change: () => { state.search = (search_field.get_value() || "").trim().toLowerCase(); render(); },
+		placeholder: __("Item, card, cycle, supplier, DPL, Trip, customer or warehouse"),
+		change: () => { state.search = (search_field.get_value() || "").trim().toLowerCase(); filters_changed(); },
 	});
 	page.set_primary_action(__("Refresh"), () => load(true), "refresh");
 	page.add_inner_button(__("Open Signal List"), () => frappe.set_route("List", "CFG Kanban Signal"));
@@ -26,26 +26,33 @@ frappe.pages["kanban-supervisor"].on_page_load = function (wrapper) {
 	page.add_inner_button(__("Production Floor"), () => frappe.set_route("kanban-floor"));
 	const $root = $("<div class='cfg-supervisor-centre mt-4'></div>").appendTo(page.main);
 
+	const $dispatch = $("<div class='cfg-supervisor-dispatch mt-4'></div>").appendTo(page.main);
 	const $routes = $("<div class='cfg-supervisor-routes mt-4'></div>").appendTo(page.main);
-	const routeReady=frappe.require(['/assets/cfg_kanban/js/driver_route_actions.js','/assets/cfg_kanban/js/delivery_action_scanner.js','/assets/cfg_kanban/js/dispatch_recovery.js','/assets/cfg_kanban/js/delivery_proof_tools.js','/assets/cfg_kanban/js/supervisor_route_changes.js']).then(()=>{
+	const routeReady=frappe.require(['/assets/cfg_kanban/js/driver_route_actions.js','/assets/cfg_kanban/js/delivery_action_scanner.js','/assets/cfg_kanban/js/dispatch_recovery.js','/assets/cfg_kanban/js/delivery_proof_tools.js','/assets/cfg_kanban/js/supervisor_route_changes.js','/assets/cfg_kanban/js/supervisor_dispatch_approvals.js']).then(()=>{
 		state.routePanel=window.cfg_supervisor_route_changes.bind({frappe,host:$routes,storage:localStorage,locks:navigator.locks,nonce:()=>crypto.randomUUID(),
 		 active:()=>state.active&&frappe.get_route()?.[0]==='kanban-supervisor',error:error=>error.message||__('Route review failed; refresh and retry.'),
 		 onBusy:()=>{if(state.timer)clearTimeout(state.timer);state.timer=null;},onIdle:()=>schedule(),refresh:()=>load(false)});
-		state.routePanel.update(state.data?.route_changes||[]);if(!state.active)state.routePanel.hide();return state.routePanel;
+		state.dispatchPanel=window.cfg_supervisor_dispatch_approvals.bind({frappe,host:$dispatch,storage:localStorage,nonce:()=>crypto.randomUUID(),
+		 active:()=>state.active&&frappe.get_route()?.[0]==='kanban-supervisor',
+		 error:error=>{const body=error.responseJSON||error;try{const messages=JSON.parse(body._server_messages||'[]');if(messages.length)return JSON.parse(messages[0]).message;}catch(_){}return body.message||body.exception||__('Dispatch Approval failed; review permissions and retry.');},
+		 onBusy:()=>{if(state.timer)clearTimeout(state.timer);state.timer=null;},onIdle:()=>schedule(),
+		 onCount:count=>{state.dispatchCount=count;render();}});
+		state.routePanel.update(state.data?.route_changes||[]);if(!state.active){state.routePanel.hide();state.dispatchPanel.hide();}return state.routePanel;
 	});
-	async function show(){state.active=true;const panel=await routeReady;panel.show();await load(false);const name=frappe.route_options?.cfg_route_change_request;if(name){delete frappe.route_options.cfg_route_change_request;await panel.openName(name);}}
+	async function show(){state.active=true;const panel=await routeReady;panel.show();state.dispatchPanel?.show();await load(false);const name=frappe.route_options?.cfg_route_change_request;if(name){delete frappe.route_options.cfg_route_change_request;await panel.openName(name);}}
 	frappe.pages['kanban-supervisor'].on_page_show=show;
-	frappe.pages['kanban-supervisor'].on_page_hide=()=>{state.active=false;if(state.timer)clearTimeout(state.timer);state.timer=null;state.routePanel?.hide();};
+	frappe.pages['kanban-supervisor'].on_page_hide=()=>{state.active=false;if(state.timer)clearTimeout(state.timer);state.timer=null;state.routePanel?.hide();state.dispatchPanel?.hide();};
 
 	async function load(freeze = false) {
 		try {
-			const response = await frappe.call({
+			const [main] = await Promise.allSettled([frappe.call({
 				method: "cfg_kanban.api.supervisor.get_action_centre",
 				args: { limit: 200 }, freeze,
 				freeze_message: __("Loading supervisor actions..."),
-			});
+			}), state.dispatchPanel?.refresh(freeze)]);
 			if(!state.active)return;
-			state.data = response.message || {};
+			if(main.status==='rejected')throw main.reason;
+			state.data = main.value.message || {};
 			state.routePanel?.update(state.data.route_changes||[]);
 			render();
 		} finally {
@@ -56,13 +63,20 @@ frappe.pages["kanban-supervisor"].on_page_load = function (wrapper) {
 	function schedule() {
 		if (state.timer) clearTimeout(state.timer);
 		state.timer = null;
-		if(state.active&&!state.routePanel?.busy())state.timer = setTimeout(() => load(false), 30000);
+		if(state.active&&!state.routePanel?.busy()&&!state.dispatchPanel?.busy())state.timer = setTimeout(() => load(false), 30000);
+	}
+
+	function filters_changed() {
+		render();
+		$routes.toggle(state.type!=="Dispatch Approval");
+		state.dispatchPanel?.setFilters({type:state.type,priority:state.priority,search:state.search});
 	}
 
 	function render() {
 		if (!state.data) return;
 		const counts = state.data.counts || {};
 		$root.empty().append(`<div class="cfg-supervisor-kpis">
+			${kpi(__("Dispatch approvals (page)"), state.dispatchCount, "orange")}
 			${kpi(__("Route requests"), counts.route_changes || 0, "blue")}
 			${kpi(__("Signal approvals"), counts.signals || 0, "orange")}
 			${kpi(__("Service verification"), counts.service_verifications || 0, "blue")}
@@ -71,8 +85,10 @@ frappe.pages["kanban-supervisor"].on_page_load = function (wrapper) {
 			${kpi(__("Production cancellation"), counts.production_cancellations || 0, "red")}
 			${kpi(__("Open exceptions"), counts.exceptions || 0, "red")}
 		</div>`);
-		render_signals();
-		render_attention();
+		if(state.type!=="Dispatch Approval"){
+			render_signals();
+			render_attention();
+		}
 	}
 
 	function render_signals() {

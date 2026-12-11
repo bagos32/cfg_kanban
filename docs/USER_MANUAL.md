@@ -1,13 +1,20 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.54
+**Guide version:** 2.55
 
 **Updated:** 11 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.55 Supervisor Dispatch Approval:** The Action Centre has a **Dispatch Approval**
+Signal Type backed by pending Dispatch Plans. A signed-in Kanban Supervisor can
+review quantities and approve on the same page without a dispatch-point scan.
+The optional Company bridge checks current mirrored Read, executor Read, Company
+and dispatch-responsibility scope. Other Supervisor Centre queues remain under
+their existing native permissions. See [the setup and acceptance guide](TEST_SUPERVISOR_DISPATCH_APPROVAL.md).
 
 **2.54 Quiet optional Warehouse checks and mirror identity hint:** The Logistics
 background revision probe skips Warehouse stock markers when the terminal lacks
@@ -4640,6 +4647,72 @@ another purpose.
 Desk audit is available at **CFG Kanban → Existing Stock Adoptions**. The Handling Unit retains
 **Origin ERP DocType = CFG Kanban Stock Adoption**, and the Event History and quantity ledger retain
 the operator, session, balance snapshot and reason.
+
+### Remote Dispatch Approval in the Supervisor Action Centre
+
+Open **CFG Kanban → Production Supervisor Action Center** (page
+`/app/kanban-supervisor`). Select **Signal Type = Dispatch Approval**. It also
+appears under **All**. These signals are live projections of
+**CFG Kanban Dispatch Plan** occurrences in `state = Awaiting Approval`; no
+additional CFG Kanban Signal or transaction is created. The ordinary **Open
+Signal List** continues to list its existing replenishment/withdrawal Signals.
+
+Identify a **CFG Kanban Operator Profile** using its operator credential/PIN or
+camera. An existing valid Supervisor login is reused. The profile must have
+`kanban_role = Supervisor`, **Can Override** (`can_override`) and either the
+Plan's `dispatch_responsibility` in **Responsibilities**, or authorised
+**View All Responsibilities** (`view_all_responsibilities`). The server checks
+the current Employee identity on every list, review and approval request.
+
+For a limited ERP user with **Kanban Terminal**, a System Manager configures the
+Company's **CFG Kanban Permission Bridge**:
+
+1. Keep `enabled` checked and select the existing dedicated **Private ERP
+   Execution User** (`execution_user`).
+2. Check **Enable Supervisor Dispatch Approval Bridge**
+   (`allow_dispatch_approvals`; default off).
+3. In the supervisor's Operator Profile, assign a current `erp_bridge_roles` row
+   for that exact Company. If **Responsibility** is specified, it must match the
+   Dispatch Plan responsibility. Operation/Workstation-specific rows do not
+   authorise this office action, which has no production execution context.
+4. The selected mirrored role must have **Read** on **CFG Kanban Dispatch Plan**
+   and **Company**, including the approved review fields and child-line fields.
+   The execution user must have native Read on the exact Plan and Company.
+   Generic DocType Write is not needed: approval is the existing controlled
+   Kanban transition authorised by Override. No roles are assigned to the
+   terminal user automatically. Company User Permissions remain an upper bound.
+
+When that Company's dispatch bridge is enabled, it is mandatory for this
+adapter; invalid/expired mirror rows do not fall back to native access. With the
+bridge off, existing native Plan/Company Read applies, including ordinary linked
+Employee restrictions. Opening the page with **Kanban Terminal** does not reveal
+legacy manager queues or grant direct DocType/report access.
+
+The dispatch cards show Company, Plan, linked Office Trip if present, customer,
+warehouses, required date, priority, submitted time and permission mode. **Find**
+searches Plan/Trip/Sales Order/customer/Company/warehouse/business-label text;
+**Priority** filters the dispatch queue. Plans are ordered oldest submitted
+first with stable creation/name tie-breakers. Pages scan 30 candidates, return
+only permitted rows, and offer **Previous/Next**; **Dispatch approvals (page)**
+is the current displayed count, not a whole-site total.
+
+Choose **Review / Approve Plan**, verify the dated context and each Item, Batch,
+requested quantity and Stock UOM, then **Approve Plan** in that dialog. The
+server locks the Plan, rechecks all authority and compares the reviewed facts
+with the current Plan. Changed quantities, policy or other review facts require
+closing and reviewing again. Duplicate submissions or two approvers serialize
+on that Plan and append one **Dispatch Plan Approved** Event. The Plan retains
+`approved_by_operator`, `approved_operator_session` and `approved_on`; the Event
+retains the actual terminal user and request token. It disappears from the
+pending queue after approval. No stock is reserved, loaded or posted by this
+approval; physical logistics checks remain in their existing actions.
+
+Thirty-second background refresh does not extend operator inactivity. Review
+and credential entry pause refresh; errors remain visible, retain the current
+operator login and allow a deliberate retry. Navigation/user switching discards
+stale client responses. TV and paired-mobile credentials gain no new write API.
+Run [the dedicated acceptance guide](TEST_SUPERVISOR_DISPATCH_APPROVAL.md)
+after the owner deploys matching code, Page/DocType metadata and assets.
 
 ### Dispatch Control E1–E3 — Plan, reservation, late lorry claim and loading
 

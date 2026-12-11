@@ -22,7 +22,20 @@ def _require_supervisor():
 @frappe.whitelist()
 def get_action_centre(limit=100):
     """Return read-only supervisor queues; mutations remain in their domain APIs."""
-    roles = _require_supervisor()
+    roles = set(frappe.get_roles())
+    if not roles.intersection(SUPERVISOR_ROLES):
+        # The dispatch-only adapter validates its own server-side supervisor
+        # identity and native/mirrored scope. Legacy queues remain native-only.
+        from cfg_kanban.services.operator_auth import _require_terminal_user
+        _require_terminal_user()
+        return {
+            "permissions": {"can_approve_signals": False, "can_cancel_signals": False,
+                            "can_manage_production_cancellation": False},
+            "counts": {key: 0 for key in ("signals", "service_verifications", "process_verifications",
+                       "action_recoveries", "production_cancellations", "exceptions", "route_changes")},
+            **{key: [] for key in ("signals", "service_verifications", "process_verifications",
+                                  "action_recoveries", "production_cancellations", "exceptions", "route_changes")},
+        }
     limit = min(max(cint(limit) or 100, 1), 500)
     signals = _signal_actions(limit) if frappe.has_permission("CFG Kanban Signal", "read") else []
     service_tasks = _service_verifications(limit)

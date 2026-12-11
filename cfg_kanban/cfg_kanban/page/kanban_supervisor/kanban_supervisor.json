@@ -5,9 +5,20 @@
  "title": "Kanban Supervisor Action Centre",
  "standard": "Yes",
  "roles": [
-  {"role": "Manufacturing Manager"},
-  {"role": "Purchase Manager"},
-  {"role": "Stock Manager"},
-  {"role": "System Manager"}
+  {
+   "role": "Manufacturing Manager"
+  },
+  {
+   "role": "Purchase Manager"
+  },
+  {
+   "role": "Stock Manager"
+  },
+  {
+   "role": "System Manager"
+  },
+  {
+   "role": "Kanban Terminal"
+  }
  ]
 }

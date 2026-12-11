@@ -54,7 +54,7 @@ test('Supervisor Centre pauses its actual timer during review and restores it on
  const centre={busy:()=>panelBusy,update(){},show(){},hide(){panelBusy=false;panelOptions.onIdle();},openName(){}};
  const f={pages:{'kanban-supervisor':{}},ui:{make_app_page:()=>({main:{},add_field:()=>({get_value:()=>''}),set_primary_action(){},add_inner_button(){}})},
   require:async()=>{},get_route:()=>route,call:async()=>{loads++;return{message:{counts:{}}};},utils:{escape_html:v=>String(v||'')},router:{on(){}}};
- const context={frappe:f,$:()=>new Node(),__:v=>v,window:{cfg_supervisor_route_changes:{bind:o=>{panelOptions=o;return centre;}}},localStorage:{},navigator:{locks:{}},crypto:{randomUUID:()=> 'ID'},format_number:v=>v,
+ const context={frappe:f,$:()=>new Node(),__:v=>v,window:{cfg_supervisor_route_changes:{bind:o=>{panelOptions=o;return centre;}},cfg_supervisor_dispatch_approvals:{bind:()=>({busy:()=>false,refresh:async()=>{},show(){},hide(){},setFilters(){}})}},localStorage:{},navigator:{locks:{}},crypto:{randomUUID:()=> 'ID'},format_number:v=>v,
   setTimeout:fn=>{timer=fn;return 1;},clearTimeout:()=>{timer=null;cleared++;}};
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../cfg_kanban/page/kanban_supervisor/kanban_supervisor.js'),'utf8'),context);f.pages['kanban-supervisor'].on_page_load({});await tick();assert.equal(loads,1);assert(timer);
  panelBusy=true;panelOptions.onBusy();assert.equal(timer,null);await panelOptions.refresh();assert.equal(loads,2);assert.equal(timer,null);

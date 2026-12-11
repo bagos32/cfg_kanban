@@ -10,6 +10,7 @@
   "execution_user",
   "allow_doctype_actions",
   "allow_driver_routes",
+  "allow_dispatch_approvals",
   "notes",
   "allow_mobile_logistics",
   "allow_mobile_receiving"
@@ -53,6 +54,13 @@
    "fieldtype": "Check",
    "default": "0",
    "description": "Opt in for assigned Driver Route listing, opening and permitted actions. Native ERPNext forms and reports keep their existing permissions."
+  },
+  {
+   "fieldname": "allow_dispatch_approvals",
+   "label": "Enable Supervisor Dispatch Approval Bridge",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Bounded Dispatch Plan listing, review and approval for Kanban Supervisors. Company and dispatch responsibility, Override, current mirrored Read and private execution-user Read are checked. Does not grant native DocType access or post stock."
   },
   {
    "fieldname": "notes",
