@@ -1,13 +1,20 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.52
+**Guide version:** 2.53
 
 **Updated:** 11 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.53 Home Point Contents and independent return receipt:** Logistics can scan a
+home Location QR/UUID to list authorized custody items and recorded status. A
+physical box, drawer or hanger board uses a Company-scoped Location Card without
+a Warehouse. Borrower/holder privacy and existing custodian/supervisor scope
+apply. A receiving role cannot confirm its own Custodian Confirmation return;
+configured Self-service Return still follows its saved home-scan policy.
 
 **2.52 Direct custody identity scanning:** The shared Take & Return panel now
 routes Item QR scans into its open confirmation instead of dropping them. A saved
@@ -5134,6 +5141,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.53 | 11 December 2026 | Added Logistics Home Point Contents by saved Location Card, box/drawer Company setup, authorized read-only status lists, scanner paging/refresh and independent custody return receipt across shared terminal and paired mobile. |
 | 2.52 | 11 December 2026 | Fixed shared custody Item QR and home Location UUID routing; added scoped read-only confirmation recognition, scanner-prefix/UUID normalization and refresh/cancel protections while retaining explicit confirmation and existing permissions. |
 | 2.51 | 11 December 2026 | Added Employee Assignment on the same Item/Loan in shared terminal and paired My Tasks: named issue/receipt, review versus planned-return dates, recovery of unaccepted issues, scoped follow-up and scanner actions. Corrected native Loan type options to admit all released primary types. |
 | 2.50 | 11 December 2026 | Added opt-in recipient-confirmed Shift Handover on the existing Item/Loan in shared terminal and paired My Tasks; exact QR/physical receipt, incoming inbox, proposal expiry and audited rejection/cancellation without resetting the loan or due clock. |
@@ -8575,3 +8583,86 @@ page/script. Test R01–R08 in
 Real USB/Bluetooth scanner and site/browser acceptance remain required. No Item,
 Location or Loan records need to be recreated, and no permission or Python setup
 change is needed.
+
+
+### Take & Return — Home Point Contents in Logistics
+
+Create a **CFG Kanban Card** with `card_type = Location Card`,
+`location_purpose = Take & Return Home Point`, a unique `card_number`,
+`location_reference` such as **Office Key Drawer**, and `location_company`.
+The server copies the selected Company into `company`; it cannot change once
+established. A box, drawer or hanger board requires neither a Kanban Master nor
+an ERPNext Warehouse. Leave `current_warehouse` blank for these points.
+**Print Kanban → Print Home Point QR** reuses **CFG General Service Location Card**
+with a home-point heading and Logistics instruction. Its permanent QR/UUID is the
+normal Location identity; do not print a custody Item QR on the home point.
+
+On each **CFG Kanban Custody Item**, choose that exact `home_location_card` and
+retain a useful `home_point` label. The Link is visible for both shared-loan return
+policies. `require_home_scan` still applies only to **Self-service Return** and is
+not required merely to display contents. Setup validates an active, unblocked,
+same-Company Location Card even when mandatory return scanning is off.
+Existing linked General Service/warehouse/dispatch/receiving Location identities
+also work; their existing operational view remains available alongside contents.
+
+Open **Kanban Logistics**, identify the operator, and scan the point's printed
+QR, UUID or Card Number in lookup mode. Standard AIM prefixes, uppercase/compact
+UUID forms and existing Location Card URL aliases resolve. An identity matching
+multiple different Cards is refused. **Home Point Contents** shows the Item
+reference, label, workflow, stored lifecycle status, overdue indicator, due time,
+home label and permitted holder name. Rows and totals include only this Employee's
+authorized items. Other borrowers cannot see a different holder's identity.
+Company restrictions and the validated Employee session apply on every request.
+No Item QR secrets, action controls, native ERP form links, private media or
+accounting data appear in this projection.
+
+This is recorded home allocation and custody status, not a physical count or a
+stock balance. **Awaiting Return Confirmation** remains outstanding. Scanning the
+point, paging or refreshing does not take/return an item, close a Loan, post ERP
+stock, create audit transactions or verify physical presence.
+
+The existing 15-second Logistics safe-refresh loop rechecks contents independently
+of stock changes. It preserves dialogs, transaction scan mode, scroll and focus;
+late replies cannot restore data after another point/Employee is selected.
+A failed contents/access check clears stale contents without clearing the operator
+login. The authenticated POST read endpoint
+`cfg_kanban.api.custody.home_point_contents` uses `location_card` and
+`operator_session_token`; background reads do not renew idle session activity.
+The list is limited to 1,000 candidate items per point and batched through the
+existing custody projection. Divide larger points instead of silently truncating.
+
+Touch **Refresh Contents**, **Previous**, **Next** or **Clear View**, or print/scan:
+`CFG:CMD:CUSTODY_HOME_REFRESH`, `CFG:CMD:CUSTODY_HOME_PREVIOUS`,
+`CFG:CMD:CUSTODY_HOME_NEXT`, `CFG:CMD:CUSTODY_HOME_CLEAR` from the existing
+**Take and Return Custody** command catalogue. Pages contain at most 20 rows.
+These commands operate only on an open home-point view in lookup mode. Rescanning
+the physical point is also a read-only refresh. Real scanner-only kiosk acceptance
+remains required after deployment.
+
+An open Loan retains its saved `home_location_card` and `home_point`. Later Item
+setup changes affect its next Loan and do not relocate the current one. Existing
+open Loans created without a Location Link are not retroactively assigned by
+matching free-text names: finish their ordinary return through the Service Task
+Panel, then issue again with the correct saved home. Available items use their
+current registered Link. No automatic migration edits custody history.
+
+### Take & Return — a different Employee confirms a custodian return
+
+For **Custodian Confirmation**, the current holder cannot be their own receiving
+custodian or supervisor. This remains true for a named custodian, Supervisor,
+Override authority, direct API request or paired mobile worker. The holder can
+use **Report Returned** when configured; the Loan stays open until a different
+authorized receiver confirms physical receipt. The item view explains this rule.
+A supervisor's Found/Return to Service action may retain their current Loan but
+cannot close it as their own receipt. An accepted Employee Assignment follows
+the same independent receiver rule. Cancelling/recovering an unaccepted assignment
+that its issuer never handed out retains its existing physical recovery workflow.
+
+**Self-service Return** remains an explicit policy. An eligible holder may confirm
+their own return under that policy, including any required saved-home scan.
+Supervisor/custodian authority cannot skip that scan by treating the holder as a
+separate receiver. Another authorized receiver can still receive other holders'
+returns under existing permissions. These rules do not change ERPNext roles or
+Service Task verification behavior.
+
+See [home-point and independent-receipt acceptance](TEST_TAKE_AND_RETURN_CARD.md#home-point-contents-and-independent-return-receipt).

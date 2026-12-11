@@ -145,6 +145,8 @@ def _projection(item, profile, loan=None, latest=None):
                   can_receive=bool(rights["receive"] and profile.get("can_complete")),
                   can_history=bool(rights["custodian"] or rights["supervisor"] or rights["borrower"]),
                   last_action=latest if latest is not None else _latest_events([item.name]).get(item.name, {}),
+                  return_notice=("Another authorized custodian or supervisor must confirm your physical return."
+                      if loan and loan.return_policy == "Custodian Confirmation" and access.receiving_own_loan(profile, loan) else None),
                   loan=None, receipt=None, handover=handover.projection(item, loan, profile, rights),
                   assignment=assignment.projection(item, loan, profile, detail))
     if detail:
@@ -256,6 +258,8 @@ def _request_event(key):
 
 
 def _closed(loan, actor, handed_in=None):
+    if loan.return_policy == "Custodian Confirmation" and access.receiving_own_loan(actor, loan):
+        access.deny("Another authorized custodian or supervisor must confirm your physical return")
     if loan.get("pending_handover"):
         frappe.throw("Resolve the pending handover before confirming physical return")
     loan.status = "Returned"
@@ -514,10 +518,22 @@ def list_items(operator_session_token, mode="My Open Loans", company=None, home_
 
 
 @access.batched_reads
-def _list_items(profile, mode="My Open Loans", company=None, home_point=None):
-    if mode not in model.MODES:
+def _list_items(profile, mode="My Open Loans", company=None, home_point=None, *, home_location_card=None):
+    point_view = mode == "Home Point Contents" and bool(home_location_card) and bool(company)
+    if mode not in model.MODES and not point_view:
         frappe.throw("Choose a supported custody view")
     filters = {"company": company} if company else {}
+    if point_view:
+        configured = frappe.get_all(ITEM, filters={"company": company, "home_location_card": home_location_card},
+            fields=["name"], limit_page_length=1001)
+        occupants = frappe.get_all(LOAN, filters={"company": company, "home_location_card": home_location_card,
+            "status": ["in", list(model.OPEN)]}, fields=["item", "open_item_key"], limit_page_length=1001)
+        if len(configured) > 1000 or len(occupants) > 1000:
+            frappe.throw("This home point is too large; divide its custody items between separate points")
+        names = {row.name for row in configured} | {row.item for row in occupants if row.open_item_key}
+        if len(names) > 1000:
+            frappe.throw("This home point is too large; divide its custody items between separate points")
+        filters["name"] = ["in", sorted(names)]
     candidates = frappe.get_all(ITEM, filters=filters, fields=["*"], order_by="item_reference asc, name asc", limit_page_length=1001)
     if len(candidates) > 1000:
         frappe.throw("Narrow the custody view to one Company")
@@ -540,6 +556,8 @@ def _list_items(profile, mode="My Open Loans", company=None, home_point=None):
         _type(item)
         item.borrowers = borrowers.get(item.name, [])
         loan = _checked_active(item, active.get(item.name))
+        if point_view and (loan.home_location_card if loan else item.home_location_card) != home_location_card:
+            continue
         rights = access.scope(item, profile, loan, strict=False)
         if not rights:
             continue

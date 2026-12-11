@@ -363,6 +363,10 @@ def _scanner_command_catalog(quantity_steps=None):
     command_groups.extend([
         ("Take and Return Custody", [
             ("Open Take & Return", "CFG:CMD:CUSTODY_OPEN", ""),
+            ("Home Point: Refresh Contents", "CFG:CMD:CUSTODY_HOME_REFRESH", ""),
+            ("Home Point: Next Page", "CFG:CMD:CUSTODY_HOME_NEXT", ""),
+            ("Home Point: Previous Page", "CFG:CMD:CUSTODY_HOME_PREVIOUS", ""),
+            ("Home Point: Clear View", "CFG:CMD:CUSTODY_HOME_CLEAR", ""),
             ("My Open Loans", "CFG:CMD:CUSTODY_MY_LOANS", ""),
             ("Take Selected Item", "CFG:CMD:CUSTODY_TAKE", ""),
             ("Report Item Returned", "CFG:CMD:CUSTODY_REPORT_RETURN", ""),

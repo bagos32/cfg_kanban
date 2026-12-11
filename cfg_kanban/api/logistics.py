@@ -647,6 +647,11 @@ def lookup_logistics_tag(scan_value, operator_session_token):
         master = (frappe.get_doc("CFG Kanban Master", card.kanban_master)
                   if card.kanban_master else None)
         result = {"identity": {"identity_type": "Kanban Card", "name": card_name}}
+        if card.card_type == "Location Card":
+            from cfg_kanban.services.custody_home_points import for_location
+            contents = for_location(card, operator_session_token)
+            if contents is not None:
+                result["home_point_contents"] = contents
         if (card.card_type == "Location Card" and
                 card.get("location_purpose") == "Warehouse Operations"):
             result["warehouse_operations"] = get_warehouse_operations_context(card, profile)
@@ -701,6 +706,8 @@ def lookup_logistics_tag(scan_value, operator_session_token):
                 result["withdrawal"] = get_withdrawal(
                     card.active_cycle, operator_session_token
                 )
+            return result
+        if "home_point_contents" in result and card.get("location_purpose") != "Supplier Receiving":
             return result
         result["supplier_receiving"] = get_supplier_receiving_context(
             scan_value, operator_session_token
@@ -817,16 +824,27 @@ def _resolve_kanban_card_scan(scan_value):
     supplier-receiving and general logistics paths from interpreting the same
     printed card differently.
     """
-    value = str(scan_value or "").strip()
-    if not value:
+    from cfg_kanban.services.custody_scans import card_identity, text
+    import uuid
+    try:
+        raw = text(scan_value)
+    except ValueError:
         frappe.throw("Scan or enter a Kanban Card identity")
-    for fieldname in ("qr_code", "uuid", "card_number", "name"):
-        card_name = frappe.db.get_value(
-            "CFG Kanban Card", {fieldname: value}, "name"
-        )
-        if card_name:
-            return card_name
-    return None
+    values = list(dict.fromkeys((raw, card_identity(raw))))
+    try:
+        canonical = str(uuid.UUID(values[-1].lower()))
+        values = list(dict.fromkeys(values + [canonical, canonical.replace("-", "")]))
+    except ValueError:
+        pass
+    matches = set()
+    for value in values:
+        for fieldname in ("qr_code", "uuid", "card_number", "name"):
+            card_name = frappe.db.get_value("CFG Kanban Card", {fieldname: value}, "name")
+            if card_name:
+                matches.add(card_name)
+    if len(matches) > 1:
+        frappe.throw("This identity matches more than one Kanban Card; ask the administrator to correct its labels")
+    return next(iter(matches), None)
 
 
 @frappe.whitelist()

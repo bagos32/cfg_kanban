@@ -392,3 +392,38 @@ node cfg_kanban/tests/run_custody_browser.mjs
 
 Actual scanner acceptance and deployed revision: **Pending**. Previous custody and
 separate Package L1 production-acceptance requirements still apply.
+
+
+## Home Point Contents and independent return receipt
+
+Working base: `fac5991` (11 December 2026); changes pending owner commit/deployment.
+No live records, permissions, deployments or ERP balances were changed by local
+verification. Record the final deployed revision and physical scanner acceptance
+below before treating these scenarios as site acceptance.
+
+Automated verification: **473 Python tests passed** (including 19 new home-point/
+independent-receipt cases), **47 Node test entries passed** (including 14 new
+Logistics UI checks and 52 existing Service Task UI assertions). JavaScript,
+Python/JSON syntax and scoped added-line whitespace checks pass. These are
+offline ORM/RPC/DOM tests; native MariaDB, real browser/scanner and deployment
+acceptance remain pending. New focused tests cover exact
+QR/UUID aliases, no-write reads, Company and borrower/custodian scope, privacy,
+loan home snapshots, invalid/disabled cards, idle activity, page/refresh races,
+independent shared/mobile receipt and the Self-service home-scan gate.
+
+| ID | Action | Expected | Site result |
+| --- | --- | --- | --- |
+| HP01 | Create a Home Point Location Card for KEY-DRAWER-01 with Location Company and no Master/Warehouse. Print Home Point QR. | Same Company snapshot and permanent QR/UUID; no ERP document; dedicated home-point label. Missing Company or changing established Company fails. | Pending |
+| HP02 | Link shared custody items to that Card under both return policies. Scan the printed QR, UUID, uppercase UUID and normal scanner output in main Logistics. | Same Home Point Contents opens. No loan/stock/audit mutation from a scan. | Pending |
+| HP03 | Take one item and report another returned. Hold another damaged item; leave one Available. | Actual statuses remain distinct; only Available is available. Overdue is separate. | Pending |
+| HP04 | Scan as an eligible other borrower, custodian, outsider and wrong-Company operator. Repeat by direct authenticated endpoint. | Authorized rows/totals only. Other holder names restricted; authorized receiver sees permitted details. No unauthorized Item QR/action/media data. Wrong Company denied. | Pending |
+| HP05 | Use two points with the same Location Reference and same Home Return Point text. | Exact Card Link selects the items; text names do not combine points. | Pending |
+| HP06 | Change an Item's default Home after checkout, then normally return and issue again. Include an older unlinked open Loan. | Old Loan keeps original point until returned; the next Loan uses revised point. Unlinked history is not retroactively moved. | Pending |
+| HP07 | Load 21 items; use touch and printed HOME_NEXT/PREVIOUS/REFRESH/CLEAR commands. Scan in full-screen kiosk mode without mouse/keyboard beyond scanner. | 20 rows/page, stable paging, clear/refocus; no mutation. Record actual scanner model and deployed revision. | Pending |
+| HP08 | Keep view open while another terminal returns an item; open a dialog/transaction mode; switch operator/point during a delayed lookup. Revoke access. | Safe refresh shows current status, preserves dialog/scroll/focus and does not renew idle activity. Late replies cannot restore old identity/point. Failed scope read clears stale contents and retains ERP/operator login. | Pending |
+| HP09 | Reuse an operational warehouse/dispatch/receiving Location Card linked to custody items. | Existing authorized stock console remains, with permitted contents alongside; custody scope does not grant stock operations. | Pending |
+| IR01 | Give a Supervisor borrower eligibility and scoped receiving authority, then have them take and try to confirm their own Custodian Confirmation return, including direct API/paired mobile. | Their Confirm Return/receiving capability is absent, explanation visible, direct/queued operation denied. No loan/audit mutation. | Pending |
+| IR02 | As that Supervisor report returned, then have another authorized custodian confirm physical receipt. Repeat for a named custodian's own loan. | Separate receiver closes once with actual accepted_by; holder/reporting actor preserved. | Pending |
+| IR03 | Mark that holder's item damaged and attempt Found/Return to Service + Confirm Physical Return as the same Supervisor. | Self-receipt denied; Keep Current Loan remains available. Different receiver can complete receipt. | Pending |
+| IR04 | Configure a Self-service Return with required Home scan, then borrow as a Supervisor with receiving authority. | Own return still allowed only through Self-service rules; missing/wrong Home fails and correct scan succeeds. Receiving authority cannot skip it. | Pending |
+| IR05 | Receive an accepted Employee Assignment while its holder also has custodian authority; separately cancel/recover an unaccepted never-handed-out issue as its issuer. | Accepted holder cannot self-receive; different receiver works. Existing unaccepted physical recovery remains intact. | Pending |

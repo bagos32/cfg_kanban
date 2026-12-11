@@ -14,6 +14,12 @@ def scan_confirmation(item_name, action, expected_revision, expected_loan, scan_
 
 
 @frappe.whitelist(methods=["POST"])
+def home_point_contents(location_card, operator_session_token):
+    from cfg_kanban.services.custody_home_points import contents
+    return contents(location_card, operator_session_token)
+
+
+@frappe.whitelist(methods=["POST"])
 def list_items(operator_session_token, mode="My Open Loans", company=None, home_point=None):
     return service.list_items(operator_session_token, mode, company, home_point)
 

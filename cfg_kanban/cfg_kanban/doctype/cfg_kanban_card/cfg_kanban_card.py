@@ -61,6 +61,7 @@ class CFGKanbanCard(Document):
             frappe.throw("Asset is required for an Asset Card")
         if self.card_type == "Location Card" and not self.location_reference:
             frappe.throw("Location Reference is required for a Location Card")
+        self._validate_home_point()
         if (self.card_type == "Location Card" and
                 self.get("location_purpose") in (
                     "Supplier Receiving", "Warehouse Operations", "Dispatch Operations"
@@ -85,6 +86,18 @@ class CFGKanbanCard(Document):
         if self.get('adhoc_enabled'):
             from cfg_kanban.services.adhoc_tasks import validate_card
             validate_card(self)
+
+    def _validate_home_point(self):
+        if self.card_type != "Location Card" or self.get("location_purpose") != "Take & Return Home Point":
+            return
+        company = self.get("location_company")
+        if not company:
+            frappe.throw("Location Company is required for a Take & Return Home Point")
+        before = None if self.is_new() else self.get_doc_before_save()
+        if before and before.company and before.company != company:
+            frappe.throw("The home point Company cannot change; create a separate Location Card")
+        frappe.get_doc("Company", company).check_permission("read")
+        self.company = company
 
     def _validate_job_owner_policy(self, production_types):
         before = None if self.is_new() else self.get_doc_before_save()

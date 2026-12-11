@@ -137,6 +137,11 @@ def supervisor(item, profile):
                 and company_allowed(profile, item.company, role))
 
 
+def receiving_own_loan(profile, loan):
+    return bool(loan and loan.holder == profile.employee and (
+        loan.card_type != model.ASSIGNMENT or loan.status in model.ASSIGNED))
+
+
 def scope(item, profile, loan=None, strict=True):
     result = dict(borrower=borrower(item, profile), custodian=custodian(item, profile, loan),
                   supervisor=supervisor(item, profile))
@@ -146,7 +151,11 @@ def scope(item, profile, loan=None, strict=True):
         and loan.status in (model.ASSIGNMENT_PENDING, model.ASSIGNMENT_RECOVERY) and loan.borrower == profile.employee)
     request = pending_handover(loan)
     result["incoming"] = bool(result["borrower"] and request and request.to_employee == profile.employee)
-    result["receive"] = bool(result["custodian"] or result["supervisor"] and item.get("supervisor_can_receive"))
+    # A receiving role never lets the holder approve their own physical return.
+    # An unaccepted Employee Assignment still belongs to its issuer: cancelling
+    # and recovering a never-handed-out issue is a separate existing workflow.
+    result["receive"] = bool(not receiving_own_loan(profile, loan) and (
+        result["custodian"] or result["supervisor"] and item.get("supervisor_can_receive")))
     if not any(result.values()) and not custodian(item, profile):
         if strict:
             deny()

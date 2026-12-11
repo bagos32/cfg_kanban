@@ -95,6 +95,7 @@ def validate_item(doc):
     if doc.require_home_scan:
         if doc.return_policy != "Self-service Return" or not doc.home_location_card:
             frappe.throw("Home scanning requires a self-service return and an existing Location Card")
+    if doc.home_location_card:
         location = frappe.get_doc("CFG Kanban Card", doc.home_location_card)
         if (location.card_type != "Location Card" or not location.active or location.company != doc.company
                 or location.get("blocked") or location.get("current_state") == "Inactive"):

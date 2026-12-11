@@ -292,3 +292,55 @@ Company, owner, active Location Card and exact saved-loan rules still apply.
 This identifies the configured return point; it does not measure physical GPS.
 Run [R01–R08](TEST_TAKE_AND_RETURN_CARD.md#direct-return-scanning-regression) with
 the actual site scanner and printed labels.
+
+
+## Home Point Contents — box, drawer or hanger board
+
+After the update is migrated/built, use the following setup as Administrator:
+
+1. Create **CFG Kanban Card**: Card Type **Location Card**, Location Purpose
+   **Take & Return Home Point**, Card Number **KEY-DRAWER-01**, Location Reference
+   **Office Key Drawer**, and **Location Company** = the owning Company. Leave
+   Kanban Master and Current Warehouse blank. Save it active.
+2. Use **Print Kanban → Print Home Point QR**. Attach this permanent Location
+   label to the box/drawer/hanger board. It is separate from each object's Item QR.
+3. On every relevant **CFG Kanban Custody Item**, set **Home Location Card** to
+   this saved Card and **Home Return Point** to a useful label. The Link is now
+   visible under either shared-loan return policy. Mandatory home scanning remains
+   optional for Self-service Return; it is not needed just to view contents.
+4. In **Kanban Logistics**, identify an eligible borrower or custodian and scan
+   the point QR/UUID or Card Number. The **Home Point Contents** list shows only
+   that person's authorized items, recorded statuses, overdue indicators and
+   permitted holder names. It is a read-only checklist for physical comparison.
+5. Try one Available item, one On Loan and one Awaiting Return Confirmation.
+   The reported-return item must not appear Available. A different borrower can
+   see permitted availability but not another holder's details. Custodian access
+   still follows existing Company and responsibility/named-person rules.
+6. Use **Refresh Contents** or rescan the point. **Previous/Next** page 20 items.
+   The printable command equivalents are `CFG:CMD:CUSTODY_HOME_REFRESH`,
+   `CFG:CMD:CUSTODY_HOME_PREVIOUS`, `CFG:CMD:CUSTODY_HOME_NEXT`, and
+   `CFG:CMD:CUSTODY_HOME_CLEAR`. Existing safe refresh also rechecks after about
+   15 seconds without renewing idle activity, moving focus or replacing a dialog.
+
+Existing same-Company Location Cards linked to custody items can be reused.
+Warehouse/dispatch/receiving views remain alongside authorized contents. Use a
+dedicated home point for a simple box without stock operations. Matching is by
+the exact saved Card, not its free-text location name.
+
+Open Loans keep the home saved at checkout. Changing the Item's home now does
+not relocate its current Loan. Older open Loans without a home Card Link remain
+in the ordinary Service Task Panel until returned; the next issue captures the
+configured Link. No history is rewritten.
+
+## Independent confirmation of your own return
+
+For **Custodian Confirmation**, the holder needs another authorized Employee to
+confirm physical receipt, including when the holder is a Supervisor or named
+custodian. They may report the item returned where enabled; it remains outstanding
+until that separate receipt. Found/Return to Service cannot bypass this rule.
+An accepted Employee Assignment also needs a different receiver; the existing
+never-handed-out assignment recovery remains available to its issuer.
+
+Configured **Self-service Return** still permits the holder's own confirmation
+and enforces its saved home scan. A supervisor's receiving role cannot bypass
+that scan. The shared terminal and paired mobile use the same server rules.

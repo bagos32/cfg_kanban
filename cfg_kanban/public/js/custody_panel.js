@@ -86,6 +86,7 @@
    dialog.set_title("Take & Return · "+escape(c.item_reference));
    const permitted=Object.keys(LABELS).filter(action=>c.actions[action]);state.actionChoices=permitted;
    body.html('<div class="cfg-custody-panel"><h3>'+escape(c.item_reference+" · "+c.display_name)+'</h3><p><strong>'+escape(c.card_type+" · "+c.availability+(c.overdue?" · OVERDUE":""))+'</strong></p><p>Home: '+escape(c.home_point)+(c.assignment?'':' · Due: '+escape(date(c.due_on)))+'</p><p>'+activity(c)+'</p>'+
+    (c.return_notice?'<p class="alert alert-info" role="status">'+escape(c.return_notice)+'</p>':"")+
     (c.loan?'<p>Holder: <strong>'+escape(c.loan.holder_name)+'</strong> · Issued by '+escape(c.loan.issuer_name)+' · '+escape(date(c.loan.issued_on))+'</p><p>Loan: '+escape(c.loan.name)+' · '+escape(c.loan.return_policy)+'</p>':'<p>'+escape(c.availability==="On Loan"||c.availability==="Awaiting Return Confirmation"?"Holder details are restricted to the assigned person and authorized custodians/supervisors.":"")+'</p>')+
     assignmentDetail(c)+
     (c.handover?'<div class="alert alert-info">'+escape(handoverText(c))+'<p>'+escape(c.handover.condition_note||'')+'</p><p>'+escape(c.handover.handover_reference||'')+'</p><strong>The current holder remains responsible until the named recipient accepts the physical item.</strong></div>':'')+

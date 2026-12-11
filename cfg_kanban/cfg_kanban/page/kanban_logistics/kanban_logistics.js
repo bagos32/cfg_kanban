@@ -11,7 +11,7 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 		delivery_sessions: [], return_cases: [], vehicle_warehouses: [], open_reconciliations: [],
 		recent_reconciliations: [], can_reconcile: false, reconciliation: null,
 		lookup: null, scan_mode: "lookup", live_timer: null, live_revision: null,
-		dispatch_plan_line: null, live_request: false, interaction_epoch: 0 };
+		dispatch_plan_line: null, live_request: false, interaction_epoch: 0, lookup_epoch: 0, home_point_page: 0 };
 	field_assets.then(() => window.cfg_field_ui?.mountSwitch(page, "logistics", () => ({employee: state.operator?.employee})));
 	const $sticky = $("<div class='cfg-logistics-sticky'></div>").appendTo(page.main);
 	const $scanner = $(`<div class="frappe-card cfg-logistics-scanner">
@@ -89,6 +89,7 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 	}
 
 	async function load() {
+		const home_point_card = state.lookup?.home_point_contents?.location_card;
 		const load_epoch = state.load_epoch = (state.load_epoch || 0) + 1;
 		state.interaction_epoch += 1;
 		sync_session_from_storage();
@@ -127,8 +128,8 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 			const last_reconciliation = localStorage.getItem(last_reconciliation_key);
 			if (last_reconciliation) await open_reconciliation(last_reconciliation, { quiet: true });
 			else render_reconciliation();
-			if (state.lookup?.warehouse_operations?.location_card) {
-				const card=state.lookup.warehouse_operations.location_card;
+			if (home_point_card || state.lookup?.warehouse_operations?.location_card) {
+				const card=home_point_card || state.lookup.warehouse_operations.location_card;
 				const fresh=await frappe.call({method:"cfg_kanban.api.logistics.lookup_logistics_tag",args:{scan_value:card,operator_session_token:requested_token}});
 				if (!load_is_current(requested_token, load_epoch)) return;
 				state.lookup=fresh.message;
@@ -153,6 +154,7 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 	}
 
 	function clear_work_view() {
+		state.lookup_epoch += 1; state.home_point_page = 0;
 		state.loose_tag_action?.close();
 		state.routes = []; state.manifests = []; state.recent_manifests = []; state.internal_transfers = [];
 		state.delivery_sessions = []; state.return_cases = []; state.vehicle_warehouses = [];
@@ -173,6 +175,7 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 	function sync_session_from_storage() {
 		const stored_token = localStorage.getItem(session_key);
 		if (stored_token === state.token) return false;
+		state.lookup_epoch += 1; state.home_point_page = 0;
 		state.token = stored_token;
 		state.loose_tag_action?.close(); state.operator = null;
 		state.routes = [];
@@ -215,6 +218,8 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 		if (!live_refresh_safe(requested_token, requested_epoch)) return;
 		state.live_request = true;
 		try {
+			if (state.scan_mode === "lookup" && state.lookup?.home_point_contents &&
+				!(await refresh_home_point_contents(requested_token, () => live_refresh_safe(requested_token, requested_epoch)))) return;
 			const response = await frappe.call({
 				method: "cfg_kanban.api.logistics.get_logistics_live_revision",
 				args: { operator_session_token: requested_token,
@@ -949,6 +954,77 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 	}
 
 	function render_lookup() {
+		const point = state.lookup?.home_point_contents;
+		if (point && !state.lookup.warehouse_operations && !state.lookup.dispatch_operations && !state.lookup.supplier_receiving) $lookup.empty();
+		else render_logistics_lookup();
+		if (!point) return;
+		const pages = Math.max(1, Math.ceil(point.rows.length / 20));
+		state.home_point_page = Math.min(state.home_point_page, pages - 1);
+		const $point = $(home_point_contents_html(point, state.home_point_page)).prependTo($lookup);
+		$point.find("[data-home-command]").on("click", event => home_point_command(event.currentTarget.dataset.homeCommand));
+	}
+
+	function home_point_contents_html(point, page_number) {
+		const e = value => frappe.utils.escape_html(String(value ?? ""));
+		const date = value => value ? (frappe.datetime?.str_to_user?.(String(value)) || String(value)) : "—";
+		const colors = {"Available":"green", "On Loan":"orange", "Awaiting Return Confirmation":"orange", "Unavailable":"red"};
+		const pages = Math.max(1, Math.ceil(point.rows.length / 20));
+		const rows = point.rows.slice(page_number * 20, page_number * 20 + 20).map(row => `<tr>
+			<td><strong>${e(row.item_reference)}</strong><br>${e(row.display_name)}<small class="text-muted d-block">${e(row.card_type)}</small></td>
+			<td><span class="indicator-pill ${colors[row.availability] || "blue"}">${e(row.availability)}</span>${row.overdue ? `<br><strong class="text-danger">${__("Overdue")}</strong>` : ""}</td>
+			<td>${e(row.holder_name || (row.availability === "Available" ? "—" : __("Not shown")))}</td>
+			<td>${e(date(row.due_on))}</td><td>${e(row.home_point)}</td></tr>`).join("");
+		return `<section class="frappe-card cfg-custody-home-point p-3">
+			<h3>${__("Home Point Contents")} · ${e(point.location_reference || point.card_number)}</h3>
+			<p>${e(point.company)} · ${e(point.card_number)} · ${point.rows.length} ${__("authorized items")}</p>
+			<p class="text-muted">${__("Recorded home allocation and custody status. Check physical presence separately. Scanning this point does not receive or return items.")}</p>
+			<p>${Object.entries(point.totals).map(([status, count]) => `${e(status)}: <strong>${e(count)}</strong>`).join(" · ")}</p>
+			<div class="table-responsive"><table class="table table-bordered"><thead><tr><th>${__("Item")}</th><th>${__("Recorded Status")}</th><th>${__("Holder")}</th><th>${__("Due By")}</th><th>${__("Home Return Point")}</th></tr></thead>
+			<tbody>${rows || `<tr><td colspan="5">${__("No authorized items are linked to this home point.")}</td></tr>`}</tbody></table></div>
+			<p class="text-muted">${__("Checked")}: ${e(date(point.checked_on))} · ${e(point.timezone)} · ${__("Page")} ${page_number + 1}/${pages}</p>
+			<button class="btn btn-default" data-home-command="PREVIOUS" ${page_number ? "" : "disabled"}>${__("Previous")}</button>
+			<button class="btn btn-default" data-home-command="NEXT" ${page_number + 1 < pages ? "" : "disabled"}>${__("Next")}</button>
+			<button class="btn btn-primary" data-home-command="REFRESH">${__("Refresh Contents")}</button>
+			<button class="btn btn-default" data-home-command="CLEAR">${__("Clear View")}</button></section>`;
+	}
+
+	function home_point_scan_command(raw) {
+		const value = String(raw || "").trim().replace(/^\][A-Za-z][0-9]/, "").toUpperCase();
+		return /^CFG:CMD:CUSTODY_HOME_(REFRESH|NEXT|PREVIOUS|CLEAR)$/.exec(value)?.[1] || null;
+	}
+
+	async function home_point_command(command) {
+		if (!state.lookup?.home_point_contents || state.scan_mode !== "lookup") return scanner_error(__("Scan a home point in lookup mode first."));
+		if (command === "CLEAR") { clear_manifest_view(); return; }
+		if (command === "NEXT") state.home_point_page = Math.min(state.home_point_page + 1, Math.max(0, Math.ceil(state.lookup.home_point_contents.rows.length / 20) - 1));
+		if (command === "PREVIOUS") state.home_point_page = Math.max(0, state.home_point_page - 1);
+		if (command === "REFRESH") await refresh_home_point_contents(state.token);
+		else render_lookup();
+		focus_scanner();
+	}
+
+	async function refresh_home_point_contents(token, apply_guard = () => true) {
+		const card = state.lookup?.home_point_contents?.location_card, epoch = state.lookup_epoch;
+		if (!card) return true;
+		const current = () => apply_guard() && is_current_panel() && state.token === token &&
+			localStorage.getItem(session_key) === token && state.lookup_epoch === epoch && state.lookup?.home_point_contents?.location_card === card;
+		const scroll_host = $(page.main).closest(".layout-main-section-wrapper").get(0), scroll = scroll_host?.scrollTop;
+		try {
+			const response = await frappe.call({method:"cfg_kanban.api.custody.home_point_contents", type:"POST",
+				args:{location_card:card, operator_session_token:token}, error:()=>{}});
+			if (!current()) return false;
+			state.lookup = {...state.lookup, home_point_contents:response.message}; render_lookup();
+			if (scroll_host) scroll_host.scrollTop = scroll;
+			return true;
+		} catch (error) {
+			if (!current()) return false;
+			state.lookup = null; render_lookup();
+			scanner_error(server_error_message(error, __("Home Point Contents could not refresh. Rescan the point to verify current access and status.")));
+			return false;
+		}
+	}
+
+	function render_logistics_lookup() {
 		if (!state.lookup) return $lookup.empty();
 		const pending_output=state.lookup.pending_output_declaration;
 		const pe=frappe.utils.escape_html;
@@ -3103,7 +3179,7 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 
 	function repack_scanner_help() {
         frappe.msgprint(__("Loose Tag: PACK_LOOSE_TAG opens picking. Scan DPL, select customer stop for an Open Route pool, source Stock Tag, Plan row if ambiguous, CFG:QTY:MATERIAL:n, LOOSE_TAG_ADD. Repeat, Confirm, LOOSE_TAG_PRINT. CANCEL_LOOSE_TAG plus pack QR and reason undoes an unused unclaimed pack. LOOSE_TAG_READBACK / VOID preserve unknown writes. Camera and Tab/Enter are supported. All action commands use CFG:CMD:. Customer Return QC: VIEW_RETURN_QC_MONITOR opens the full return worklist. Sign in with Customer Return QC responsibility. Scan a Temporary Return Note or CFG:SELECT:1–10; NEXT_MATERIALS / PREVIOUS_MATERIALS page cases. QC_INSPECT_RETURN opens the existing authorized QC workflow; RETURN_CASE_RECORD opens the case form. REFRESH updates; CANCEL clears selection. These commands use CFG:CMD: and can be printed from Scanner Command Labels."));
-		frappe.msgprint(__("Lorry routes: CFG:CMD:VIEW_LORRY_ROUTE shows customer names and addresses without a Site QR. EDIT_ROUTE_SEQUENCE opens Supervisor planning. Scan a lorry card or Plan; select an exact numbered trip/Plan if several apply. ROUTE_TEMPLATE selects a preset; ROUTE_ADD_STOP and ROUTE_ASSIGN_PLAN capture customer/source choices. ROUTE_MOVE_UP / ROUTE_MOVE_DOWN provide scanner and touch alternatives to dragging. ROUTE_SAVE_DRAFT / ROUTE_APPROVE_SEQUENCE choose the action, then Confirm. Drivers select the assigned Stop and scan Customer Site QR when the Supervisor policy requires it, then Confirm. ROUTE_SHEET_CAMERA / ROUTE_SHEET_REFRESH and standard numbered choice paging work throughout. ROUTE_SHEET_REASON arms the reason for ROUTE_CANCEL_SHEET / ROUTE_CLOSE_SHEET / ROUTE_VOID_PENDING. A started legacy sheet enters Cancellation Pending: no new visits. ROUTE_OPEN_DELIVERIES and ROUTE_REVIEW_PLANS show numbered existing Sessions and E5 reviews. Resolve and settle them, Refresh, then finish cancellation; posted documents remain intact. Cancel preserves pending requests. All action names use CFG:CMD:. Direct Customer Return: CFG:CMD:DIRECT_CUSTOMER_RETURN opens Company/Customer selection without a Customer Site QR. Select numbered header inputs and scan exact values. RETURN_ITEMS, RETURN_ADD_ITEM, numbered columns and Material Qty enter returned stock quantities; RETURN_NEXT_ITEM / RETURN_PREVIOUS_ITEM move rows, RETURN_INPUTS returns to headers. RETURN_REASON arms the return reason; RETURN_CAMERA opens the camera. Confirm first reviews stock UOM quantities, then Confirm issues the Temporary Return Note. RETURN_EDIT corrects before submission. Unknown submissions retain their original payload across reopening. RETURN_RECONCILE reads the outcome; RETURN_VOID_REASON plus a reason and RETURN_VOID_PENDING abandons only an unrecorded action. Cancel preserves pending details. These actions use CFG:CMD:; Next/Previous Material Choices page inputs. QC/accounting and disposition use the existing Return Case. Route counts: START_ROUTE_COUNT opens numbered scanner inputs for the lorry; Confirm starts the existing D3 count. ROUTE_COUNT_SCAN arms tag/container counting; ROUTE_COUNT_LOOSE opens the scanner table using DELIVERY_ADD_ROW, numbered columns and scanned values. DELIVERY_INPUTS returns to headers. ROUTE_COUNT_EVALUATE compares stock; ROUTE_COUNT_CLOSE opens scanner-operable closing notes/correction details, then Confirm. These commands use CFG:CMD:. Trip Handover: CFG:CMD:TRIP_HANDOVER opens the full-page per-item recovery view. Select a Trip/Plan; HANDOVER_BEGIN_REVIEW freezes fulfilment after Confirm. HANDOVER_ITEMS, numbered source, HANDOVER_DESTINATION, numbered route or Keep on Lorry, Material Qty and HANDOVER_ADD build choices. HANDOVER_REASON arms the reason; HANDOVER_APPROVE then Confirm freezes every quantity. HANDOVER_MOVEMENTS opens each existing scan/post checklist. HANDOVER_CANCEL_DECISIONS then reason and Confirm cancels the whole unused arrangement only before ERP work. HANDOVER_RETURNS opens existing QC custody. After all movements, use a fresh D3 count and HANDOVER_FINISH. Scanner Help is available on that page. Guided leftovers: RECOVER_DISPATCH opens the Return / Transfer checklist for an active Review. Select an approved route, RECOVERY_REASON and reason, Confirm. Scan tags/containers; select loose rows, Material Qty and Confirm. RECOVERY_PREPARE then Confirm reserves; RECOVERY_POST then Confirm creates/posts the Stock Entry. RECOVERY_CANCEL with a new reason cancels only an unused recovery. RECOVERY_REFRESH / CAMERA / SOURCE are available. After posting, close a fresh D3 count and FINISH_DISPATCH_REVIEW. Close Route validates completed stops, submitted deliveries/proof and this route’s remaining quantities without counting unrelated lorry stock. CLOSE_DISPATCH_PLAN opens standalone Open Route Stock closure; select the exact completed return Manifest or scan it after CLOSE_PLAN_RETURN, enter DISPATCH_REVIEW_REASON and a reason, then Confirm. Camera, numbered choices, paging and Refresh work in the same dialog; no new stock movement is posted. E5 remains available for incomplete evidence. Dispatch Review: REVIEW_DISPATCH opens Plan/Review selection and freezes new fulfilment after Confirm. FINISH_DISPATCH_REVIEW, HOLD_DISPATCH_REVIEW and RESUME_DISPATCH_REVIEW select the action. Scan a numbered closing choice, closed KREC count, optional submitted Stock Entry using DISPATCH_REVIEW_MOVEMENT, reason and Confirm. DISPATCH_REVIEW_COUNT / REASON arm input; DISPATCH_REVIEW_CAMERA opens camera; DISPATCH_REVIEW_REFRESH re-reads recorded status. Stock-stays closes the trip and releases commitments; Continue Same Plan Overnight retains them until explicit Resume. Counting uses the existing D3 panel. These commands use CFG:CMD:. Open Route: START_ROUTE_DELIVERY opens Plan/Site selection. PLAN_ROUTE_STOP adds one planned visit as Supervisor; APPROVE_ROUTE_ORDER and SKIP_ROUTE_STOP require a selected planned Stop and reason. ALLOCATE_ROUTE_STOCK opens source selection in the current Route Delivery Session. Scan a tag/container or ERP Item, exact Batch when required, select prepared/unassigned stock, CFG:QTY:MATERIAL:n and Confirm. Quantity bins allow partial stock quantities; ordinary logistics containers deliver all current tags. ROUTE_ITEM / ROUTE_BATCH / ROUTE_REASON / ROUTE_SOURCE arm inputs. ROUTE_CAMERA opens the camera. Numbered choices and Next/Previous Material Choices page selections; Cancel preserves unknown requests for the original operator. ROUTE_RECONCILE re-reads its recorded result; ROUTE_VOID_PENDING requires a reason and cancels only an unrecorded action, preventing late execution. Recorded allocations are reopened and must use their ordinary release controls. All action commands use CFG:CMD:. Warehouse Delivery/Pickup: CFG:CMD:START_WAREHOUSE_DELIVERY opens the same prepared Plan/Site selection without a lorry. CONFIRM_CUSTOMER_ALLOCATION, CREATE_CUSTOMER_DELIVERY_NOTE, CAPTURE_DELIVERY_PROOF and ACKNOWLEDGE_PICKUP open scanner-operable actions for the current Session. DELIVERY_RECIPIENT arms the name, numbered choices select input fields, DELIVERY_CAMERA scans a value; Confirm/Cancel complete or close. ERP table inputs use DELIVERY_ADD_ROW, DELIVERY_NEXT_ROW, DELIVERY_PREVIOUS_ROW, numbered column values and DELIVERY_INPUTS to return. Next/Previous Material Choices page inputs. Profile Pickup Acknowledgement selects name, signature or both; Customer Site evidence also applies. Prepared Customer Delivery: CFG:CMD:START_PREPARED_DELIVERY opens the action. Scan a loaded or warehouse-ready Plan or Customer Site, choose CFG:SELECT:1–10 if needed, scan the exact Customer Site and Confirm. For a consolidated Plan, select the exact customer scope; one Plan can cover several stops. Loaded quantities are reused without re-entry. NEXT_MATERIALS / PREVIOUS_MATERIALS page Plans; PREPARED_DELIVERY_SOURCE starts another selection; PREPARED_DELIVERY_CAMERA opens camera; CANCEL exits safely. Continue with the existing allocation confirmation, Delivery Note and proof workflow. FEFO / FIFO Isolation: CFG:CMD:STOCK_ISOLATION opens the action. Scan a tag/bin, select CFG:SELECT:1–10 if several targets, scan CFG:CMD:ISOLATE_STOCK or CFG:CMD:RELEASE_STOCK, reason and CFG:CMD:CONFIRM. CFG:CMD:ISOLATION_SOURCE arms another source; Next/Previous Material Choices page targets; Cancel exits. Bin isolation covers future loads until released. Tag isolation follows stock splits/replacements. Batch isolation remains independent. Only an unrestricted Supervisor with Override permission may change rules. Explicit scans still require normal validity. Release Stock Tag: CFG:CMD:RELEASE_CONTAINER_STOCK. Source container/tag, numbered fill if needed, Material Qty, unused Main tag for internal or partial releases, reason, Confirm. Whole physical tags can keep their current tag. No destination bin is required; stock remains in the same warehouse, and certificates/expiry stay with it. Camera and Tab/Enter scans work. Intermediate Hopper WIP uses Recover Hopper. Move / Repack: tablets can use Scan with Camera, Scan Source with Camera, Scan Destination with Camera and Scan New Tag with Camera. CFG:CMD:REPACK_CAMERA opens the general camera. Destination requires an existing reusable bin; unused registered stock labels go in Optional New Preprinted Main Tag after an empty bin is selected. Scanners may end each code with Tab or Enter, including the global open command. Keep scanning in the dialog Scanner field; a blank Tab or Shift-Tab retains normal navigation. Scan CFG:CMD:MOVE_CONTAINER_STOCK, source Stock Tag or container, CFG:SELECT:1–10 if several fills, CFG:QTY:MATERIAL:n, destination container, numbered destination choice if needed, reason, then CFG:CMD:CONFIRM. Existing destination stock uses its current tag and combines quantities. For an empty destination only, CFG:CMD:REPACK_NEW_TAG arms a new unused Main Stock Tag. CFG:CMD:REPACK_SOURCE, REPACK_DESTINATION and REPACK_REASON re-arm those fields. NEXT_MATERIALS / PREVIOUS_MATERIALS page choices; CANCEL closes safely. An unacknowledged move remains locked for its original operator to retry, including after reopening or refresh. Print these commands from Kanban Operator → Scanner Command Labels. Intermediate Hopper WIP uses Recover Hopper."));
+		frappe.msgprint(__("Take & Return home points: scan the saved Home Location Card QR, UUID or Card Number in lookup mode. Home Point Contents lists only your authorized items and recorded states; it never receives stock or confirms a return. CUSTODY_HOME_REFRESH rechecks current contents and access, CUSTODY_HOME_NEXT / CUSTODY_HOME_PREVIOUS page the list, and CUSTODY_HOME_CLEAR clears it. These commands use CFG:CMD: and are available in Scanner Command Labels. Lorry routes: CFG:CMD:VIEW_LORRY_ROUTE shows customer names and addresses without a Site QR. EDIT_ROUTE_SEQUENCE opens Supervisor planning. Scan a lorry card or Plan; select an exact numbered trip/Plan if several apply. ROUTE_TEMPLATE selects a preset; ROUTE_ADD_STOP and ROUTE_ASSIGN_PLAN capture customer/source choices. ROUTE_MOVE_UP / ROUTE_MOVE_DOWN provide scanner and touch alternatives to dragging. ROUTE_SAVE_DRAFT / ROUTE_APPROVE_SEQUENCE choose the action, then Confirm. Drivers select the assigned Stop and scan Customer Site QR when the Supervisor policy requires it, then Confirm. ROUTE_SHEET_CAMERA / ROUTE_SHEET_REFRESH and standard numbered choice paging work throughout. ROUTE_SHEET_REASON arms the reason for ROUTE_CANCEL_SHEET / ROUTE_CLOSE_SHEET / ROUTE_VOID_PENDING. A started legacy sheet enters Cancellation Pending: no new visits. ROUTE_OPEN_DELIVERIES and ROUTE_REVIEW_PLANS show numbered existing Sessions and E5 reviews. Resolve and settle them, Refresh, then finish cancellation; posted documents remain intact. Cancel preserves pending requests. All action names use CFG:CMD:. Direct Customer Return: CFG:CMD:DIRECT_CUSTOMER_RETURN opens Company/Customer selection without a Customer Site QR. Select numbered header inputs and scan exact values. RETURN_ITEMS, RETURN_ADD_ITEM, numbered columns and Material Qty enter returned stock quantities; RETURN_NEXT_ITEM / RETURN_PREVIOUS_ITEM move rows, RETURN_INPUTS returns to headers. RETURN_REASON arms the return reason; RETURN_CAMERA opens the camera. Confirm first reviews stock UOM quantities, then Confirm issues the Temporary Return Note. RETURN_EDIT corrects before submission. Unknown submissions retain their original payload across reopening. RETURN_RECONCILE reads the outcome; RETURN_VOID_REASON plus a reason and RETURN_VOID_PENDING abandons only an unrecorded action. Cancel preserves pending details. These actions use CFG:CMD:; Next/Previous Material Choices page inputs. QC/accounting and disposition use the existing Return Case. Route counts: START_ROUTE_COUNT opens numbered scanner inputs for the lorry; Confirm starts the existing D3 count. ROUTE_COUNT_SCAN arms tag/container counting; ROUTE_COUNT_LOOSE opens the scanner table using DELIVERY_ADD_ROW, numbered columns and scanned values. DELIVERY_INPUTS returns to headers. ROUTE_COUNT_EVALUATE compares stock; ROUTE_COUNT_CLOSE opens scanner-operable closing notes/correction details, then Confirm. These commands use CFG:CMD:. Trip Handover: CFG:CMD:TRIP_HANDOVER opens the full-page per-item recovery view. Select a Trip/Plan; HANDOVER_BEGIN_REVIEW freezes fulfilment after Confirm. HANDOVER_ITEMS, numbered source, HANDOVER_DESTINATION, numbered route or Keep on Lorry, Material Qty and HANDOVER_ADD build choices. HANDOVER_REASON arms the reason; HANDOVER_APPROVE then Confirm freezes every quantity. HANDOVER_MOVEMENTS opens each existing scan/post checklist. HANDOVER_CANCEL_DECISIONS then reason and Confirm cancels the whole unused arrangement only before ERP work. HANDOVER_RETURNS opens existing QC custody. After all movements, use a fresh D3 count and HANDOVER_FINISH. Scanner Help is available on that page. Guided leftovers: RECOVER_DISPATCH opens the Return / Transfer checklist for an active Review. Select an approved route, RECOVERY_REASON and reason, Confirm. Scan tags/containers; select loose rows, Material Qty and Confirm. RECOVERY_PREPARE then Confirm reserves; RECOVERY_POST then Confirm creates/posts the Stock Entry. RECOVERY_CANCEL with a new reason cancels only an unused recovery. RECOVERY_REFRESH / CAMERA / SOURCE are available. After posting, close a fresh D3 count and FINISH_DISPATCH_REVIEW. Close Route validates completed stops, submitted deliveries/proof and this route’s remaining quantities without counting unrelated lorry stock. CLOSE_DISPATCH_PLAN opens standalone Open Route Stock closure; select the exact completed return Manifest or scan it after CLOSE_PLAN_RETURN, enter DISPATCH_REVIEW_REASON and a reason, then Confirm. Camera, numbered choices, paging and Refresh work in the same dialog; no new stock movement is posted. E5 remains available for incomplete evidence. Dispatch Review: REVIEW_DISPATCH opens Plan/Review selection and freezes new fulfilment after Confirm. FINISH_DISPATCH_REVIEW, HOLD_DISPATCH_REVIEW and RESUME_DISPATCH_REVIEW select the action. Scan a numbered closing choice, closed KREC count, optional submitted Stock Entry using DISPATCH_REVIEW_MOVEMENT, reason and Confirm. DISPATCH_REVIEW_COUNT / REASON arm input; DISPATCH_REVIEW_CAMERA opens camera; DISPATCH_REVIEW_REFRESH re-reads recorded status. Stock-stays closes the trip and releases commitments; Continue Same Plan Overnight retains them until explicit Resume. Counting uses the existing D3 panel. These commands use CFG:CMD:. Open Route: START_ROUTE_DELIVERY opens Plan/Site selection. PLAN_ROUTE_STOP adds one planned visit as Supervisor; APPROVE_ROUTE_ORDER and SKIP_ROUTE_STOP require a selected planned Stop and reason. ALLOCATE_ROUTE_STOCK opens source selection in the current Route Delivery Session. Scan a tag/container or ERP Item, exact Batch when required, select prepared/unassigned stock, CFG:QTY:MATERIAL:n and Confirm. Quantity bins allow partial stock quantities; ordinary logistics containers deliver all current tags. ROUTE_ITEM / ROUTE_BATCH / ROUTE_REASON / ROUTE_SOURCE arm inputs. ROUTE_CAMERA opens the camera. Numbered choices and Next/Previous Material Choices page selections; Cancel preserves unknown requests for the original operator. ROUTE_RECONCILE re-reads its recorded result; ROUTE_VOID_PENDING requires a reason and cancels only an unrecorded action, preventing late execution. Recorded allocations are reopened and must use their ordinary release controls. All action commands use CFG:CMD:. Warehouse Delivery/Pickup: CFG:CMD:START_WAREHOUSE_DELIVERY opens the same prepared Plan/Site selection without a lorry. CONFIRM_CUSTOMER_ALLOCATION, CREATE_CUSTOMER_DELIVERY_NOTE, CAPTURE_DELIVERY_PROOF and ACKNOWLEDGE_PICKUP open scanner-operable actions for the current Session. DELIVERY_RECIPIENT arms the name, numbered choices select input fields, DELIVERY_CAMERA scans a value; Confirm/Cancel complete or close. ERP table inputs use DELIVERY_ADD_ROW, DELIVERY_NEXT_ROW, DELIVERY_PREVIOUS_ROW, numbered column values and DELIVERY_INPUTS to return. Next/Previous Material Choices page inputs. Profile Pickup Acknowledgement selects name, signature or both; Customer Site evidence also applies. Prepared Customer Delivery: CFG:CMD:START_PREPARED_DELIVERY opens the action. Scan a loaded or warehouse-ready Plan or Customer Site, choose CFG:SELECT:1–10 if needed, scan the exact Customer Site and Confirm. For a consolidated Plan, select the exact customer scope; one Plan can cover several stops. Loaded quantities are reused without re-entry. NEXT_MATERIALS / PREVIOUS_MATERIALS page Plans; PREPARED_DELIVERY_SOURCE starts another selection; PREPARED_DELIVERY_CAMERA opens camera; CANCEL exits safely. Continue with the existing allocation confirmation, Delivery Note and proof workflow. FEFO / FIFO Isolation: CFG:CMD:STOCK_ISOLATION opens the action. Scan a tag/bin, select CFG:SELECT:1–10 if several targets, scan CFG:CMD:ISOLATE_STOCK or CFG:CMD:RELEASE_STOCK, reason and CFG:CMD:CONFIRM. CFG:CMD:ISOLATION_SOURCE arms another source; Next/Previous Material Choices page targets; Cancel exits. Bin isolation covers future loads until released. Tag isolation follows stock splits/replacements. Batch isolation remains independent. Only an unrestricted Supervisor with Override permission may change rules. Explicit scans still require normal validity. Release Stock Tag: CFG:CMD:RELEASE_CONTAINER_STOCK. Source container/tag, numbered fill if needed, Material Qty, unused Main tag for internal or partial releases, reason, Confirm. Whole physical tags can keep their current tag. No destination bin is required; stock remains in the same warehouse, and certificates/expiry stay with it. Camera and Tab/Enter scans work. Intermediate Hopper WIP uses Recover Hopper. Move / Repack: tablets can use Scan with Camera, Scan Source with Camera, Scan Destination with Camera and Scan New Tag with Camera. CFG:CMD:REPACK_CAMERA opens the general camera. Destination requires an existing reusable bin; unused registered stock labels go in Optional New Preprinted Main Tag after an empty bin is selected. Scanners may end each code with Tab or Enter, including the global open command. Keep scanning in the dialog Scanner field; a blank Tab or Shift-Tab retains normal navigation. Scan CFG:CMD:MOVE_CONTAINER_STOCK, source Stock Tag or container, CFG:SELECT:1–10 if several fills, CFG:QTY:MATERIAL:n, destination container, numbered destination choice if needed, reason, then CFG:CMD:CONFIRM. Existing destination stock uses its current tag and combines quantities. For an empty destination only, CFG:CMD:REPACK_NEW_TAG arms a new unused Main Stock Tag. CFG:CMD:REPACK_SOURCE, REPACK_DESTINATION and REPACK_REASON re-arm those fields. NEXT_MATERIALS / PREVIOUS_MATERIALS page choices; CANCEL closes safely. An unacknowledged move remains locked for its original operator to retry, including after reopening or refresh. Print these commands from Kanban Operator → Scanner Command Labels. Intermediate Hopper WIP uses Recover Hopper."));
 	}
 
 	async function process_scan(value) {
@@ -3176,6 +3252,11 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 		if (raw.toUpperCase() === "CFG:CMD:STOCK_ISOLATION") return open_stock_isolation();
 		if (raw.toUpperCase() === "CFG:CMD:ISOLATE_STOCK") return open_stock_isolation(null,1);
 		if (raw.toUpperCase() === "CFG:CMD:RELEASE_STOCK") return open_stock_isolation(null,0);
+		const home_command = home_point_scan_command(raw);
+		if (home_command) {
+			if (!state.token) return scanner_error(__("Identify an operator before scanning a home point."));
+			return home_point_command(home_command);
+		}
 		const operator = operator_token(raw);
 		if (!state.token || operator) return login_operator(operator || raw);
 		if (state.scan_mode === "dispatch-plan-vehicle" && state.lookup?.dispatch_plan) {
@@ -3205,13 +3286,17 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 	}
 
 	async function lookup_tag(raw) {
+		const token = state.token, epoch = ++state.lookup_epoch;
+		const current = () => is_current_panel() && state.token === token && localStorage.getItem(session_key) === token && state.lookup_epoch === epoch;
 		try {
 			const response = await frappe.call({
 				method: "cfg_kanban.api.logistics.lookup_logistics_tag",
-				args: { scan_value: raw, operator_session_token: state.token },
+				args: { scan_value: raw, operator_session_token: token },
 				freeze: true,
 				freeze_message: __("Looking up tag status..."),
 			});
+			if (!current()) return;
+			if (state.lookup?.home_point_contents?.location_card !== response.message.home_point_contents?.location_card) state.home_point_page = 0;
 			state.lookup = response.message; render_lookup();
 			if (state.lookup.transfer_manifest?.name) await open_manifest(state.lookup.transfer_manifest.name, { keep_lookup: true });
 			else if (state.lookup.preferred_manifest) await open_manifest(state.lookup.preferred_manifest, { keep_lookup: true });
@@ -3224,6 +3309,7 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 			}
 			$scanner.find(".scanner-message").html(`<small class="text-success">${__("Status loaded: {0}", [frappe.utils.escape_html(raw)])}</small>`);
 		} catch (error) {
+			if (!current()) return;
 			scanner_error(server_error_message(error, __("Tag status could not be loaded.")));
 		}
 		focus_scanner();
@@ -3304,7 +3390,7 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 	function clear_manifest_view(options) {
 		state.scan_mode = "lookup"; state.manifest = null; state.dispatch_plan_line = null;
 		localStorage.removeItem(last_manifest_key);
-		if (!options?.keep_lookup) { state.lookup = null; render_lookup(); }
+		if (!options?.keep_lookup) { state.lookup_epoch += 1; state.home_point_page = 0; state.lookup = null; render_lookup(); }
 		render_active(); prime_live_revision(); focus_scanner();
 	}
 
