@@ -1,8 +1,16 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const root=path.join(__dirname,'..'),ui=require('../public/js/mobile_custody.js');
 test('paired custody exposes the same shipped workflow and action names',()=>{
- assert.deepEqual(Object.keys(ui.labels),['take','report_return','return','lost','damaged','recover','correct_due','reassign_custodian','propose_handover','accept_handover','reject_handover','cancel_handover','expire_handover']);
- assert.deepEqual(ui.modes,['My Open Loans','Incoming Handovers','Pending Handovers','Available Items','Open Loans','Overdue','Awaiting Return Confirmation','Unavailable']);
+ assert.deepEqual(Object.keys(ui.labels),['take','report_return','return','lost','damaged','recover','correct_due','reassign_custodian','propose_handover','accept_handover','reject_handover','cancel_handover','expire_handover','issue_assignment','accept_assignment','reject_assignment','cancel_assignment','expire_assignment','clear_assignment','review_assignment','change_assignment_dates','request_assignment_return','receive_assignment']);
+ assert.deepEqual(ui.modes,['My Open Loans','My Assigned Items','Assignments Awaiting Me','Active Assignments','Review Due','Return Overdue','Incoming Handovers','Pending Handovers','Available Items','Open Loans','Overdue','Awaiting Return Confirmation','Unavailable']);
+});
+test('Employee Assignment has scanner commands, named issue, distinct dates and physical recovery',()=>{
+ const shared=require('../public/js/custody_panel.js');
+ for(const [suffix,action]of [['ISSUE','issue_assignment'],['ACCEPT','accept_assignment'],['REJECT','reject_assignment'],['CANCEL','cancel_assignment'],['EXPIRE','expire_assignment'],['RECOVER','clear_assignment'],['REVIEW','review_assignment'],['DATES','change_assignment_dates'],['REQUEST_RETURN','request_assignment_return'],['RECEIVE','receive_assignment']])assert.equal(shared.commands['CUSTODY_ASSIGN_'+suffix],action);
+ for(const file of ['custody_panel.js','mobile_custody.js']){
+  const source=fs.readFileSync(path.join(root,'public/js',file),'utf8');
+  for(const field of ['assignment_recipient','review_on','planned_return_on','unaccepted_disposition','condition_note','REVIEW DUE','RETURN OVERDUE'])assert(source.includes(field),file+' '+field);
+ }
 });
 test('handover requires exact request, item scan and physical receipt in both channels',()=>{
  const shared=require('../public/js/custody_panel.js');

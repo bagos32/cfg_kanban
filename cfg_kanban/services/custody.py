@@ -12,6 +12,7 @@ import frappe
 from frappe.utils import add_to_date, cint, get_datetime, now_datetime
 from cfg_kanban.services import custody_access as access, custody_model as model
 from cfg_kanban.services import custody_handover as handover
+from cfg_kanban.services import custody_assignment as assignment
 from cfg_kanban.services.events import record
 from cfg_kanban.services.idempotency import canonical_key
 from cfg_kanban.services.operator_auth import require_operator
@@ -85,6 +86,8 @@ def _checked_active(item, loan):
     if loan and (loan.item != item.name or loan.company != item.company or loan.status not in model.OPEN
                  or loan.card_type not in model.REGISTRY or loan.card_type != item.card_type):
         access.deny("The active custody loan needs office review")
+    if loan and loan.status not in (model.ASSIGNMENT_OPEN if loan.card_type == model.ASSIGNMENT else model.SHARED_OPEN):
+        access.deny("The custody status does not belong to this workflow; office review is required")
     return loan
 
 
@@ -141,7 +144,8 @@ def _projection(item, profile, loan=None, latest=None):
                   can_receive=bool(rights["receive"] and profile.get("can_complete")),
                   can_history=bool(rights["custodian"] or rights["supervisor"] or rights["borrower"]),
                   last_action=latest if latest is not None else _latest_events([item.name]).get(item.name, {}),
-                  loan=None, receipt=None, handover=handover.projection(item, loan, profile, rights))
+                  loan=None, receipt=None, handover=handover.projection(item, loan, profile, rights),
+                  assignment=assignment.projection(item, loan, profile, detail))
     if detail:
         result["loan"] = {f: loan.get(f) for f in ("name", "card_type", "status", "holder", "issued_by", "issued_on",
             "due_on", "initial_due_on", "return_policy", "home_point", "require_home_scan", "home_location_card",
@@ -279,6 +283,8 @@ def _transition(item, loan, action, values, profile):
             if disposition not in ("Keep Current Loan", "Confirm Physical Return"):
                 frappe.throw("Choose explicitly whether to retain or close the current loan")
             if disposition == "Confirm Physical Return":
+                if loan.card_type == model.ASSIGNMENT:
+                    frappe.throw("Keep the assignment during recovery, then use Receive Assigned Item or Recover Unaccepted Assignment with its condition record")
                 if not access.scope(item, profile, loan)["receive"] or not profile.get("can_complete"):
                     access.deny("This supervisor is not explicitly authorized to receive this item")
                 _closed(loan, profile, _hand_in(values, item))
@@ -332,15 +338,21 @@ def perform(item_name, action, expected_revision, expected_loan, request_token, 
             return _read_receipt(item, profile, event, replayed=True)
         if revision != cint(item.state_revision) or (expected_loan or None) != (item.current_loan or None):
             frappe.throw("Custody changed since this confirmation opened. Refresh the item; its current loan was not changed")
+        if action == "accept_assignment" and loan and loan.borrower == profile.employee and model.assignment_expired(loan, now_datetime(), get_datetime):
+            frappe.throw("This assignment issue expired. The issuer remains responsible; refresh and ask an authorised receiver to record physical recovery")
         if not access.capabilities(item, profile, loan).get(action):
             access.deny("This custody action is not permitted for your assignment, authority or the current state")
         previous_state = model.availability(item, loan)
         previous_holder = loan.holder if loan else None
         previous_custodian = loan.custodian_employee if loan else None
         previous_due = loan.due_on if loan else None
+        old_review = loan.get("assignment_review_on") if loan else None
+        old_return = loan.get("assignment_planned_return_on") if loan else None
         request = None
         if action in model.HANDOVER_ACTIONS:
             request = handover.transition(item, loan, action, parsed, profile)
+        elif action in model.ASSIGNMENT_ACTIONS:
+            loan = assignment.transition(item, loan, action, parsed, profile)
         else:
             if action in ("lost", "damaged"):
                 handover.cancel_for_hold(item, loan, profile, parsed["reason"], session)
@@ -355,6 +367,9 @@ def perform(item_name, action, expected_revision, expected_loan, request_token, 
         if request:
             receipt.update(handover_request=request.name, handover_status=request.status,
                            holder=loan.holder, from_employee=request.from_employee, to_employee=request.to_employee)
+        if loan and loan.card_type == model.ASSIGNMENT:
+            receipt.update(assignment_decision=loan.get("assignment_decision"), holder=loan.holder,
+                assignment_recipient=loan.borrower, review_on=loan.get("assignment_review_on"), planned_return_on=loan.get("assignment_planned_return_on"))
         detail = dict(handed_in_by=loan.handed_in_by if loan and loan.status == "Returned" else None)
         if action == "correct_due":
             detail.update(previous_due=previous_due, due_on=loan.due_on)
@@ -367,6 +382,15 @@ def perform(item_name, action, expected_revision, expected_loan, request_token, 
                           to_employee=request.to_employee, handover_status=request.status)
             if action == "propose_handover":
                 detail.update(condition_note=request.condition_note, handover_reference=request.handover_reference)
+        if action in model.ASSIGNMENT_ACTIONS:
+            detail.update(assignment_recipient=loan.borrower, assignment_decision=loan.get("assignment_decision"))
+            if action in ("issue_assignment", "receive_assignment", "clear_assignment"):
+                detail.update(condition_note=parsed.get("condition_note"), physical_verified=bool(parsed.get("physical_verified")))
+            if action == "clear_assignment":
+                detail["unaccepted_disposition"] = parsed["unaccepted_disposition"]
+            if action in ("issue_assignment", "review_assignment", "change_assignment_dates"):
+                detail.update(previous_review_on=old_review, review_on=loan.assignment_review_on,
+                    previous_planned_return_on=old_return, planned_return_on=loan.assignment_planned_return_on)
         event = _event(item, loan, model.ACTIONS[action][0], profile, session, key, fingerprint,
                        previous_state, previous_holder, parsed.get("reason") or (request.resolution_reason if request else None), detail, receipt,
                        handover_request=request.name if request else None, card_type=model.HANDOVER if request else None)
@@ -425,12 +449,13 @@ def _history(profile, item_name):
             continue
         loan = loans.get(row.loan)
         details = frappe.parse_json(row.details_json) or {}
-        returned = row.event_type == model.ACTIONS["return"][0] or (
+        returned = row.event_type in (model.ACTIONS["return"][0], model.ACTIONS["receive_assignment"][0], model.ACTIONS["clear_assignment"][0]) or (
             row.event_type == model.ACTIONS["recover"][0] and details.get("loan_disposition") == "Confirm Physical Return")
-        handover_accepted = row.event_type == model.ACTIONS["accept_handover"][0]
+        handover_accepted = row.event_type in (model.ACTIONS["accept_handover"][0], model.ACTIONS["accept_assignment"][0])
         approved = ("handed_in_by", "previous_due", "due_on", "previous_custodian", "custodian_employee",
                     "physical_verified", "loan_disposition", "handover_request", "from_employee", "to_employee", "handover_status",
-                    "condition_note", "handover_reference")
+                    "condition_note", "handover_reference", "assignment_recipient", "assignment_decision",
+                    "unaccepted_disposition", "previous_review_on", "review_on", "previous_planned_return_on", "planned_return_on")
         result.append({**{key: value for key, value in dict(row).items() if key != "details_json"},
                        "details": {key: details[key] for key in approved if key in details},
                        "actor_name": _name(row.actor),
@@ -450,8 +475,7 @@ def list_items(operator_session_token, mode="My Open Loans", company=None, home_
 
 @access.batched_reads
 def _list_items(profile, mode="My Open Loans", company=None, home_point=None):
-    modes = ("My Open Loans", "Incoming Handovers", "Pending Handovers", "Available Items", "Open Loans", "Overdue", "Awaiting Return Confirmation", "Unavailable")
-    if mode not in modes:
+    if mode not in model.MODES:
         frappe.throw("Choose a supported custody view")
     filters = {"company": company} if company else {}
     candidates = frappe.get_all(ITEM, filters=filters, fields=["*"], order_by="item_reference asc, name asc", limit_page_length=1001)
@@ -469,8 +493,9 @@ def _list_items(profile, mode="My Open Loans", company=None, home_point=None):
     if len(loans) != len(active):
         access.deny("Duplicate open custody requires office review")
     handover.preload(loans)
+    assignment.preload(loans)
     latest = _latest_events(names)
-    results, incoming_count = [], 0
+    results, incoming_count, assignment_count = [], 0, 0
     for item in candidates:
         _type(item)
         item.borrowers = borrowers.get(item.name, [])
@@ -483,17 +508,33 @@ def _list_items(profile, mode="My Open Loans", company=None, home_point=None):
             continue
         if rights["incoming"]:
             incoming_count += 1
+        is_assignment = item.card_type == model.ASSIGNMENT
+        if rights["assignment_recipient"] and loan.status == model.ASSIGNMENT_PENDING:
+            assignment_count += 1
+        if mode == "My Assigned Items" and not (is_assignment and rights["owner"]):
+            continue
+        if mode == "Assignments Awaiting Me" and not (rights["assignment_recipient"] and loan.status == model.ASSIGNMENT_PENDING):
+            continue
+        if mode in ("Active Assignments", "Review Due", "Return Overdue"):
+            if not (is_assignment and loan and (rights["custodian"] or rights["supervisor"])):
+                continue
+            if mode == "Review Due" and not model.review_due(loan, now_datetime(), get_datetime):
+                continue
+            if mode == "Return Overdue" and not model.return_overdue(loan, now_datetime(), get_datetime):
+                continue
         if mode == "Incoming Handovers" and not rights["incoming"]:
             continue
         if mode == "Pending Handovers" and not (access.pending_handover(loan) and (rights["custodian"] or rights["supervisor"])):
             continue
-        if mode == "My Open Loans" and not rights["owner"]:
+        if mode == "My Open Loans" and (is_assignment or not rights["owner"]):
             continue
         if mode == "Available Items" and (model.availability(item, loan) != "Available" or not rights["borrower"] and not rights["custodian"]):
             continue
         if mode in ("Open Loans", "Overdue", "Awaiting Return Confirmation", "Unavailable") and not (rights["custodian"] or rights["supervisor"]):
             continue
         if mode in ("Open Loans", "Overdue", "Awaiting Return Confirmation") and not loan:
+            continue
+        if mode in ("Open Loans", "Overdue", "Awaiting Return Confirmation") and is_assignment:
             continue
         if mode == "Overdue" and not model.overdue(loan, now_datetime(), get_datetime):
             continue
@@ -506,8 +547,16 @@ def _list_items(profile, mode="My Open Loans", company=None, home_point=None):
             continue
         results.append(projected)
     now = now_datetime()
-    results.sort(key=lambda r: (not r["overdue"], r["due_on"] is None, get_datetime(r["due_on"]) if r["due_on"] else now, r["item_reference"], r["item"]))
-    return dict(rows=results, mode=mode, incoming_count=incoming_count,
+    def order(row):
+        assigned = row.get("assignment") or {}
+        fields = ("assignment_acceptance_due_on",) if row.get("loan") and row["loan"]["status"] in (model.ASSIGNMENT_PENDING, model.ASSIGNMENT_RECOVERY) else ("assignment_review_on", "assignment_planned_return_on")
+        dates = [assigned.get(key) for key in fields]
+        dates = [get_datetime(value) for value in dates if value]
+        due = min(dates) if dates else get_datetime(row["due_on"]) if row["due_on"] else None
+        urgent = row["overdue"] or assigned.get("review_due") or assigned.get("return_overdue") or assigned.get("acceptance_expired")
+        return (not urgent, due is None, due or now, row["item_reference"], row["item"])
+    results.sort(key=order)
+    return dict(rows=results, mode=mode, incoming_count=incoming_count, assignment_count=assignment_count,
                 timezone=frappe.db.get_single_value("System Settings", "time_zone") or "UTC")
 
 
@@ -529,12 +578,14 @@ def _people(profile, item_name, purpose):
         access.deny("Only an authorized receiver can record a hand-in Employee")
     if purpose == "handover_recipient" and not access.capabilities(item, profile, loan)["propose_handover"]:
         access.deny("Only the current authorized holder can propose an incoming Employee")
-    if purpose not in ("borrower", "custodian", "handed_in_by", "handover_recipient"):
+    if purpose == "assignment_recipient" and not access.capabilities(item, profile, loan)["issue_assignment"]:
+        access.deny("Only the current authorized custodian can issue an Employee Assignment")
+    if purpose not in ("borrower", "custodian", "handed_in_by", "handover_recipient", "assignment_recipient"):
         frappe.throw("Unsupported Employee selection")
     result = []
     for row in frappe.get_all("CFG Kanban Operator Profile", filters={"active": 1}, fields=["name", "employee"], limit_page_length=1000):
         candidate = frappe.get_doc("CFG Kanban Operator Profile", row.name)
-        role = item.borrower_responsibility if purpose in ("borrower", "handover_recipient") else loan.custodian_responsibility if purpose == "custodian" and loan else None
+        role = item.borrower_responsibility if purpose in ("borrower", "handover_recipient", "assignment_recipient") else loan.custodian_responsibility if purpose == "custodian" and loan else None
         if not access.company_allowed(candidate, item.company, role):
             continue
         if purpose == "borrower" and not access.borrower(item, candidate):
@@ -543,5 +594,9 @@ def _people(profile, item_name, purpose):
             continue
         if purpose == "handover_recipient" and (candidate.employee == loan.holder or not candidate.get("can_start") or not access.borrower(item, candidate)):
             continue
+        if purpose == "assignment_recipient" and (not candidate.get("can_start") or not access.borrower(item, candidate)):
+            continue
         result.append(dict(value=candidate.employee, label=(_name(candidate.employee) or candidate.employee) + " · " + candidate.employee))
+    if purpose == "handed_in_by" and loan and loan.card_type == model.ASSIGNMENT and loan.holder not in {row["value"] for row in result}:
+        result.append(dict(value=loan.holder, label=(_name(loan.holder) or loan.holder) + " · " + loan.holder + " (recorded assignment holder)"))
     return sorted(result, key=lambda r: (r["label"].lower(), r["value"]))

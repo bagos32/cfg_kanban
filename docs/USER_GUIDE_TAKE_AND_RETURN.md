@@ -223,10 +223,12 @@ completed loans, native direct-write denial, scanner-only fullscreen, camera,
 printer layout, browser interruption and operator/Company revocation on the
 deployed Frappe site. The offline suite does not prove those live integrations.
 
-**Shared Item Loan** and **Shift Handover** are selectable in the current code.
+**Shared Item Loan**, **Shift Handover** and **Employee Assignment** are selectable
+in the current code.
 Package 2A adds paired mobile; [Package 2B](USER_GUIDE_CUSTODY_HANDOVER.md) adds
-recipient-confirmed handover with the same QR/Loan. Package 3 employee
-assignments/kits/repair/reservations and Package 4
+recipient-confirmed handover with the same QR/Loan.
+[Package 3A](USER_GUIDE_EMPLOYEE_ASSIGNMENT.md) adds Employee Assignment. Kits,
+repair/calibration and reservations and Package 4
 customer returnables remain planned in [the handover](TAKE_AND_RETURN_CARD_HANDOVER.md).
 Photos, audio, shift-end due rules and accounting integration are not shipped in
 Package 1. Customer-return QC custody and Handling Units keep their existing flows.
@@ -252,3 +254,15 @@ Follow the exact configuration, phone workflow and M01–M12 acceptance steps in
 and testing Shift Handover in both channels, follow
 [the Package 2B guide](USER_GUIDE_CUSTODY_HANDOVER.md). Other custody types remain
 separate later increments.
+
+
+## Employee Assignment — Package 3A
+
+For company phones/scanners issued to one Employee, use
+[Employee Assignment setup and test](USER_GUIDE_EMPLOYEE_ASSIGNMENT.md).
+It reuses the same QR, Loan and Company/custody permissions in both channels.
+Issue requires a named recipient, review date and condition; recipient acceptance
+requires QR and physical receipt. Review Due and optional planned-return overdue
+are separate from Shared Loan deadlines. Rejected/expired issues stay reserved
+until physical recovery is confirmed. Kit/repair/reservation types remain later
+increments. No additional environment or native ERP role is needed.

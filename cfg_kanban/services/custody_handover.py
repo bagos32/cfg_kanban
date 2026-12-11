@@ -50,7 +50,7 @@ def projection(item, loan, profile, rights):
 
 def verify_scan(item, raw):
     if not isinstance(raw, str) or raw.strip() != core.PREFIX + item.scan_id:
-        frappe.throw("Scan this item's current permanent QR before accepting its handover")
+        frappe.throw("Scan this item's current permanent QR before accepting custody")
 
 
 @contextlib.contextmanager

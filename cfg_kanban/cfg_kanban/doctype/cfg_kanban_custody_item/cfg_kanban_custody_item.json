@@ -23,7 +23,7 @@
    "fieldname": "card_type",
    "label": "Card Type",
    "fieldtype": "Select",
-   "options": "Shared Item Loan\nShift Handover",
+   "options": "Shared Item Loan\nShift Handover\nEmployee Assignment",
    "default": "Shared Item Loan",
    "reqd": 1,
    "in_list_view": 1
@@ -105,7 +105,8 @@
   {
    "fieldname": "policy_section",
    "label": "Custody Loan Policy",
-   "fieldtype": "Section Break"
+   "fieldtype": "Section Break",
+   "depends_on": "eval:doc.card_type!='Employee Assignment'"
   },
   {
    "fieldname": "return_policy",
@@ -161,7 +162,7 @@
    "fieldname": "availability",
    "label": "Availability",
    "fieldtype": "Select",
-   "options": "Available\nOn Loan\nAwaiting Return Confirmation\nUnavailable",
+   "options": "Available\nOn Loan\nAwaiting Return Confirmation\nUnavailable\nAwaiting Assignment Acceptance\nAwaiting Assignment Recovery\nAssigned\nReturn Requested",
    "read_only": 1,
    "in_list_view": 1
   },
@@ -233,14 +234,15 @@
   {
    "fieldname": "handover_section",
    "label": "Recipient-confirmed Shift Handover",
-   "fieldtype": "Section Break"
+   "fieldtype": "Section Break",
+   "description": "Optional transfer of an already accepted assignment keeps its review and planned return dates."
   },
   {
    "fieldname": "allow_shift_handover",
    "label": "Allow Shift Handover",
    "fieldtype": "Check",
    "default": "0",
-   "depends_on": "eval:doc.card_type=='Shared Item Loan'",
+   "depends_on": "eval:doc.card_type=='Shared Item Loan'||doc.card_type=='Employee Assignment'",
    "description": "Optional linked workflow. Saved on new loans; existing loans are not silently changed."
   },
   {
@@ -250,6 +252,29 @@
    "default": "30",
    "depends_on": "eval:doc.card_type=='Shift Handover'||doc.allow_shift_handover",
    "description": "1–1440 minutes. The current holder remains responsible until the named recipient scans and accepts. This does not extend the loan deadline."
+  },
+  {
+   "fieldname": "assignment_section",
+   "label": "Employee Assignment Policy",
+   "fieldtype": "Section Break",
+   "depends_on": "eval:doc.card_type=='Employee Assignment'",
+   "description": "Named custodian issue and recipient QR/physical acceptance. Returns always require a custodian. Rejected or expired issues stay blocked until physical recovery."
+  },
+  {
+   "fieldname": "assignment_review_days",
+   "label": "Default Review Interval (Days)",
+   "fieldtype": "Int",
+   "default": "90",
+   "depends_on": "eval:doc.card_type=='Employee Assignment'",
+   "description": "1–3650 whole days. The issuer confirms the actual next Review Due on each issue."
+  },
+  {
+   "fieldname": "assignment_acceptance_minutes",
+   "label": "Assignment Acceptance Window (Minutes)",
+   "fieldtype": "Int",
+   "default": "1440",
+   "depends_on": "eval:doc.card_type=='Employee Assignment'",
+   "description": "1–10080 whole minutes. Expiry never releases an item without physical recovery."
   }
  ],
  "field_order": [
@@ -274,6 +299,9 @@
   "home_location_card",
   "due_policy",
   "due_minutes",
+  "assignment_section",
+  "assignment_review_days",
+  "assignment_acceptance_minutes",
   "handover_section",
   "allow_shift_handover",
   "handover_expiry_minutes",

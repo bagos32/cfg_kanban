@@ -68,20 +68,20 @@ def authorize(actor, operation, args, *, from_storage=False):
                 frappe.throw(str(error))
             if args.get('expected_loan') is not None and not isinstance(args['expected_loan'], str):
                 access.deny('Use one exact expected custody loan')
-            if args.get('action') == 'accept_handover':
+            if args.get('action') in ('accept_handover', 'accept_assignment'):
                 # Only public submission can supply the physical QR. Resolve it
                 # before encrypted queue storage; clients cannot supply this
                 # server-only marker. Keep the saved revision for exact retry
                 # readback after a successful acceptance changed current state.
                 if from_storage:
                     if type(args.get('verified_item_scan')) is not int or args['verified_item_scan'] != args['expected_revision']:
-                        access.deny('This mobile handover has no verified item scan')
+                        access.deny('This mobile acceptance has no verified item scan')
                 else:
                     custody.handover.verify_scan(item, args['values'].get('item_scan'))
                     args['values'].pop('item_scan', None)
                     args['verified_item_scan'] = args['expected_revision']
             elif 'verified_item_scan' in args:
-                access.deny('Verified scans are only for recipient handover acceptance')
+                access.deny('Verified scans are only for recipient acceptance')
             if args['values'].get('location_scan'):
                 # A saved Location Card reference is sufficient for the native
                 # service and avoids retaining its scanned QR in queue/audit data.
@@ -152,7 +152,7 @@ def invoke(actor, operation, args, nonce):
     if operation == 'custody_perform':
         import contextlib
         scan = custody.handover.mobile_scan(args['item_name'], args['verified_item_scan'],
-            args['values']['handover_request']) if args.get('action') == 'accept_handover' else contextlib.nullcontext()
+            args['values']['handover_request'] if args.get('action') == 'accept_handover' else args['expected_loan']) if args.get('action') in ('accept_handover', 'accept_assignment') else contextlib.nullcontext()
         with scan:
             result = custody.perform(item_name=args['item_name'], action=args.get('action'),
                 expected_revision=args.get('expected_revision'), expected_loan=args.get('expected_loan'),

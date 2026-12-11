@@ -140,7 +140,10 @@ def supervisor(item, profile):
 def scope(item, profile, loan=None, strict=True):
     result = dict(borrower=borrower(item, profile), custodian=custodian(item, profile, loan),
                   supervisor=supervisor(item, profile))
-    result["owner"] = bool(result["borrower"] and loan and loan.holder == profile.employee)
+    result["owner"] = bool(result["borrower"] and loan and loan.holder == profile.employee
+                           and (loan.card_type != model.ASSIGNMENT or loan.status in model.ASSIGNED))
+    result["assignment_recipient"] = bool(result["borrower"] and loan and loan.card_type == model.ASSIGNMENT
+        and loan.status in (model.ASSIGNMENT_PENDING, model.ASSIGNMENT_RECOVERY) and loan.borrower == profile.employee)
     request = pending_handover(loan)
     result["incoming"] = bool(result["borrower"] and request and request.to_employee == profile.employee)
     result["receive"] = bool(result["custodian"] or result["supervisor"] and item.get("supervisor_can_receive"))
@@ -153,7 +156,7 @@ def scope(item, profile, loan=None, strict=True):
 
 def details(item, profile, loan):
     rights = scope(item, profile, loan)
-    return bool(rights["owner"] or rights["incoming"] or rights["custodian"] or rights["supervisor"])
+    return bool(rights["owner"] or rights["incoming"] or rights["assignment_recipient"] or rights["custodian"] or rights["supervisor"])
 
 
 def history_event(item, profile, loan, event):
@@ -161,6 +164,9 @@ def history_event(item, profile, loan, event):
     if rights["owner"] or rights["custodian"] or rights["supervisor"]:
         return True
     if profile.employee in (event.get("actor"), event.get("previous_holder"), event.get("new_holder")):
+        return True
+    if loan.card_type == model.ASSIGNMENT and loan.borrower == profile.employee and event.event_type in {
+            model.ACTIONS[action][0] for action in model.ASSIGNMENT_ISSUE_ACTIONS}:
         return True
     name = event.get("handover_request")
     if name:
@@ -176,18 +182,19 @@ def capabilities(item, profile, loan):
     active = bool(loan and loan.status in model.OPEN)
     request = pending_handover(loan)
     expired = model.handover_expired(request, now_datetime(), get_datetime)
-    live = bool(active and loan.status == "On Loan" and item.active and not item.hold_kind)
-    return {
-        "take": bool(item.active and not item.hold_kind and not loan and start
+    assigned_type = item.card_type == model.ASSIGNMENT
+    live = bool(active and loan.status in ("On Loan", "Assigned") and item.active and not item.hold_kind)
+    result = {
+        "take": bool(not assigned_type and item.active and not item.hold_kind and not loan and start
                      and (rights["borrower"] or rights["custodian"])),
-        "report_return": bool(active and not request and loan.return_policy == "Custodian Confirmation"
+        "report_return": bool(not assigned_type and active and not request and loan.return_policy == "Custodian Confirmation"
                               and loan.allow_return_report and loan.status == "On Loan" and rights["owner"] and complete),
-        "return": bool(active and not request and complete and (rights["receive"] or
+        "return": bool(not assigned_type and active and not request and complete and (rights["receive"] or
                        loan.return_policy == "Self-service Return" and rights["owner"])),
         "lost": bool(item.active and chief and item.hold_kind != "Lost / Missing"),
         "damaged": bool(item.active and chief and item.hold_kind != "Damaged"),
         "recover": bool(item.active and chief and item.hold_kind),
-        "correct_due": bool(active and chief),
+        "correct_due": bool(not assigned_type and active and chief),
         "reassign_custodian": bool(active and chief and loan.return_policy == "Custodian Confirmation"),
         "propose_handover": bool(live and loan.get("handover_enabled") and not request and rights["owner"] and complete),
         "accept_handover": bool(live and request and not expired and rights["incoming"] and start),
@@ -195,3 +202,20 @@ def capabilities(item, profile, loan):
         "cancel_handover": bool(request and not expired and (rights["owner"] or rights["custodian"] and complete or chief)),
         "expire_handover": bool(request and expired and (rights["owner"] or rights["incoming"] or rights["custodian"] or rights["supervisor"])),
     }
+    pending = bool(active and loan.status == model.ASSIGNMENT_PENDING)
+    accepted = bool(active and loan.status in model.ASSIGNED)
+    expired_issue = model.assignment_expired(loan, now_datetime(), get_datetime)
+    receiver = rights["receive"] and complete
+    result.update({
+        "issue_assignment": bool(assigned_type and item.active and not item.hold_kind and not loan and rights["custodian"] and start),
+        "accept_assignment": bool(assigned_type and pending and not expired_issue and item.active and not item.hold_kind and rights["assignment_recipient"] and start),
+        "reject_assignment": bool(assigned_type and pending and not expired_issue and rights["assignment_recipient"]),
+        "cancel_assignment": bool(assigned_type and pending and not expired_issue and (rights["custodian"] and complete or chief)),
+        "expire_assignment": bool(assigned_type and pending and expired_issue and (rights["assignment_recipient"] or rights["custodian"] or rights["supervisor"])),
+        "clear_assignment": bool(assigned_type and active and loan.status in (model.ASSIGNMENT_PENDING, model.ASSIGNMENT_RECOVERY) and receiver),
+        "review_assignment": bool(assigned_type and item.active and not item.hold_kind and accepted and not request and (rights["custodian"] and complete or chief)),
+        "change_assignment_dates": bool(assigned_type and accepted and not request and chief),
+        "request_assignment_return": bool(assigned_type and accepted and loan.status == "Assigned" and not request and (rights["owner"] and complete or rights["custodian"] and complete or chief)),
+        "receive_assignment": bool(assigned_type and accepted and not request and receiver),
+    })
+    return result

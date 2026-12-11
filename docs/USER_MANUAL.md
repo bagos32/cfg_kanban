@@ -1,13 +1,21 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.50
+**Guide version:** 2.51
 
 **Updated:** 11 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.51 Employee Assignment:** Custodians can reserve an item for a named Employee,
+who accepts it with their own identity, the permanent Item QR and a physical
+receipt confirmation. The same Loan records review dates, optional planned return,
+condition, review, recall and custodian receipt. Rejected/expired issues require
+physical recovery before becoming available again. Shared terminal and paired
+My Tasks reuse existing permissions. See
+[Package 3A setup and test](USER_GUIDE_EMPLOYEE_ASSIGNMENT.md).
 
 **2.50 Recipient-confirmed Shift Handover:** The shared Service Task Panel and
 paired My Tasks now offer a named-recipient handover on the same item QR and open
@@ -5119,6 +5127,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.51 | 11 December 2026 | Added Employee Assignment on the same Item/Loan in shared terminal and paired My Tasks: named issue/receipt, review versus planned-return dates, recovery of unaccepted issues, scoped follow-up and scanner actions. Corrected native Loan type options to admit all released primary types. |
 | 2.50 | 11 December 2026 | Added opt-in recipient-confirmed Shift Handover on the existing Item/Loan in shared terminal and paired My Tasks; exact QR/physical receipt, incoming inbox, proposal expiry and audited rejection/cancellation without resetting the loan or due clock. |
 | 2.49 | 11 December 2026 | Added paired My Tasks Take & Return over the existing custody service, intersected View/Operate and Company/item scope, QR normalization before queue storage, device-bound confirmation identity, fresh scoped receipt reopening and mobile acceptance guidance. No shift handover or new native permissions. |
 | 2.48 | 10 December 2026 | Added opt-in Shared Item Loan custody: permanent item identity/label, named borrower and custodian scope, separate loans/events, Take, reported and confirmed returns, overdue views, policy snapshots, lost/damaged recovery, exact-request replay and scanner/touch controls in the shared Service Task Panel. Paired-mobile custody and later workflow types remain planned. |
@@ -8284,7 +8293,8 @@ See [exact sample setup and scanner steps](USER_GUIDE_TAKE_AND_RETURN.md) and
 [T01–T12 / E01–E07 acceptance](TEST_TAKE_AND_RETURN_CARD.md). Real SQL concurrency,
 native permissions, physical hand-in, label printing and scanner-only fullscreen
 acceptance are pending on a deployed revision. Recipient-confirmed handover is
-described below. Employee assignment, kits, repair/calibration, reservations, customer returnables
+described below. Employee Assignment is added in Package 3A. Kits,
+repair/calibration, reservations, customer returnables
 and media are later packages, not selectable features of this pilot. No ERP stock,
 asset accounting, Google or existing customer-return flow is changed.
 
@@ -8404,3 +8414,110 @@ H01–H16 include real two-device MariaDB races, recipient/scanner checks, expir
 Company/device revocation, old-loan policy, mobile/terminal parity and regression.
 Before broader CFG Kanban production go-live, separately complete the partially
 tested [Package L1 Transfer acceptance gate](TEST_PACKAGE_L1_TRANSFER_KANBAN.md).
+
+
+### Package 3A — Employee Assignment
+
+**CFG Kanban Custody Item → Card Type = Employee Assignment** adds named issue,
+recipient acceptance, review/return follow-up and physical recovery to the same
+permanent QR, **CFG Kanban Custody Loan** and immutable Event engine. It is
+available in **Service Task Panel → Take & Return** and paired **My Tasks → Take
+& Return**. No additional ERP role, Employee User Permission, Python environment
+or media storage is required. Native forms/reports retain existing permissions.
+The Loan's native Card Type Select now includes Shared Item Loan, Shift Handover
+and Employee Assignment; Item/Loan state Select options cover the released
+lifecycle so primary Shift Handover also passes native validation.
+
+The Item's **Employee Assignment Policy** section supplies
+`assignment_review_days` (**Default Review Interval (Days)**, default 90, 1–3650)
+and `assignment_acceptance_minutes` (**Assignment Acceptance Window (Minutes)**,
+default 1440, 1–10080), all whole positive values. The shared due/return policy
+section is hidden for this type. Assignment Loans always use Custodian
+Confirmation with no shared `due_on`. Optionally enable `allow_shift_handover`
+before issue; the saved flag controls handover of an accepted assignment.
+
+A currently scoped custodian with Start chooses **Issue Employee Assignment**,
+one eligible active named recipient with Start, a required future **Review Due**,
+optional future **Planned Return By**, and required **Issue Condition / Included
+Accessories**. The server opens one fenced Loan in **Awaiting Assignment
+Acceptance**, with the issuer as accountable `holder` and the intended recipient
+as original `borrower`. It saves the issuer/time, condition, policy snapshot,
+`assignment_acceptance_due_on`, `assignment_review_on`,
+`assignment_initial_review_on`, `assignment_planned_return_on` and
+`assignment_initial_return_on`. The Item is reserved immediately. Repeat scans,
+request replay and competing channels cannot open another issue/loan.
+
+Only the named recipient may **Accept Employee Assignment**, using a fresh scan
+of that Item's current permanent QR and explicit physical receipt. The same Loan
+becomes **Assigned** with the Employee as `holder`. Actual acceptance is recorded
+in `assignment_accepted_by` / `assignment_accepted_on` separately from original
+issuer/time. Shared and mobile identity, Company, borrower eligibility, Start,
+exact Loan/revision, QR and expiry are checked on the server. Paired My Tasks
+Operate is additionally required. The private worker uses the existing trusted
+scan marker rather than storing raw QR input in the queued acceptance payload.
+
+New views are **My Assigned Items**, **Assignments Awaiting Me**, **Active
+Assignments**, **Review Due** and **Return Overdue**. Personal rows use effective
+holder/recipient identity; broad follow-up views require custodian/supervisor
+scope. The pending-acceptance count appears on lists. Inactive Employee/profile
+holders remain visible for authorised custody follow-up. Employee names and
+minimal status facts are batched; no HR contact/pay data is exposed. Assignment
+rows remain outside Shared My Open Loans/Overdue. Review Due is a separate
+indicator at/after the review timestamp. Return Overdue requires an explicit
+planned-return date in the past; undated assignments have no return deadline.
+Neither indicator changes lifecycle state or custody automatically.
+
+**Record Assignment Review** requires a completing custodian or scoped Override
+supervisor, a review note/reason and a future next date. It saves
+`assignment_last_review_by`, `assignment_last_review_on`,
+`assignment_last_review_note` and the next review date. Its suggested next date
+uses the interval saved on that Loan's policy. **Correct Assignment Dates** is a
+scoped Override action requiring a reason; blank planned return explicitly removes
+it, while Review Due remains required. Events retain old/new dates, actor/reason
+and immutable initial dates. Routine review is blocked while the Item is held.
+
+**Request Assignment Return** records reason and actual requester/time, changes
+status to **Return Requested**, and retains the current holder. It is allowed for
+the holder with Complete, a completing custodian or scoped Override supervisor.
+A receiver with Complete then uses **Receive Assigned Item**, enters required
+received-back condition, confirms physical receipt and optionally identifies the
+known hand-in Employee. A prior request is optional. This closes only that Loan;
+existing holds remain until controlled recovery. A departed holder can be named
+as hand-in actor on their exact saved assignment without granting them access.
+
+Rejection by the recipient, cancellation by a completing custodian/scoped
+Override supervisor and expiry record `assignment_decision`,
+`assignment_decided_by`, `assignment_decided_on` and reason. They leave **Awaiting
+Assignment Recovery**, with the issuer still accountable. Acceptance is refused
+at the server deadline independently of scheduler timing. The five-minute bounded
+`custody_assignment.expire_due` job records system expiry and recovery status;
+it never releases custody. The explicit expiry action gives the same physical
+result. **Recover Unaccepted Assignment** requires receiving authority/Complete,
+physical verification, condition, reason and a truthful **Never Handed Out** or
+**Physically Received Back** disposition before closing the Loan. No reject,
+cancel or timeout is treated as proof that the office has the object.
+
+Existing lost/damaged supervision retains accountability and blocks acceptance.
+Found/Return to Service keeps an Assignment Loan; the dedicated assignment
+recovery/receipt records condition when closing it. An open assignment blocks
+retirement and primary-type changes. Enabled recipient-confirmed Shift Handover
+works from **Assigned** on the same Loan, retaining original assignee, issue,
+acceptance, review and planned return. Resolve pending handover before review,
+recall or receipt. Return Requested cannot begin a handover.
+
+Scanner commands and the printable **Take and Return Custody** catalogue use
+`CFG:CMD:CUSTODY_ASSIGN_` plus `ISSUE`, `ACCEPT`, `REJECT`, `CANCEL`, `EXPIRE`,
+`RECOVER`, `REVIEW`, `DATES`, `REQUEST_RETURN`, `RECEIVE`, `MY`, `INBOX`, `ACTIVE`,
+`REVIEWS` or `OVERDUE`. Use numbered input/value choices and existing
+Confirm/Cancel/field/page/readback commands; date text is site-local without a
+timezone suffix. Forms preserve frozen retries, identity switching, safe refresh,
+scroll and focus rules. Phone camera fills the required acceptance Item scan.
+
+See [exact setup/operation](USER_GUIDE_EMPLOYEE_ASSIGNMENT.md) and
+[A01–A16 acceptance](TEST_TAKE_AND_RETURN_CARD.md#package-3a--employee-assignment-acceptance).
+Kit Loan, Repair or Calibration, Reservation, Customer Returnables, custody media,
+push notifications and offline posting remain separate work. This slice posts no
+ERP stock or asset accounting. Live MariaDB races, real device pairing/cameras,
+scanner/printer, native permissions and deployed acceptance remain pending. The
+independent partially tested [Package L1 Transfer gate](TEST_PACKAGE_L1_TRANSFER_KANBAN.md)
+still applies before broader production go-live.

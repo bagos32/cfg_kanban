@@ -177,7 +177,7 @@ class Environment:
             permissions=Row(get_user_permissions=lambda user: {'Company': []},
                 get_allowed_docs_for_doctype=lambda restrictions,doctype:self.allowed_companies))
         common = dict(frappe=self.frappe, cint=lambda v:int(v or 0), now_datetime=lambda:self.now,
-                      get_datetime=datetime, add_to_date=lambda date,minutes:date+dt.timedelta(minutes=minutes))
+                      get_datetime=datetime, add_to_date=lambda date,**parts:date+dt.timedelta(**parts))
         import math
         self.model = load('services/custody_model.py', {'math': math})
         self.access = load('services/custody_access.py', {**common, 'model': self.model, 'contextlib':contextlib, 'contextvars':contextvars, 'functools':functools})
@@ -188,6 +188,8 @@ class Environment:
         self.handover = load('services/custody_handover.py', {**common,'core':self.custody,'access':self.access,'model':self.model,
             'contextlib':contextlib,'contextvars':contextvars})
         self.custody.handover=self.handover
+        self.assignment = load('services/custody_assignment.py', {**common,'core':self.custody,'access':self.access,'model':self.model})
+        self.custody.assignment=self.assignment
         self.setup = load('services/custody_setup.py', {**common,'custody':self.custody,'access':self.access,'model':self.model,'secrets':secrets})
         self.tokens = {}
         for employee, role, groups, company in [('Aina','Operator',['Borrowers'],'C1'),('Kumar','Operator',['Borrowers'],'C1'),
@@ -213,7 +215,8 @@ class Environment:
             custodian_responsibility='Custodians',supervisor_responsibility='Supervisors',supervisor_can_receive=0,
             return_policy='Custodian Confirmation',allow_return_report=1,require_home_scan=0,home_location_card=None,
             due_policy='Fixed Minutes',due_minutes=60,availability='Available',state_revision=1,current_loan=None,
-            hold_kind=None,scan_id=secrets.token_hex(16),allow_shift_handover=0,handover_expiry_minutes=30)
+            hold_kind=None,scan_id=secrets.token_hex(16),allow_shift_handover=0,handover_expiry_minutes=30,
+            assignment_review_days=90,assignment_acceptance_minutes=1440)
         base.update(values)
         base['qr_payload']=self.custody.PREFIX+base['scan_id']
         return self.add(self.custody.ITEM,name,**base)

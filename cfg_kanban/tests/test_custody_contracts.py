@@ -10,11 +10,17 @@ ROOT = Path(__file__).resolve().parents[1]
 class CustodyContracts(unittest.TestCase):
     def test_registry_and_select_expose_only_released_type(self):
         e = Environment()
-        self.assertEqual(set(e.model.REGISTRY), {'Shared Item Loan','Shift Handover'})
+        self.assertEqual(set(e.model.REGISTRY), {'Shared Item Loan','Shift Handover','Employee Assignment'})
         meta = self.metadata('cfg_kanban_custody_item')
         field = next(f for f in meta['fields'] if f['fieldname'] == 'card_type')
-        self.assertEqual(field['options'], 'Shared Item Loan\nShift Handover')
+        self.assertEqual(field['options'], 'Shared Item Loan\nShift Handover\nEmployee Assignment')
         self.assertFalse(meta['track_changes'], 'Raw scan identities must not enter generic Version audit')
+        loan=self.metadata('cfg_kanban_custody_loan')
+        native={f['fieldname']:f for f in loan['fields']}
+        self.assertEqual(set(native['card_type']['options'].splitlines()),set(e.model.REGISTRY), 'Every released primary type must pass native Loan Select validation')
+        self.assertTrue(set(e.model.OPEN).issubset(set(native['status']['options'].splitlines())))
+        item={f['fieldname']:f for f in meta['fields']}
+        self.assertTrue(set(e.model.OPEN).issubset(set(item['availability']['options'].splitlines())))
 
     @staticmethod
     def metadata(folder):
@@ -58,6 +64,9 @@ class CustodyContracts(unittest.TestCase):
             self.assertIn('CFG:CMD:CUSTODY_'+suffix,catalog)
         self.assertIn('anotherModal',ui)
         self.assertIn('state.child',ui)
+        for suffix in ('ISSUE','ACCEPT','REJECT','CANCEL','EXPIRE','RECOVER','REVIEW','DATES','REQUEST_RETURN','RECEIVE','MY','INBOX','ACTIVE','REVIEWS','OVERDUE'):
+            self.assertIn('CFG:CMD:CUSTODY_ASSIGN_'+suffix,catalog)
+            self.assertIn('CUSTODY_ASSIGN_'+suffix,ui)
 
     def test_print_format_is_native_and_all_new_links_resolve(self):
         p=ROOT/'cfg_kanban/print_format/cfg_take_and_return_label/cfg_take_and_return_label.json'

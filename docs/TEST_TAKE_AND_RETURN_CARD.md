@@ -3,15 +3,15 @@
 This guide accompanies the [development handover](TAKE_AND_RETURN_CARD_HANDOVER.md).
 Package 1 is committed as `e8604eb`; Package 2A paired mobile as `9b60057`.
 Package 2B recipient-confirmed Shift Handover is implemented against that working
-base; record its new revision and deployed results below. Other later workflows
-remain planned. Follow [the exact setup/operating guide](USER_GUIDE_TAKE_AND_RETURN.md)
+base; record its revision and deployed results below. Package 3A Employee
+Assignment is prepared against `61ab591`. Other later workflows remain planned. Follow [the exact setup/operating guide](USER_GUIDE_TAKE_AND_RETURN.md)
 before running the cases below. Record the actual committed/deployed revision.
 
 Implemented entry points: **CFG Kanban Settings → Enable Take & Return** (default
 off); **CFG Kanban Setup and Permissions → Cards and Service Task Setup → Take &
 Return Items**; **CFG Kanban Custody Item → Custody → Print Item Label**; and
 **Service Task Panel → Take & Return** (`/app/kanban-tasks`). The shipped Card Type
-choices are **Shared Item Loan** and **Shift Handover**. `KEY-007` and `RAD-003` are test Item References, not
+choices are **Shared Item Loan**, **Shift Handover** and **Employee Assignment**. `KEY-007` and `RAD-003` are test Item References, not
 the generated `KCIT-…` record names. Separate `KCLN-…` Loans and immutable **CFG
 Kanban Custody Events** are the transaction/audit records.
 
@@ -293,3 +293,67 @@ Live acceptance is not complete until the table is filled with actual evidence
 and any accepted exception. Before broader CFG Kanban production go-live,
 complete the independently partially tested
 [Package L1 Transfer gate](TEST_PACKAGE_L1_TRANSFER_KANBAN.md).
+
+
+## Package 3A — Employee Assignment acceptance
+
+Working base: `61ab591`. Exact setup and procedures:
+[USER_GUIDE_EMPLOYEE_ASSIGNMENT.md](USER_GUIDE_EMPLOYEE_ASSIGNMENT.md).
+Earlier package results above remain historical. This section records the
+Employee Assignment increment; offline tests do not constitute live acceptance.
+
+| Deployment fact | Record before live test |
+| --- | --- |
+| Package 3A commit / deployed revision | Pending owner commit/deployment |
+| Site / Company / timezone | |
+| Aina / Kumar / Farah / Lim actual Employee IDs and custody scopes | |
+| PHN-002 native Item / Loan / QR label | |
+| Shared terminal account / paired phone IDs / browser versions | |
+| Test date / tester / reviewer / exceptions | |
+
+| Offline verification | Result |
+| --- | --- |
+| Python custody, Assignment, handover, mobile, installation/workspace, Service/Ad Hoc, receiving and notifications | Pass — 341 tests. Includes 22 Assignment lifecycle/authorization/recovery/concurrency tests and 6 paired Assignment tests, plus existing custody/mobile regressions. Fake SQL/locks only. |
+| Node UI and normal/RTL mobile Sass | Pass — 31 tests using existing installed build dependencies; no upgrade. |
+| Isolated Chrome shared-terminal fixture | Pass — 47 checks including scanner issue, required fields, exact recipient scan/physical acceptance, separate review/return display, recall and receipt; prior custody checks retained. |
+| Isolated Chrome phone fixture, 390px | Pass — 54 checks including pending inbox, camera acceptance, form/refresh protection, review flags/review actor, recall, receipt and recovery; synthetic data/fake camera. |
+| Applied source / JS bundle / whitespace | Pass — changed source syntax, bundled mobile JavaScript and scoped whitespace. Native bench build and migration remain owner deployment checks. |
+
+Focused reproduction from the application checkout:
+
+```bash
+python3 -B -m unittest cfg_kanban.tests.test_custody_assignment cfg_kanban.tests.test_mobile_custody_assignment cfg_kanban.tests.test_custody cfg_kanban.tests.test_custody_handover cfg_kanban.tests.test_mobile_custody cfg_kanban.tests.test_custody_contracts -q
+node --test cfg_kanban/tests/test_mobile_custody_ui.cjs
+node cfg_kanban/tests/run_custody_browser.mjs
+node cfg_kanban/tests/run_mobile_custody_browser.mjs
+```
+
+The full related Python run also covers installation, Setup/job workspaces,
+Ad Hoc/mobile Ad Hoc, Service lifecycle/location, operator session health,
+mobile identity/receiving/task notifications. Node regression adds personal-mobile,
+notifications and Ad Hoc UI, with the existing `CFG_FRAPPE_NODE_MODULES` dependency
+path for normal/RTL Sass. Use the current installed tools; do not upgrade Bench.
+
+| ID | Test procedure | Required outcome | Live result |
+| --- | --- | --- | --- |
+| A01 | As admin create PHN-002, Card Type Employee Assignment, Company/scopes, 90 review days and 1440 acceptance minutes. Try 0/fraction/out-of-range defaults. Print label; reprint after changing an Available Item's type. | Positive whole limits enforced. QR remains stable; human type prints correctly. Native Item/Loan options admit all released types, including primary Shift Handover. | Pending |
+| A02 | Farah issues to Aina with future Review Due, required condition and no planned return. Omit each required field, try self-Take as Aina, and try issuing as unrelated borrower/supervisor without custodian scope. | Only authorised custodian Start can issue; only eligible active recipient with Start can be selected. One Loan reserves the Item, issuer remains holder, no shared due deadline. | Pending |
+| A03 | Aina opens Assignments Awaiting Me on phone; Kumar scans the same Item. Test wrong/no/replaced QR, missing physical receipt and issuer/supervisor accepting as Aina, including direct requests. | Aina gets necessary addressed details. Kumar gets only scoped availability. Only named recipient with current QR/physical receipt succeeds. Same Loan becomes Assigned; original issuer/time/policy preserved. | Pending |
+| A04 | Repeat reverse channels and complete shared-terminal issue/accept/return in fullscreen using only scanner command/choice/value labels. Use phone camera and an unfinished form during refresh. | Same record/policy on both channels, scanner flow completes, camera fills correct field; no unsafe refresh, focus loss or cross-identity late result. | Pending |
+| A05 | Advance the review deadline on a test assignment; keep planned return blank. Then use another with explicit past planned return. Check My Assigned Items, Active Assignments, Review Due, Return Overdue and Shared Overdue. | Review Due and Return Overdue independent of stored status. No planned return gives no return-overdue flag. Assignment never enters Shared My Open Loans/Overdue. Lists/ties order consistently. | Pending |
+| A06 | Farah records a review with next future date and note. Aina attempts own review; Lim corrects dates with/without reason and removes a planned return explicitly. Change Item defaults during open assignment. | Authorised reviewer/actor/time saved. Assignee cannot self-certify. Corrections require scoped Override/reason; initial dates and existing issue deadline/policy remain intact. | Pending |
+| A07 | Aina requests return with reason. Try receiving as Aina/Kumar/non-receiving supervisor, without physical check or without condition. Farah then receives, with known or honestly unknown hand-in actor. | Recall keeps holder and open Loan. Only current receiver with Complete, condition and physical receipt closes exact assignment. Actual requester, receiver and optional hand-in actor remain distinct. | Pending |
+| A08 | Recipient rejects; custodian/supervisor cancels a new issue; leave another beyond expiry with scheduler delayed. Attempt second issue and acceptance after expiry. | Reject/cancel/expiry do not release Item. Server clock blocks late acceptance independently of scheduler; issuer accountable, Awaiting Assignment Recovery remains reserved. | Pending |
+| A09 | Receiver recovers unaccepted issue as Never Handed Out or Physically Received Back. Omit reason/condition/physical verification/disposition and attempt as recipient. | Invalid/unauthorised attempts change nothing. Truthful explicit physical recovery closes same Loan, retains Rejected/Cancelled/Expired decision and permits a later issue with a new Loan. | Pending |
+| A10 | Two channels issue simultaneously; two recipient devices accept simultaneously; race accept against cancel, recovery or scheduler expiry. | One committed allocation/resolution; other request has clear stale/permission result. Real MariaDB has no duplicate open key, second holder, partial audit or deadlock. | Pending |
+| A11 | Lose replies for issue/accept/receive/recovery/review; retry original nonce or reopen receipt after a new issue/handover and cache expiry. Attempt changed payload under same nonce. | Original outcome once; current custody separately reprojected. Later holder/Loan stays intact; changed details rejected. Device-bound request cannot read another phone's receipt. | Pending |
+| A12 | Revoke profile/device/My Tasks Operate/View, borrower role or Company scope before acceptance/worker/result read. Depart or transfer an assigned Employee; inspect as custodian and receive exact item. | Next request/worker checks current access. Custodian still follows open assignment; inactive-holder flag honest. Known departed holder can be recorded as hand-in without granting them access. | Pending |
+| A13 | Enable Shift Handover before issue; accept Assignment, hand over to Kumar, and verify original assignee/acceptance versus current holder. Try recall/receipt while handover pending, or handover after Return Requested. | Recipient-confirmed transfer uses same QR/Loan; review/planned return and original attribution preserved. Conflicting actions blocked. Primary Shift Handover Loan saves under native metadata after migration. | Pending |
+| A14 | Mark pending/accepted assignment lost or damaged; recover; try closing via generic shared Return or recovery disposition instead of assignment condition workflow. Try native direct edits/deletes/type change/retirement while open. | Hold/issuer or holder retained; acceptance/invalid closure blocked. Dedicated physical recovery/receipt with condition required. Holds not silently cleared; native controlled fields, history and type fences protected. | Pending |
+| A15 | Inspect safe audit/queued request fields as admin, try forged mobile scan marker and extra workflow fields, malicious condition text and unrelated history read. | Exact actor/session/Loan/dates/reasons retained. No raw QR/credential in Event/queued acceptance; forged fields denied, text escaped, private assignment/personnel data not exposed. | Pending |
+| A16 | Re-run affected Shared Loan, handover, Service Task, mobile receiving/notification and print tests. Verify no stock/accounting transactions from custody. Record actual phone/scanner/printer/native-permission results. | Existing operational behavior and permissions preserved; no new ERP manager/User Permission requirement or accounting posting. All required live evidence recorded on deployed revision. | Pending |
+
+Do not mark the package production-accepted from these offline counts. Record
+actual deployed results and accepted exceptions. The separate partially tested
+[Package L1 Transfer gate](TEST_PACKAGE_L1_TRANSFER_KANBAN.md) must still be
+completed before broader CFG Kanban production go-live.

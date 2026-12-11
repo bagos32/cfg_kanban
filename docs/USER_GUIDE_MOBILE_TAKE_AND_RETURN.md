@@ -176,3 +176,15 @@ expiry never transfers custody. Read-only My Tasks cannot perform these actions.
 
 Use [the Package 2B guide](USER_GUIDE_CUSTODY_HANDOVER.md) for exact setup, scanner
 commands, exceptions, privacy and H01–H16 acceptance cases.
+
+
+## Employee Assignment — Package 3A
+
+For company phones/scanners issued to one Employee, use
+[Employee Assignment setup and test](USER_GUIDE_EMPLOYEE_ASSIGNMENT.md).
+It reuses the same QR, Loan and Company/custody permissions in both channels.
+Issue requires a named recipient, review date and condition; recipient acceptance
+requires QR and physical receipt. Review Due and optional planned-return overdue
+are separate from Shared Loan deadlines. Rejected/expired issues stay reserved
+until physical recovery is confirmed. Kit/repair/reservation types remain later
+increments. No additional environment or native ERP role is needed.

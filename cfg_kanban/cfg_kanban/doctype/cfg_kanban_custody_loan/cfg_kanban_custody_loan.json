@@ -25,7 +25,7 @@
    "fieldname": "card_type",
    "label": "Active Workflow Type",
    "fieldtype": "Select",
-   "options": "Shared Item Loan",
+   "options": "Shared Item Loan\nShift Handover\nEmployee Assignment",
    "reqd": 1,
    "read_only": 1,
    "in_list_view": 1
@@ -46,14 +46,14 @@
    "fieldname": "status",
    "label": "Loan Status",
    "fieldtype": "Select",
-   "options": "On Loan\nAwaiting Return Confirmation\nReturned",
+   "options": "On Loan\nAwaiting Return Confirmation\nReturned\nAwaiting Assignment Acceptance\nAwaiting Assignment Recovery\nAssigned\nReturn Requested",
    "read_only": 1,
    "reqd": 1,
    "in_list_view": 1
   },
   {
    "fieldname": "borrower",
-   "label": "Original Borrower",
+   "label": "Original Borrower / Named Assignee",
    "fieldtype": "Link",
    "options": "Employee",
    "reqd": 1,
@@ -213,6 +213,150 @@
    "options": "CFG Kanban Custody Handover",
    "read_only": 1,
    "no_copy": 1
+  },
+  {
+   "fieldname": "assignment_section",
+   "label": "Employee Assignment — Service Maintained",
+   "fieldtype": "Section Break",
+   "depends_on": "eval:doc.card_type=='Employee Assignment'"
+  },
+  {
+   "fieldname": "assignment_acceptance_due_on",
+   "label": "Assignment Acceptance Expires On",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "assignment_decision",
+   "label": "Assignment Acceptance Decision",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Pending\nAccepted\nRejected\nCancelled\nExpired"
+  },
+  {
+   "fieldname": "assignment_decided_by",
+   "label": "Assignment Decision By",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Employee"
+  },
+  {
+   "fieldname": "assignment_decided_on",
+   "label": "Assignment Decision On",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "assignment_decision_reason",
+   "label": "Assignment Decision Reason",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "assignment_accepted_by",
+   "label": "Assignment Accepted By",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Employee"
+  },
+  {
+   "fieldname": "assignment_accepted_on",
+   "label": "Assignment Accepted On",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "assignment_issue_condition",
+   "label": "Issue Condition",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "assignment_review_on",
+   "label": "Review Due",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "assignment_initial_review_on",
+   "label": "Original Review Due",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "assignment_planned_return_on",
+   "label": "Planned Return By",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "assignment_initial_return_on",
+   "label": "Original Planned Return By",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "assignment_last_review_by",
+   "label": "Last Reviewed By",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Employee"
+  },
+  {
+   "fieldname": "assignment_last_review_on",
+   "label": "Last Reviewed On",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "assignment_last_review_note",
+   "label": "Last Review Note",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "assignment_return_requested_by",
+   "label": "Return Requested By",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Employee"
+  },
+  {
+   "fieldname": "assignment_return_requested_on",
+   "label": "Return Requested On",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "assignment_return_request_reason",
+   "label": "Return Request Reason",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "assignment_return_condition",
+   "label": "Received-back Condition",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "no_copy": 1
   }
  ],
  "field_order": [
@@ -244,6 +388,26 @@
   "handover_enabled",
   "handover_expiry_minutes",
   "pending_handover",
+  "assignment_section",
+  "assignment_acceptance_due_on",
+  "assignment_decision",
+  "assignment_decided_by",
+  "assignment_decided_on",
+  "assignment_decision_reason",
+  "assignment_accepted_by",
+  "assignment_accepted_on",
+  "assignment_issue_condition",
+  "assignment_review_on",
+  "assignment_initial_review_on",
+  "assignment_planned_return_on",
+  "assignment_initial_return_on",
+  "assignment_last_review_by",
+  "assignment_last_review_on",
+  "assignment_last_review_note",
+  "assignment_return_requested_by",
+  "assignment_return_requested_on",
+  "assignment_return_request_reason",
+  "assignment_return_condition",
   "open_item_key"
  ],
  "autoname": "format:KCLN-{YYYY}-{#####}",

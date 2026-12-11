@@ -12,7 +12,7 @@ def validate_item(doc):
     frappe.only_for("System Manager")
     previous = doc.get_doc_before_save()
     if doc.card_type not in model.REGISTRY:
-        frappe.throw("Choose a released Shared Item Loan or Shift Handover workflow")
+        frappe.throw("Choose a released Shared Item Loan, Shift Handover or Employee Assignment workflow")
     if not str(doc.item_reference or "").strip() or len(doc.item_reference) > 80:
         frappe.throw("Enter an item reference of at most 80 characters")
     doc.item_reference = doc.item_reference.strip()
@@ -41,10 +41,23 @@ def validate_item(doc):
         doc.scan_id = secrets.token_hex(16)
         doc.qr_payload = custody.PREFIX + doc.scan_id
         doc.hold_kind = doc.hold_reason = doc.hold_by = doc.hold_on = doc.current_loan = None
+    if doc.card_type == model.ASSIGNMENT:
+        # These shared-loan controls are hidden for assignments. Normalize the
+        # typed policy, including when converting an Available self-service item.
+        doc.return_policy, doc.due_policy, doc.due_minutes = "Custodian Confirmation", "No Deadline", 0
+        doc.require_home_scan, doc.allow_return_report, doc.home_location_card = 0, 0, None
     if doc.return_policy not in model.RETURN_POLICIES:
         frappe.throw("Choose Custodian Confirmation or Self-service Return")
     if doc.card_type == model.HANDOVER:
         doc.allow_shift_handover = 1
+    if doc.card_type == model.ASSIGNMENT:
+        for field, label, default, maximum in (("assignment_review_days", "Default Review Interval (Days)", 90, 3650),
+                ("assignment_acceptance_minutes", "Assignment Acceptance Window (Minutes)", 1440, 10080)):
+            try:
+                value = doc.get(field)
+                doc.set(field, model.integer(default if value in (None, "") else value, 1, maximum))
+            except (ValueError, TypeError, OverflowError):
+                frappe.throw(label + " must be a whole number from 1 to " + str(maximum))
     if doc.get("allow_shift_handover"):
         try:
             value = doc.get("handover_expiry_minutes")
