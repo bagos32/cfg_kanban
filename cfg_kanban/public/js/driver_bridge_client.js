@@ -16,8 +16,11 @@
    const response=await native.call(kind?{method:prefix+'dispatch',type:'POST',args:{method:input.method,arguments:args,operator_session_token:args.operator_session_token||original,request_token:requestToken&&String(requestToken).length<=200?String(requestToken):nonce()}}:{...input,callback:undefined});
    const finish=value=>{if(typeof callback==='function')callback(value);return value;};
    let job=response?.message;
-   if(!job?._cfg_driver_bridge)return finish(response);
    const valid=()=>active()&&token()===original;
+   if(!job?._cfg_driver_bridge){
+    if(kind&&!kind.startsWith('device-')&&!valid())throw Object.assign(new Error('Driver operator or page changed.'),{exc_type:'DriverActionConflict'});
+    return finish(response);
+   }
    for(let n=0;n<120;n++){
     if(!valid())throw Object.assign(new Error('Driver view changed; reopen the same recorded action to review its outcome.'),{exc_type:'DriverActionConflict'});
     if(job.state==='Completed'&&Object.prototype.hasOwnProperty.call(job,'value'))return finish({...response,message:job.value});

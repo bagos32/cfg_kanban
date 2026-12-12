@@ -66,4 +66,24 @@ test('signature lookup uses the scoped read worker and retains the original prin
  await assert.rejects(()=>denied.call('cfg_kanban.services.delivery_note_printing.driver_signature_view_url',args),/Evidence Read denied/);
  assert.equal(denied.calls.length,1);assert.equal(denied.token,'QR-SECRET');
 });
+test('known Driver APIs can return a native result with no worker polling',async()=>{
+ const s=fixture(),value={trip:{name:'TRIP'}},received=[];
+ s.answers=[{message:value}];const result=await s.call(undefined,undefined,{callback:r=>received.push(r)});
+ assert.deepEqual(result.message,value);assert.equal(s.calls.length,1);assert.equal(received.length,1);
+ assert(s.calls[0].method.endsWith('.dispatch'));
+});
+test('native Driver result is discarded after switching operator',async()=>{
+ const s=fixture();s.answers=[()=>{s.token='NEW-OPERATOR';return {message:{trip:{name:'OLD'}}};}];
+ await assert.rejects(()=>s.call(),e=>e.exc_type==='DriverActionConflict');
+ assert.equal(s.token,'NEW-OPERATOR');assert.equal(s.calls.length,1);
+});
+test('native Driver result is discarded after leaving the route page',async()=>{
+ const s=fixture();s.answers=[()=>{s.active=false;return {message:{trip:{name:'OLD'}}};}];
+ await assert.rejects(()=>s.call(),e=>e.exc_type==='DriverActionConflict');assert.equal(s.calls.length,1);
+});
+test('native device lease responses preserve existing background publisher behavior',async()=>{
+ const s=fixture();s.active=false;s.answers=[{message:{accepted:true}}];
+ const result=await s.call('cfg_kanban.services.trip_gps.publish_position',{trip_name:'TRIP',lease_id:'LEASE',sequence_no:1,position_data:{latitude:1,longitude:2}});
+ assert.equal(result.message.accepted,true);assert.equal(s.calls.length,1);
+});
 (async()=>{for(const [name,fn] of tests){await fn();console.log('ok '+name);}console.log(`${tests.length} Driver bridge UI checks passed`);})().catch(error=>{console.error(error);process.exitCode=1;});

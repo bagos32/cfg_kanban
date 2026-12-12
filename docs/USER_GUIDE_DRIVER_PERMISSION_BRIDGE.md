@@ -5,6 +5,35 @@ ERPNext Role definitions and separate Employee Operator Profile assignments. It
 does not grant those Roles or individual Employee User Permissions to the logged-in
 ERP User. Office forms, reports, REST and normal ERP printview keep native rights.
 
+## Native ERP users and mirrored users on the same Company
+
+Enabling the Company bridge does not require every authorised native ERP user to
+have a mirrored assignment. On a shared Driver Route browser request:
+
+- A current mirrored role matching the Trip Company and **Customer Delivery**
+  context selects the existing private bridge and its role/field ceilings.
+- Without a matching mirror assignment, a validated operator may use the original
+  native Driver Route workflow only when the actual ERP login can read both the
+  exact Trip document and its Company. The remaining source/document/action
+  checks then run as that ERP login. This is not a private-executor grant.
+- Driver/assistant assignment, Company User Permissions and operator action flags
+  remain enforced. A Supervisor can use the existing View All scope only when
+  that profile actually enables it. A Supervisor title alone supplies no ERP
+  permissions.
+- A terminal without native Trip/Company Read still needs an appropriate mirrored
+  role. Blank Employee audit filters and other native record denials are not
+  bypassed through the native path.
+- Once a matching mirror is selected, a denied mirror permission or failed worker
+  is not retried with native rights. Existing job results and paired-mobile
+  requests remain tied to their current mirrored authority and cannot switch to
+  native execution after revocation. An unfinished bridge job on the same Trip
+  also blocks a new native mutation until it is resolved; native read/review can
+  remain available.
+
+There is no new setup field, no automatic ERP Role/User Permission assignment,
+and no change to Office Trip forms, reports or generic ERP APIs. Native and
+mirrored Trips can coexist in the same assignment-filtered Driver Route list.
+
 ## Why Stop Cancelled By could block a driver
 
 The old route reader checked native Trip permission under the terminal User. With

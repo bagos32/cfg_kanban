@@ -399,3 +399,42 @@ or production query was changed by this correction.
 | MH02 | Try a plain operator, then remove mirrored rows and normally refresh identity. Switch users while a request is delayed. | Plain profile has no badge. Removed/superseded identity cannot retain the old hint/data through a late reply. | Pending |
 | MH03 | Use expired, disabled or narrowly scoped mirrored rows. | The badge remains configuration-only and says neither active nor authorized. Real adapters continue rejecting out-of-scope/expired/disabled roles. | Pending |
 | MH04 | Invoke an unadapted shared Logistics stock action with only a mirror assignment. | Its real native requirements remain enforced. No global permission hook, browser role elevation or message suppression is introduced. | Pending |
+
+
+## Native supervisor coexistence regression — 12 December 2026
+
+The Company Driver Route flag previously forced every browser request into the
+mirror adapter, even when a native-authorised supervisor had no matching mirror
+row. Reproduction: native Trip Read passed and the original route projection
+succeeded, but the page dispatcher raised “Assign a current mirrored ERP Role
+for this Trip Company”.
+
+The page dispatcher/list now permit the original native workflow when no mirror
+matches and the actual HTTP terminal has native Read on the exact Trip and its
+Company. All normal operator, assignment, Company and action checks remain. A
+matching mirror keeps precedence, and its failures never trigger native retries.
+No private worker/result or paired-mobile operation can use this native route.
+
+| Case | Expected | Live result |
+| --- | --- | --- |
+| Supervisor with native rights, View All, no matching mirror | Lists/opens permitted Trips with the original ERP identity; no bridge job or identity switch | Pending |
+| Native lead / assistant | Lists/opens assigned Trip; original permitted actions work | Pending |
+| Native driver removed from Trip | Next list/read/action denies access | Pending |
+| Native supervisor without View All | Remains limited to actual driver/assistant assignments | Pending |
+| Native Trip record or Company Read denied | No private-executor fallback and no data | Pending |
+| Native linked source denied | Original source error remains; no retry in worker | Pending |
+| Native operator Start/Complete disabled | Original action flag blocks the operation | Pending |
+| Matching mirror with insufficient Read/Write | Existing bridge denial remains even when native rights exist | Pending |
+| Queued/completed bridge job loses mirror role | Job/result remains denied; no switch to native execution | Pending |
+| Unfinished bridge mutation | Native mutation is blocked by the same Trip lock and Queued/Running/Needs Reconciliation fence; read/review stays available | Pending |
+| Paired mobile / GPS device / background worker | Existing mirror and device gates unchanged | Pending |
+| Slow native response while switching employee/page | Old result is discarded and current identity is retained | Pending |
+
+Automated coverage: 19 additional Python cases run real dispatcher/list/route and
+Start Route functions with offline native permission adapters. Four additional
+client cases cover direct native DTOs, late responses and unchanged native GPS
+lease publishing in the background. The related regression suite passed 579
+Python tests and 41 JavaScript runner tests; the focused Driver client script
+contains 15 checks. Record the deployed
+revision, ERP login, scanned Employee, Trip and actual live results above before
+accepting the reported site case. No live server was changed by this code review.

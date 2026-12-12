@@ -728,3 +728,130 @@ class TestAdditionalDriverBoundaries(DriverFixture):
         self.assertEqual(calls,[1]);self.assertFalse(self.data.get(policy.JOB))
 
 if __name__=='__main__':unittest.main()
+
+
+class TestNativeDriverRouteWithCompanyBridge(DriverFixture):
+    """Native supervisors/drivers coexist with mirror-only shared terminals."""
+    def setUp(self):
+        super().setUp()
+        self.roles['terminal@example.com'].append('Inspection Role')
+        self.initial_roles=copy.deepcopy(self.roles)
+        self.profile.erp_bridge_roles=[]
+        self.profile.kanban_role='Supervisor';self.profile.view_all_responsibilities=1
+        self.stop.stop_cancelled_by='EMP'
+        self.f.local.request=object()
+        self.probes=[]
+        def native_probe(doctype,ptype='read',**kwargs):
+            self.probes.append((doctype,kwargs.get('raise_exception')))
+            return self.native_has_permission(doctype,ptype,**kwargs)
+        self.f.permissions.has_permission=native_probe
+        self.f.set_user=lambda user:(_ for _ in ()).throw(AssertionError('Native routing must not switch ERP identity'))
+        self.commit()
+
+    def test_supervisor_opens_route_with_native_rights_and_no_mirrored_assignment(self):
+        self.trip.driver='ANOTHER'
+        self.assertTrue(self.f.has_permission(policy.TRIP,'read',doc=self.trip))
+        result=self.submit()
+        self.assertEqual(result['trip']['name'],'TRIP');self.assertNotIn('_cfg_driver_bridge',result)
+        self.assertFalse(self.queued);self.assertEqual(self.user,'terminal@example.com')
+        self.assertTrue(self.probes);self.assertTrue(all(silent is False for _,silent in self.probes))
+
+    def test_native_trip_appears_in_list_for_a_bridge_enabled_company(self):
+        result=self.d.list_trips(self.profile,self.session)
+        self.assertEqual([r['name'] for r in result['trips']],['TRIP'])
+        self.assertFalse(self.queued)
+
+    def test_assigned_driver_and_assistant_keep_native_open_access(self):
+        self.profile.kanban_role='Operator';self.profile.view_all_responsibilities=0
+        self.assertEqual(self.submit()['trip']['name'],'TRIP')
+        self.trip.driver='LEAD';self.trip.assistant_drivers=[Row(employee='EMP')]
+        self.assertEqual(self.submit()['trip']['driver'],'LEAD')
+
+    def test_unassigned_native_driver_is_still_denied(self):
+        self.profile.kanban_role='Operator';self.profile.view_all_responsibilities=0
+        self.trip.driver='ANOTHER'
+        with self.assertRaisesRegex(PermissionError,'not assigned'):self.submit()
+        self.assertEqual(self.d.list_trips(self.profile,self.session)['trips'],[])
+        self.assertFalse(self.queued)
+
+    def test_native_assignment_revocation_blocks_next_read(self):
+        self.profile.kanban_role='Operator';self.profile.view_all_responsibilities=0
+        self.assertEqual(self.submit()['trip']['name'],'TRIP')
+        self.trip.driver='REPLACEMENT'
+        with self.assertRaisesRegex(PermissionError,'not assigned'):self.submit()
+
+    def test_supervisor_without_view_all_keeps_assignment_gate(self):
+        self.profile.view_all_responsibilities=0;self.trip.driver='ANOTHER'
+        with self.assertRaisesRegex(PermissionError,'not assigned'):self.submit()
+
+    def test_native_record_read_denial_does_not_borrow_executor_rights(self):
+        self.stop.stop_cancelled_by=None
+        with self.assertRaisesRegex(PermissionError,'current mirrored ERP Role'):self.submit()
+        self.assertFalse(self.queued)
+
+    def test_native_company_read_is_required(self):
+        self.meta['Company'].permissions[0].read=0
+        with self.assertRaisesRegex(PermissionError,'current mirrored ERP Role'):self.submit()
+
+    def test_company_user_permission_upper_bound_is_preserved(self):
+        self.company_permissions=[dict(doc='B',applicable_for=policy.TRIP)]
+        with self.assertRaisesRegex(PermissionError,'Company'):self.submit()
+        self.assertEqual(self.d.list_trips(self.profile,self.session)['trips'],[])
+
+    def test_native_action_retains_operator_start_gate_and_retry_identity(self):
+        self.profile.can_start=0
+        with self.assertRaises(PermissionError):self.submit(POST,self.request())
+        self.profile.can_start=1
+        result=self.submit(POST,self.request())
+        self.assertEqual(result['status'],'Recorded');self.assertEqual(self.trip.driver_route_state,'In Progress')
+        again=self.submit(POST,self.request(expected_revision=0))
+        self.assertEqual(again,result);self.assertEqual(len(self.events),1);self.assertFalse(self.queued)
+
+    def test_linked_source_native_denial_is_not_retried_in_private_worker(self):
+        self.meta['Customer'].permissions[0].read=0
+        with self.assertRaises(PermissionError):self.submit()
+        self.assertFalse(self.queued)
+
+    def test_matching_mirror_role_still_uses_bridge_and_its_restrictions(self):
+        self.profile.erp_bridge_roles=[Row(erp_role='Inspection Role',company='A')]
+        response=self.submit();self.assertTrue(response['_cfg_driver_bridge']);self.assertEqual(len(self.queued),1)
+        self.meta[policy.TRIP].permissions[0].read=0
+        # Kanban Terminal still supplies native Trip Read. A failed matching
+        # mirror is not retried through native permissions.
+        self.assertTrue(self.f.has_permission(policy.TRIP,'read',doc=self.trip))
+        with self.assertRaises(PermissionError):self.submit()
+        self.assertEqual(len(self.queued),1)
+
+    def test_queued_mirror_result_cannot_switch_to_native_after_role_removal(self):
+        self.profile.erp_bridge_roles=[Row(erp_role='Inspection Role',company='A')]
+        response=self.submit();self.profile.erp_bridge_roles=[]
+        with self.assertRaisesRegex(PermissionError,'current mirrored ERP Role'):self.result(response)
+
+    def test_mobile_device_context_never_selects_native_routing(self):
+        with self.assertRaisesRegex(PermissionError,'current mirrored ERP Role'):
+            self.d._actor(self.trip,self.profile,self.session,device=True,allow_native=True)
+
+    def test_no_http_worker_context_never_selects_native_routing(self):
+        self.f.local.request=None
+        with self.assertRaisesRegex(PermissionError,'current mirrored ERP Role'):
+            self.d._actor(self.trip,self.profile,self.session,allow_native=True)
+
+    def test_unfinished_bridge_job_cannot_be_bypassed_by_native_mutation(self):
+        for state in ('Queued','Running','Needs Reconciliation'):
+            with self.subTest(state=state):
+                self.add(policy.JOB,'UNFINISHED',delivery_trip='TRIP',state=state)
+                with self.assertRaisesRegex(PermissionError,'unfinished Driver bridge job'):
+                    self.submit(POST,self.request())
+                self.assertFalse(self.events);self.assertFalse(self.queued)
+
+    def test_native_read_still_works_while_office_reviews_an_uncertain_job(self):
+        self.add(policy.JOB,'UNFINISHED',delivery_trip='TRIP',state='Needs Reconciliation')
+        self.assertEqual(self.submit()['trip']['name'],'TRIP')
+
+    def test_other_trip_job_does_not_block_native_action(self):
+        self.add(policy.JOB,'UNFINISHED',delivery_trip='OTHER',state='Needs Reconciliation')
+        self.assertEqual(self.submit(POST,self.request())['status'],'Recorded')
+
+    def test_outer_operator_token_is_passed_to_original_native_api(self):
+        result=self.d.dispatch(GET,{'trip_name':'TRIP'},operator_session_token='TOKEN')
+        self.assertEqual(result['trip']['name'],'TRIP');self.assertFalse(self.queued)

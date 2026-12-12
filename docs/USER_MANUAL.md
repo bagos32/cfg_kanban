@@ -1,13 +1,22 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.58
+**Guide version:** 2.59
 
 **Updated:** 12 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.59 Native Driver Route coexistence:** A Company-enabled Driver Route bridge
+now allows an operator without a matching mirror role to use the original native
+workflow when the actual ERP login can read the exact Trip and Company. Existing
+Supervisor View All, driver/assistant assignment, Company and action checks stay
+in force. Matching mirrors retain their own restrictions; queued results and
+paired mobile remain mirror-bound. Native responses are discarded if the page
+or signed-in operator changes. See
+[native and mirror setup](USER_GUIDE_DRIVER_PERMISSION_BRIDGE.md#native-erp-users-and-mirrored-users-on-the-same-company).
 
 **2.58 Shared Logistics outbound posting bridge:** A separate Company checkbox,
 `allow_dispatch_posting` (**Enable Internal Transfer Dispatch Posting Bridge**),

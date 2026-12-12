@@ -55,7 +55,26 @@ def _setup(company):
     return frappe.get_doc(bridge.BRIDGE, name) if name else None
 
 
-def _actor(trip, profile, session, device=False):
+def _native_read_allowed(trip, session):
+    """A real HTTP terminal may use its own native workflow, never the executor.
+
+    This is a routing decision before execution, not recovery from a failed
+    mirror operation. Queued jobs, results and paired devices stay mirror-bound.
+    Probe native permissions quietly so rejected optional checks do not emit an
+    unrelated native permission popup.
+    """
+    if (policy.ACTOR.get() is not None or getattr(frappe.local, 'request', None) is None
+            or frappe.session.user != session.terminal_user):
+        return False
+    company = frappe.get_doc('Company', trip.company)
+    for doctype, doc in ((policy.TRIP, trip), ('Company', company)):
+        if not frappe.permissions.has_permission(doctype, 'read', doc=doc,
+                user=session.terminal_user, raise_exception=False):
+            return False
+    return True
+
+
+def _actor(trip, profile, session, device=False, *, allow_native=False):
     setup = _setup(trip.company)
     if not setup:
         return None
@@ -86,6 +105,8 @@ def _actor(trip, profile, session, device=False):
     active = {r.erp_role for r in rows if r.erp_role and not frappe.get_doc('Role', r.erp_role).disabled}
     selected = model.selected_roles(rows, context, active, getdate())
     if not selected:
+        if allow_native and not device and _native_read_allowed(trip, session):
+            return None
         _deny('Assign a current mirrored ERP Role for this Trip Company')
     implicit = set(frappe.get_roles(session.terminal_user)) & {'All', 'Desk User'}
     executor = frappe.get_doc('User', setup.execution_user)
@@ -234,9 +255,20 @@ def dispatch(method, arguments=None, operator_session_token=None, request_token=
         _deny('Driver request operator identities differ')
     token = operator_session_token or args.get('operator_session_token')
     trip, profile, session, device = _source(method, args, token)
-    actor = _actor(trip, profile, session, device) if trip else None
+    actor = _actor(trip, profile, session, device, allow_native=True) if trip else None
     if actor is None:
-        return function(**args)
+        # Every source/action check now runs under the actual ERP login. Never
+        # retry a failed private action through this path or combine role sets.
+        if trip and policy.OPERATIONS[method] not in ('read', 'device-read'):
+            frappe.db.sql('SELECT name FROM `tabCFG Kanban Delivery Trip` WHERE name=%s FOR UPDATE', (trip.name,))
+            pending = frappe.db.get_value(policy.JOB, {'delivery_trip': trip.name,
+                'state': ['in', ['Queued', 'Running', 'Needs Reconciliation']]}, 'name')
+            if pending:
+                _deny('Resolve the unfinished Driver bridge job ' + pending + ' before using a native Driver action')
+        native_args = dict(args)
+        if token and 'operator_session_token' in allowed:
+            native_args['operator_session_token'] = token
+        return function(**native_args)
     _requirements(actor, method, args)
     if not request_token or not 12 <= len(str(request_token)) <= 200:
         _deny('A stable Driver Route bridge request identity is required')
@@ -485,8 +517,11 @@ def list_trips(operator, session, include_closed=0, start=0, page_length=30):
     for name in names:
         trip = frappe.get_doc(policy.TRIP, name)
         try:
-            actor = _actor(trip, operator, session)
-            if not actor or not frappe.has_permission(policy.TRIP, 'read', doc=trip, user=actor['setup'].execution_user):
+            actor = _actor(trip, operator, session, allow_native=True)
+            if actor is None:
+                rows.append(views._header(views._trip(name, operator)))
+                continue
+            if not frappe.has_permission(policy.TRIP, 'read', doc=trip, user=actor['setup'].execution_user):
                 continue
             rows.append(views._header(trip))
         except frappe.PermissionError:
