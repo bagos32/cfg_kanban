@@ -60,6 +60,17 @@ their own closure workflow and are not Vehicle Delivery trip reviews.
    its closed `KREC-...` count, supply movement evidence when required, enter a reason and Confirm.
    If stock changed after the review screen was loaded, refresh and review the quantities again.
 
+The **Closed Lorry Stock Count** selector shows only readable `CFG Kanban Route Reconciliation`
+records for the saved Plan's Company and Vehicle Warehouse, in **Closed** state, whose **Closed On**
+is at or after this review's **Opened On**. The most recently closed count appears first; the KREC
+number breaks equal-time ties. Each suggestion includes its vehicle reference and closing time.
+Select a count explicitly or scan its `KREC-...` number. If none appear, finish a current balanced
+count for this lorry, then use **Refresh Recorded Review**. No count is selected automatically.
+Changing Plans or refreshing clears the previous count suggestions. Search is authorised against
+the saved review and current operator, and retains native count Read/User Permissions. The final
+decision still rechecks the count's scope, variances, scanned tags and current ERP stock balance;
+a manually typed or scanned foreign/stale count cannot bypass those checks.
+
 The route count covers **all** stock in that company-specific lorry, including other Plans and
 unassigned stock. The Dispatch Review settles **only this Plan**. The screen separates prepared
 loaded/delivered/remaining quantities, additional unassigned customer deliveries, and the lorry ERP

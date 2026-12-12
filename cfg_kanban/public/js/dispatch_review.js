@@ -81,7 +81,7 @@
   return {state:s,mode,load,set,select,ready,confirm,recover,scan};
  }
  async function open(options){
-  const f=options.frappe,e=f.utils.escape_html;let dialog,controller,tail=Promise.resolve(),camera=null,nextAction=null;
+  const f=options.frappe,e=f.utils.escape_html;let dialog,controller,tail=Promise.resolve(),camera=null,nextAction=null,countContext=null;
   const focus=()=>{if(!controller.state.closed)dialog.fields_dict.scan.$input.focus();};
   function queue(work){tail=tail.then(work).catch(error=>{controller.state.message=options.errorMessage(error,error.message||'Dispatch Review failed.');render(controller.state);}).finally(focus);return tail;}
   function stopCamera(){const old=camera;camera=null;old?.hide_dialog?.();}
@@ -93,6 +93,7 @@
   }
   function render(s){
    const context=s.context,review=context?.review;
+   if(countContext!==context){countContext=context;dialog.fields_dict.count.$input.cache={};}
    const rows=(context?.balances||[]).map(row=>`<tr><td>${e(row.item_code)} · ${e(row.batch_no||'No Batch')}</td><td>${e(row.visible_code||row.handling_unit||'ERP stock')}</td><td>${row.loaded_qty}</td><td>${row.delivered_qty}</td><td>${row.remaining_qty} ${e(row.stock_uom)}</td></tr>`).join('');
    const choices=(context?.actions||[]).map((action,index)=>`<button type="button" class="btn btn-default btn-block text-left review-choice" data-number="${index+1}">${index+1}. ${e(action)}${s.action===action?' ✓':''}</button>`).join('');
    const returns=(context?.candidates||[]).slice(s.choicePage*10,s.choicePage*10+10).map((row,index)=>`<button type="button" class="btn btn-default btn-block text-left review-choice" data-number="${index+1}">${index+1}. ${e(row.manifest)} · ${e(row.destination_warehouse)}${s.return_manifest===row.manifest?' ✓':''}</button>`).join('');
@@ -124,7 +125,11 @@
    {fieldname:'hold',label:'Hold for Investigation',fieldtype:'Button',click:()=>queue(()=>controller.mode('hold'))},
    {fieldname:'resume',label:'Resume Plan',fieldtype:'Button',click:()=>queue(()=>controller.mode('resume'))},
    {fieldname:'refresh',label:'Refresh Recorded Review',fieldtype:'Button',click:()=>queue(()=>controller.scan('CFG:CMD:DISPATCH_REVIEW_REFRESH'))},
-   {fieldname:'count',label:'Closed Lorry Stock Count',fieldtype:'Link',options:'CFG Kanban Route Reconciliation',onchange:()=>{const value=dialog.get_value('count');if(String(value||'')!==controller.state.count)return queue(()=>controller.set('count',value));}},
+   {fieldname:'count',label:'Closed Lorry Stock Count',fieldtype:'Link',options:'CFG Kanban Route Reconciliation',only_select:1,
+    description:'Closed counts for this Company and lorry after this review began; newest first. Select or scan the KREC number.',
+    filter_description:'This review’s Company and lorry · Closed after review began · Newest first',
+    get_query:()=>({query:'cfg_kanban.services.dispatch_reconciliation.closed_lorry_count_query',filters:{dispatch_review:controller.state.context?.review?.name||'',operator_session_token:options.token()}}),
+    onchange:()=>{const value=dialog.get_value('count');if(String(value||'')!==controller.state.count)return queue(()=>controller.set('count',value));}},
    {fieldname:'movement',label:'Submitted Recovery Stock Entry',fieldtype:'Link',options:'Stock Entry',onchange:()=>{const value=dialog.get_value('movement');if(String(value||'')!==controller.state.movement)return queue(()=>controller.set('movement',value));}},
    {fieldname:'return_manifest',label:'Existing Completed Return Manifest',fieldtype:'Link',options:'CFG Kanban Movement Manifest',get_query:()=>({filters:{state:'Received',source_company:controller.state.context?.plan.company,source_warehouse:controller.state.context?.plan.vehicle_warehouse}}),onchange:()=>{const value=dialog.get_value('return_manifest');if(String(value||'')!==controller.state.return_manifest)return queue(()=>controller.set('return_manifest',value));}},
    {fieldname:'reason',label:'Decision / Resume Reason',fieldtype:'Small Text',onchange:()=>{const value=dialog.get_value('reason');if(String(value||'')!==controller.state.reason)return queue(()=>controller.set('reason',value));}},

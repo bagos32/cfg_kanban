@@ -90,6 +90,23 @@ function adapter(options={}){
   const f=adapter({planScan:'DPL-1'}),view=await f.launch(),d=f.dialog();await view.scan('CFG:SELECT:2');d.values.count='KREC-TOUCH';d.fields_dict.count.df.onchange();d.values.reason='Checked';d.fields_dict.reason.df.onchange();await d.config.primary_action();
   assert.equal(f.calls.at(-1).args.reconciliation_name,'KREC-TOUCH');assert.equal(f.calls.at(-1).args.reason,'Checked');
  });
+ await test('count selector searches the saved review without exposing session filters in its label',async()=>{
+  const f=adapter({planScan:'DPL-1'}),view=await f.launch(),field=f.dialog().fields_dict.count.df;
+  assert.deepEqual(field.get_query(),{query:'cfg_kanban.services.dispatch_reconciliation.closed_lorry_count_query',filters:{dispatch_review:'KDR-1',operator_session_token:'TOKEN'}});
+  assert.equal(field.only_select,1);assert.match(field.filter_description,/Company and lorry/);
+  assert.match(field.description,/newest first/);assert(!field.filter_description.includes('TOKEN'));
+  assert.equal(view.controller.state.count,'');assert.equal(f.dialog().get_value('count'),undefined);
+ });
+ await test('switching or refreshing reviews clears cached count choices and keeps explicit selection',async()=>{
+  const f=adapter({planScan:'DPL-1'}),view=await f.launch(),input=f.dialog().fields_dict.count.$input;
+  await view.scan('KREC-OLD');input.cache={previous:['KREC-OLD']};
+  f.context.plan.name='DPL-2';f.context.review.name='KDR-2';await view.scan('DPL-2');
+  assert.deepEqual(input.cache,{});assert.equal(view.controller.state.count,'');
+  assert.equal(f.dialog().fields_dict.count.df.get_query().filters.dispatch_review,'KDR-2');
+  input.cache={oldResults:['KREC-OLDER']};await view.scan('CFG:CMD:DISPATCH_REVIEW_REFRESH');assert.deepEqual(input.cache,{});
+  f.failure(new Error('Wrong Plan'));await view.scan('WRONG');
+  assert.equal(f.dialog().fields_dict.count.df.get_query().filters.dispatch_review,'');
+ });
  await test('camera cancellation and parent close reject late/duplicate scans',async()=>{
   const f=adapter(),view=await f.launch();await view.scan('CFG:CMD:DISPATCH_REVIEW_CAMERA');f.cameras[0].hide_dialog();f.cameras[0].config.on_scan({decodedText:'DPL-1'});await view.scan('CFG:CMD:HELP');assert.equal(f.calls.length,0);
   await view.scan('CFG:CMD:DISPATCH_REVIEW_CAMERA');f.cameras[1].config.on_scan({decodedText:'DPL-1'});f.cameras[1].config.on_scan({decodedText:'DPL-1'});await view.scan('CFG:CMD:HELP');assert.equal(f.calls.length,1);

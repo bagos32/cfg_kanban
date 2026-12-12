@@ -1,13 +1,19 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.60
+**Guide version:** 2.61
 
 **Updated:** 12 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.61 Dispatch Review lorry count selection:** **Closed Lorry Stock Count** now
+shows readable closed counts for the saved Plan's Company and lorry, closed after
+the review began, newest first with the closing time visible. Choose or scan a
+count explicitly. Refresh clears old suggestions; final stock/evidence validation
+remains required. See [Dispatch Review guidance](USER_GUIDE_DISPATCH_E5A.md#end-of-trip-sequence).
 
 **2.60 Existing delivery resume and disabled creation defaults:** Driver Route's
 **Open existing delivery** opens its existing action panel for the exact saved
@@ -6262,6 +6268,15 @@ closed `KREC-...` count, `DISPATCH_REVIEW_MOVEMENT` then the Stock Entry when ne
 `DISPATCH_REVIEW_CAMERA`, `DISPATCH_REVIEW_REFRESH` and Cancel are available. Touch and Enter/Tab
 scanning share the same controls. A lost response retries its original details; reopen/read recorded
 status before a correction.
+
+The **Closed Lorry Stock Count** Link uses the saved review's `company`,
+`vehicle_warehouse` and `opened_on` to restrict `CFG Kanban Route Reconciliation`
+choices to `state = Closed` and `closed_on >= opened_on`. Choices are sorted by
+`closed_on desc, name desc` and show the vehicle reference and closing timestamp.
+It retains native count permissions and the operator's review scope. There is no
+automatic choice or Trip-specific count: D3 still counts all stock in the lorry.
+If no eligible count appears, close a current balanced count for that lorry and
+**Refresh Recorded Review**. Scanned counts receive the same final evidence checks.
 
 See [E5A setup/operator guide](USER_GUIDE_DISPATCH_E5A.md) and
 [acceptance checklist](TEST_DISPATCH_E5A_RECONCILIATION.md). E5A creates no stock write-off or transfer;

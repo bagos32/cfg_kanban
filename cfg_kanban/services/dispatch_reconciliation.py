@@ -159,6 +159,38 @@ def get_dispatch_review_context(scan_value, operator_session_token):
 
 
 @frappe.whitelist()
+@frappe.validate_and_sanitize_search_inputs
+def closed_lorry_count_query(doctype, txt, searchfield, start, page_len, filters):
+    """Link choices for the saved review's lorry; final evidence is rechecked on finish."""
+    if doctype != 'CFG Kanban Route Reconciliation':
+        frappe.throw('This search is only for closed lorry stock counts', frappe.PermissionError)
+    filters = json.loads(filters) if isinstance(filters, str) else (filters or {})
+    if not isinstance(filters, dict):
+        frappe.throw('Invalid closed lorry stock count search')
+    operator, _session = _authorized(filters.get('operator_session_token'))
+    if not filters.get('dispatch_review'):
+        return []
+    review = frappe.get_doc(REVIEW, filters['dispatch_review'])
+    plan = _plan(review.dispatch_plan, operator)
+    if (review.company != plan.company or review.vehicle_warehouse != plan.vehicle_warehouse
+            or not review.opened_on):
+        frappe.throw('Dispatch Review no longer matches its original Plan and lorry')
+    if plan.active_dispatch_review != review.name or review.state not in ('Reviewing', 'Held'):
+        return []
+    # Derive the scope from saved records, never browser-supplied Company/warehouse filters.
+    # get_list retains native count Read/User Permissions; this is not a permission bridge.
+    return frappe.get_list('CFG Kanban Route Reconciliation',
+        filters={'company': plan.company, 'vehicle_warehouse': plan.vehicle_warehouse,
+                 'state': 'Closed', 'closed_on': ['>=', review.opened_on]},
+        or_filters={field: ['like', '%' + str(txt or '') + '%']
+                    for field in ('name', 'vehicle_reference')},
+        fields=['name', 'vehicle_reference', 'closed_on'],
+        order_by='closed_on desc, name desc',
+        limit_start=max(0, cint(start)), limit_page_length=min(50, max(1, cint(page_len))),
+        as_list=True)
+
+
+@frappe.whitelist()
 def begin_dispatch_review(dispatch_plan, event_token, operator_session_token):
     _planning()._require_event_token(event_token)
     operator, session = _authorized(operator_session_token, 'start')

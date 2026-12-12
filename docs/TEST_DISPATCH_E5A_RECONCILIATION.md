@@ -11,6 +11,40 @@ whole E5 roadmap. Guided whole-remainder transfer creation is now covered by
 [the E5B1 checklist](TEST_DISPATCH_E5B1_RECOVERY.md). Mixed per-line dispositions, follow-on recovery
 Plans, wider partial/refused customer fulfilment and broad native operational hardening remain later E5B scope.
 
+## Lorry-scoped count selector — 12 December 2026
+
+Working base: `2f2d020`; selector changes are uncommitted until the owner records the revision.
+
+- **46 Dispatch Reconciliation Python checks passed**, including the actual count-query builder
+  against SQLite rows for Company/lorry/state/opening-time exclusion, newest-first ordering,
+  equal-time ties, text search, paging, bounded limits and ignored browser scope overrides.
+  Operator/session scope, native count Read rejection, inactive/mismatched review, wrong-DocType
+  requests and final rejection of manually supplied foreign counts are covered.
+- **28 Dispatch Review UI checks passed**, including the actual Link query wiring, explicit
+  selection, non-sensitive filter description, cleared suggestions on Plan switch/refresh/error,
+  scanner/touch parity and original action retry behavior.
+- Related regression run: **104 Python tests passed** across Dispatch Review, empty movement
+  references, whole-remainder recovery and mixed recovery; **63 UI checks passed** across
+  Dispatch Review and recovery. The focused totals above are included in these totals.
+- These checks use dependency doubles/SQLite, not the live Frappe Link widget or MariaDB permissions.
+
+Owner's development-site checks (pending):
+
+1. Open **Finish Dispatch Review** for a loaded Plan. Record its Company, Vehicle Warehouse and
+   review opening time. Have two balanced counts closed after that time for this lorry, plus an
+   older count, a count for another lorry and one for another Company where test access permits.
+2. Open **Closed Lorry Stock Count**. Only readable closed counts for this Company/lorry closed
+   since the review began appear; newest first. Confirm the KREC number and closing timestamp.
+3. Search by KREC number; select explicitly. Change to another Plan/lorry or refresh the review:
+   old choices/selection clear. With no eligible count, the selector must show no count choices.
+4. Scan/type the wrong-lorry or old count and try to finish in disposable development data:
+   final evidence checks refuse it. No stock movement or partial settlement should occur.
+5. Close a fresh balanced count, refresh, select/scan it and finish with the correct disposition
+   and reason. Check that existing stock-currentness and movement evidence rules still apply.
+
+Record deployed revision and results here. No native permission, kiosk or stock-posting acceptance
+is claimed by the offline checks.
+
 ## Recorded offline checks
 
 - **328 Python tests passed**, including 39 E5 tests plus E4C/E4B/E4A/E3, Dispatch quantities,

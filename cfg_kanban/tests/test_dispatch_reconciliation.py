@@ -1,6 +1,7 @@
 """Actual E5A functions with dependency doubles; no native DB/ERP acceptance claim."""
 import datetime
 import json
+import sqlite3
 import types
 import unittest
 from unittest.mock import Mock
@@ -63,6 +64,92 @@ class TestDispatchReconciliation(unittest.TestCase):
         lines=[] if not self.b.erp_balance else [Row(item_code='ITEM',batch_no=None,expected_closing_qty=self.b.erp_balance,variance_qty=0)]
         return self.b.add('CFG Kanban Route Reconciliation','COUNT',company='B',vehicle_warehouse='LORRY1',
             state='Closed',closed_on=self.now,scans=scans,lines=lines)
+
+    def search_counts(self, txt='', start=0, page_len=10, **filters):
+        return self.mod.closed_lorry_count_query('CFG Kanban Route Reconciliation',txt,'name',start,page_len,
+            dict(dispatch_review=self.review().name,operator_session_token='SESSION',**filters))
+
+    def test_count_choices_use_saved_lorry_company_and_opening_time_newest_first(self):
+        self.begin();count=self.count()
+        records=[dict(count,name='COUNT-OLD',closed_on=self.now-datetime.timedelta(seconds=1)),
+            dict(count,name='COUNT-NEW',closed_on=self.now+datetime.timedelta(minutes=1)),
+            dict(count,name='COUNT-TIE',closed_on=self.now+datetime.timedelta(minutes=1)),
+            dict(count,name='COUNT-OTHER-LORRY',vehicle_warehouse='LORRY2'),
+            dict(count,name='COUNT-OTHER-COMPANY',company='A'),
+            dict(count,name='COUNT-COUNTING',state='Counting'),
+            dict(count,name='COUNT-NO-TIME',closed_on=None),dict(count)]
+        # Exercise the actual query builder against real rows, not a mocked result list.
+        def reader(doctype,**kwargs):
+            self.assertEqual(doctype,'CFG Kanban Route Reconciliation')
+            self.assertNotIn('ignore_permissions',kwargs)
+            self.assertEqual(kwargs['fields'],['name','vehicle_reference','closed_on'])
+            with sqlite3.connect(':memory:') as db:
+                fields=['name','vehicle_reference','company','vehicle_warehouse','state','closed_on']
+                db.execute('create table counts ('+','.join(field+' text' for field in fields)+')')
+                db.executemany('insert into counts values (?,?,?,?,?,?)',
+                    [[str(row.get(field)) if row.get(field) is not None else None for field in fields] for row in records])
+                clauses=[];params=[]
+                for field,value in kwargs['filters'].items():
+                    op,value=value if isinstance(value,list) else ('=',value)
+                    clauses.append(field+' '+op+' ?');params.append(str(value))
+                clauses.append('('+' or '.join(field+' like ?' for field in kwargs['or_filters'])+')')
+                params.extend(value[1] for value in kwargs['or_filters'].values())
+                sql='select '+','.join(kwargs['fields'])+' from counts where '+' and '.join(clauses)
+                sql+=' order by '+kwargs['order_by']+' limit ? offset ?'
+                return [list(row) for row in db.execute(sql,params+[kwargs['limit_page_length'],kwargs['limit_start']])]
+        self.b.frappe.get_list=Mock(side_effect=reader)
+        rows=self.search_counts(company='A',vehicle_warehouse='LORRY2',state='Counting',closed_on='1900-01-01')
+        self.assertEqual([row[0] for row in rows],['COUNT-TIE','COUNT-NEW','COUNT'])
+        self.assertEqual(self.search_counts(txt='NEW')[0][0],'COUNT-NEW')
+        self.assertEqual([row[0] for row in self.search_counts(start=1,page_len=1)],['COUNT-NEW'])
+        self.search_counts(start=-1,page_len=99999)
+        args=self.b.frappe.get_list.call_args.kwargs
+        self.assertEqual((args['limit_start'],args['limit_page_length']),(0,50))
+        self.assertEqual(args['filters']['closed_on'],['>=',self.review().opened_on])
+        self.assertFalse(self.b.posted)
+
+    def test_count_query_rechecks_operator_and_native_count_permissions(self):
+        self.begin();self.b.frappe.get_list=Mock(side_effect=PermissionError('Native count Read denied'))
+        with self.assertRaisesRegex(PermissionError,'Native count Read'):
+            self.search_counts()
+        self.b.frappe.get_list.reset_mock()
+        self.operator.responsibilities=[Row(responsibility='Logistics Reconciliation')]
+        with self.assertRaisesRegex(ValueError,'responsibility'):self.search_counts()
+        self.b.frappe.get_list.assert_not_called()
+        self.mod.require_operator.side_effect=ValueError('Session expired')
+        with self.assertRaisesRegex(ValueError,'Session expired'):self.search_counts()
+        self.b.frappe.get_list.assert_not_called()
+
+    def test_count_query_has_no_choices_without_a_current_matching_review(self):
+        self.begin();review=self.review();self.b.frappe.get_list=Mock(return_value=[])
+        for field,value in [('company','A'),('vehicle_warehouse','LORRY2'),('opened_on',None)]:
+            original=review[field];review[field]=value
+            with self.assertRaisesRegex(ValueError,'original Plan and lorry'):self.search_counts()
+            review[field]=original
+        review.state='Completed';self.assertEqual(self.search_counts(),[])
+        review.state='Reviewing';self.plan.active_dispatch_review=None
+        self.assertEqual(self.mod.closed_lorry_count_query('CFG Kanban Route Reconciliation','','name',0,10,
+            {'operator_session_token':'SESSION','dispatch_review':review.name}),[])
+        self.assertEqual(self.mod.closed_lorry_count_query('CFG Kanban Route Reconciliation','','name',0,10,
+            {'operator_session_token':'SESSION'}),[])
+        self.b.frappe.get_list.assert_not_called()
+        self.plan.active_dispatch_review=review.name;review.state='Held';self.search_counts()
+        self.b.frappe.get_list.assert_called_once()
+
+    def test_count_query_cannot_be_used_for_another_doctype(self):
+        self.b.frappe.get_list=Mock()
+        with self.assertRaisesRegex(ValueError,'only for closed lorry stock counts'):
+            self.mod.closed_lorry_count_query('Employee','','name',0,10,{'operator_session_token':'SESSION'})
+        self.b.frappe.get_list.assert_not_called()
+
+    def test_scanned_foreign_count_still_rejected_by_final_evidence_checks(self):
+        self.begin();count=self.count()
+        for field,value in [('company','A'),('vehicle_warehouse','LORRY2')]:
+            original=count[field];count[field]=value
+            with self.assertRaisesRegex(ValueError,'Company/lorry'):
+                self.mod._count_evidence(self.plan,self.review(),count.name)
+            count[field]=original
+
     def finish(self,action='Close Trip - Stock Stays',event='FINISH',movement=None,reason='Trip ended',hash_value=None):
         return self.mod.finish_dispatch_review(self.review().name,action,'COUNT',reason,event,'SESSION',movement,
             hash_value or self.mod._hash(self.mod._balances(self.plan)))
