@@ -85,9 +85,9 @@
   {
    "fieldname": "allow_dispatch_reservations",
    "fieldtype": "Check",
-   "label": "Enable Dispatch Stock Reservation Bridge",
+   "label": "Enable Dispatch Stock Reservation and Loading Bridge",
    "default": "0",
-   "description": "Exact Dispatch Plan tagged/untagged reservations only. Requires current operator Start/responsibility, Company, mirrored input Read and private execution-user Read. Reads quantity from ERPNext; no native terminal grants, valuation or ERP posting."
+   "description": "Company-scoped quantity checks for Plan reservations, lorry claim/loading, Manifest tag/container scans and preparation. Requires current operator action/responsibility, mirrored input Read and private executor Read. No native terminal grants, valuation or ERP posting."
   }
  ],
  "permissions": [

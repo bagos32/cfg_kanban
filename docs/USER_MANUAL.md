@@ -1,13 +1,21 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.56
+**Guide version:** 2.57
 
-**Updated:** 11 December 2026
+**Updated:** 12 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.57 Loading Manifest stock checks:** The existing Company stock bridge now
+covers route Manifest tag/container scans and Prepare, plus Plan lorry claim,
+physical loading and preparation stock rechecks. The shared ERP login can retain
+Kanban Terminal; authorised input Read comes from the current mirrored roles and
+private executor. The original `allow_dispatch_reservations` checkbox is retained
+and labelled **Enable Dispatch Stock Reservation and Loading Bridge**. It does
+not grant ERP posting or alter direct ERPNext visibility.
 
 **2.56 Dispatch Stock Reservation mirror bridge:** Tagged Plan reservations can
 use a Company-opted, quantity-only ERP stock read after validating the current
@@ -4729,7 +4737,7 @@ ERPNext `get_stock_balance`, which explicitly requires native Item Read. A
 mirrored Item role alone did not reach that native utility.
 
 A System Manager may opt the Company into **CFG Kanban Permission Bridge →
-Enable Dispatch Stock Reservation Bridge** (`allow_dispatch_reservations`,
+Enable Dispatch Stock Reservation and Loading Bridge** (`allow_dispatch_reservations`,
 default off). This is separate from `allow_dispatch_approvals`, Driver Route and
 Mobile Logistics switches. In the picking employee's active Operator Profile,
 configure a current Company-scoped **Mirrored ERP Roles** (`erp_bridge_roles`)
@@ -4764,15 +4772,66 @@ Tag availability, requested quantity, whole-UOM/serial requirements, prepared
 commitments, expiry/QC, conflict checks, idempotency, Allocation/ledger writes
 and actual operator/session/terminal Event audit remain in the original
 reservation workflow. Approval, stock reservation and ERP posting remain
-separate actions. Other callers of `assert_erp_stock`, public ERP balance
-queries, shared Logistics actions and direct Item/Warehouse forms keep their
-native checks unless their own adapter supports them.
+separate actions. The loading stock checks described below share this adapter;
+other callers of `assert_erp_stock`, public ERP balance queries and direct
+Item/Warehouse forms retain their native checks.
 
 After the owner's normal migration/build/reload, enable this switch, verify the
 input Read matrix and retry the same picking scan. A rolled-back permission
 failure needs no stock adjustment. Keep the original request token for an
 uncertain response. Use [the dedicated setup and regression guide](TEST_DISPATCH_STOCK_BRIDGE.md)
 to record live limited-account, Batch/serial, two-tablet and audit checks.
+
+### Loading Manifest stock checks with mirror-only ERP terminals
+
+The stock bridge also covers **Kanban Logistics → scan goods onto a loading
+Manifest → Prepare**. These are separate from picking a Dispatch Plan. Earlier
+reservation-only code left their `assert_erp_stock` calls under the ERP login's
+native Item permission, even when the operator's mirrored role could read Item.
+
+On the source Company's **CFG Kanban Permission Bridge**, keep **Enabled** and
+**Enable Dispatch Stock Reservation and Loading Bridge** checked. The internal
+field remains `allow_dispatch_reservations`; previously saved values are
+preserved. Configure each source Company separately. Selection uses the saved
+Plan/Manifest source Company, never the ERP user's default Company.
+
+For route-based Manifests, the adapter binds the exact active Logistics Route,
+its saved source/destination Companies and Warehouses, source Item/Stock UOM,
+optional Batch and tag. It requires the current route Dispatch Responsibility
+(or authorised Supervisor View All), a valid operator session and current
+mirrored/company/field Read. Include Read on **CFG Kanban Movement Manifest**
+and the existing Company/Warehouse/Item/Handling Unit/Batch inputs in both the
+mirrored matrix and private executor's native rights. Route configuration is
+server-validated policy, not a client-selected role or user. Each contained tag
+gets the same source-bound check when scanning a reusable container.
+
+Scans use **Can Start**. Prepare uses **Can Complete**; it does not require Start
+again from a completion-only operator. ERP stock shortages and existing tag
+QC, identity, reservation, container membership and physical quantity controls
+continue to reject work. New failures still roll back with the normal request.
+
+Plan-linked E3 lorry claim, physical scan and Prepare likewise recheck the exact
+saved Allocation/Plan line and Manifest relationship through the same stock
+reader. Read on **CFG Kanban Dispatch Allocation** and its required fields is
+needed there. Untagged loading keeps its ERP/tag/commitment comparison while
+using an authorised quantity source. Revocation is checked at each new stock
+read/loading confirmation; no browser credential is elevated or cleared.
+
+Existing reviewed mobile/private-worker operations retain their current native
+executor and mirror gates. ERP command creation/submission, recovery and other
+unadapted operations retain their separate permissions. This stock-read adapter
+is not a universal Logistics bridge. The limited shared ERP user does not need
+`CFG Driver Route Operator` merely to pass these covered loading stock checks.
+All scanner/touch actions, printable commands, request tokens, audit actors and
+safe refresh behavior remain in their existing workflows.
+
+After the owner's normal migration/build/reload, remove any temporary native
+Driver Route Operator grant through normal user administration and test with
+the terminal's intended native role set. Verify the original failure by scanning
+the same eligible tag on a test loading Manifest, then Prepare. Follow
+[loading acceptance](TEST_DISPATCH_STOCK_BRIDGE.md#loading-manifest-extension--12-december-2026)
+for multi-company, container, shortages, revocation and Plan E3 checks. Native
+Bench, MariaDB concurrency and physical-device acceptance remain site work.
 
 ### Dispatch Control E1–E3 — Plan, reservation, late lorry claim and loading
 

@@ -12,6 +12,8 @@ MYT = dt.timezone(dt.timedelta(hours=8))
 DEFAULT_TIMEZONE = 'Asia/Kuala_Lumpur'
 MAX_STOPS = 50
 MOCK_NOTICE = 'Mock fixture only: reversed flexible order and ten-minute legs; no road, traffic or savings estimate.'
+_WINDOW_FIELDS = ('planner_window_start', 'planner_window_end')
+_MICROSECONDS_PER_SECOND = 1_000_000
 
 
 def encode(value):
@@ -348,6 +350,32 @@ def _acceptance_facts(doc):
     return tuple(values)
 
 
+def _stabilize_trip_windows(doc, before, editable):
+    """Store new windows in whole seconds and preserve protected legacy precision."""
+    old_stops = {row.stop_key: row for row in before.stops} if before else {}
+    preserve_legacy = not editable or bool(before and any(
+        before.get(field) or doc.get(field)
+        for field in ('planner_accepted_run', 'google_route_application')
+    ))
+    for row in doc.stops:
+        old_row = old_stops.get(row.stop_key) if preserve_legacy else None
+        for field in _WINDOW_FIELDS:
+            value = _planning_value(row.get(field), 'time')
+            if not value or value[0] != 'time':
+                continue
+            seconds, fraction = divmod(value[1], _MICROSECONDS_PER_SECOND)
+            old = _planning_value(old_row.get(field), 'time') if old_row else None
+            if old and old[0] == 'time':
+                old_seconds, old_fraction = divmod(old[1], _MICROSECONDS_PER_SECOND)
+                if old_fraction and old_seconds == seconds and (not fraction or value == old):
+                    # Desk can send just the visible seconds for a historical value.
+                    if value != old:
+                        row.set(field, old_row.get(field))
+                    continue
+            if editable and fraction:
+                row.set(field, str(dt.timedelta(seconds=seconds)).zfill(8))
+
+
 def protect_trip_metadata(doc, before):
     """Default-off fields do not change ordinary execution hashes or require a provider."""
     internal = bool((getattr(doc, 'flags', None) or {}).get('cfg_route_planner'))
@@ -364,8 +392,11 @@ def protect_trip_metadata(doc, before):
                 pass
     if not _GOOGLE_APPLICATION_WRITE.get() and google != previous:
         raise ValueError('Google application facts are controlled; use Apply Google Proposal')
-    if before and _comparable_planning_metadata(doc) != _comparable_planning_metadata(before):
-        if (before.state != 'Draft' or doc.state != 'Draft' or before.dispatch_plans
-                or before.get('open_route_plan') or before.get('dispatch_generated_on')
-                or before.get('driver_route_state') not in (None, '', 'Not Started')):
-            raise ValueError('Change planner inputs only on an editable Draft before generating dispatch work')
+    editable = before is None or (
+        before.state == doc.state == 'Draft'
+        and not (before.dispatch_plans or before.get('open_route_plan') or before.get('dispatch_generated_on'))
+        and before.get('driver_route_state') in (None, '', 'Not Started')
+    )
+    _stabilize_trip_windows(doc, before, editable)
+    if not editable and _comparable_planning_metadata(doc) != _comparable_planning_metadata(before):
+        raise ValueError('Change planner inputs only on an editable Draft before generating dispatch work')

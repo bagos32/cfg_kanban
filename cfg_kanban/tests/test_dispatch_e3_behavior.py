@@ -71,7 +71,8 @@ class TestDispatchE3Behavior(unittest.TestCase):
             '_vehicle_warehouse_from_scan','_vehicle_warehouse','_vehicle_loading_route','_assert_e3_allocations_ready',
             '_create_vehicle_manifest','confirm_plan_tag_loaded','confirm_dispatch_untagged_loaded',
             '_locked_plan_manifest','_confirm_allocation_loading','validate_plan_manifest_for_prepare',
-            'mark_plan_manifest_prepared','mark_plan_dispatch_pending','mark_plan_loaded','release_vehicle_claim','_require_event_token'}
+            'mark_plan_manifest_prepared','mark_plan_dispatch_pending','mark_plan_loaded','release_vehicle_claim','_require_event_token',
+            '_loading_stock_reader','_assert_loading_tag_stock','_reservation_stock_reader','_plan_line'}
         nodes=[]
         for node in ast.parse((ROOT/'services/dispatch_planning.py').read_text()).body:
             if isinstance(node,ast.FunctionDef) and node.name in names:

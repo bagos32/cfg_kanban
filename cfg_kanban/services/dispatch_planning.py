@@ -519,7 +519,7 @@ def claim_dispatch_vehicle(dispatch_plan, scan_value, event_token=None,
             f"{plan.fulfilment_mode}"
         )
     route = _vehicle_loading_route(plan, vehicle_warehouse.name, operator)
-    _assert_e3_allocations_ready(plan)
+    _assert_e3_allocations_ready(plan, operator, session)
     claim_key = canonical_key(
         "dispatch-plan-vehicle-claim", plan.name, vehicle_warehouse.name, event_token or ""
     )
@@ -579,9 +579,10 @@ def confirm_plan_tag_loaded(manifest_name, scan_value, event_token,
     )
     if not allocation:
         frappe.throw("This Stock Tag is not reserved for the selected Dispatch Plan")
+    unit = frappe.get_doc("CFG Kanban Handling Unit", identity["name"])
+    _loading_stock_reader(plan, allocation, operator, session, unit, manifest=manifest)
     if allocation.load_confirmed:
         return _manifest_result(manifest.name, operator_session_token)
-    unit = frappe.get_doc("CFG Kanban Handling Unit", identity["name"])
     if (unit.current_warehouse != plan.source_warehouse or unit.inventory_company != plan.company
             or unit.item_code != allocation.item_code
             or unit.stock_uom != allocation.stock_uom):
@@ -625,9 +626,10 @@ def confirm_dispatch_untagged_loaded(manifest_name, manifest_line, event_token=N
     allocation = frappe.get_doc("CFG Kanban Dispatch Allocation", line.dispatch_allocation)
     if allocation.dispatch_plan != plan.name or allocation.state != "Reserved":
         frappe.throw("Untagged allocation is no longer actively reserved for this Plan")
+    balance_reader = _loading_stock_reader(plan, allocation, operator, session, manifest=manifest)
     if allocation.load_confirmed:
         return _manifest_result(manifest.name, operator_session_token)
-    _assert_untagged_allocation_available(allocation)
+    _assert_untagged_allocation_available(allocation, balance_reader=balance_reader)
     key = canonical_key(
         "dispatch-plan-untagged-loaded", plan.name, allocation.name, event_token or ""
     )
@@ -962,7 +964,7 @@ def release_vehicle_claim(manifest, operator, session, reason, event_token=None)
     )
 
 
-def validate_plan_manifest_for_prepare(manifest, operator):
+def validate_plan_manifest_for_prepare(manifest, operator, session=None):
     """Validate E3 physical loading without creating a second reservation."""
     plan = frappe.get_doc("CFG Kanban Dispatch Plan", manifest.dispatch_plan)
     _assert_plan_authorized(plan, operator)
@@ -996,9 +998,12 @@ def validate_plan_manifest_for_prepare(manifest, operator):
                 frappe.throw(
                     f"Reserved Stock Tag {row.visible_code} changed after loading confirmation"
                 )
-            assert_erp_stock(unit, plan.source_warehouse, row.dispatch_qty)
+            _assert_loading_tag_stock(plan, allocation, unit, row.dispatch_qty, operator, session,
+                                      manifest=manifest, action='complete')
         else:
-            _assert_untagged_allocation_available(allocation)
+            balance_reader = _loading_stock_reader(plan, allocation, operator, session,
+                                                  manifest=manifest, action='complete')
+            _assert_untagged_allocation_available(allocation, balance_reader=balance_reader)
     return plan
 
 
@@ -1070,7 +1075,7 @@ def _vehicle_loading_route(plan, vehicle_warehouse, operator=None):
     return route
 
 
-def _assert_e3_allocations_ready(plan):
+def _assert_e3_allocations_ready(plan, operator=None, session=None):
     allocations = frappe.get_all(
         "CFG Kanban Dispatch Allocation",
         filters={"dispatch_plan": plan.name, "state": "Reserved"},
@@ -1102,9 +1107,10 @@ def _assert_e3_allocations_ready(plan):
                 )
             if flt(unit.reserved_qty) + 0.000001 < flt(allocation.allocated_qty):
                 frappe.throw(f"Stock Tag {unit.handling_unit_id} reservation is no longer complete")
-            assert_erp_stock(unit, plan.source_warehouse, allocation.allocated_qty)
+            _assert_loading_tag_stock(plan, allocation, unit, allocation.allocated_qty, operator, session)
         else:
-            _assert_untagged_allocation_available(allocation)
+            balance_reader = _loading_stock_reader(plan, allocation, operator, session)
+            _assert_untagged_allocation_available(allocation, balance_reader=balance_reader)
 
 
 def _create_vehicle_manifest(plan, route, operator, session, claim_key):
@@ -1232,21 +1238,22 @@ def _confirm_allocation_loading(allocation_name, manifest_line, manifest, plan,
         )
 
 
-def _assert_untagged_allocation_available(allocation):
-    if allocation.batch_no:
+def _assert_untagged_allocation_available(allocation, *, balance_reader=None):
+    if balance_reader is not None:
+        erp_balance = flt(balance_reader(None, allocation.source_warehouse))
+    elif allocation.batch_no:
         from erpnext.stock.doctype.batch.batch import get_batch_qty
         erp_balance = flt(get_batch_qty(
             batch_no=allocation.batch_no, warehouse=allocation.source_warehouse,
             item_code=allocation.item_code, posting_date=today(),
             for_stock_levels=True,
         ))
-        batch_condition = "and batch_no=%(batch)s"
     else:
         from erpnext.stock.utils import get_stock_balance
         erp_balance = flt(get_stock_balance(
             allocation.item_code, allocation.source_warehouse, posting_date=today()
         ))
-        batch_condition = "and (batch_no is null or batch_no='')"
+    batch_condition = "and batch_no=%(batch)s" if allocation.batch_no else "and (batch_no is null or batch_no='')"
     params = {
         "company": allocation.source_company,
         "warehouse": allocation.source_warehouse,
@@ -1458,15 +1465,39 @@ def _view_all(operator):
     )
 
 
-def _reservation_stock_reader(plan, line, unit, operator, session, batch_no=None):
+def _reservation_stock_reader(plan, line, unit, operator, session, batch_no=None,
+                              action='start', allocation=None, manifest=None):
     # An opt-in adapter only for these locked reservation actions. All other
     # stock reads retain their native permissions and public utility path.
+    current_user = getattr(getattr(frappe, 'session', None), 'user', None)
+    if current_user and session and current_user != session.terminal_user:
+        return None  # Existing private worker/native permission context.
     name = frappe.db.get_value('CFG Kanban Permission Bridge',
         {'company': plan.company, 'enabled': 1, 'allow_dispatch_reservations': 1}, 'name')
     if not name:
         return None
     from cfg_kanban.services.dispatch_stock_bridge import reader
-    return reader(name, plan, line, unit, operator, session, batch_no=batch_no)
+    return reader(name, plan, line, unit, operator, session, batch_no=batch_no,
+                  action=action, allocation=allocation, manifest=manifest)
+
+
+def _loading_stock_reader(plan, allocation, operator, session, unit=None, manifest=None, action='start'):
+    if operator is None or session is None:
+        return None  # Internal/native callers keep their existing permission path.
+    if not frappe.db.get_value('CFG Kanban Permission Bridge',
+            {'company': plan.company, 'enabled': 1, 'allow_dispatch_reservations': 1}, 'name'):
+        return None
+    allocation = frappe.get_doc('CFG Kanban Dispatch Allocation', allocation.name, for_update=True)
+    line = _plan_line(plan, allocation.dispatch_plan_line)
+    return _reservation_stock_reader(plan, line, unit, operator, session,
+        batch_no=allocation.batch_no, action=action, allocation=allocation, manifest=manifest)
+
+
+def _assert_loading_tag_stock(plan, allocation, unit, qty, operator, session, manifest=None, action='start'):
+    balance_reader = _loading_stock_reader(plan, allocation, operator, session, unit, manifest, action)
+    if balance_reader is not None:
+        return assert_erp_stock(unit, plan.source_warehouse, qty, balance_reader=balance_reader)
+    return assert_erp_stock(unit, plan.source_warehouse, qty)
 
 
 def _assert_plan_lines(plan):

@@ -70,6 +70,8 @@ class TestDispatchStockBridge(unittest.TestCase):
         batch.get_batch_qty = lambda **kw: self.read_batch(kw)
         planning = types.ModuleType('cfg_kanban.services.dispatch_planning')
         planning._assert_plan_authorized = self.b.planning._assert_plan_authorized
+        planning._view_all = self.b.planning._view_all
+        planning._responsibilities = self.b.planning._responsibilities
         modules = {m.__name__: m for m in (utils, ledger, batch, planning)}
         patcher = patch.dict(sys.modules, modules); patcher.start(); self.addCleanup(patcher.stop)
         import cfg_kanban.services as package

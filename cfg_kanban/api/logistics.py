@@ -962,7 +962,7 @@ def scan_dispatch_tag(manifest_name, scan_value, event_token, operator_session_t
     if any(row.handling_unit == unit.name for row in manifest.lines):
         return get_manifest(manifest.name, operator_session_token)
     _assert_not_in_other_open_manifest(unit.name, manifest.name)
-    _assert_erp_stock(unit, manifest.source_warehouse, unit.available_qty)
+    _assert_erp_stock(unit, manifest.source_warehouse, unit.available_qty, manifest=manifest, profile=profile, session=session)
     if manifest.kanban_cycle:
         cycle = frappe.get_doc("CFG Kanban Cycle", manifest.kanban_cycle)
         selected = sum(flt(row.dispatch_qty) for row in manifest.lines)
@@ -1048,7 +1048,7 @@ def _scan_dispatch_container(manifest, container, event_token, profile, session,
                 f"Contained tag {unit.handling_unit_id} is already listed separately on this Manifest"
             )
         _assert_not_in_other_open_manifest(unit.name, manifest.name)
-        _assert_erp_stock(unit, manifest.source_warehouse, unit.available_qty)
+        _assert_erp_stock(unit, manifest.source_warehouse, unit.available_qty, manifest=manifest, profile=profile, session=session)
         units.append(unit)
 
     inventory_mode_locked = _lock_manifest_inventory_control_mode(manifest, units)
@@ -1182,7 +1182,7 @@ def prepare_manifest(manifest_name, event_token, operator_session_token):
             mark_plan_manifest_prepared,
             validate_plan_manifest_for_prepare,
         )
-        validate_plan_manifest_for_prepare(manifest, profile)
+        validate_plan_manifest_for_prepare(manifest, profile, session=session)
         _validate_manifest_container_groups(manifest)
         manifest.db_set({"state": "Prepared", "prepared_on": now_datetime()},
                         update_modified=True)
@@ -1212,7 +1212,7 @@ def prepare_manifest(manifest_name, event_token, operator_session_token):
             frappe.throw(
                 f"Tag {unit.handling_unit_id} quantity changed. Rescan it before preparation."
             )
-        _assert_erp_stock(unit, manifest.source_warehouse, row.dispatch_qty)
+        _assert_erp_stock(unit, manifest.source_warehouse, row.dispatch_qty, manifest=manifest, profile=profile, session=session, action="complete")
         post_quantity_event(
             event_type="Reserve", qty=row.dispatch_qty, stock_uom=row.stock_uom,
             idempotency_key=canonical_key("manifest-reserve", manifest.name, row.name),
@@ -1708,9 +1708,21 @@ def _assert_not_in_other_open_manifest(handling_unit, current_manifest):
         frappe.throw(f"Handling Unit is already assigned to open Manifest {rows[0][0]}")
 
 
-def _assert_erp_stock(unit, warehouse, qty):
+def _assert_erp_stock(unit, warehouse, qty, *, manifest=None, profile=None, session=None, action="start"):
     from cfg_kanban.services.logistics_foundation import assert_erp_stock
 
+    # Existing reviewed private workers retain their normal ERP/role checks.
+    # The shared terminal gets only the exact loading-source quantity adapter.
+    current_user = getattr(getattr(frappe, 'session', None), 'user', None)
+    if (manifest is not None and profile is not None and session is not None
+            and current_user == session.terminal_user
+            and not manifest.get('dispatch_plan') and not manifest.get('dispatch_recovery_review')):
+        name = frappe.db.get_value('CFG Kanban Permission Bridge',
+            {'company': manifest.source_company, 'enabled': 1, 'allow_dispatch_reservations': 1}, 'name')
+        if name:
+            from cfg_kanban.services.dispatch_stock_bridge import manifest_reader
+            balance_reader = manifest_reader(name, manifest, unit, profile, session, action=action)
+            return assert_erp_stock(unit, warehouse, qty, balance_reader=balance_reader)
     return assert_erp_stock(unit, warehouse, qty)
 
 
