@@ -413,6 +413,41 @@ class TestDriverBridgeBoundaries(DriverFixture):
         self.meta[policy.TRIP].get_field('driver').permlevel=1
         self.assertNotEqual(self.d._fingerprint(actor),before)
 
+    def test_waiting_status_rechecks_trip_access_without_hashing_every_document_type(self):
+        job=self.submit()
+        with patch.object(self.d,'_fingerprint',wraps=self.d._fingerprint) as fingerprint:
+            self.assertEqual(self.result(job)['state'],'Queued')
+            row=self.job_row(job);row.state='Running';self.save_job(row)
+            self.assertEqual(self.result(job)['state'],'Running')
+            fingerprint.assert_not_called()
+        self.meta[policy.TRIP].permissions[0].read=0
+        with self.assertRaises(PermissionError):self.result(job)
+
+    def test_completed_payload_still_requires_full_current_permission_fingerprint(self):
+        job=self.submit();self.execute_driver(job)
+        with patch.object(self.d,'_fingerprint',wraps=self.d._fingerprint) as fingerprint:
+            self.assertEqual(self.result(job)['state'],'Completed');fingerprint.assert_called_once()
+        self.meta['Item'].permissions[0].print=0
+        with self.assertRaisesRegex(PermissionError,'permissions changed'):self.result(job)
+
+    def test_location_read_is_limited_to_active_same_company_or_shared_records(self):
+        actor=self.d._actor(self.trip,self.profile,self.session)
+        self.metadata('Location',[Row(fieldname='company',permlevel=0)],
+            [Row(role='Inspection Role',read=1)])
+        with self.d._private(actor):
+            for company in ('A',None,''):
+                doc=Record(self,doctype='Location',name='QC',company=company,disabled=0)
+                self.p.require(actor,'Location','read',doc)
+            with self.assertRaises(PermissionError):
+                self.p.require(actor,'Location','read',Record(self,doctype='Location',name='OTHER',company='B'))
+            with self.assertRaises(PermissionError):
+                self.p.require(actor,'Location','read',Record(self,doctype='Location',name='DISABLED',company='A',disabled=1))
+            query=self.p.query_conditions('Location')
+            self.assertIn("`tabLocation`.`company`='A'",query)
+            self.assertIn("`tabLocation`.`company`=''",query);self.assertIn(' is null',query)
+            with self.assertRaisesRegex(PermissionError,'cannot create or change'):
+                self.p.validate_write(Record(self,doctype='Location',name='NEW',company='A'),'before_insert')
+
     def test_child_row_of_existing_trip_uses_parent_write_not_parent_create(self):
         self.meta[policy.TRIP].permissions[0].create=0
         self.metadata('CFG Kanban Trip Assistant',[Row(fieldname='employee',permlevel=0)],[])

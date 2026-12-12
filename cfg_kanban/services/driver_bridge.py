@@ -469,7 +469,13 @@ def result(job_name, operator_session_token=None, lease_id=None, publish_token=N
     trip = frappe.get_doc(policy.TRIP, job.delivery_trip)
     actor = _actor(trip, profile, session, device)
     if (not actor or actor['setup'].name != job.bridge
-            or actor['setup'].execution_user != job.execution_user or _fingerprint(actor) != job.authorization_hash):
+            or actor['setup'].execution_user != job.execution_user):
+        _deny('The Driver bridge result permissions changed; refresh the route')
+    # Waiting status contains no result data. _actor still rechecks current
+    # identity, assignment, Company and Trip Read on every poll; the worker also
+    # checks the full fingerprint before execution. Hash all document metadata
+    # again only for terminal states, before releasing any value/error message.
+    if job.state not in ('Queued', 'Running') and _fingerprint(actor) != job.authorization_hash:
         _deny('The Driver bridge result permissions changed; refresh the route')
     if job.state == 'Completed':
         value = frappe.cache.get_value(_cache_key(job.name))

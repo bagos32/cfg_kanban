@@ -140,7 +140,7 @@ test('hiding page ignores late RPC responses and does not leave a polling busy s
   h.app.hide();wait.resolve({operator:{employee:'EMP'},trips:[]});await pending;
   assert.equal(h.app.state.detail,null);assert.equal(h.app.state.busy,false);
 });
-function domHarness(mapsApi=null,gpsApi=null) {
+function domHarness(mapsApi=null,gpsApi=null,bridgeApi=null) {
   const h=harness(), events=new Map(), nodes=new Map(), cameras=[], focuses=[], routes=[];let current=['kanban-driver-route'];
   class Node {
     constructor() {this.value='';this.attributes={};}
@@ -157,10 +157,21 @@ function domHarness(mapsApi=null,gpsApi=null) {
   global.frappe={ui:{make_app_page:()=>({main:new Node()}),Scanner:class{constructor(options){this.options=options;this.dialog={$wrapper:new Node(),hide(){}};cameras.push(this);}stop_scan(){this.stopped=true;}}},
     call:async({method,args})=>({message:method.endsWith('operator_session_health')?{kind:'cfg_operator_session_health',version:1,active:false,code:'EXPIRED'}:method.endsWith('get_driver_trips')?{operator:{employee:'EMP'},trips:[]}:structuredClone(detail)}),
     router:{on:(event,callback)=>events.set('router:'+event,callback)},get_route:()=>current,set_route:(...args)=>{routes.push(args);current=args;}};
+  if(bridgeApi)global.cfg_driver_bridge_client=bridgeApi;
   const view=ui.mount({});
+  if(bridgeApi)delete global.cfg_driver_bridge_client;
   return {...h,view,events,nodes,cameras,focuses,routes,current:value=>{current=value;},Node};
 }
 const flush=async()=>{for(let n=0;n<30;n++)await Promise.resolve();};
+test('Driver access progress stays separate from error notices and clears on operator change',async()=>{
+ let report;const h=domHarness(null,null,{facade(native,options){report=options.onProgress;return native;}});
+ await h.view.show(trip);
+ report({id:1,state:'Waiting for worker',elapsed_ms:1600,done:false});
+ assert.match(h.nodes.get('.cfg-driver-bridge-status').caption,/Waiting for worker.*1s/);
+ report({id:1,state:'',elapsed_ms:2000,done:true});assert.equal(h.nodes.get('.cfg-driver-bridge-status').caption,'');
+ report({id:2,state:'Processing',elapsed_ms:2100,done:false});h.view.app.changeOperator();
+ assert.equal(h.nodes.get('.cfg-driver-bridge-status').caption,'');h.view.hide();
+});
 test('keyboard Enter and Tab submit the same trip; blank/modified keys retain ordinary navigation', async () => {
   const h=domHarness();await h.view.show();const input=h.nodes.get('.cfg-driver-scan');
   let prevented=0;const key=h.events.get('keydown.cfg_driver .cfg-driver-scan');

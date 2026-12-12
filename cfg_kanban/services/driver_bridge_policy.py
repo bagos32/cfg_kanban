@@ -37,7 +37,7 @@ for name in ('list_delivery_proof_media', 'create_delivery_proof_view_url', 'get
 
 # Read/print hooks only DENY extra authority inside the private worker. They
 # return None everywhere else, including native ERP forms, reports and REST.
-READ_TYPES = frozenset((TRIP, 'Company', 'Customer', 'Address', 'Contact', 'Item', 'Warehouse', 'Employee',
+READ_TYPES = frozenset((TRIP, 'Company', 'Customer', 'Address', 'Contact', 'Item', 'Warehouse', 'Employee', 'Location',
  'Batch', 'Print Format', 'Sales Order', 'Delivery Note', 'Sales Invoice', 'Credit Note', 'Stock Entry',
  'CFG Kanban Customer Scan Point', 'CFG Kanban Dispatch Plan', 'CFG Kanban Dispatch Allocation', 'CFG Kanban Delivery Allocation',
  'CFG Kanban Route Sheet', 'CFG Kanban Route Stop', 'CFG Kanban Route Change Request', 'CFG Kanban Delivery Session',

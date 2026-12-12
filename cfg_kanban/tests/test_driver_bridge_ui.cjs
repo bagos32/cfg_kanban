@@ -1,13 +1,13 @@
 /* Real page-local bridge RPC facade with offline native responses. */
 const assert=require('node:assert/strict');
 const {facade}=require('../public/js/driver_bridge_client.js');
-function fixture(){
+function fixture(options={}){
  const s={token:'QR-SECRET',active:true,calls:[],answers:[],waits:0};
  const native={utils:{get_random:()=>String(++s.waits).padStart(24,'r')},call:async args=>{
   s.calls.push(args);const answer=s.answers.shift();if(answer instanceof Error)throw answer;
   if(typeof answer==='function')return answer(args);return answer||{message:{}};
  }};
- s.native=native;s.f=facade(native,{token:()=>s.token,active:()=>s.active,wait:async()=>{s.waits++;s.onwait?.();}});
+ s.native=native;s.f=facade(native,{token:()=>s.token,active:()=>s.active,wait:async()=>{s.waits++;s.onwait?.();},...options});
  s.job=(state='Queued',extra={})=>({message:{_cfg_driver_bridge:true,job_name:'DBJ-1',state,...extra}});
  s.call=(method='cfg_kanban.services.driver_routes.get_driver_trip',args={trip_name:'TRIP',operator_session_token:s.token},extra={})=>s.f.call({method,args,...extra});
  return s;
@@ -21,6 +21,51 @@ test('queued read polls the same private receipt and unwraps the authorised DTO'
  const s=fixture();s.answers=[s.job(),s.job('Running'),s.job('Completed',{value:{trip:{name:'TRIP'}}})];
  const result=await s.call();assert.equal(result.message.trip.name,'TRIP');assert(s.calls[0].method.endsWith('.dispatch'));
  assert(s.calls.slice(1).every(c=>c.method.endsWith('.result')&&c.args.job_name==='DBJ-1'));
+});
+test('concurrent identical route reads share only their in-flight transport and keep both callbacks',async()=>{
+ const s=fixture(),received=[];let done;
+ s.answers=[()=>new Promise(resolve=>{done=resolve;})];
+ const first=s.call(undefined,undefined,{callback:()=>received.push('first')});
+ const second=s.call(undefined,undefined,{callback:()=>received.push('second')});
+ assert.equal(s.calls.length,1);done({message:{trip:{name:'TRIP'}}});
+ const [a,b]=await Promise.all([first,second]);assert.deepEqual(a,b);assert.deepEqual(received,['first','second']);
+ s.answers=[{message:{trip:{name:'FRESH'}}}];assert.equal((await s.call()).message.trip.name,'FRESH');assert.equal(s.calls.length,2);
+});
+test('coalesced callers receive independent DTO objects and replacement operators cannot join them',async()=>{
+ const s=fixture();let done;s.answers=[()=>new Promise(resolve=>{done=resolve;})];
+ const first=s.call(undefined,undefined,{callback:r=>{r.message.trip.name='LOCAL EDIT';}}),second=s.call();
+ done({message:{trip:{name:'ORIGINAL'}}});const [a,b]=await Promise.all([first,second]);
+ assert.equal(a.message.trip.name,'LOCAL EDIT');assert.equal(b.message.trip.name,'ORIGINAL');
+ let oldDone;s.answers=[()=>new Promise(resolve=>{oldDone=resolve;}),{message:{trip:{name:'NEW'}}}];
+ const old=s.call();s.token='REPLACEMENT';assert.equal((await s.call()).message.trip.name,'NEW');
+ oldDone({message:{trip:{name:'OLD'}}});await assert.rejects(()=>old,/operator or page changed/);
+});
+test('writes are never coalesced and invalidate an older in-flight read',async()=>{
+ const s=fixture();let done;
+ s.answers=[()=>new Promise(resolve=>{done=resolve;})];const old=s.call();
+ s.answers=[{message:{status:'Recorded'}},{message:{status:'Recorded'}},{message:{trip:{name:'AFTER-WRITE'}}}];
+ const method='cfg_kanban.services.driver_route_actions.perform_driver_action',args={trip_name:'TRIP',action:'Start Route',event_token:'SAME-EVENT'};
+ await Promise.all([s.call(method,args),s.call(method,args)]);
+ assert.equal((await s.call()).message.trip.name,'AFTER-WRITE');assert.equal(s.calls.length,4);
+ done({message:{trip:{name:'BEFORE'}}});await old;
+});
+test('ERP login replacement rejects an old scoped read even if the stored operator token remains',async()=>{
+ const s=fixture();s.native.session={user:'first@example.com'};let done;
+ s.answers=[()=>new Promise(resolve=>{done=resolve;}),{message:{trip:{name:'NEW'}}}];
+ const old=s.call();s.native.session.user='second@example.com';assert.equal((await s.call()).message.trip.name,'NEW');
+ done({message:{trip:{name:'OLD'}}});await assert.rejects(()=>old,/operator or page changed/);assert.equal(s.calls.length,2);
+});
+test('progress reports public phases and elapsed time and always clears after success or denial',async()=>{
+ const events=[],s=fixture({onProgress:entry=>events.push(entry)});
+ s.answers=[s.job(),s.job('Running'),s.job('Completed',{value:{trip:{name:'TRIP'}}})];await s.call();
+ assert.deepEqual(events.filter(row=>!row.done).map(row=>row.state),['Checking permissions','Waiting for worker','Processing']);
+ assert(events.at(-1).done);assert(events.every(row=>Number.isFinite(row.elapsed_ms)));assert(!JSON.stringify(events).includes('QR-SECRET'));
+ const denied=fixture({onProgress:entry=>events.push(entry)});denied.answers=[denied.job('Denied',{message:'Denied'})];
+ await assert.rejects(()=>denied.call());assert(events.at(-1).done);
+});
+test('a failed progress renderer cannot alter a completed driver action',async()=>{
+ const s=fixture({onProgress(){throw new Error('UI unavailable');}});s.answers=[s.job('Completed',{value:{status:'Recorded'}})];
+ assert.equal((await s.call('cfg_kanban.services.driver_route_actions.perform_driver_action',{event_token:'ORIGINAL-EVENT'})).message.status,'Recorded');
 });
 test('one mutation submits once and keeps its original action identity',async()=>{
  const s=fixture();s.answers=[s.job(),s.job('Completed',{value:{status:'Recorded'}})];

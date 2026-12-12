@@ -4,6 +4,65 @@ Status: **development implementation; live ERPNext acceptance pending**.
 Use test Trips, customers and items. The reported KTRIP-2026-00007 is a reproduction
 reference; no live Trip, stock, role, permission or document was changed locally.
 
+## Mirrored old return and response time — 12 December 2026
+
+Working base: `a657f06`; this increment awaits owner commit/deployment. The
+reported return-form error was native `frappe.client.validate_link` refusing
+Location Read/Select for the terminal ERP login. Do not grant a direct ERP manager
+role to pass this test.
+
+Before-change read-only timing evidence: twelve completed Driver Bridge Jobs,
+`DBJ-00096`–`DBJ-00107`, showed **0.68–1.38 s queue wait** and **0.31–2.79 s
+execution**. Those values do not include all browser/network/polling time, nor do
+they establish timing for unrelated mirrored adapters.
+
+### Live acceptance (pending)
+
+1. Deploy by the owner workflow, rebuild/clear cache/restart, and reload the
+   affected browser. Keep a limited terminal ERP login with no direct Location
+   Read/Select. Scan an authorised driver/assistant with existing Company-scoped
+   Customer Delivery and Customer Return authority. Use a disposable Planned
+   Trip whose route is In Progress and customer inspection Location is configured.
+2. Open **Collect Old Customer Return**. Expect Location, Item and Batch
+   Autocomplete inputs without `frappe.client.validate_link` or native Desk search
+   calls for those fields. The site's saved Location is prefilled; touch-select,
+   type and scan readable exact names. Check a code outside the first 100
+   suggestions is accepted as input and reaches server review.
+3. Review valid stock-UOM quantities, then issue one Temporary Return Note. Expect
+   the same Trip/customer/collector and no Stock Entry or credit. Reconcile/retry
+   the original request and confirm no duplicate return claim is created.
+4. Try a disabled Location, another Company's Location, denied Item/Batch, and an
+   invalid code. Review/confirmation must reject them. An active readable shared
+   Location without a Company remains valid. Removing mirror/executor source
+   Read, Trip assignment or Company scope must block the next relevant request.
+5. Verify no private-worker result can create or edit Location. Test a native ERP
+   Driver Route user: their original Link controls and native access checks remain.
+   Direct ERP forms/lists/REST stay denied for the limited terminal login.
+6. Delay the short worker deliberately on a development site. Expect visible
+   **Driver access** phase and elapsed seconds in the toolbar/action, clearing
+   when done. Existing denial/error messages must remain visible. Switch employee,
+   Trip or page while pending: no previous identity's data or form is reopened.
+7. Open/refresh the same route context concurrently. Only identical in-flight
+   safe reads share transport; a later refresh fetches fresh data. Double mutation
+   attempts still use their normal independent transport/idempotency gates.
+   Perform a write then refresh; it must not join an older pending read.
+8. Revoke assignment or Trip Read while a Job waits: even status access must be
+   denied. Change a relevant source/field permission while pending: no completed
+   payload or error may be released under the former fingerprint. Worker checks
+   remain active. No role, user-permission or operator-session writes are added.
+9. Repeat the same sample actions on the affected tablets/phones and compare
+   queue, execution and click-to-result times. Record method, device, deployed
+   revision and result. Keep other mirrored screens separate in the measurements;
+   this is not a declaration that every adapter's latency is resolved.
+
+Local regression: **339 Python tests passed**, covering collections, Driver
+bridge/actions, direct intake, permission bridge, schema, DN defaults and stop
+documents. **150 Node test entries passed**, including the standalone Driver
+bridge suite's **21 checks**, route/actions and mobile print regression. Checks
+exercise real functions/controllers with offline permission/ERP/DOM doubles.
+Actual Frappe Autocomplete rendering, MariaDB, private workers, scanners and
+after-change live timing remain site/device acceptance checks.
+
 ## DN defaults and automatic customer documents — 12 December 2026
 
 Working base: `84d42c1`. Changes pending owner commit/deployment. The reported live

@@ -131,7 +131,7 @@
    if(!valid())return;tools?.close?.();tools=null;productCheck?.close?.();productCheck=null;inputs={};inputScanner=null;
    const detail=options.detail(),stop=(detail?.stops||[]).find(row=>row.stop_key===(c.state.pending?c.state.pending.request.stop_key:context?.stop_key||options.stop));
    const pending=c.state.pending,owned=!pending||pending.actor===owner;
-   host.html(`<section class="frappe-card p-4 mt-3 driver-action-panel"><h3>${tr(options.operation||'Driver route action')}</h3><div class="driver-action-summary"></div>
+   host.html(`<section class="frappe-card p-4 mt-3 driver-action-panel"><h3>${tr(options.operation||'Driver route action')}</h3><div class="driver-action-bridge-status text-muted" role="status" aria-live="polite"></div><div class="driver-action-summary"></div>
     <div class="driver-action-message alert alert-info" role="status"></div><div class="driver-action-fields"></div><div class="driver-action-input-help text-muted"></div>
     <div class="driver-action-scanner mt-3"><input class="form-control driver-action-scan" autocomplete="off" placeholder="${tr('Scanner: Customer Site, field value or Confirm')}"><button class="btn btn-default driver-action-camera">${tr('Scan with Camera')}</button></div>
     <div class="driver-action-controls mt-3"><button class="btn btn-primary driver-action-confirm"></button><button class="btn btn-default driver-action-readback">${tr('Check saved outcome / Refresh')}</button>
@@ -194,16 +194,18 @@
    ]});
    if(context?.loose_tags?.length)host.find('.driver-action-fields').prepend?.('<div class="driver-loose-tags">'+packSummary(context.loose_tags)+'</div>');
    if(step==='Collect Old Return'){
+    const scoped=context.setup.return_inputs;
     host.find('.driver-action-message').text(tr('Old customer goods: temporary custody for QC. No stock receipt or credit is posted. Review the stock UOM quantities before issuing the note.'));
     field({fieldname:'existing_return_case',label:'Existing Temporary Return Note QR / Number (optional; collect full case)',fieldtype:'Data'});
-    field({fieldname:'inspection_location',label:'Inspection Custody Location',fieldtype:'Link',options:'Location',reqd:1,default:context.setup.inspection_location});
+    field({fieldname:'inspection_location',label:'Inspection Custody Location',fieldtype:scoped?'Autocomplete':'Link',options:scoped?scoped.Location:'Location',ignore_validation:scoped?1:undefined,reqd:1,default:context.setup.inspection_location,
+     description:scoped?context.setup.return_input_help:undefined});
     field({fieldname:'customer_return_reason',label:'Customer Return Reason',fieldtype:'Small Text',reqd:1});
     field({fieldname:'customer_acknowledgement_name',label:'Customer Representative',fieldtype:'Data'});
     field({fieldname:'reported_source_reference',label:'Original DN / Customer Reference (if known)',fieldtype:'Data'});
     field({fieldname:'lines',label:'Old goods physically collected — Item stock UOM',fieldtype:'Table',in_place_edit:true,data:[],fields:[
-     {fieldname:'item_code',label:'Item',fieldtype:'Link',options:'Item',in_list_view:1,columns:2,reqd:1},
+     {fieldname:'item_code',label:'Item',fieldtype:scoped?'Autocomplete':'Link',options:scoped?scoped.Item:'Item',ignore_validation:scoped?1:undefined,in_list_view:1,columns:2,reqd:1},
      {fieldname:'claimed_qty',label:'Qty',fieldtype:'Float',in_list_view:1,columns:1,reqd:1},
-     {fieldname:'batch_no',label:'Batch',fieldtype:'Link',options:'Batch',in_list_view:1,columns:2},
+     {fieldname:'batch_no',label:'Batch',fieldtype:scoped?'Autocomplete':'Link',options:scoped?scoped.Batch:'Batch',ignore_validation:scoped?1:undefined,in_list_view:1,columns:2},
      {fieldname:'expiry_date',label:'Expiry',fieldtype:'Date'},
      {fieldname:'condition',label:'Condition',fieldtype:'Select',options:context.setup.conditions,default:'Unknown',in_list_view:1,columns:2},
      {fieldname:'original_visible_code',label:'Old Tag / Reference',fieldtype:'Data',in_list_view:1,columns:3},

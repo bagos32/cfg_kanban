@@ -25,6 +25,10 @@ class TestDriverCollections(unittest.TestCase):
     def test_scope_comes_from_saved_stop_not_untrusted_payload(self):
         self.values.update(company='B',customer='OTHER',customer_address=None)
         self.collect();case=self.case();self.assertEqual((case.selling_company,case.customer,case.customer_address),('A','CUST','CUST ADDRESS'))
+    def test_preview_and_collection_do_not_reload_ui_suggestion_catalogues(self):
+        from unittest.mock import Mock
+        self.ns['_scoped_inputs']=Mock(side_effect=AssertionError('Catalogue requested during execution'))
+        self.preview();self.collect();self.ns['_scoped_inputs'].assert_not_called()
     def test_unstarted_or_closed_office_trip_cannot_collect(self):
         for field,value in [('driver_route_state','Not Started'),('state','Closed')]:
             old=self.trip[field];self.trip[field]=value
@@ -63,5 +67,55 @@ class TestDriverCollections(unittest.TestCase):
     def test_existing_note_requires_native_read_even_for_same_customer(self):
         self.collect();case=self.case();case.driver_trip=None;case.collection_key=None;case._denied=True;self.values={'existing_return_case':case.name}
         with self.assertRaises(PermissionError):self.preview()
+
+from cfg_kanban.tests.test_driver_bridge import DriverFixture
+from cfg_kanban.tests.test_permission_bridge import Row, load_functions
+
+
+class TestScopedReturnChoices(DriverFixture):
+    def setUp(self):
+        super().setUp()
+        self.f.permissions.has_permission=lambda doctype,ptype,**kwargs:self.f.has_permission(
+            doctype,ptype,**{key:value for key,value in kwargs.items() if key!='raise_exception'})
+        self.ns=load_functions('services/driver_collections.py',dict(frappe=self.f))
+        self.add('Location','QC A',company='A',disabled=0)
+        self.add('Location','QC B',company='B',disabled=0)
+        self.add('Location','SHARED',company=None,disabled=0)
+        self.add('Location','OLD',company='A',disabled=1)
+        self.metadata('Location',[Row(fieldname='company'),Row(fieldname='disabled')],
+            [Row(role='Inspection Role',read=1)])
+        self.add('Item','RETURN ITEM',disabled=0,has_variants=0)
+        self.metadata('Item',[Row(fieldname='disabled'),Row(fieldname='has_variants')],
+            [Row(role='Inspection Role',read=1)])
+        self.add('Batch','OLD LOT',disabled=0)
+        self.metadata('Batch',[Row(fieldname='disabled')],[Row(role='Inspection Role',read=1)])
+
+    def choices(self):
+        actor=self.d._actor(self.trip,self.profile,self.session)
+        with self.d._private(actor):return self.ns['_scoped_inputs'](self.trip)
+
+    def test_private_choices_include_only_readable_active_location_and_minimal_names(self):
+        result=self.choices()
+        self.assertEqual(set(result['return_inputs']['Location']),{'QC A','SHARED'})
+        self.assertIn('RETURN ITEM',result['return_inputs']['Item'])
+        self.assertIn('OLD LOT',result['return_inputs']['Batch'])
+        self.assertNotIn('disabled',str(result));self.assertIn('100',result['return_input_help'])
+
+    def test_missing_mirrored_or_executor_read_does_not_grant_choices(self):
+        self.meta['Location'].permissions=[]
+        self.assertEqual(self.choices()['return_inputs']['Location'],[])
+        self.meta['Location'].permissions=[Row(role='Inspection Role',read=1)]
+        from unittest.mock import patch
+        with patch.dict(self.roles,{'private@example.com':[]}):
+            with self.assertRaises(PermissionError):self.choices()
+
+    def test_native_intake_has_no_custom_choices_or_changed_native_permissions(self):
+        self.assertEqual(self.ns['_scoped_inputs'](self.trip),{})
+
+    def test_wrong_trip_and_http_execution_context_cannot_read_scoped_choices(self):
+        actor=self.d._actor(self.trip,self.profile,self.session)
+        with self.d._private(actor):
+            with self.assertRaises(PermissionError):self.ns['_scoped_inputs'](Row(name='OTHER',company='A'))
+
 
 if __name__=='__main__':unittest.main()

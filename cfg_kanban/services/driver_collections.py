@@ -6,7 +6,7 @@ from cfg_kanban.services import direct_customer_returns as intake
 from cfg_kanban.services.events import record
 
 
-def context(trip, stop, operator):
+def context(trip, stop, operator, *, include_inputs=True):
     intake._returns()._require_intake(operator)
     intake._returns()._assert_enabled()
     if trip.state != 'Planned' or trip.get('driver_route_state') not in ('In Progress', 'Completed'):
@@ -22,11 +22,44 @@ def context(trip, stop, operator):
     return dict(company=trip.company, customer=stop.customer, customer_address=stop.customer_address,
         inspection_location=site.return_inspection_location if site else None,
         vehicle_warehouse=vehicle,
-        conditions=list(intake._returns().CONDITIONS))
+        conditions=list(intake._returns().CONDITIONS), **(_scoped_inputs(trip) if include_inputs else {}))
+
+
+def _scoped_inputs(trip):
+    """Small read-only suggestion lists inside the existing authorised worker.
+
+    The embedded return inputs must not invoke native Desk Link APIs under the
+    terminal login. Typed/scanned values are still checked by the intake service.
+    """
+    from cfg_kanban.services.driver_bridge_policy import ACTOR
+    from cfg_kanban.services import permission_bridge_model as roles
+    actor = ACTOR.get()
+    if not actor:
+        return {}
+    if (actor['trip'].name != trip.name or actor['trip'].company != trip.company
+            or getattr(frappe.local, 'request', None) is not None
+            or frappe.session.user != actor['setup'].execution_user):
+        frappe.throw('Return choices require this Trip private execution context', frappe.PermissionError)
+    choices = {}
+    for doctype in ('Location', 'Item', 'Batch'):
+        meta = frappe.get_meta(doctype)
+        choices[doctype] = []
+        if (not roles.allowed(meta.permissions, actor['roles'], 'read')
+                or not frappe.permissions.has_permission(doctype, 'read',
+                    user=actor['setup'].execution_user, raise_exception=False)):
+            continue
+        filters = {'disabled': 0} if meta.get_field('disabled') else {}
+        if doctype == 'Item' and meta.get_field('has_variants'):
+            filters['has_variants'] = 0
+        rows = frappe.get_list(doctype, filters=filters, fields=['name'],
+            order_by='name asc', limit_page_length=100)
+        choices[doctype] = [row.name for row in rows[:100]]
+    return dict(return_inputs=choices,
+        return_input_help='Suggestions show up to 100 readable names. Type or scan an exact code if it is not listed; Review Collected Return checks current permissions, Company, Item and Batch.')
 
 
 def preview(trip, stop, values, operator, token):
-    source = context(trip, stop, operator)
+    source = context(trip, stop, operator, include_inputs=False)
     if values.get('existing_return_case'):
         case=_existing(values['existing_return_case'],source,current=False)
         return dict(company=case.selling_company,customer=case.customer,customer_name=case.customer,inspection_location=case.inspection_location,lines=[r.as_dict() for r in case.lines],existing_return_case=case.name)
@@ -37,7 +70,7 @@ def preview(trip, stop, values, operator, token):
 
 
 def collect(trip, stop, values, operator, session, token, event_token):
-    source = context(trip, stop, operator)
+    source = context(trip, stop, operator, include_inputs=False)
     if values.get('existing_return_case'):
         case=_existing(values['existing_return_case'],source,current=True)
         if case.get('collection_key') and case.collection_key!=event_token:

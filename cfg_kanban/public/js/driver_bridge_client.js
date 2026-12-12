@@ -8,15 +8,27 @@
   const f=Object.create(native),wait=options.wait||((ms)=>new Promise(resolve=>setTimeout(resolve,ms)));
   const token=options.token||(()=>root.localStorage.getItem('cfg_kanban_operator_session'));
   const active=options.active||(()=>native.get_route()?.[0]==='kanban-driver-route'&&!root.document.hidden);
-  f.call=async function(input){
-   const original=token(),callback=input.callback,args=input.args||{};
+  const erpUser=()=>native.session?.user||native.boot?.user?.name||'';
+  let generation=0;
+  const pendingReads=new Map(),coalescible=new Set([
+   'cfg_kanban.services.driver_routes.get_driver_trip',
+   'cfg_kanban.services.driver_route_actions.driver_action_context',
+   'cfg_kanban.services.mobile_printing.get_mobile_print_context',
+   'cfg_kanban.services.trip_gps.driver_context',
+   'cfg_kanban.services.journey_monitoring.journey_context']);
+  async function execute(input){
+   const original=token(),openedUser=erpUser(),callback=input.callback,args=input.args||{};
    const kind=operations[input.method];
+   const progressId=++sequence,started=Date.now();
+   const report=(state,done=false)=>{if(!kind)return;try{options.onProgress?.({id:progressId,method:input.method,state,done,elapsed_ms:Date.now()-started});}catch(_){} };
+   report('Checking permissions');
+   try{
    const requestToken=input.method.endsWith('.perform_driver_action')?args.event_token:args.request_token||args.idempotency_key||(kind==='device-write'?JSON.stringify([args.trip_name,args.lease_id,args.sequence_no,args.position_data]):null);
    const nonce=()=>root.crypto?.randomUUID?.()||`driver-read-${Date.now()}-${++sequence}-${native.utils.get_random(24)}`;
    const response=await native.call(kind?{method:prefix+'dispatch',type:'POST',args:{method:input.method,arguments:args,operator_session_token:args.operator_session_token||original,request_token:requestToken&&String(requestToken).length<=200?String(requestToken):nonce()}}:{...input,callback:undefined});
    const finish=value=>{if(typeof callback==='function')callback(value);return value;};
    let job=response?.message;
-   const valid=()=>active()&&token()===original;
+   const valid=()=>active()&&token()===original&&erpUser()===openedUser;
    if(!job?._cfg_driver_bridge){
     if(kind&&!kind.startsWith('device-')&&!valid())throw Object.assign(new Error('Driver operator or page changed.'),{exc_type:'DriverActionConflict'});
     return finish(response);
@@ -26,6 +38,7 @@
     if(job.state==='Completed'&&Object.prototype.hasOwnProperty.call(job,'value'))return finish({...response,message:job.value});
     if(job.expired)throw Object.assign(new Error(job.message),{exc_type:'DriverActionConflict'});
     if(['Denied','Failed','Needs Reconciliation'].includes(job.state))throw Object.assign(new Error(`${job.message} (${job.job_name})`),{exc_type:job.state==='Needs Reconciliation'?'DriverActionConflict':'DriverBridgeRejected'});
+    report(job.state==='Running'?'Processing':'Waiting for worker');
     await wait(n<5?250:1000);
     if(!valid())continue;
     const next=await native.call({method:prefix+'result',type:'POST',args:{job_name:job.job_name,
@@ -34,6 +47,22 @@
     job=next.message;
    }
    throw Object.assign(new Error('Driver execution is still pending. Keep the original request and use Retry or Reconcile; do not create another.'),{exc_type:'DriverActionConflict'});
+   }finally{report('',true);}
+  }
+  f.call=function(input){
+   const kind=operations[input.method],writing=kind&&!['read','device-read'].includes(kind);
+   if(writing)generation++;
+   const key=coalescible.has(input.method)?JSON.stringify([generation,erpUser(),token(),input.method,input.args||{}]):null;
+   let work=key&&pendingReads.get(key);
+   if(!work){
+    const request={...input,callback:undefined};
+    work=execute(request).finally(()=>{if(key&&pendingReads.get(key)===work)pendingReads.delete(key);if(writing)generation++;});
+    if(key)pendingReads.set(key,work);
+   }
+   return work.then(response=>{
+    const result=key?(typeof structuredClone==='function'?structuredClone(response):JSON.parse(JSON.stringify(response))):response;
+    if(typeof input.callback==='function')input.callback(result);return result;
+   });
   };
   return f;
  }

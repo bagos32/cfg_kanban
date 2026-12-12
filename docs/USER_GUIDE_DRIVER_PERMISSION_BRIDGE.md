@@ -166,7 +166,7 @@ not an instruction to grant every permission to every driver.
 | Confirm/scan delivery goods | Session and Delivery Allocation Write |
 | Record proof | Proof Create/Write, Session Write and Plan Write as applicable; native DN/proof requirements remain mandatory |
 | Create DN | Delivery Note Read/Create; Write/Submit when the configured native posting path requires them. Draft DN is not delivery success |
-| Collect old return | Return Case Read/Create and the existing return responsibility/custody workflow; this grants no QC credit/stock-receipt shortcut |
+| Collect old return | Return Case Read/Create, Location/Item/Batch Read as used, and the existing return responsibility/custody workflow; this grants no QC credit/stock-receipt shortcut |
 | Custody label | Return Custody Label Read/Create and Return Case Read |
 | Driver Invoice | Sales Invoice Read/Create; Write/Submit only when the office policy permits and the Role authorises submission |
 | Print | Read/Print on the selected source, Read on its Print Format/Profile, and Mobile Print Job Create/Write for segment tracking |
@@ -444,6 +444,74 @@ Build and reload all affected terminal pages after deployment. For a real denied
 operation, retain its action/Job diagnostic and review that adapter's actual
 Company, role, field and action requirements rather than giving the terminal
 ERPNext manager access.
+
+
+## Mirrored old customer return inputs and waiting status
+
+**Collect Old Customer Return** uses the existing Trip/stop return intake. A
+standard Desk Link can call `frappe.client.validate_link` under the terminal ERP
+login, even when that operator's mirrored role authorises the workflow. The
+reported failure was Read/Select on **Location** when opening this form.
+
+Within the private Driver Route worker, `driver_collections.context` now supplies
+`return_inputs` for **Location**, **Item** and **Batch**. The inline form uses
+Autocomplete fields for `inspection_location`, `lines.item_code` and
+`lines.batch_no`. Native Driver Route requests still use the original Link
+controls. No global Link endpoint or ERP permission is changed.
+
+Setup and use:
+
+1. Keep the existing Company **Enable Driver Route Bridge** setting and current
+   operator's Company/**Customer Delivery** mirrored role. The operator must also
+   satisfy the existing Customer Return intake responsibility and route rules.
+2. Give the selected mirrored role and private execution user **Read** on Location,
+   Item and any required Batch, alongside the existing return sources. The
+   terminal login does not need direct Location access for this bridged form.
+   Driver Route cannot create or edit a Location through these rights.
+3. Keep the customer site's `return_inspection_location` configured. Readable,
+   active same-Company Locations and shared Locations without a Company can be
+   suggested. Disabled and other-Company Locations remain invalid.
+4. Open the assigned Trip/customer, choose **Collect Old Customer Return**, and
+   use the saved Location or choose, type or scan an exact Location/Item/Batch
+   name. Suggestions contain at most 100 names of each type; they are not a stock
+   availability or Item-price browser. Exact codes outside that first page are
+   allowed as input and validated on the server.
+5. Enter the reason and actual stock-UOM quantities. **Review Collected Return**
+   rechecks source Read, Company, Item and Batch; confirmation repeats the intake
+   checks and uses the original action identity. The result remains temporary QC
+   custody, without receipt, credit or automatic QC release.
+
+The **Driver access** status beside the route toolbar and open action shows
+**Checking permissions**, **Waiting for worker**, or **Processing**, with elapsed
+seconds. It disappears when that request ends. Failures keep their normal error
+message and recovery identity. User/page changes discard superseded results;
+waiting status does not clear the operator login.
+
+Only identical concurrent reads of route details, action context, print context,
+GPS context or journey context share their outstanding transport. Each consumer
+receives a separate data object. Completed responses are not retained for a new
+read. Mutations are never combined; a mutation prevents subsequent reads from
+joining an older in-flight request. ERP login and operator identity are part of
+that scope.
+
+Pending result polls still check the current operator, terminal, assignment,
+Company, bridge/executor and Trip Read. The full DocType/field permission
+fingerprint is checked before worker execution and before any terminal result or
+error is released, instead of being rebuilt for every status-only pending poll.
+No permission-decision cache or HTTP identity elevation is added.
+
+The supplied twelve-job site sample measured **0.68–1.38 seconds queued** and
+**0.31–2.79 seconds executing**. These are pre-change observations, not a measured
+improvement. Chained document work and network/polling add to perceived delay.
+Retest after owner deployment with the same actions and device. This change
+targets the shared Driver Route bridge; other adapters require their own timing
+evidence before claiming a site-wide improvement. Do not add a broad direct ERP
+role as a speed workaround.
+
+Standard owner-managed build/cache-clear/restart and browser reload are required;
+there is no new schema, Python environment, S3 or Google setup. Record the deployed
+revision and live results in the
+[acceptance guide](TEST_DRIVER_PERMISSION_BRIDGE.md#mirrored-old-return-and-response-time--12-december-2026).
 
 
 ## Resume an unfinished delivery from Driver Route

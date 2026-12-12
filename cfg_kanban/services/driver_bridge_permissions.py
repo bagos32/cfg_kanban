@@ -28,6 +28,8 @@ def _meta(doc):
 def assert_record(actor, doc):
     """Bind every checked source to the saved Trip/Company, never an input ACL."""
     trip = actor['trip']
+    if doc.doctype == 'Location' and doc.get('disabled'):
+        _deny('Inspection Custody Location is disabled')
     if doc.doctype == policy.TRIP and doc.name != trip.name:
         _deny('Driver bridge cannot open another Trip')
     if doc.doctype == 'Company' and doc.name != trip.company:
@@ -123,7 +125,14 @@ def query_conditions(doctype, user=None):
         conditions.append('`tab'+doctype+'`.`owner`='+frappe.db.escape(actor['session'].terminal_user))
     key = 'company' if meta.get_field('company') else 'selling_company' if meta.get_field('selling_company') else None
     if key:
-        conditions.append('`tab'+doctype+'`.`'+key+'`='+frappe.db.escape(actor['trip'].company))
+        same_company='`tab'+doctype+'`.`'+key+'`='+frappe.db.escape(actor['trip'].company)
+        if doctype == 'Location':
+            # Existing direct intake permits an active shared Location without
+            # a Company; other-Company locations remain excluded.
+            column='`tabLocation`.`'+key+'`'
+            conditions.append('('+same_company+' or '+column+"='' or "+column+' is null)')
+        else:
+            conditions.append(same_company)
     if doctype in ('Company',policy.TRIP):
         conditions.append('`tab'+doctype+'`.`name`='+frappe.db.escape(actor['trip'].company if doctype=='Company' else actor['trip'].name))
     return ' and '.join(conditions) or None
@@ -149,6 +158,8 @@ def validate_write(doc, method=None):
     parent = doc.get('parenttype') or doc.doctype
     if parent in policy.INTERNAL_WRITES:
         return
+    if parent == 'Location':
+        _deny('Driver Route can select an inspection Location but cannot create or change it')
     if actor.get('read_only'):
         _deny('A Driver Route read cannot post or change a business document')
     if parent not in policy.READ_TYPES:

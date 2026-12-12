@@ -1,13 +1,24 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.63
+**Guide version:** 2.64
 
 **Updated:** 12 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.64 Mirrored old-return inputs and Driver Route waiting status:** **Collect
+Old Customer Return** now supplies readable Location, Item and Batch suggestions
+inside the existing private Driver bridge, avoiding native Desk Link requests
+under a limited terminal login. Exact codes can still be typed or scanned;
+Review and confirmation retain current record, Company and intake validation.
+Driver Route shows permission/worker progress, shares identical concurrent reads
+and avoids recalculating the full permission fingerprint for status-only pending
+polls. Completed data and errors still require the full check. See
+[setup and scope](USER_GUIDE_DRIVER_PERMISSION_BRIDGE.md#mirrored-old-customer-return-inputs-and-waiting-status)
+and [live checks](TEST_DRIVER_PERMISSION_BRIDGE.md#mirrored-old-return-and-response-time--12-december-2026).
 
 **2.63 Driver Delivery Note defaults and customer document recovery:** Missing
 required `posting_time` uses current site time. An empty required `sales_team`
@@ -5415,6 +5426,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.64 | 12 December 2026 | Added scoped mirrored old-return Location/Item/Batch inputs, visible Driver Route waiting status, concurrent-read sharing and lighter pending-result permission work; terminal results retain fresh full checks. |
 | 2.54 | 11 December 2026 | Replaced the optional Logistics Warehouse revision exception with a quiet native Read gate; added a minimal configured-mirror hint to shared operator identities while preserving bridge checks, Company limits, session handling and direct ERPNext permissions. |
 | 2.53 | 11 December 2026 | Added Logistics Home Point Contents by saved Location Card, box/drawer Company setup, authorized read-only status lists, scanner paging/refresh and independent custody return receipt across shared terminal and paired mobile. |
 | 2.52 | 11 December 2026 | Fixed shared custody Item QR and home Location UUID routing; added scoped read-only confirmation recognition, scanner-prefix/UUID normalization and refresh/cancel protections while retaining explicit confirmation and existing permissions. |
@@ -6565,6 +6577,25 @@ collector, trip and lorry. It posts no receipt/credit. Warehouse QC receipt, QC 
 source and physical disposition continue through existing Kanban Logistics controls. Old return
 stock cannot be resold before that workflow. The stop displays all linked QC case progress and
 print/open links; QC's existing open queue includes owned cases still awaiting stock disposition.
+
+For mirrored Driver Route users, **Inspection Custody Location** (`inspection_location`)
+and the line fields **Item** (`item_code`) / **Batch** (`batch_no`) use scoped
+Autocomplete inputs instead of native Desk Links. Up to 100 readable names per
+type are suggested; type or scan an exact code when absent. The selected mirrored
+roles and private execution user require Read on those sources. Active shared
+Locations without a Company remain eligible; another Company's or disabled
+Location is rejected. Native Driver Route users retain their existing Link fields.
+This provides no generic ERP browse or Location editing permission. Use **Review
+Collected Return**, check quantities/stock UOM, then confirm once.
+
+While Driver Route waits, **Driver access** shows Checking permissions, Waiting
+for worker or Processing with elapsed seconds. It clears on completion and keeps
+action failures separate. This is request status, not production/task progress.
+Concurrent identical reads share one outstanding request; no completed result or
+permission decision is cached by this change. Posting/retry identities remain
+independent and retained for reconciliation. See the
+[bridge guide](USER_GUIDE_DRIVER_PERMISSION_BRIDGE.md#mirrored-old-customer-return-inputs-and-waiting-status)
+for scope and performance acceptance.
 
 Read [setup, scanner and custody guidance](USER_GUIDE_DRIVER_ROUTE.md) and run
 [refusal/old-return acceptance](TEST_DRIVER_ROUTE_REFUSALS_RETURNS.md) after owner-managed

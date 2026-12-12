@@ -222,6 +222,16 @@ test('old return is reviewed before one controlled note with scanner and camera 
  await h.view.scan('CFG:CMD:CONFIRM');assert.equal(h.calls.filter(c=>c.method.endsWith('perform_driver_action')).length,0);assert.match(h.nodes.get('.driver-action-message').caption,/3 Nos/);
  await h.view.scan('CFG:CMD:CONFIRM');await tick();const req=h.calls.find(c=>c.args.action==='Collect Old Return');assert.equal(req.args.payload.lines[0].claimed_qty,'3');assert.equal(h.closed(),1);
 });
+test('mirrored old-return fields use scoped suggestions instead of native Desk Link validation',async()=>{
+ const h=panel({step:'Collect Old Return',setup:{conditions:['Unknown'],inspection_location:'QC BAY',return_inputs:{Location:['QC BAY'],Item:['ITEM'],Batch:['LOT']},return_input_help:'Review validates the saved Company and exact codes.'}});await tick();
+ assert.equal(h.controls.inspection_location.df.fieldtype,'Autocomplete');assert.deepEqual(h.controls.inspection_location.df.options,['QC BAY']);
+ assert.equal(h.controls.inspection_location.df.ignore_validation,1);
+ const fields=h.controls.lines.df.fields;
+ assert.equal(fields.find(row=>row.fieldname==='item_code').fieldtype,'Autocomplete');assert.equal(fields.find(row=>row.fieldname==='batch_no').fieldtype,'Autocomplete');
+ assert(h.calls.every(row=>!row.method.startsWith('frappe.client.')));
+ const native=panel({step:'Collect Old Return',setup:{conditions:['Unknown'],inspection_location:'QC BAY'}});await tick();
+ assert.equal(native.controls.inspection_location.df.fieldtype,'Link');
+});
 test('invalid quantity preview is editable with scanner focus and creates no action request',async()=>{
  const h=panel({quantities:preparedQty(),previewFailure:new Error('Refusal reason required')});await tick();h.controls.quantities.df.data[0].accepted_qty=2;
  await h.view.scan('CFG:CMD:CONFIRM');assert.match(h.nodes.get('.driver-action-message').caption,/reason required/);assert(!h.nodes.get('.driver-action-fields :input').disabled);assert(h.nodes.get('.driver-action-scan').focused);

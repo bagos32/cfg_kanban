@@ -220,20 +220,31 @@
       </section>`;
   }
   function mount(wrapper) {
-    const frappe = globalThis.cfg_driver_bridge_client?.facade(globalThis.frappe) || globalThis.frappe;
+    const bridgeProgress=new Map();
+    function showBridgeProgress(entry){
+      if(entry.done)bridgeProgress.delete(entry.id);else bridgeProgress.set(entry.id,entry);
+      const status=[$root.find('.cfg-driver-bridge-status'),$root.find('.driver-action-bridge-status')];
+      if(!app.state.active||!app.session()||!route()){bridgeProgress.clear();status.forEach(node=>node.text('').toggle(false));return;}
+      const last=[...bridgeProgress.values()].at(-1);
+      const text=last?tr('Driver access')+' · '+tr(last.state)+' · '+Math.floor(last.elapsed_ms/1000)+'s'+
+        (bridgeProgress.size>1?' · '+bridgeProgress.size+' '+tr('requests in progress'):''):'';
+      status.forEach(node=>node.text(text).toggle(Boolean(last)));
+    }
+    const frappe = globalThis.cfg_driver_bridge_client?.facade(globalThis.frappe,{onProgress:showBridgeProgress}) || globalThis.frappe;
     const page = frappe.ui.make_app_page({ parent: wrapper, title: tr('Driver Route'), single_column: true });
     const $root = $('<div class="cfg-driver-route"></div>').appendTo(page.main);
     $root.html(`<section class="frappe-card cfg-driver-toolbar p-3"><div class="cfg-driver-identity"></div><div class="cfg-driver-scan-row"><input class="form-control cfg-driver-scan" autocomplete="off" placeholder="${tr('Operator credential or Delivery Trip ID')}">
       <input class="form-control cfg-driver-pin" type="password" autocomplete="off" placeholder="${tr('PIN if required')}">
       <button class="btn btn-primary cfg-driver-confirm">${tr('Open / Sign in')}</button><button class="btn btn-default cfg-driver-camera">${tr('Scan with Camera')}</button>
       <button class="btn btn-default cfg-driver-current-customer">${tr('Current Customer')}</button><button class="btn btn-default cfg-driver-change">${tr('Change Operator')}</button><button class="btn btn-default cfg-driver-refresh">${tr('Refresh')}</button></div>
-      <label class="mt-2"><input type="checkbox" class="cfg-driver-closed"> ${tr('Show closed trips')}</label><div class="cfg-driver-notice" role="status" aria-live="polite"></div></section>
+      <label class="mt-2"><input type="checkbox" class="cfg-driver-closed"> ${tr('Show closed trips')}</label><div class="cfg-driver-notice" role="status" aria-live="polite"></div><div class="cfg-driver-bridge-status text-muted" role="status" aria-live="polite" style="display:none"></div></section>
       <div class="cfg-driver-gps-host"></div><div class="cfg-driver-journey-host"></div><div class="cfg-driver-layout"><aside class="cfg-driver-list"></aside><main><div class="cfg-driver-detail"></div><div class="cfg-driver-print-launch mt-3"></div><div class="cfg-driver-action-host"></div></main></div>`);
     const input = $root.find('.cfg-driver-scan'); let journey = null, camera = null, cameraEpoch = 0, timer = null, action = null, routeMap = null, gps = null, pendingDocuments = null, panelSwitch = null;
     const notice = text => $root.find('.cfg-driver-notice').text(text || '');
     const app = controller({ storage: localStorage,
       call: async (method, args) => (await frappe.call({ method, args })).message,
       notify: notice, render(state) {
+        if(!state.active||!state.token||!state.operator){bridgeProgress.clear();$root.find('.cfg-driver-bridge-status').text('').toggle(false);}
         panelSwitch?.sync();
         if(!state.active||!state.token||!state.operator||!state.detail||state.stale)window.cfg_driver_mobile_print?.forget?.();
         if (action && (!state.active || !state.token || !state.operator || !state.detail || state.stale)) action.close();
