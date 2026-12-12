@@ -9,6 +9,14 @@ APP_ROOT = Path(__file__).resolve().parents[1]
 
 
 class TestDocTypeSchema(TestCase):
+    def test_old_return_item_group_is_optional_admin_setting_with_all_as_blank_default(self):
+        schema=json.loads((ROOT/'cfg_kanban_settings/cfg_kanban_settings.json').read_text())
+        field=next(row for row in schema['fields'] if row['fieldname']=='old_return_item_group')
+        self.assertEqual((field['fieldtype'],field['options']),('Link','Item Group'))
+        self.assertFalse(field.get('reqd'));self.assertFalse(field.get('default'))
+        self.assertIn('All Item Groups',field['description'])
+        self.assertIn('old_return_item_group',schema['field_order'])
+
     def _schemas(self):
         for path in ROOT.glob("*/*.json"):
             yield path, json.loads(path.read_text())

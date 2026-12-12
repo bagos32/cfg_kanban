@@ -453,11 +453,12 @@ standard Desk Link can call `frappe.client.validate_link` under the terminal ERP
 login, even when that operator's mirrored role authorises the workflow. The
 reported failure was Read/Select on **Location** when opening this form.
 
-Within the private Driver Route worker, `driver_collections.context` now supplies
-`return_inputs` for **Location**, **Item** and **Batch**. The inline form uses
-Autocomplete fields for `inspection_location`, `lines.item_code` and
-`lines.batch_no`. Native Driver Route requests still use the original Link
-controls. No global Link endpoint or ERP permission is changed.
+Within the private Driver Route worker, `driver_collections.context` supplies
+`return_inputs` for **Location** and **Batch**, plus the live Item catalogue
+described below. The inline form uses Autocomplete fields for
+`inspection_location`, `lines.item_code` and `lines.batch_no`. Native Driver Route
+requests retain Location/Batch Links and use the same live Item search under
+their native permissions. No global Link endpoint or ERP permission is changed.
 
 Setup and use:
 
@@ -473,9 +474,10 @@ Setup and use:
    suggested. Disabled and other-Company Locations remain invalid.
 4. Open the assigned Trip/customer, choose **Collect Old Customer Return**, and
    use the saved Location or choose, type or scan an exact Location/Item/Batch
-   name. Suggestions contain at most 100 names of each type; they are not a stock
-   availability or Item-price browser. Exact codes outside that first page are
-   allowed as input and validated on the server.
+   name. Location/Batch suggestions contain at most 100 names of each type; Items
+   use live code/name search with up to 25 results per query. These are not a stock
+   availability or Item-price browser. Exact codes outside the initial suggestions
+   are allowed as input and validated on the server.
 5. Enter the reason and actual stock-UOM quantities. **Review Collected Return**
    rechecks source Read, Company, Item and Batch; confirmation repeats the intake
    checks and uses the original action identity. The result remains temporary QC
@@ -508,10 +510,50 @@ targets the shared Driver Route bridge; other adapters require their own timing
 evidence before claiming a site-wide improvement. Do not add a broad direct ERP
 role as a speed workaround.
 
-Standard owner-managed build/cache-clear/restart and browser reload are required;
-there is no new schema, Python environment, S3 or Google setup. Record the deployed
+Standard owner-managed migration/build/cache-clear/restart and browser reload are
+required. The Item Group increment adds one optional Settings field; it needs no
+new Python environment, S3 or Google setup. Record the deployed
 revision and live results in the
 [acceptance guide](TEST_DRIVER_PERMISSION_BRIDGE.md#mirrored-old-return-and-response-time--12-december-2026).
+
+
+## Old-return Item Group and live Item search
+
+1. Open **CFG Kanban Settings → Customer Return Workflows** as the settings
+   administrator. **Old Customer Return Item Group** (`old_return_item_group`) is
+   an optional Link to ERPNext **Item Group**. Blank means **All Item Groups**;
+   select **Products** or another existing group to include its complete subtree.
+   This is site-wide, not a Company-specific setting. Save and reopen the return
+   form. Existing return notes are not altered by changing the catalogue scope.
+2. In shared **Driver Route → customer → Collect Old Customer Return**, add a
+   line and click Item. Type a code or part of the Item name. A 350 ms typing
+   pause starts a fresh search through the same Trip-bound bridge/native action
+   context. The query searches the whole permitted catalogue rather than the
+   previously downloaded first 100 codes.
+3. Choose a result showing **Item code** and **Item name**. Each response returns
+   at most 25 active, non-template Items, with an exact code match first. Narrow
+   the text when more match. Item data includes no prices, stock balances or
+   private Item fields. A scanner may still supply an exact Item code directly.
+4. Review the returned stock-UOM quantities and explicitly confirm. Both review
+   and collection recheck the currently configured group for new lines, along
+   with source access and existing intake gates. Collecting an existing Temporary
+   Return Note keeps that note's recorded Items even if the current group changed.
+   Paired-mobile submissions use the same group validation; their existing exact
+   code inputs remain available. The separate direct-customer/QC intake is unchanged.
+
+The search accepts no caller-selected Company, Item Group, DocType or arbitrary
+query. It resolves the saved Trip/customer stop and requires current operator,
+assignment/Company and Customer Return access. Native users keep native Item
+Read; mirrored users require both mirrored and executor Item Read, including
+the Item Name field. No new Item Group Read grant is needed for the operator:
+only the administrator-selected subtree's names are resolved internally as an
+Item filter. No Group records are returned to the operator.
+
+Typing is debounced. Old replies cannot replace a newer query or a selected
+value, and replies are ignored after operator/page/form changes. An empty or
+denied search clears its suggestions and shows a message; it never silently
+retries with broader roles or another Company. Read results are not stored as
+new return transactions.
 
 
 ## Resume an unfinished delivery from Driver Route

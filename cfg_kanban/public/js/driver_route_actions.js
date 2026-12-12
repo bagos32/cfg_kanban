@@ -70,11 +70,33 @@
   const data=setup?.target||{},e=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
   return `<div class="alert alert-warning"><strong>${e(data.sequence)}. ${e(data.site_name||data.customer)}</strong><p>${e(data.address)}</p><p>Cancel this visit only. The Sales Order stays outstanding. Loaded goods stay on the lorry; no DN, credit or stock transfer is created.</p>${(data.orders||[]).map(row=>`<div>${e(row.sales_order)} / ${e(row.customer_po||'—')} · ${e(row.item_code)} · ${e(row.planned_qty)} ${e(row.stock_uom)}</div>`).join('')}${(data.plans||[]).map(plan=>`<div class="mt-2"><strong>${e(plan.name)} · ${e(plan.state)}</strong><div>${e(plan.vehicle_warehouse||plan.source_warehouse||'')}</div>${(plan.sources||[]).map(row=>`<div>${e(row.visible_code||'Untagged ERP stock')} · ${e(row.item_code)} · ${e(row.qty)} ${e(row.stock_uom)} · Batch ${e(row.batch_no||'—')} · Expiry ${e(row.expiry_date||'—')}</div>`).join('')}</div>`).join('')}${setup?.message?`<p>${e(setup.message)}</p>`:''}</div>`;
  }
+ function returnItemLookup(env){
+  const pending=new Map(),timers=new Set();let ended=false;
+  function search(control,term){
+   if(ended||!env.valid()||!control?.set_data)return;
+   const old=pending.get(control);if(old?.timer){clearTimeout(old.timer);timers.delete(old.timer);}
+   const state={term:String(term||'')};pending.set(control,state);
+   const current=()=>!ended&&env.valid()&&pending.get(control)===state&&
+    (!control.$input||(control.$input[0]?.isConnected!==false&&String(control.$input.val()||'')===state.term));
+   state.timer=setTimeout(async()=>{
+    timers.delete(state.timer);state.timer=null;
+    if(!current())return;
+    control.set_data([]);env.status?.('Searching return Items…');
+    try{
+     const result=await env.search(state.term);
+     if(!current())return;
+     control.set_data((result.items||[]).map(row=>({value:row.item_code,label:row.item_code,description:env.escape(row.item_name||row.item_code)})));
+     env.status?.(result.items?.length?(result.has_more?'More Items match. Refine the Item code or name to narrow the results.':''):'No permitted Items match this code or name and Item Group.');
+    }catch(error){if(current()){control.set_data([]);env.status?.(env.error(error));}}
+   },env.delay??350);timers.add(state.timer);
+  }
+  return {search,close(){ended=true;for(const timer of timers)clearTimeout(timer);timers.clear();pending.clear();}};
+ }
  function open(options){
   const f=options.frappe,e=f.utils.escape_html,host=options.host,tr=value=>typeof __==='function'?__(value):value;
   const owner=options.owner(),token=options.token();
   let context=null,inputs={},inputScanner=null,camera=null,cameraVersion=0,closed=false,loading=false,tools=null,epoch=0,arrival='',automatic=false,returnReview=null,quantityReview=null;
-  let productCheck=null,stockChild=null,routeOrder=null,routeSelected=null,draggedStop=null,routePage=0,resumeConflict=false;
+  let productCheck=null,stockChild=null,routeOrder=null,routeSelected=null,draggedStop=null,routePage=0,resumeConflict=false,returnLookup=null;
   let tail=Promise.resolve();
   const valid=()=>!closed&&options.owner()===owner&&options.token()===token&&options.active();
   const focus=()=>{if(stockChild)return stockChild.focus();if(productCheck&&context?.next_step==='Verify Delivery Goods')return productCheck.focus();if(valid())host.find('.driver-action-scan').trigger('focus');};
@@ -128,7 +150,7 @@
   }
   function moveOrder(key,delta){orderEditable();routeOrder.shift(key,delta);routeSelected=key;routePage=Math.floor(routeOrder.keys().indexOf(key)/10);drawOrder();}
   function render(){
-   if(!valid())return;tools?.close?.();tools=null;productCheck?.close?.();productCheck=null;inputs={};inputScanner=null;
+   if(!valid())return;returnLookup?.close();returnLookup=null;tools?.close?.();tools=null;productCheck?.close?.();productCheck=null;inputs={};inputScanner=null;
    const detail=options.detail(),stop=(detail?.stops||[]).find(row=>row.stop_key===(c.state.pending?c.state.pending.request.stop_key:context?.stop_key||options.stop));
    const pending=c.state.pending,owned=!pending||pending.actor===owner;
    host.html(`<section class="frappe-card p-4 mt-3 driver-action-panel"><h3>${tr(options.operation||'Driver route action')}</h3><div class="driver-action-bridge-status text-muted" role="status" aria-live="polite"></div><div class="driver-action-summary"></div>
@@ -195,6 +217,12 @@
    if(context?.loose_tags?.length)host.find('.driver-action-fields').prepend?.('<div class="driver-loose-tags">'+packSummary(context.loose_tags)+'</div>');
    if(step==='Collect Old Return'){
     const scoped=context.setup.return_inputs;
+    const remoteItems=Array.isArray(context.setup.return_item_options);
+    const itemOptions=remoteItems?context.setup.return_item_options.map(row=>({value:row.item_code,label:row.item_code,description:e(row.item_name||row.item_code)})):scoped?.Item;
+    const itemHelp=tr('Search by Item code or name. Item Group')+': '+(context.setup.return_item_group||tr('All'))+(context.setup.return_item_group?' '+tr('(including subgroups)'):'');
+    if(remoteItems)returnLookup=returnItemLookup({valid:()=>valid()&&!returnReview&&!c.state.busy&&!c.state.pending,
+     escape:e,error:options.error,status:text=>host.find('.driver-return-item-status').text(text),
+     search:term=>rpc(prefix+'driver_action_context',{trip_name:options.trip,stop_key:context.stop_key,operation:'Collect Old Return',return_item_search:term,operator_session_token:options.token()})});
     host.find('.driver-action-message').text(tr('Old customer goods: temporary custody for QC. No stock receipt or credit is posted. Review the stock UOM quantities before issuing the note.'));
     field({fieldname:'existing_return_case',label:'Existing Temporary Return Note QR / Number (optional; collect full case)',fieldtype:'Data'});
     field({fieldname:'inspection_location',label:'Inspection Custody Location',fieldtype:scoped?'Autocomplete':'Link',options:scoped?scoped.Location:'Location',ignore_validation:scoped?1:undefined,reqd:1,default:context.setup.inspection_location,
@@ -203,7 +231,7 @@
     field({fieldname:'customer_acknowledgement_name',label:'Customer Representative',fieldtype:'Data'});
     field({fieldname:'reported_source_reference',label:'Original DN / Customer Reference (if known)',fieldtype:'Data'});
     field({fieldname:'lines',label:'Old goods physically collected — Item stock UOM',fieldtype:'Table',in_place_edit:true,data:[],fields:[
-     {fieldname:'item_code',label:'Item',fieldtype:scoped?'Autocomplete':'Link',options:scoped?scoped.Item:'Item',ignore_validation:scoped?1:undefined,in_list_view:1,columns:2,reqd:1},
+     {fieldname:'item_code',label:'Item',fieldtype:remoteItems||scoped?'Autocomplete':'Link',options:remoteItems||scoped?itemOptions:'Item',ignore_validation:remoteItems||scoped?1:undefined,description:remoteItems?itemHelp:undefined,in_list_view:1,columns:2,reqd:1},
      {fieldname:'claimed_qty',label:'Qty',fieldtype:'Float',in_list_view:1,columns:1,reqd:1},
      {fieldname:'batch_no',label:'Batch',fieldtype:scoped?'Autocomplete':'Link',options:scoped?scoped.Batch:'Batch',ignore_validation:scoped?1:undefined,in_list_view:1,columns:2},
      {fieldname:'expiry_date',label:'Expiry',fieldtype:'Date'},
@@ -211,6 +239,7 @@
      {fieldname:'original_visible_code',label:'Old Tag / Reference',fieldtype:'Data',in_list_view:1,columns:3},
      {fieldname:'details',label:'Details',fieldtype:'Small Text'},
     ]});
+    if(remoteItems)host.find('.driver-action-fields').append('<p class="text-muted">'+e(itemHelp)+'</p><div class="driver-return-item-status text-muted" role="status" aria-live="polite"></div>');
    }
    if(context?.product_verification?.required&&['Verify Delivery Goods','Confirm Allocations'].includes(step)){
     const parent=$('<div class="driver-product-checks"></div>').appendTo(host.find('.driver-action-fields'));
@@ -375,8 +404,14 @@
     success:async()=>{stockChild=null;if(valid())await load();},onClose:()=>{stockChild=null;focus();}});
    if(!valid()){stockChild?.close?.();stockChild=null;}
   }
-  function close(){if(closed)return;productCheck?.close?.();productCheck=null;stockChild?.close?.();stockChild=null;closed=true;epoch++;c.close();tools?.close?.();stopCamera();host.empty();options.onClose();}
+  function close(){if(closed)return;returnLookup?.close();returnLookup=null;productCheck?.close?.();productCheck=null;stockChild?.close?.();stockChild=null;closed=true;epoch++;c.close();tools?.close?.();stopCamera();host.empty();options.onClose();}
   host.off('.cfg_driver_action').on('click.cfg_driver_action','.driver-action-add-stock',()=>queue(addStock)).on('click.cfg_driver_action','.driver-action-edit-return',()=>{if(c.state.pending||c.state.busy)return;returnReview=null;quantityReview=null;host.find('.driver-action-edit-return').toggle(false);update();focus();}).on('click.cfg_driver_action','.driver-action-confirm',()=>queue(submit))
+   .on('input.cfg_driver_action','.driver-action-fields [data-fieldname="item_code"] input',event=>{
+    if(!returnLookup||!valid())return;
+    let control=$(event.target).closest('.frappe-control').prop('fieldobj');
+    if(!control)for(const row of inputs.lines?.grid?.grid_rows||[]){const candidate=row.on_grid_fields_dict?.item_code||row.grid_form?.fields_dict?.item_code;if(candidate?.$input?.[0]===event.target){control=candidate;break;}}
+    returnLookup.search(control,event.target.value);
+   })
    .on('click.cfg_driver_action','.driver-action-readback',()=>queue(()=>c.state.pending?c.reconcile():load()))
    .on('click.cfg_driver_action','.driver-action-camera',()=>queue(startCamera)).on('click.cfg_driver_action','.driver-action-cancel',close)
    .on('click.cfg_driver_action','.driver-action-void',()=>queue(async()=>{const reason=String(host.find('.driver-action-void-reason').val()||'').trim();if(!reason)throw new Error('Enter the Supervisor reason first.');await c.reconcile(reason);} ))
@@ -392,5 +427,5 @@
   render();if(!c.state.pending)queue(load);
   return {scan:value=>queue(()=>scan(value)),close,focus,controller:c,refresh:()=>queue(()=>c.state.pending?c.reconcile():load())};
  }
- const api={controller,open,stopOrder,cancellationSummary};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.cfg_driver_route_actions=api;
+ const api={controller,open,stopOrder,cancellationSummary,returnItemLookup};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.cfg_driver_route_actions=api;
 })(typeof window==='undefined'?globalThis:window);

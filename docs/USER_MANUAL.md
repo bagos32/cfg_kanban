@@ -1,13 +1,23 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.64
+**Guide version:** 2.65
 
 **Updated:** 12 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.65 Old-return Item Group and complete Item search:** **CFG Kanban Settings →
+Customer Return Workflows → Old Customer Return Item Group**
+(`old_return_item_group`) is optional. Leave it blank for **All** or select
+**Products**/another existing Item Group, including its subgroups. Driver Route
+now searches the permitted Item catalogue by code or name rather than searching
+only the first 100 downloaded codes. Suggestions show code and name, with exact
+codes first. New lines are checked against the current group at review and save;
+existing return notes retain their saved Items. See
+[configuration and checks](USER_GUIDE_DRIVER_PERMISSION_BRIDGE.md#old-return-item-group-and-live-item-search).
 
 **2.64 Mirrored old-return inputs and Driver Route waiting status:** **Collect
 Old Customer Return** now supplies readable Location, Item and Batch suggestions
@@ -5426,6 +5436,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.65 | 12 December 2026 | Added the optional All-by-default old-return Item Group/subgroup filter and bounded live code/name search across the permitted catalogue; current group is checked on new-line review/save, without refiltering existing notes. |
 | 2.64 | 12 December 2026 | Added scoped mirrored old-return Location/Item/Batch inputs, visible Driver Route waiting status, concurrent-read sharing and lighter pending-result permission work; terminal results retain fresh full checks. |
 | 2.54 | 11 December 2026 | Replaced the optional Logistics Warehouse revision exception with a quiet native Read gate; added a minimal configured-mirror hint to shared operator identities while preserving bridge checks, Company limits, session handling and direct ERPNext permissions. |
 | 2.53 | 11 December 2026 | Added Logistics Home Point Contents by saved Location Card, box/drawer Company setup, authorized read-only status lists, scanner paging/refresh and independent custody return receipt across shared terminal and paired mobile. |
@@ -6579,14 +6590,33 @@ stock cannot be resold before that workflow. The stop displays all linked QC cas
 print/open links; QC's existing open queue includes owned cases still awaiting stock disposition.
 
 For mirrored Driver Route users, **Inspection Custody Location** (`inspection_location`)
-and the line fields **Item** (`item_code`) / **Batch** (`batch_no`) use scoped
-Autocomplete inputs instead of native Desk Links. Up to 100 readable names per
-type are suggested; type or scan an exact code when absent. The selected mirrored
+and **Batch** (`batch_no`) use scoped Autocomplete inputs instead of native Desk
+Links. Up to 100 readable names per type are suggested; type or scan an exact code
+when absent. **Item** (`item_code`) uses live code/name search for both native and
+mirrored Driver Route users. The selected mirrored
 roles and private execution user require Read on those sources. Active shared
 Locations without a Company remain eligible; another Company's or disabled
-Location is rejected. Native Driver Route users retain their existing Link fields.
+Location is rejected. Native users retain Location/Batch Link fields and native
+Item access checks.
 This provides no generic ERP browse or Location editing permission. Use **Review
 Collected Return**, check quantities/stock UOM, then confirm once.
+
+In **CFG Kanban Settings → Customer Return Workflows**, leave **Old Customer
+Return Item Group** (`old_return_item_group`) blank for **All**. Select an existing
+group such as **Products** to include that group and all its subgroups. This is
+a site-wide catalogue setting for new Driver Route old-return lines, including
+paired-mobile submissions. Reopen the return form after changing it. Existing
+Temporary Return Notes and the separate direct-customer/QC workflows are retained.
+Group restrictions are rechecked before a new intake is saved, including exact
+codes typed or scanned outside the suggestions.
+
+Click the line's Item field and type part of its code or name. After a short
+typing pause, the shared Driver Route form searches all matching readable active,
+non-template Items. It shows at most 25 results with code and name, exact codes
+first. Refine the search if more match; this is a result-page bound, not a limit
+to the first 100 Items. Selecting a suggestion stores the Item code. There is no
+native Desk Link request under the limited terminal login. Normal migration adds
+the optional setting; no role grants or Google/S3 environment setup are needed.
 
 While Driver Route waits, **Driver access** shows Checking permissions, Waiting
 for worker or Processing with elapsed seconds. It clears on completion and keeps

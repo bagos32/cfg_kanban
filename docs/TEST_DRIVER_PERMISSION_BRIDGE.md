@@ -4,6 +4,59 @@ Status: **development implementation; live ERPNext acceptance pending**.
 Use test Trips, customers and items. The reported KTRIP-2026-00007 is a reproduction
 reference; no live Trip, stock, role, permission or document was changed locally.
 
+## Old-return Item Group and live Item search — 12 December 2026
+
+Working base: `0866c2b`; this increment awaits owner commit/deployment. The
+previous input downloaded only the first 100 Item codes, then searched that
+local list. A permitted Item beyond that list or a query by Item Name could
+appear missing. The new search uses the existing authenticated Trip-bound action
+context and returns bounded matches from the complete permitted catalogue.
+
+Live acceptance (pending):
+
+1. After owner migration/build/cache-clear/restart, open **CFG Kanban Settings →
+   Customer Return Workflows**. Confirm **Old Customer Return Item Group**
+   (`old_return_item_group`) is blank: **All**. No default Products group or
+   role grant should have been written. Use a permitted Item beyond the first
+   100 by Item code and a distinct Item name, such as `ZZZ-NOODLE` / `RW Noodle`.
+2. In the shared Driver Route old-return grid, add a row and search separately
+   for the exact code, part of the code and `RW Noodle`. Expect code plus name,
+   including the previously missing Item. If more than 25 match, refine the
+   query. A typed exact code must rank first even when many Item names contain it.
+3. Set the setting to **Products**. Include one Item directly in Products, one
+   in a child group, and one in an unrelated group. Reopen the form. Products
+   and descendant Items appear; the unrelated Item, disabled Items and variant
+   templates do not. Clear the setting and check unrelated active Items return.
+4. Try an outside-group exact code through Review and a direct new-intake
+   request. Both must reject. Change the configured group between review and
+   confirmation: collection must revalidate before creating a case. Existing
+   return notes remain collectible with their original Items; no historical
+   note is rewritten or refiltered. Check paired-mobile exact-code submission
+   obeys the same group policy.
+5. Repeat as a limited mirrored terminal with no direct native Item access,
+   and as a native-authorised Driver Route user. Native Item access and both
+   mirrored/executor Item Read, including restricted Item Name fields, remain
+   upper bounds. Revoking Trip/Company/assignment/return scope or Item Read must
+   block the next relevant request. No native `frappe.client` Item lookup should
+   be sent by the new grid control.
+6. Search rapidly, switch between rows, choose an Item while a query is pending,
+   remove a row, close the form and switch Employee/page. No late reply may
+   overwrite another query, selection or operator's form. Search must not grab
+   scanner focus, clear manually entered quantities or create a return case.
+   Check both inline row editing and expanded row editing on actual devices.
+7. Review and confirm one valid return, then retry/read its original outcome.
+   Expect one existing-workflow Temporary Return Note, preserved stock UOM and
+   no receipt/credit posting or new catalogue-only business transactions.
+
+Local validation: **397 Python tests passed** across collections, Driver bridge
+and actions, direct returns, permission bridge, schema, DN defaults, stop documents
+and Mobile Phase 1. **154 Node test entries passed** for route/actions, bridge and
+mobile print regression. Added checks cover the >100 Item/name case, exact-code
+priority, group/subgroup filtering, All default, active/non-template restrictions,
+source field Read, group changes at save, existing-note preservation and delayed
+UI replies. These use offline ERP/permission/DOM doubles. Deployed Frappe grid,
+database, private-worker latency and tablet/scanner checks remain pending above.
+
 ## Mirrored old return and response time — 12 December 2026
 
 Working base: `a657f06`; this increment awaits owner commit/deployment. The
@@ -36,7 +89,8 @@ they establish timing for unrelated mirrored adapters.
    Location without a Company remains valid. Removing mirror/executor source
    Read, Trip assignment or Company scope must block the next relevant request.
 5. Verify no private-worker result can create or edit Location. Test a native ERP
-   Driver Route user: their original Link controls and native access checks remain.
+   Driver Route user: their Location/Batch Links and native access checks remain;
+   Item uses the live catalogue described in the later Item Group increment.
    Direct ERP forms/lists/REST stay denied for the limited terminal login.
 6. Delay the short worker deliberately on a development site. Expect visible
    **Driver access** phase and elapsed seconds in the toolbar/action, clearing

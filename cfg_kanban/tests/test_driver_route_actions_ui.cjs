@@ -86,12 +86,35 @@ test('a failed follow-up reporter cannot convert a recorded action to Rejected o
 });
 
 const tick=async()=>{for(let i=0;i<8;i++)await new Promise(resolve=>setTimeout(resolve,0));};
+test('return Item live lookup debounces typing and searches beyond initial suggestions by name',async()=>{
+ const calls=[],received=[],messages=[],control={set_data:rows=>received.push(rows)};
+ const lookup=api.returnItemLookup({valid:()=>true,escape:v=>v.replaceAll('<','&lt;'),error:e=>e.message,status:s=>messages.push(s),delay:0,
+  search:async text=>{calls.push(text);return{items:[{item_code:'ZZZ',item_name:'<Noodle>'}],has_more:false};}});
+ lookup.search(control,'No');lookup.search(control,'Noodle');await tick();
+ assert.deepEqual(calls,['Noodle']);assert.deepEqual(received.at(-1),[{value:'ZZZ',label:'ZZZ',description:'&lt;Noodle>'}]);assert(messages.includes('Searching return Items…'));lookup.close();
+});
+test('out-of-order return Item replies cannot replace newer results or a selected Item',async()=>{
+ let value='first';const received=[],requests=[],control={$input:{0:{isConnected:true},val:()=>value},set_data:rows=>received.push(rows)};
+ const lookup=api.returnItemLookup({valid:()=>true,escape:v=>v,error:e=>e.message,delay:0,search:text=>{const d=deferred();requests.push({text,...d});return d.promise;}});
+ lookup.search(control,'first');await tick();value='second';lookup.search(control,'second');await tick();
+ requests[1].resolve({items:[{item_code:'SECOND'}]});await tick();requests[0].resolve({items:[{item_code:'FIRST'}]});await tick();assert.equal(received.at(-1)[0].value,'SECOND');
+ value='third';lookup.search(control,'third');await tick();value='SELECTED';requests[2].resolve({items:[{item_code:'THIRD'}]});await tick();assert.deepEqual(received.at(-1),[]);
+ value='removed';lookup.search(control,'removed');await tick();control.$input[0].isConnected=false;requests[3].resolve({items:[{item_code:'REMOVED'}]});await tick();assert.deepEqual(received.at(-1),[]);lookup.close();
+});
+test('return Item lookup clears stale results on rejection and stops on operator change or close',async()=>{
+ let active=true;const received=[],messages=[],d=deferred(),control={set_data:rows=>received.push(rows)};
+ const lookup=api.returnItemLookup({valid:()=>active,escape:v=>v,error:e=>e.message,status:s=>messages.push(s),delay:0,search:()=>d.promise});
+ lookup.search(control,'missing');await tick();active=false;d.resolve({items:[{item_code:'PRIVATE'}]});await tick();assert(!JSON.stringify(received).includes('PRIVATE'));lookup.close();
+ const denied=api.returnItemLookup({valid:()=>true,escape:v=>v,error:e=>e.message,status:s=>messages.push(s),delay:0,search:async()=>{throw new Error('Current Item Read denied');}});
+ denied.search(control,'name');await tick();assert.deepEqual(received.at(-1),[]);assert.equal(messages.at(-1),'Current Item Read denied');denied.close();
+ const last=api.returnItemLookup({valid:()=>true,escape:v=>v,error:e=>e.message,delay:100,search:()=>{throw new Error('Closed lookup ran');}});last.search(control,'anything');last.close();
+});
 function panel({step='Begin Delivery',requireScan=false,requirements=[],defaultWarnings=[],proof=null,fail=null,existingStorage=null,quantities=[],looseTags=[],selectedStock=[],stockPending=false,setup={conditions:['Unknown','Damaged']},previewFailure=null,sessionState=null,recoveryMessage=null,exception=null,deliverySession=null}={}){
  const nodes=new Map(),events=new Map(),controls={},calls=[],cameras=[],storage=existingStorage||memory();let owner='EMP',token='TOKEN',active=true,closed=0,refreshes=0,revision=0,current=step,lastAction='',stockOptions=null,stockClosed=0,stockFocus=0;const stockScans=[];
  class Node{
   constructor(){this.value='';this.disabled=false;this.caption='';this.visible=true;}
   html(v){this.markup=v;return this;}prepend(v){this.markup=v+(this.markup||'');return this;}append(v){this.markup=(this.markup||'')+v;return this;}attr(k,v){this.attrs=this.attrs||{};if(arguments.length===2){this.attrs[k]=v;return this;}return this.attrs[k];}text(v){this.caption=v;return this;}empty(){this.markup='';return this;}appendTo(){return this;}
-  find(key){if(!nodes.has(key))nodes.set(key,new Node());return nodes.get(key);}prop(k,v){this[k]=v;return this;}toggle(v){this.visible=v;return this;}
+  find(key){if(!nodes.has(key))nodes.set(key,new Node());return nodes.get(key);}closest(){return this;}prop(k,v){if(arguments.length===1)return this[k];this[k]=v;return this;}toggle(v){this.visible=v;return this;}
   val(v){if(arguments.length){this.value=v;return this;}return this.value;}trigger(){this.focused=true;return this;}
   off(){return this;}on(type,selector,callback){events.set(type+' '+selector,callback);return this;}one(){return this;}
  }
@@ -101,6 +124,7 @@ function panel({step='Begin Delivery',requireScan=false,requirements=[],defaultW
  },Scanner:class{constructor(opts){this.opts=opts;this.dialog={$wrapper:new Node(),hide(){}};cameras.push(this);}stop_scan(){this.stopped=true;}}},
  require:async()=>{window.cfg_route_delivery=stockApi;},call:async({method,args})=>{
   calls.push({method,args});
+  if(method.endsWith('driver_action_context')&&Object.hasOwn(args,'return_item_search'))return{message:{items:[{item_code:'ZZZ-NOODLE',item_name:'RW Noodle'}],item_group:'Products',has_more:false}};
   if(method.endsWith('driver_action_context'))return{message:{...context,revision,next_step:current,dispatch_plan:['Request Stop Cancellation','Cancel Customer Stop','Add Assistant','Edit Route Order','Decide Route Change','Cancel Route Change'].includes(current)?null:context.dispatch_plan,stop_key:['Add Assistant','Edit Route Order','Decide Route Change','Cancel Route Change'].includes(current)?null:context.stop_key,delivery_session:deliverySession||'DELIVERY',resume_delivery_session:deliverySession||undefined,session_state:sessionState,message:recoveryMessage,exception,selected_stock:selectedStock,quantities,loose_tags:looseTags,setup,require_scan:requireScan,requirements:{fields:requirements,default_warnings:defaultWarnings},proof,delivery_note:'DN',purpose:current==='Complete Stop'?'Visit Only':'Delivery'}};
   if(method.endsWith('scan_loose_tag')){if(args.stop_key!=='STOP'||args.scan_value!=='CFG:LOOSE:KLT-1')throw new Error('Wrong customer stop');looseTags[0].state='Scanned';return{message:{...looseTags[0],lines:looseTags[0].lines}};}
   if(method.endsWith('preview_driver_quantities')||method.endsWith('preview_open_quantities')){if(previewFailure)throw previewFailure;return {message:args.quantities.map(row=>({...row,item_code:'ITEM',stock_uom:'Nos',refused_qty:5-Number(row.accepted_qty)}))};}
@@ -231,6 +255,19 @@ test('mirrored old-return fields use scoped suggestions instead of native Desk L
  assert(h.calls.every(row=>!row.method.startsWith('frappe.client.')));
  const native=panel({step:'Collect Old Return',setup:{conditions:['Unknown'],inspection_location:'QC BAY'}});await tick();
  assert.equal(native.controls.inspection_location.df.fieldtype,'Link');
+});
+test('return Item grid sends live code/name search through the same Trip and stop facade',async()=>{
+ const h=panel({step:'Collect Old Return',setup:{conditions:['Unknown'],return_item_group:'Products',
+  return_item_options:[{item_code:'FIRST',item_name:'First product'}]}});await tick();
+ const df=h.controls.lines.df.fields.find(row=>row.fieldname==='item_code');
+ assert.equal(df.fieldtype,'Autocomplete');assert.equal(df.options[0].description,'First product');
+ assert.match(h.nodes.get('.driver-action-fields').markup,/Products/);
+ const results=[],target=new h.Node();target.value='RW Noodle';target.fieldobj={set_data:rows=>results.push(rows)};
+ h.events.get('input.cfg_driver_action .driver-action-fields [data-fieldname="item_code"] input')({target});
+ await new Promise(resolve=>setTimeout(resolve,375));await tick();
+ const call=h.calls.find(row=>row.args.return_item_search==='RW Noodle');
+ assert.equal(call.args.trip_name,'TRIP');assert.equal(call.args.stop_key,'STOP');assert.equal(call.args.operation,'Collect Old Return');
+ assert.equal(results.at(-1)[0].value,'ZZZ-NOODLE');assert(!h.calls.some(row=>row.method.startsWith('frappe.client.')));h.view.close();
 });
 test('invalid quantity preview is editable with scanner focus and creates no action request',async()=>{
  const h=panel({quantities:preparedQty(),previewFailure:new Error('Refusal reason required')});await tick();h.controls.quantities.df.data[0].accepted_qty=2;

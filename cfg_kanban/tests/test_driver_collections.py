@@ -6,6 +6,8 @@ from cfg_kanban.tests.test_vehicle_overview import load
 class TestDriverCollections(unittest.TestCase):
     def setUp(self):
         self.d=direct.TestDirectCustomerReturns();self.d.setUp();self.d.direct._returns=lambda:self.d.returns;self.d.current_read_required=False
+        old_setting=self.d.frappe.db.get_single_value
+        self.d.frappe.db.get_single_value=lambda doctype,field:None if field=='old_return_item_group' else old_setting(doctype,field)
         self.d.add('Warehouse','LORRY',company='A')
         self.profile=self.d.profile;self.session=self.d.session
         self.trip=direct.Doc(name='TRIP',doctype='CFG Kanban Delivery Trip',company='A',state='Planned',driver_route_state='In Progress',driver_route_snapshot_json=json.dumps({'vehicle':'LORRY'}))
@@ -29,6 +31,20 @@ class TestDriverCollections(unittest.TestCase):
         from unittest.mock import Mock
         self.ns['_scoped_inputs']=Mock(side_effect=AssertionError('Catalogue requested during execution'))
         self.preview();self.collect();self.ns['_scoped_inputs'].assert_not_called()
+    def test_new_collection_rechecks_current_group_after_preview(self):
+        self.d.data['Item']['BAG'].item_group='Products'
+        self.ns['_item_groups']=lambda:('Products',['Products'])
+        self.preview()
+        self.ns['_item_groups']=lambda:('Other',['Other'])
+        with self.assertRaisesRegex(ValueError,'configured Old Customer Return Item Group'):self.collect()
+        self.assertFalse(self.d.data.get(direct.CASE))
+    def test_existing_return_note_keeps_saved_items_after_catalogue_scope_changes(self):
+        from unittest.mock import Mock
+        self.collect();case=self.case();case.driver_trip=None;case.collection_key=None
+        self.values={'existing_return_case':case.name}
+        self.ns['_validate_item_group']=Mock(side_effect=AssertionError('Existing note was refiltered'))
+        self.preview();self.collect('PICKUP');self.ns['_validate_item_group'].assert_not_called()
+        self.assertEqual(case.lines[0].item_code,'BAG');self.assertEqual(len(self.d.data[direct.CASE]),1)
     def test_unstarted_or_closed_office_trip_cannot_collect(self):
         for field,value in [('driver_route_state','Not Started'),('state','Closed')]:
             old=self.trip[field];self.trip[field]=value
@@ -97,7 +113,7 @@ class TestScopedReturnChoices(DriverFixture):
     def test_private_choices_include_only_readable_active_location_and_minimal_names(self):
         result=self.choices()
         self.assertEqual(set(result['return_inputs']['Location']),{'QC A','SHARED'})
-        self.assertIn('RETURN ITEM',result['return_inputs']['Item'])
+        self.assertNotIn('Item',result['return_inputs'])  # Items use the separate live search.
         self.assertIn('OLD LOT',result['return_inputs']['Batch'])
         self.assertNotIn('disabled',str(result));self.assertIn('100',result['return_input_help'])
 
@@ -116,6 +132,125 @@ class TestScopedReturnChoices(DriverFixture):
         actor=self.d._actor(self.trip,self.profile,self.session)
         with self.d._private(actor):
             with self.assertRaises(PermissionError):self.ns['_scoped_inputs'](Row(name='OTHER',company='A'))
+
+
+class TestReturnItemCatalogue(TestScopedReturnChoices):
+    def setUp(self):
+        super().setUp()
+        self.group=''
+        self.f.db.get_single_value=lambda doctype,field:self.group if field=='old_return_item_group' else 1
+        self.metadata('Item',[Row(fieldname='item_name'),Row(fieldname='disabled'),
+            Row(fieldname='has_variants'),Row(fieldname='item_group')],[Row(role='Inspection Role',read=1)])
+        # Adapter for Frappe's native field API; actual native row/query checks
+        # still run through the fixture's get_list and Driver permission hooks.
+        self.native_item_fields={'name','item_name'}
+        self.ns['_native_item_fields']=lambda:self.native_item_fields
+        self.add('Item Group','Products',lft=1,rgt=6)
+        self.add('Item Group','Noodles',lft=2,rgt=3)
+        self.add('Item Group','Other',lft=7,rgt=8)
+        for n in range(130):
+            self.add('Item',f'P-{n:03}',item_name=f'Prepared product {n}',item_group='Noodles',disabled=0,has_variants=0)
+        self.add('Item','ZZZ-NOODLE',item_name='RW Noodle carton',item_group='Products',disabled=0,has_variants=0)
+        self.add('Item','BROOM',item_name='Floor broom',item_group='Other',disabled=0,has_variants=0)
+        self.add('Item','DISABLED',item_name='Disabled noodle',item_group='Products',disabled=1,has_variants=0)
+        self.add('Item','TEMPLATE',item_name='Noodle template',item_group='Products',disabled=0,has_variants=1)
+        self.add('Item','LITERAL_%',item_name='Literal symbols',item_group='Products',disabled=0,has_variants=0)
+        self.item_queries=[]
+        original_list=self.f.get_list
+        def limited(doctype,**kwargs):
+            self.item_queries.append((doctype,kwargs))
+            rows=sorted(original_list(doctype,**kwargs),key=lambda row:row.name)
+            return rows[:kwargs.get('limit_page_length') or len(rows)]
+        self.f.get_list=limited
+
+    def matches(self,doc,filters):
+        import re
+        for field,wanted in (filters or {}).items():
+            value=doc.get(field)
+            if not isinstance(wanted,(list,tuple)):
+                if value!=wanted:return False
+                continue
+            op,target=wanted
+            if op=='in' and value not in target:return False
+            if op=='not in' and value in target:return False
+            if op=='>=' and (value is None or value<target):return False
+            if op=='<=' and (value is None or value>target):return False
+            if op=='like':
+                pattern='';i=0
+                while i<len(target):
+                    c=target[i]
+                    if c=='\\' and i+1<len(target):i+=1;pattern+=re.escape(target[i])
+                    else:pattern+='.*' if c=='%' else '.' if c=='_' else re.escape(c)
+                    i+=1
+                if not re.fullmatch(pattern,str(value or ''),re.IGNORECASE):return False
+        return True
+
+    def find(self,term=''):
+        actor=self.d._actor(self.trip,self.profile,self.session)
+        with self.d._private(actor):return self.ns['item_choices'](self.trip,term)
+
+    def test_blank_setting_is_all_with_bounded_results_and_search_beyond_first_hundred(self):
+        first=self.find();self.assertEqual(first['item_group'],'');self.assertEqual(len(first['items']),25);self.assertTrue(first['has_more'])
+        self.assertNotIn('ZZZ-NOODLE',[row['item_code'] for row in first['items']])
+        for query in ('ZZZ-NOODLE','RW Noodle'):
+            self.assertEqual(self.find(query)['items'],[dict(item_code='ZZZ-NOODLE',item_name='RW Noodle carton')])
+        self.assertEqual(self.find('Floor broom')['items'][0]['item_code'],'BROOM')
+        self.assertTrue(all(q['limit_page_length']<=26 for dt,q in self.item_queries if dt=='Item'))
+
+    def test_configured_group_includes_its_children_and_excludes_other_group_and_templates(self):
+        self.group='Products'
+        self.assertEqual(self.find('Prepared product 129')['items'][0]['item_code'],'P-129')
+        self.assertEqual(self.find('RW Noodle')['items'][0]['item_code'],'ZZZ-NOODLE')
+        for query in ('BROOM','DISABLED','TEMPLATE'):
+            self.assertEqual(self.find(query)['items'],[])
+
+    def test_exact_code_is_prioritized_when_many_names_also_match(self):
+        self.add('Item','ZZZ',item_name='Exact code',item_group='Products',disabled=0,has_variants=0)
+        for n in range(35):self.add('Item',f'A-{n:02}',item_name='ZZZ',item_group='Products',disabled=0,has_variants=0)
+        rows=self.find('ZZZ')['items'];self.assertEqual(rows[0]['item_code'],'ZZZ');self.assertEqual(len(rows),25)
+        self.assertEqual(sum(row['item_code']=='ZZZ' for row in rows),1)
+
+    def test_wildcards_are_literal_and_long_search_is_rejected(self):
+        self.assertEqual(self.find('_%')['items'][0]['item_code'],'LITERAL_%')
+        with self.assertRaisesRegex(ValueError,'140'):self.find('x'*141)
+
+    def test_revoked_item_read_or_restricted_item_name_returns_no_catalogue(self):
+        self.meta['Item'].permissions=[];self.assertEqual(self.find('Noodle')['items'],[])
+        self.meta['Item'].permissions=[Row(role='Inspection Role',read=1)]
+        self.meta['Item'].get_field('item_name').permlevel=1
+        self.assertEqual(self.find('Noodle')['items'],[])
+        self.meta['Item'].get_field('item_name').permlevel=0
+        self.native_item_fields={'name'}
+        self.assertEqual(self.find('Noodle')['items'],[])
+
+    def test_group_is_checked_again_on_new_collection_input_without_mutation(self):
+        self.group='Products'
+        actor=self.d._actor(self.trip,self.profile,self.session)
+        with self.d._private(actor):
+            self.ns['_validate_item_group']({'lines':[{'item_code':'ZZZ-NOODLE'},{'item_code':'P-129'}]})
+            with self.assertRaisesRegex(ValueError,'configured Old Customer Return Item Group'):
+                self.ns['_validate_item_group']({'lines':[{'item_code':'BROOM'}]})
+            self.group=''
+            self.ns['_validate_item_group']({'lines':[{'item_code':'BROOM'}]})
+
+    def test_invalid_saved_group_fails_closed(self):
+        self.group='Deleted group'
+        with self.assertRaisesRegex(ValueError,'valid Old Customer Return Item Group'):self.find('Noodle')
+
+    def test_native_administrator_keeps_native_read_without_mirrored_role_rows(self):
+        original=self.native_permission
+        self.native_permission=lambda doctype,ptype='read',doc=None,user=None:True if (user or self.user)=='Administrator' else original(doctype,ptype,doc,user)
+        self.set_user('Administrator')
+        self.meta['Item'].permissions=[]
+        result=self.ns['item_choices'](self.trip,'RW Noodle')
+        self.assertEqual(result['items'][0]['item_code'],'ZZZ-NOODLE')
+
+    def test_http_and_wrong_trip_cannot_invoke_private_catalogue(self):
+        actor=self.d._actor(self.trip,self.profile,self.session)
+        with self.d._private(actor):
+            with self.assertRaises(PermissionError):self.ns['item_choices'](Row(name='OTHER',company='A'),'Noodle')
+            self.f.local.request=object()
+            with self.assertRaises(PermissionError):self.ns['item_choices'](self.trip,'Noodle')
 
 
 if __name__=='__main__':unittest.main()

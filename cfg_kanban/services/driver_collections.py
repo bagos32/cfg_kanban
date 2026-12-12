@@ -19,10 +19,96 @@ def context(trip, stop, operator, *, include_inputs=True):
     if vehicle:
         warehouse=frappe.get_doc('Warehouse',vehicle);warehouse.check_permission('read')
         if warehouse.company!=trip.company:frappe.throw('Collection lorry belongs to another Company')
+    inputs = _scoped_inputs(trip) if include_inputs else {}
+    if include_inputs:
+        items = item_choices(trip)
+        inputs.update(return_item_options=items['items'], return_item_group=items['item_group'])
+        if 'return_inputs' in inputs:
+            inputs['return_inputs']['Item'] = [row['item_code'] for row in items['items']]
     return dict(company=trip.company, customer=stop.customer, customer_address=stop.customer_address,
         inspection_location=site.return_inspection_location if site else None,
         vehicle_warehouse=vehicle,
-        conditions=list(intake._returns().CONDITIONS), **(_scoped_inputs(trip) if include_inputs else {}))
+        conditions=list(intake._returns().CONDITIONS), **inputs)
+
+
+def _item_groups():
+    """Office-selected catalogue scope, not an operator-supplied permission filter."""
+    group = str(frappe.db.get_single_value('CFG Kanban Settings', 'old_return_item_group') or '').strip()
+    if not group:
+        return '', None
+    bounds = frappe.db.get_value('Item Group', group, ['lft', 'rgt'], as_dict=True)
+    if not bounds or not bounds.get('lft') or not bounds.get('rgt'):
+        frappe.throw('Select a valid Old Customer Return Item Group in CFG Kanban Settings')
+    # Only names from the configured subtree are used as an internal Item filter.
+    # No Item Group records or arbitrary tree fields are exposed to the operator.
+    groups = frappe.get_all('Item Group', filters={'lft': ['>=', bounds.lft],
+        'rgt': ['<=', bounds.rgt]}, pluck='name', limit_page_length=0)
+    return group, groups
+
+
+def _native_item_fields():
+    from frappe.model import get_permitted_fields
+    return set(get_permitted_fields('Item', user=frappe.session.user, permission_type='read'))
+
+
+def item_choices(trip, search_text=''):
+    """Bounded live search across all permitted Items, not a local first-100 list."""
+    from cfg_kanban.services.driver_bridge_policy import ACTOR
+    from cfg_kanban.services import permission_bridge_model as roles
+    actor = ACTOR.get()
+    if actor and (actor['trip'].name != trip.name or actor['trip'].company != trip.company
+            or getattr(frappe.local, 'request', None) is not None
+            or frappe.session.user != actor['setup'].execution_user):
+        frappe.throw('Return Items require this Trip private execution context', frappe.PermissionError)
+    term = str(search_text or '').strip()
+    if len(term) > 140:
+        frappe.throw('Search return Items with at most 140 characters')
+    group, groups = _item_groups()
+    result = dict(items=[], item_group=group, has_more=False)
+    meta = frappe.get_meta('Item')
+    if (not frappe.permissions.has_permission('Item', 'read', user=frappe.session.user, raise_exception=False)
+            or (actor and not roles.allowed(meta.permissions, actor['roles'], 'read'))):
+        return result
+    # Native field and query permissions retain Administrator, ownership and
+    # sharing semantics. Mirrored roles remain an additional private-worker cap.
+    if not {'name', 'item_name'}.issubset(_native_item_fields()):
+        return result
+    name_field = meta.get_field('item_name')
+    if actor and name_field and not roles.field_allowed(meta.permissions, actor['roles'], name_field, 'read'):
+        return result
+    filters = {'disabled': 0, 'has_variants': 0}
+    if groups is not None:
+        filters['item_group'] = ['in', groups]
+    args = dict(fields=['name', 'item_name'], order_by='name asc')
+    exact = frappe.get_list('Item', filters=dict(filters, name=term), limit_page_length=1, **args) if term else []
+    pattern = '%' + term.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+    matches = frappe.get_list('Item', filters=filters,
+        or_filters={'name': ['like', pattern], 'item_name': ['like', pattern]} if term else None,
+        limit_page_length=26, **args)
+    seen, rows = set(), []
+    for row in [*exact, *matches]:
+        if row.name not in seen:
+            seen.add(row.name)
+            rows.append(dict(item_code=row.name, item_name=row.get('item_name') or row.name))
+    return dict(result, items=rows[:25], has_more=len(rows) > 25)
+
+
+def _validate_item_group(values):
+    group, groups = _item_groups()
+    if groups is None:
+        return
+    lines = values.get('lines') or []
+    lines = frappe.parse_json(lines) if isinstance(lines, str) else lines
+    if not isinstance(lines, list):
+        frappe.throw('Return lines must be a list of returned Items')
+    for row in lines:
+        code = row.get('item_code') if isinstance(row, dict) else None
+        if not code:
+            continue  # The existing intake validates incomplete lines.
+        item = frappe.get_doc('Item', code)
+        item.check_permission('read')
+        if item.get('item_group') not in groups:
+            frappe.throw('Select returned Items from the configured Old Customer Return Item Group: ' + group)
 
 
 def _scoped_inputs(trip):
@@ -41,7 +127,7 @@ def _scoped_inputs(trip):
             or frappe.session.user != actor['setup'].execution_user):
         frappe.throw('Return choices require this Trip private execution context', frappe.PermissionError)
     choices = {}
-    for doctype in ('Location', 'Item', 'Batch'):
+    for doctype in ('Location', 'Batch'):
         meta = frappe.get_meta(doctype)
         choices[doctype] = []
         if (not roles.allowed(meta.permissions, actor['roles'], 'read')
@@ -49,13 +135,11 @@ def _scoped_inputs(trip):
                     user=actor['setup'].execution_user, raise_exception=False)):
             continue
         filters = {'disabled': 0} if meta.get_field('disabled') else {}
-        if doctype == 'Item' and meta.get_field('has_variants'):
-            filters['has_variants'] = 0
         rows = frappe.get_list(doctype, filters=filters, fields=['name'],
             order_by='name asc', limit_page_length=100)
         choices[doctype] = [row.name for row in rows[:100]]
     return dict(return_inputs=choices,
-        return_input_help='Suggestions show up to 100 readable names. Type or scan an exact code if it is not listed; Review Collected Return checks current permissions, Company, Item and Batch.')
+        return_input_help='Location and Batch suggestions show up to 100 readable names. Type or scan an exact code if it is not listed; Review Collected Return checks current permissions, Company, Item and Batch.')
 
 
 def preview(trip, stop, values, operator, token):
@@ -63,6 +147,7 @@ def preview(trip, stop, values, operator, token):
     if values.get('existing_return_case'):
         case=_existing(values['existing_return_case'],source,current=False)
         return dict(company=case.selling_company,customer=case.customer,customer_name=case.customer,inspection_location=case.inspection_location,lines=[r.as_dict() for r in case.lines],existing_return_case=case.name)
+    _validate_item_group(values)
     return intake.preview_direct_customer_return(company=source['company'],customer=source['customer'],
         customer_address=source['customer_address'],inspection_location=values.get('inspection_location'),
         customer_return_reason=values.get('customer_return_reason'),lines=values.get('lines'),
@@ -78,6 +163,7 @@ def collect(trip, stop, values, operator, session, token, event_token):
         case.db_set(dict(driver_trip=trip.name,driver_stop_key=stop.stop_key,collection_vehicle_warehouse=source['vehicle_warehouse'],collected_by=operator.employee,collected_on=now_datetime(),collection_key=event_token),update_modified=True)
         record('Existing Customer Return Collected on Driver Trip',return_case=case.name,reference_doctype=trip.doctype,reference_name=trip.name,operator=operator.employee,operator_session=session.name,terminal_user=session.terminal_user)
         return dict(return_case=case.name)
+    _validate_item_group(values)
     result = intake.create_direct_customer_return(company=source['company'],customer=source['customer'],
         customer_address=source['customer_address'],inspection_location=values.get('inspection_location'),
         customer_return_reason=values.get('customer_return_reason'),lines=values.get('lines'),

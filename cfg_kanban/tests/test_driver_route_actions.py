@@ -114,6 +114,32 @@ class TestDriverRouteActions(unittest.TestCase):
         session=self.data[views.SESSION][name]
         return dict(fields=self.required_fields,**({'existing_draft':session.delivery_note} if session.delivery_note else {}))
 
+    def test_return_item_search_uses_saved_stop_and_avoids_full_route_projection(self):
+        from unittest.mock import patch
+        import cfg_kanban.services as services
+        catalogue=Row(context=Mock(),item_choices=Mock(return_value={'items':[{'item_code':'ZZZ','item_name':'Noodle'}]}))
+        with patch.object(services,'driver_collections',catalogue,create=True):
+            result=self.ns['driver_action_context'](self.trip.name,'TOKEN',stop_key=self.trip.stops[0].stop_key,
+                operation='Collect Old Return',return_item_search='Noodle')
+        self.assertEqual(result['items'][0]['item_code'],'ZZZ')
+        catalogue.context.assert_called_once_with(self.trip,self.trip.stops[0],self.operator,include_inputs=False)
+        catalogue.item_choices.assert_called_once_with(self.trip,'Noodle')
+        self.assertEqual(self.calls,[])
+
+    def test_return_item_search_rejects_wrong_operation_stop_session_and_native_trip_read(self):
+        from unittest.mock import patch
+        import cfg_kanban.services as services
+        catalogue=Row(context=Mock(),item_choices=Mock())
+        with patch.object(services,'driver_collections',catalogue,create=True):
+            for override in ({'operation':'Begin Delivery'},{'stop_key':'OTHER'},{'delivery_session':'UNRELATED'}):
+                args=dict(trip_name=self.trip.name,operator_session_token='TOKEN',stop_key=self.trip.stops[0].stop_key,
+                    operation='Collect Old Return',return_item_search='Noodle');args.update(override)
+                with self.subTest(override=override),self.assertRaises(ValueError):self.ns['driver_action_context'](**args)
+            self.trip._denied=True
+            with self.assertRaises(PermissionError):self.ns['driver_action_context'](self.trip.name,'TOKEN',
+                stop_key=self.trip.stops[0].stop_key,operation='Collect Old Return',return_item_search='Noodle')
+        catalogue.context.assert_not_called();catalogue.item_choices.assert_not_called()
+
     def test_pending_dn_requirements_use_authorized_route_for_prefilled_details(self):
         import sys,types
         from unittest.mock import patch

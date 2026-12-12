@@ -36,6 +36,7 @@
   "maximum_auto_submit_po_value",
   "customer_return_section",
   "enable_customer_returns",
+  "old_return_item_group",
   "default_custom_credit_note",
   "private_media_section",
   "enable_private_media",
@@ -199,6 +200,14 @@
    "label": "Enable Customer Return Workflows",
    "fieldtype": "Check",
    "default": "1"
+  },
+  {
+   "fieldname": "old_return_item_group",
+   "label": "Old Customer Return Item Group",
+   "fieldtype": "Link",
+   "options": "Item Group",
+   "depends_on": "enable_customer_returns",
+   "description": "Leave blank for All Item Groups. Select Products or another group to limit new Driver Route old-return Items to that group and its subgroups. Existing return notes keep their saved Items."
   },
   {
    "fieldname": "default_custom_credit_note",

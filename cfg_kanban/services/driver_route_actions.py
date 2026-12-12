@@ -463,9 +463,18 @@ def _resume_delivery_plan(doc, operator, stop_key, delivery_session):
 
 @frappe.whitelist()
 def driver_action_context(trip_name, operator_session_token, stop_key=None, operation=None, outcome_name=None,
-                          delivery_session=None):
+                          delivery_session=None, return_item_search=None):
     operator, _session = require_operator(operator_session_token)
     doc = _views()._trip(trip_name, operator)
+    if return_item_search is not None:
+        if operation != 'Collect Old Return' or delivery_session or outcome_name:
+            frappe.throw('Return Item search requires the old-return customer context')
+        stop = next((row for row in doc.stops if row.stop_key == stop_key), None)
+        if not stop:
+            frappe.throw('Select the exact saved customer stop')
+        from cfg_kanban.services import driver_collections
+        driver_collections.context(doc, stop, operator, include_inputs=False)
+        return driver_collections.item_choices(doc, return_item_search)
     if delivery_session and operation:
         frappe.throw('Resume the saved delivery without selecting another driver operation')
     resume_plan = _resume_delivery_plan(doc, operator, stop_key, delivery_session) if delivery_session else None
