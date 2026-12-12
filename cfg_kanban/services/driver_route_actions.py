@@ -81,6 +81,16 @@ def _core(doc):
     return _scope_hash(doc, _business(doc))
 
 
+def _document_defaults(doc, context):
+    requirements = context.get('requirements') or {}
+    if (context.get('next_step') == 'Create Delivery Note' and not requirements.get('existing_draft')
+            and any(field.get('fieldname') in ('posting_time', 'sales_team')
+                    for field in requirements.get('fields') or [])):
+        from cfg_kanban.services.driver_document_defaults import delivery_note_requirements
+        context['requirements'] = delivery_note_requirements(doc, requirements)
+    return context
+
+
 def _scope_hash(doc, business):
     current=canonical_key('driver-trip-scope',business)
     # Older departures froze an empty planning header while recording the real
@@ -516,7 +526,7 @@ def driver_action_context(trip_name, operator_session_token, stop_key=None, oper
         if doc.get('open_route_plan'):
             from cfg_kanban.services.trip_sales import action_context
             sale=action_context(doc,stop,operator,result,operator_session_token,force=operation=='Sell from Lorry')
-            if sale:return sale
+            if sale:return _document_defaults(doc, sale)
         return dict(result, next_step='Complete Stop')
     rows = _customer_links(doc,key)
     if resume_plan:
@@ -553,8 +563,8 @@ def driver_action_context(trip_name, operator_session_token, stop_key=None, oper
             return dict(result, next_step='Confirm Allocations')
         if state in ('Awaiting Confirmation', 'ERP Document Pending'):
             requirements = _delivery().get_customer_delivery_requirements(delivery['name'], operator_session_token)
-            return dict(result, next_step='Await ERP' if requirements.get('existing_draft') else 'Create Delivery Note',
-                        requirements=requirements, delivery_note=delivery.get('delivery_note'))
+            return _document_defaults(doc, dict(result, next_step='Await ERP' if requirements.get('existing_draft') else 'Create Delivery Note',
+                        requirements=requirements, delivery_note=delivery.get('delivery_note')))
         if state == 'Delivered':
             proof_name = delivery.get('delivery_proof')
             return dict(result, next_step='Submit Proof' if proof_name else 'Open Proof',

@@ -1,13 +1,31 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.62
+**Guide version:** 2.63
 
 **Updated:** 12 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.63 Driver Delivery Note defaults and customer document recovery:** Missing
+required `posting_time` uses current site time. An empty required `sales_team`
+uses the Trip's assigned driver and assistants, resolved through **Sales Person →
+Employee** (`employee`). Suggested shares are **55/45** or **40/30/30**, with the
+driver 10 percentage points above each assistant and a total of 100%. Values
+remain editable; an uncertain retry preserves the original confirmed payload.
+Missing/unselectable mappings show blank rows with guidance. Existing team values
+and drafts are retained. The same Driver Route action covers prepared delivery,
+Open Route sales, saved-session resumption and paired mobile.
+
+The controlled **Customer Stop Document Prepared** audit no longer requires
+generic Event Create rights, correcting the reported automatic Draft Invoice/DN
+print preparation failure. Automatic documents pause with visible task/error
+details on failure, and blocked panel launches show a recovery notice. Saved
+checklists and ERP sources remain the recovery identity. See
+[setup and recovery](USER_GUIDE_DRIVER_PERMISSION_BRIDGE.md#delivery-note-posting-time-and-route-sales-team-defaults)
+and [acceptance checks](TEST_DRIVER_PERMISSION_BRIDGE.md#dn-defaults-and-automatic-customer-documents--12-december-2026).
 
 **2.62 Native Dispatch Approval coexistence:** Enabling the Company Dispatch
 Approval bridge no longer forces a native-authorised supervisor to configure a

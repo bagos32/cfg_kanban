@@ -182,9 +182,11 @@ def run(trip, stop_key, name, operator, session, token):
             copies=2, print_format=printing.default_format(doctype, profile), no_letterhead=0),
             operator, session, key)
         task.db_set(dict(print_job=result['print_job'], status='Prepared'), update_modified=True)
+    # The authorised service appends its own operational audit. This does not
+    # grant the operator/executor generic Event Create or weaken invoice/print ACLs.
     record('Customer Stop Document Prepared', reference_doctype=TASK, reference_name=task.name,
         operator=operator.employee, operator_session=session.name, terminal_user=session.terminal_user,
-        payload=result, system_generated=False)
+        payload=result, system_generated=False, ignore_permissions=True)
     return dict(result, document_task=task.name)
 
 

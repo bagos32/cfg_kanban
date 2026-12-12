@@ -163,6 +163,7 @@
    if(!task){message=nextStopDocument(context?.stop_documents)?'Some document steps need attention. Review the checklist and choose a task, or continue to another customer.':'No pending customer document steps. Review any closed jobs; choose another customer when ready.';update();return;}
    attemptedTasks.add(task.name);
    try{
+    message='Preparing '+task.task_type+' · '+task.source_name+'…';update();
     if(task.can_resume===false)throw new Error('Another operator owns '+task.print_job+'. Ask the office to review its print outcome; no new copy will be prepared.');
     if(task.print_job){await lease();await showJob(task.print_job);return stageNext();}
     if(task.task_type!=='Create Draft Invoice')await lease();
@@ -171,10 +172,10 @@
     if(result?.status==='Recorded'&&result.result?.print_job)return stageNext();
    }catch(error){
     if(!valid())return;
-    taskErrors[task.name]=options.error(error);message=taskErrors[task.name];draw();
-    // A confirmed rejection may leave other independent tasks usable. An unknown
-    // response always keeps the original action frozen and prevents new work.
-    if(!c.state.pending)scheduleAutomatic();
+    automatic=false;taskErrors[task.name]=options.error(error);
+    message='Automatic customer documents paused at '+task.task_type+' · '+task.source_name+': '+taskErrors[task.name]+
+     (c.state.pending?' Retry or check the saved outcome of the original request.':' Review the checklist and resolve this step, or choose another task explicitly.');
+    attention=true;draw();
    }
   }
   async function showJob(name){jobName=name;mode='job';prepared=null;handed=false;loading=true;message='Loading print job '+name+'…';if(job?.name!==name){job=null;frames=[];}draw();const ticket=++version;
@@ -217,6 +218,7 @@
    update();
   }
   function recordedError(error,receipt){if(!valid())return;prepared=null;handed=false;
+   automatic=false;
    const name=receipt.result?.print_job||jobName;
    message=(name?'Print job '+name+'. ':'')+'The action was recorded, but the next print step failed: '+options.error(error)+'. Review the original job and check the paper. If no paper was printed, enter a reason and prepare this segment again.';
    attention=true;update();

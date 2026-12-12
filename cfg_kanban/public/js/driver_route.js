@@ -319,14 +319,19 @@
           },
           nonce:()=>crypto.randomUUID(), error:message, supervisor:()=>app.state.can_view_all && app.state.operator?.can_override && ['Supervisor','Development Proxy'].includes(app.state.operator?.kanban_role),
           onClose:()=>{action=null;focus();const next=pendingDocuments;pendingDocuments=null;
-            if(next)setTimeout(()=>{if(!action&&app.state.active&&route()&&app.state.selected===next.trip&&app.session()===next.token&&app.state.stop===next.stop){printDocuments(next.stop,true);currentCustomer();}},0);
+            if(next)setTimeout(()=>{if(!app.state.active||!route()||app.state.selected!==next.trip||app.session()!==next.token)return;
+              if(action||app.state.stop!==next.stop){notice(tr('Customer documents remain pending. Open Documents / Print / Invoice for the completed customer when ready.'));return;}
+              printDocuments(next.stop,true);currentCustomer();},0);
           }});
       } catch(error) { $root.find('.cfg-driver-action-host').empty(); notice(message(error)); focus(); }
     }
     function openHandover(){if(app.state.busy||app.state.stale||!app.state.detail||!app.state.operator)return;frappe.set_route('kanban-trip-handover',app.state.detail.trip.name);}
     $root.on('click.cfg_driver','.cfg-driver-handover',openHandover);
     function printDocuments(stopKey=null,automatic=false) {
-      if(action||!app.session()||!app.state.detail||app.state.stale||app.state.busy)return;
+      if(action||!app.session()||!app.state.detail||app.state.stale||app.state.busy){
+        if(automatic&&app.session()&&app.state.active&&route())notice(tr('Delivery was recorded. Automatic customer documents could not open while the route is busy or needs refresh. Refresh, then open Documents / Print / Invoice for this customer.'));
+        return;
+      }
       const selected=stopKey||selectedStop(app.state)?.stop_key||null;
       if(selected)app.viewStop(selected);
       stopCamera();

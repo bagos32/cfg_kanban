@@ -209,6 +209,27 @@ test('opening a second existing delivery preserves the current action form', asy
   click({currentTarget:target});click({currentTarget:target});assert.equal(opened,1);assert.equal(closed,0);
   assert.match(h.nodes.get('.cfg-driver-notice').caption,/Close the current action/);h.view.hide();
 });
+test('automatic customer documents blocked by a busy route leave a visible recovery notice', async () => {
+  const h=domHarness();await h.view.show(trip);let actionOptions,opened=0;
+  window.cfg_driver_route_actions={open:options=>{actionOptions=options;return{close:()=>options.onClose(),focus(){}};}};
+  window.cfg_driver_mobile_print={open:()=>{opened++;return{close(){},focus(){}};}};
+  const target=new h.Node();target.attributes['data-complete-stop']='STOP1';
+  h.events.get('click.cfg_driver .cfg-driver-complete-stop')({currentTarget:target});
+  actionOptions.recorded({result:{automatic_documents:['TASK']}});h.view.app.state.busy=true;actionOptions.onClose();
+  await new Promise(resolve=>setTimeout(resolve,10));
+  assert.equal(opened,0);assert.match(h.nodes.get('.cfg-driver-notice').caption,/Automatic customer documents could not open/);
+  h.view.app.state.busy=false;h.view.hide();
+});
+test('changing customer before automatic launch retains a pending-documents notice', async () => {
+  const h=domHarness();await h.view.show(trip);let actionOptions,opened=0;
+  window.cfg_driver_route_actions={open:options=>{actionOptions=options;return{close:()=>options.onClose(),focus(){}};}};
+  window.cfg_driver_mobile_print={open:()=>{opened++;return{close(){},focus(){}};}};
+  const target=new h.Node();target.attributes['data-complete-stop']='STOP1';
+  h.events.get('click.cfg_driver .cfg-driver-complete-stop')({currentTarget:target});
+  actionOptions.recorded({result:{automatic_documents:['TASK']}});h.view.app.state.stop='STOP2';actionOptions.onClose();
+  await new Promise(resolve=>setTimeout(resolve,10));
+  assert.equal(opened,0);assert.match(h.nodes.get('.cfg-driver-notice').caption,/Customer documents remain pending/);h.view.hide();
+});
 test('existing Logistics adapter consumes handoff without starting or posting a delivery', async () => {
   const source=fs.readFileSync(path.join(__dirname,'../cfg_kanban/page/kanban_logistics/kanban_logistics.js'),'utf8');
   const start=source.indexOf('\t\tif (frappe.route_options?.cfg_driver_delivery_session)');

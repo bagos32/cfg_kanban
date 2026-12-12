@@ -86,7 +86,7 @@ test('a failed follow-up reporter cannot convert a recorded action to Rejected o
 });
 
 const tick=async()=>{for(let i=0;i<8;i++)await new Promise(resolve=>setTimeout(resolve,0));};
-function panel({step='Begin Delivery',requireScan=false,requirements=[],proof=null,fail=null,existingStorage=null,quantities=[],looseTags=[],selectedStock=[],stockPending=false,setup={conditions:['Unknown','Damaged']},previewFailure=null,sessionState=null,recoveryMessage=null,exception=null,deliverySession=null}={}){
+function panel({step='Begin Delivery',requireScan=false,requirements=[],defaultWarnings=[],proof=null,fail=null,existingStorage=null,quantities=[],looseTags=[],selectedStock=[],stockPending=false,setup={conditions:['Unknown','Damaged']},previewFailure=null,sessionState=null,recoveryMessage=null,exception=null,deliverySession=null}={}){
  const nodes=new Map(),events=new Map(),controls={},calls=[],cameras=[],storage=existingStorage||memory();let owner='EMP',token='TOKEN',active=true,closed=0,refreshes=0,revision=0,current=step,lastAction='',stockOptions=null,stockClosed=0,stockFocus=0;const stockScans=[];
  class Node{
   constructor(){this.value='';this.disabled=false;this.caption='';this.visible=true;}
@@ -101,7 +101,7 @@ function panel({step='Begin Delivery',requireScan=false,requirements=[],proof=nu
  },Scanner:class{constructor(opts){this.opts=opts;this.dialog={$wrapper:new Node(),hide(){}};cameras.push(this);}stop_scan(){this.stopped=true;}}},
  require:async()=>{window.cfg_route_delivery=stockApi;},call:async({method,args})=>{
   calls.push({method,args});
-  if(method.endsWith('driver_action_context'))return{message:{...context,revision,next_step:current,dispatch_plan:['Request Stop Cancellation','Cancel Customer Stop','Add Assistant','Edit Route Order','Decide Route Change','Cancel Route Change'].includes(current)?null:context.dispatch_plan,stop_key:['Add Assistant','Edit Route Order','Decide Route Change','Cancel Route Change'].includes(current)?null:context.stop_key,delivery_session:deliverySession||'DELIVERY',resume_delivery_session:deliverySession||undefined,session_state:sessionState,message:recoveryMessage,exception,selected_stock:selectedStock,quantities,loose_tags:looseTags,setup,require_scan:requireScan,requirements:{fields:requirements},proof,delivery_note:'DN',purpose:current==='Complete Stop'?'Visit Only':'Delivery'}};
+  if(method.endsWith('driver_action_context'))return{message:{...context,revision,next_step:current,dispatch_plan:['Request Stop Cancellation','Cancel Customer Stop','Add Assistant','Edit Route Order','Decide Route Change','Cancel Route Change'].includes(current)?null:context.dispatch_plan,stop_key:['Add Assistant','Edit Route Order','Decide Route Change','Cancel Route Change'].includes(current)?null:context.stop_key,delivery_session:deliverySession||'DELIVERY',resume_delivery_session:deliverySession||undefined,session_state:sessionState,message:recoveryMessage,exception,selected_stock:selectedStock,quantities,loose_tags:looseTags,setup,require_scan:requireScan,requirements:{fields:requirements,default_warnings:defaultWarnings},proof,delivery_note:'DN',purpose:current==='Complete Stop'?'Visit Only':'Delivery'}};
   if(method.endsWith('scan_loose_tag')){if(args.stop_key!=='STOP'||args.scan_value!=='CFG:LOOSE:KLT-1')throw new Error('Wrong customer stop');looseTags[0].state='Scanned';return{message:{...looseTags[0],lines:looseTags[0].lines}};}
   if(method.endsWith('preview_driver_quantities')||method.endsWith('preview_open_quantities')){if(previewFailure)throw previewFailure;return {message:args.quantities.map(row=>({...row,item_code:'ITEM',stock_uom:'Nos',refused_qty:5-Number(row.accepted_qty)}))};}
   if(method.endsWith('preview_driver_collection')){if(previewFailure)throw previewFailure;return {message:{...args.payload,company:'A',customer:'CUST',inspection_location:'QC BAY',lines:args.payload.lines.map(row=>({...row,stock_uom:'Nos'}))}};}
@@ -141,6 +141,28 @@ test('required ERP scalar and table inputs pause automatic posting and remain sc
  assert.equal(h.calls.filter(c=>c.args.action==='Create Delivery Note').length,0);
  await h.view.scan('CFG:SELECT:1');await h.view.scan('REF');await h.view.scan('CFG:SELECT:2');await h.view.scan('CFG:CMD:DELIVERY_ADD_ROW');await h.view.scan('ROW');await h.view.scan('CFG:CMD:CONFIRM');await tick();
  assert.deepEqual(h.calls.find(c=>c.args.action==='Create Delivery Note').args.payload.required_erp_inputs,{parent:{custom_reference:'REF'},tables:{custom_rows:[{value:'ROW'}]}});
+});
+const defaultDNFields=()=>[
+ {scope:'parent',fieldname:'posting_time',label:'Posting Time',fieldtype:'Time',default:'14:37:22'},
+ {scope:'table',fieldname:'sales_team',label:'Sales Team',fields:[{fieldname:'sales_person',fieldtype:'Link',options:'Sales Person',reqd:1},{fieldname:'allocated_percentage',fieldtype:'Float',reqd:1}],default:[{sales_person:'Driver',allocated_percentage:55},{sales_person:'Assistant',allocated_percentage:45}]}];
+test('DN time and crew suggestions are editable and submitted only after confirmation',async()=>{
+ const h=panel({step:'Create Delivery Note',requirements:defaultDNFields()});await tick();
+ assert.equal(h.controls.recovery_erp_0.get_value(),'14:37:22');assert.deepEqual(h.controls.recovery_erp_1.get_value(),defaultDNFields()[1].default);
+ assert.equal(h.calls.filter(row=>row.args.action==='Create Delivery Note').length,0);
+ h.controls.recovery_erp_0.set_value('14:40:00');h.controls.recovery_erp_1.set_value([{sales_person:'Driver',allocated_percentage:60},{sales_person:'Assistant',allocated_percentage:40}]);
+ await h.view.scan('CFG:CMD:CONFIRM');await tick();
+ const payload=h.calls.find(row=>row.args.action==='Create Delivery Note').args.payload.required_erp_inputs;
+ assert.equal(payload.parent.posting_time,'14:40:00');assert.deepEqual(payload.tables.sales_team,h.controls.recovery_erp_1.get_value());
+});
+test('uncertain DN retry retains the original time and crew shares',async()=>{
+ const h=panel({step:'Create Delivery Note',requirements:defaultDNFields(),fail:new Error('Lost response')});await tick();
+ await h.view.scan('CFG:CMD:CONFIRM');await tick();const first=h.calls.find(row=>row.args.action==='Create Delivery Note').args;
+ h.controls.recovery_erp_0.set_value('23:59:00');await h.view.scan('CFG:CMD:CONFIRM');await tick();
+ const writes=h.calls.filter(row=>row.args.action==='Create Delivery Note');assert.equal(writes.length,2);assert.deepEqual(writes[1].args,first);
+});
+test('an unresolved Sales Person default has visible escaped guidance',async()=>{
+ const h=panel({step:'Create Delivery Note',requirements:defaultDNFields(),defaultWarnings:['Sales Person mapping needs review: <crew>']});await tick();
+ assert.match(h.nodes.get('.driver-action-fields').markup,/Sales Person mapping needs review: &lt;crew>/);
 });
 test('an existing Draft waits for authorized ERP submission with no new posting request',async()=>{
  const h=panel({step:'Await ERP'});await tick();await h.view.scan('CFG:CMD:CONFIRM');assert.equal(h.calls.filter(c=>c.method.endsWith('perform_driver_action')).length,0);

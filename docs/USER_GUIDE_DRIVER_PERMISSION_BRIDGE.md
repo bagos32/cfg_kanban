@@ -5,6 +5,68 @@ ERPNext Role definitions and separate Employee Operator Profile assignments. It
 does not grant those Roles or individual Employee User Permissions to the logged-in
 ERP User. Office forms, reports, REST and normal ERP printview keep native rights.
 
+## Delivery Note Posting Time and route Sales Team defaults
+
+On **Driver Route → Driver route action → Confirm document details**, missing required
+Delivery Note **Posting Time** (`posting_time`) defaults to the current site time when
+the details form opens. An empty required **Sales Team** (`sales_team`) receives the
+saved Trip's `driver`, followed by distinct `assistant_drivers.employee` rows. The
+signed-in assistant is not substituted for the assigned lead.
+
+Suggested `allocated_percentage`: driver only **100%**; driver/one assistant **55/45**;
+driver/two assistants **40/30/30**. With more assistants, each receives `90 / crew_count`
+and the driver receives 10 percentage points extra. Rounding is distributed in saved
+crew order to total exactly 100%. Time, Sales Persons and shares remain editable;
+the existing gateway still validates mandatory data and a 100% total. Confirmation is
+explicit. An unknown request retry retains its original entered values and token.
+
+One-time office setup: in ERPNext **Sales Person**, create/use an enabled, non-group
+record and set its **Employee** (`employee`) to the route driver's Employee. Do the
+same for each assistant. Defaults use this exact relationship, not matching names or
+ERP User accounts. Native selection needs current Sales Person Read or Select. In
+the Driver bridge, the selected mirror and private executor must also permit that
+selection, with field/Company restrictions applied. No direct terminal Role or
+general Sales Person listing is granted by the default helper.
+
+If a mapping is missing, ambiguous, disabled, a group or not selectable, its row stays
+blank with its suggested percentage and a visible setup/access warning. The driver
+is the first row; assistants follow the Trip's order. Link the correct Employee or
+complete the blank row through the existing permitted manual selection. Already
+populated Sales Team rows and existing ERP drafts are retained. These are suggestions
+for the missing Driver Route fields, not a rewrite of saved deliveries, customer
+defaults, optional ERP fields, invoices or shared Logistics requirements.
+
+Prepared-order delivery, Open Route sales, resumed deliveries and the paired mobile
+Driver Route use the same authorised action-context defaults. Refreshing unsubmitted
+details obtains a new current time; retrying an uncertain submission does not.
+
+## Automatic customer documents: audit and visible recovery
+
+The reported `KTRIP-2026-00008` / `MAT-DN-24482` had all three saved tasks Pending.
+`DBJ-00089` / `DBJ-00090` failed while appending **Customer Stop Document Prepared**;
+the later Invoice print failed because its prerequisite Draft was not retained.
+The authorised stop-document service now appends its own attributed audit without
+requiring generic **CFG Kanban Event Create**. Invoice/print rights, native document
+validation and transaction failure/rollback still apply. This does not grant an
+operator permission to insert arbitrary Event records.
+
+If preparation fails, automatic continuation pauses, names the failed task/source and
+brings its error into view. The checklist retains that task's message. An uncertain
+request requires **Retry original request** or **Check saved outcome**. After a
+confirmed rejection is resolved, **Continue customer documents** retries the pending
+step; its optional task selector can deliberately choose an independent task.
+The runner no longer automatically advances past a failed invoice into invoice printing.
+If delivery is recorded but the document panel cannot open while the route is busy,
+stale or viewing another customer, a visible notice directs the operator back to
+**Documents / Print / Invoice** for the completed customer.
+
+After owner deployment, open KTRIP-2026-00008's completed Golden Choice stop and
+**Documents / Print / Invoice → Continue customer documents**. Use the retained
+`KSD-2026-00024`–`KSD-2026-00026` checklist. Do not delete/recreate those tasks, the DN
+or old bridge Jobs. Existing source/command identities prevent repeat invoice/print
+preparation. The automatic invoice remains **Draft**; each paper copy still uses
+its reviewed Print handoff and operator confirmation.
+
 ## Native ERP users and mirrored users on the same Company
 
 Enabling the Company bridge does not require every authorised native ERP user to

@@ -113,6 +113,21 @@ class TestDriverRouteActions(unittest.TestCase):
     def requirements(self,name,token):
         session=self.data[views.SESSION][name]
         return dict(fields=self.required_fields,**({'existing_draft':session.delivery_note} if session.delivery_note else {}))
+
+    def test_pending_dn_requirements_use_authorized_route_for_prefilled_details(self):
+        import sys,types
+        from unittest.mock import patch
+        self.start();self.begin_stop();self.act('Confirm Allocations')
+        self.required_fields=[dict(scope='parent',fieldname='posting_time',fieldtype='Time',default=None)]
+        helper=types.ModuleType('cfg_kanban.services.driver_document_defaults')
+        helper.delivery_note_requirements=Mock(return_value=dict(fields=[
+            dict(scope='parent',fieldname='posting_time',fieldtype='Time',default='14:37:22')]))
+        with patch.dict(sys.modules,{helper.__name__:helper}):
+            context=self.context()
+        self.assertEqual(context['next_step'],'Create Delivery Note')
+        self.assertEqual(context['requirements']['fields'][0]['default'],'14:37:22')
+        self.assertIs(helper.delivery_note_requirements.call_args.args[0],self.trip)
+        self.assertIsNone(self.required_fields[0]['default'])
     def create_note(self,name,key,token,inputs):
         self.calls.append(('note',name,json.loads(inputs)));session=self.data[views.SESSION][name]
         note='DN-'+session.dispatch_plan;session.delivery_note=note

@@ -125,6 +125,32 @@ class TestStopDocuments(unittest.TestCase):
         self.p.data['Sales Invoice']['AUTO-INV'].docstatus=1
         self.assertEqual(self.execute_task(create)['docstatus'],1);self.invoicing.create.assert_called_once()
         self.assertIsNone(self.frappe.local.cfg_mobile_invoice_token)
+
+    def test_authorized_invoice_and_dn_print_audit_do_not_require_generic_event_create(self):
+        self.schedule(auto_create_draft_invoice=1,auto_print_delivery_note=1)
+        audits,record=self.p.controlled_audit();self.ns['record']=record
+        with self.assertRaisesRegex(PermissionError,'Create CFG Kanban Event denied'):
+            record('Arbitrary Event',system_generated=False)
+        for task in self.tasks():
+            result=self.execute_task(task);again=self.execute_task(task)
+            self.assertEqual(result.get('invoice') or result.get('print_job'),
+                again.get('invoice') or again.get('print_job'))
+        self.assertEqual(len(audits),2);self.invoicing.create.assert_called_once()
+        for event in audits:
+            self.assertEqual(event.event_type,'Customer Stop Document Prepared')
+            self.assertEqual(event.reference_doctype,self.TASK)
+            self.assertIn(event.reference_name,{task.name for task in self.tasks()})
+            self.assertEqual((event.operator,event.operator_session,event.user),
+                (self.p.operator.employee,self.p.session.name,self.p.session.terminal_user))
+            self.assertFalse(event.system_generated)
+        with self.assertRaises(PermissionError):record('Still Arbitrary',system_generated=False)
+
+    def test_invoice_permission_failure_occurs_before_audit_and_does_not_complete_task(self):
+        self.schedule(auto_create_draft_invoice=1);task=self.tasks()[0]
+        audits,record=self.p.controlled_audit();self.ns['record']=record
+        self.invoicing.create.side_effect=PermissionError('Invoice Create denied')
+        with self.assertRaisesRegex(PermissionError,'Invoice Create denied'):self.execute_task(task)
+        self.assertEqual(audits,[]);self.assertEqual(task.status,'Pending');self.assertIsNone(task.invoice)
     def test_print_invoice_only_requires_existing_exact_draft_and_never_creates_one(self):
         self.schedule(auto_print_draft_invoice=1)
         self.printing._invoice_names.return_value=set()

@@ -58,7 +58,7 @@ window.runMobileTests=async()=>{
   let scripted=false;try{await bridge.render(nativeHTML().replace('<h3>','<script>void 0;<\/script><h3>'),settings);}catch(_){scripted=true;}check(scripted,'Rejected script-dependent formats rather than dropping their content');
   const storage=new Map(),store={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
   const calls=[],receipts=new Map(),jobs={},sessionErrors=[];let lead='DRIVER',session='TOKEN',opened=[],loss=null,lossTask=null,refreshes=0,invoiceVersion='POLICY1',renderMode='normal',authFailure=null,custodyLabels=0,blockAutoOpen=false;
-  let driverSignatureDownloads=0,signingFailure=false;
+  let driverSignatureDownloads=0,signingFailure=false,failedDocumentTask=null;
   const signaturePrintHTML=name=>nativeHTML().replace('</div>','<hr><img src="/api/method/cfg_kanban.services.delivery_note_printing.signature_image?delivery_note='+encodeURIComponent(name)+'&amp;proof_name=PROOF&amp;media_id=IMAGE&amp;version=V"></div>');
   const operatorScan=document.createElement('input');operatorScan.setAttribute('aria-label','Fixture operator sign-in');document.body.append(operatorScan);
   const context={trip:'TRIP',stop_key:'STOP',company:'A',revision:1,scope_hash:'SCOPE',profile:'A',profile_version:'POLICY1',defaults:settings,invoice_mode:'Draft',invoice_sources:['DN'],auto_print_custody_label:false,custody_lines:[{return_case:'CASE',return_line:'ROW',item_code:'BAG',remaining_qty:2,stock_uom:'Nos'}],active_jobs:[],documents:[{doctype:'Delivery Note',name:'DN',label:'Delivery Note',docstatus:1,formats:['Standard','CUSTOM80'],default_format:'CUSTOM80',scan_code:'DN'},{doctype:'Delivery Note',name:'DN2',label:'Second Delivery Note',docstatus:1,formats:['Standard','CUSTOM80'],default_format:'CUSTOM80',scan_code:'DN2'}]};
@@ -74,6 +74,7 @@ window.runMobileTests=async()=>{
     if(fn!=='perform_driver_action')throw new Error(fn);if(receipts.has(key))return {message:receipts.get(key)};
     const p=args.payload,result={};
     if(args.action==='Run Stop Document'){
+      if(p.document_task===failedDocumentTask)throw Object.assign(new Error('Synthetic document permission denied'),{exc_type:'PermissionError'});
       const task=context.stop_documents.find(row=>row.name===p.document_task);
       if(task.task_type==='Create Draft Invoice'){task.status='Completed';task.invoice='AUTO-INV';result.invoice='AUTO-INV';result.docstatus=0;}
       else{result.print_job=task.print_job||'AUTO-'+task.name;task.print_job=result.print_job;task.status='Prepared';
@@ -220,6 +221,19 @@ window.runMobileTests=async()=>{
   }
   context.auto_print_custody_label=false;
   panel.close();
+  context.stop_documents=[{name:'BLOCKED-INVOICE',task_type:'Create Draft Invoice',source_name:'DN',status:'Pending',copies:0},
+    {name:'WAITING-DN',task_type:'Print Delivery Note',source_name:'DN',status:'Pending',copies:2}];
+  failedDocumentTask='BLOCKED-INVOICE';const failedAutoStart=calls.length,failedHandoffs=opened.length;
+  start(true);await until(()=>document.querySelector('.cfg-mobile-message')?.textContent.includes('Automatic customer documents paused'));
+  await new Promise(resolve=>setTimeout(resolve,80));
+  check(calls.slice(failedAutoStart).filter(c=>c.args.action==='Run Stop Document').length===1,'A failed automatic invoice pauses before trying any other document task');
+  check(document.querySelector('.cfg-mobile-message').textContent.includes('Create Draft Invoice')&&document.querySelector('.cfg-mobile-message').textContent.includes('Synthetic document permission denied'),'Automation keeps the failed step and reason visible');
+  check(document.querySelector('.cfg-stop-documents').textContent.includes('Synthetic document permission denied'),'Failed document remains identifiable in the customer checklist');
+  check(opened.length===failedHandoffs,'A denied automatic task sends no printer handoff');
+  click('auto');await until(()=>calls.slice(failedAutoStart).filter(c=>c.args.action==='Run Stop Document').length===2);
+  await until(()=>!panel.controller.state.busy);
+  check(calls.slice(failedAutoStart).filter(c=>c.args.action==='Run Stop Document').every(c=>c.args.payload.document_task==='BLOCKED-INVOICE'),'Only explicit Continue retries the blocked task');
+  panel.close();failedDocumentTask=null;
   context.stop_documents=[{name:'INV-TASK',task_type:'Create Draft Invoice',source_name:'DN',status:'Pending',copies:0},
     {name:'DN-TASK',task_type:'Print Delivery Note',source_name:'DN',status:'Pending',copies:2},
     {name:'SI-TASK',task_type:'Print Draft Invoice',source_name:'AUTO-INV',status:'Pending',copies:2},

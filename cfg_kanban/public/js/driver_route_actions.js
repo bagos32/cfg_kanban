@@ -231,7 +231,11 @@
     ]});field({fieldname:'reason',label:'Supervisor Release Reason',fieldtype:'Small Text',reqd:1});
    }
 
-   if(step==='Create Delivery Note')for(const df of window.cfg_dispatch_recovery.erpFields(context.requirements?.fields||[]))field(df);
+   if(step==='Create Delivery Note'){
+    for(const df of window.cfg_dispatch_recovery.erpFields(context.requirements?.fields||[]))field(df);
+    const warnings=context.requirements?.default_warnings||[];
+    if(warnings.length)host.find('.driver-action-fields').append(`<div class="driver-document-defaults alert alert-warning" role="status">${warnings.map(message=>e(message)).join('<br>')}</div>`);
+   }
    if(step==='Submit Proof'){
     const proof=context.proof;
     host.find('.driver-action-message').text([proof.proof_policy,proof.require_signature?tr('Signature required'):null,proof.require_photo?tr('Photo required'):null,proof.require_gps?tr('GPS required'):null].filter(Boolean).join(' · '));

@@ -4,6 +4,61 @@ Status: **development implementation; live ERPNext acceptance pending**.
 Use test Trips, customers and items. The reported KTRIP-2026-00007 is a reproduction
 reference; no live Trip, stock, role, permission or document was changed locally.
 
+## DN defaults and automatic customer documents — 12 December 2026
+
+Working base: `84d42c1`. Changes pending owner commit/deployment. The reported live
+case is `KTRIP-2026-00008`, Golden Choice, source `MAT-DN-24482`, checklist tasks
+`KSD-2026-00024`–`KSD-2026-00026`. Read-only diagnostics found all three Pending,
+with `DBJ-00089/00090` denied at **Customer Stop Document Prepared** Event insertion,
+followed by `DBJ-00091` failing because the queued Draft Invoice was not available.
+No live document, Task, permission or printer was changed by local development.
+
+Setup and acceptance (development site; pending):
+
+1. Assign a driver and one assistant to a disposable Trip. Link one enabled,
+   non-group ERPNext **Sales Person** to each **Employee**. Use existing native
+   or mirrored Sales Person Read/Select and private-executor rights.
+2. Complete the normal delivery goods/retag checks. In **Confirm document details**,
+   verify required Posting Time is current site time and Sales Team is lead **55%**,
+   assistant **45%**. With two assistants, expect **40/30/30**; lead alone **100%**.
+3. Change the time and shares before confirming. Check the created DN's saved data.
+   A total other than 100% still fails gateway validation. Check an existing draft
+   and an already populated team; no automatic overwrite should occur.
+4. Remove/duplicate/disable one Sales Person mapping or deny selection. Expect a
+   blank row, its share retained and visible guidance. Unrelated people, commission
+   rates and targets must not appear in the suggestions. An assistant opening the
+   form must still see the assigned driver as the lead row.
+5. Simulate an uncertain DN response. Retry/read back the original action: its
+   original time, shares, session pin and event identity remain unchanged. Repeat
+   the defaults once through Open Route sales and paired mobile Driver Route.
+6. With generic **CFG Kanban Event Create** denied, enable the customer's automatic
+   Draft Invoice and DN/Invoice print tasks. Complete the stop. Expect one Draft
+   Invoice and source-linked print jobs plus attributed **Customer Stop Document
+   Prepared** events. Retry tasks: no duplicate Invoice, print job or audit append.
+   Invoice/print permission denials must still block before that audit.
+7. Deny an automatic step deliberately. Expect the named failure and its reason
+   to stay visible; no automatic advance into another task. Only deliberate
+   Continue/selected-task execution resumes. Unknown requests remain locked for
+   their original retry/readback. No printer handoff is automatic on failure.
+8. Block the post-delivery panel launch by a busy/stale route or changed selected
+   customer. Expect a visible pending-documents recovery notice. Changing operator,
+   Trip or page must not open/return the old customer's private document panel.
+9. Recover the reported Trip after deployment through its existing checklist;
+   do not recreate its DN or delete bridge Jobs. Check both paper-copy handoffs
+   and the original Event's Employee, session and terminal attribution.
+
+Local tests exercise actual service/controller code with permission/ERP doubles
+and an offline headless browser. Native ERP posting, MariaDB rollback, actual
+Sales Person mappings, paired phones and physical printing remain site checks.
+
+Recorded local verification: **392 Python tests passed**, including 14 route-default
+tests, current Driver actions, stop documents, bridge, printing, invoicing, route,
+fulfilment and schema coverage. **149 Node test entries passed** (including the
+standalone Driver bridge/recovery suites), plus **181 offline Chrome browser checks**.
+The browser checks cover a named/visible automatic invoice failure, no advance to
+another task or printer handoff, explicit Continue, original unknown-request
+recovery, one Draft Invoice and two individually confirmed copies of each document.
+
 ## Driver print list, colours and reason guidance — 5 December 2026
 
 The available-document list now uses the same authorized source array, labels
