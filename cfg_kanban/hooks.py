@@ -248,3 +248,9 @@ _resource_events=doc_events.setdefault('CFG Kanban Process Execution',{})
 for _resource_event in ('on_update','on_change'):
     _resource_old=_resource_events.get(_resource_event,[])
     _resource_events[_resource_event]=([_resource_old]if isinstance(_resource_old,str)else list(_resource_old))+['cfg_kanban.services.production_resources.execution_changed']
+
+# Fixed outbound dispatch worker: denial-only fence, no browser permission grant.
+for _dispatch_event in ('before_insert', 'validate', 'before_submit'):
+    _dispatch_existing = doc_events.setdefault('Stock Entry', {}).get(_dispatch_event, [])
+    doc_events['Stock Entry'][_dispatch_event] = ([_dispatch_existing] if isinstance(_dispatch_existing, str) else list(_dispatch_existing)) + [
+        'cfg_kanban.services.dispatch_posting_bridge.protect_stock_entry']

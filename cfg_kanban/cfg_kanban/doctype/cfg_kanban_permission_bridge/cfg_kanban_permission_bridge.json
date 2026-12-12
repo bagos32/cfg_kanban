@@ -12,6 +12,7 @@
   "allow_driver_routes",
   "allow_dispatch_approvals",
   "allow_dispatch_reservations",
+  "allow_dispatch_posting",
   "notes",
   "allow_mobile_logistics",
   "allow_mobile_receiving"
@@ -88,6 +89,13 @@
    "label": "Enable Dispatch Stock Reservation and Loading Bridge",
    "default": "0",
    "description": "Company-scoped quantity checks for Plan reservations, lorry claim/loading, Manifest tag/container scans and preparation. Requires current operator action/responsibility, mirrored input Read and private executor Read. No native terminal grants, valuation or ERP posting."
+  },
+  {
+   "fieldname": "allow_dispatch_posting",
+   "fieldtype": "Check",
+   "label": "Enable Internal Transfer Dispatch Posting Bridge",
+   "default": "0",
+   "description": "Shared Logistics Confirm Dispatch only: same-Company outbound Material Transfers through the private worker and existing ERP Command. Requires current operator Complete/responsibility, mirrored and executor Stock Entry Read/Create/Write and Submit when auto-submit applies. Does not grant native ERP access or enable receipt, intercompany or recovery posting."
   }
  ],
  "permissions": [

@@ -602,6 +602,9 @@ def get_manifest(manifest_name, operator_session_token):
         (_can_view_all(profile) or route.receipt_responsibility in responsibilities)
     )
     result["operator"] = _operator_summary(profile, session)
+    if manifest.get("dispatch_command"):
+        from cfg_kanban.services.dispatch_posting_bridge import manifest_status
+        result["dispatch_posting_request"] = manifest_status(manifest, profile, session)
     return result
 
 
@@ -1240,7 +1243,7 @@ def prepare_manifest(manifest_name, event_token, operator_session_token):
     return get_manifest(manifest.name, operator_session_token)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def get_dispatch_requirements(manifest_name, operator_session_token):
     profile, _session = require_operator(operator_session_token, "complete")
     manifest = frappe.get_doc("CFG Kanban Movement Manifest", manifest_name)
@@ -1251,6 +1254,10 @@ def get_dispatch_requirements(manifest_name, operator_session_token):
     if _is_non_stock_operational_manifest(manifest):
         return {"doctype": None, "fields": [], "non_stock_operational_tracking": True}
     if manifest.manifest_type == "Internal Warehouse Transfer":
+        from cfg_kanban.services import dispatch_posting_bridge as posting
+        actor = posting.select(manifest, profile, _session)
+        if actor:
+            return posting.requirements(actor)
         payload = _internal_transfer_payload(manifest, _dispatch_stage(manifest))
         entry = build_internal_transfer_stock_entry(manifest, payload)
         return {"doctype": "Stock Entry", "fields": get_required_erp_inputs(entry)}
@@ -1261,12 +1268,12 @@ def get_dispatch_requirements(manifest_name, operator_session_token):
     return {"doctype": "Delivery Note", "fields": get_required_erp_inputs(delivery_note)}
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def confirm_dispatch(
     manifest_name, event_token, operator_session_token, required_erp_inputs=None
 ):
     profile, session = require_operator(operator_session_token, "complete")
-    manifest = frappe.get_doc("CFG Kanban Movement Manifest", manifest_name)
+    manifest = frappe.get_doc("CFG Kanban Movement Manifest", manifest_name, for_update=True)
     route = frappe.get_doc("CFG Kanban Logistics Route", manifest.logistics_route)
     _require_route_responsibility(profile, route.dispatch_responsibility, "dispatch")
     if manifest.get('dispatch_recovery_review'):
@@ -1278,6 +1285,12 @@ def confirm_dispatch(
         validate_recovery_manifest(manifest, profile, reserved=True)
     if (_is_non_stock_operational_manifest(manifest)
             and manifest.state in ("Awaiting Receipt", "Received")):
+        return get_manifest(manifest.name, operator_session_token)
+    from cfg_kanban.services import dispatch_posting_bridge as posting
+    posting_actor = (posting.select(manifest, profile, session)
+                     if not _is_non_stock_operational_manifest(manifest) else None)
+    if (posting_actor and manifest.get("dispatch_command")
+            and frappe.db.get_value("CFG ERP Command", manifest.dispatch_command, "status") == "Completed"):
         return get_manifest(manifest.name, operator_session_token)
     if (
         manifest.state not in ("Prepared", "Dispatch Document Pending")
@@ -1314,6 +1327,8 @@ def confirm_dispatch(
         if command.status == "Completed":
             return get_manifest(manifest.name, operator_session_token)
         if command.status != "Failed":
+            if posting_actor and command.status in ("Pending", "Running"):
+                return posting.pending(command, posting_actor, payload)
             frappe.throw(f"Dispatch ERP Command is {command.status}; it cannot be retried")
         command.db_set({
             "status": "Pending",
@@ -1330,6 +1345,8 @@ def confirm_dispatch(
                      "dispatch_confirmed_on": now_datetime(),
                      "state": "Dispatch Document Pending"}, update_modified=True)
     _set_transfer_status(manifest, "Dispatch Document Pending")
+    if posting_actor:
+        return posting.queue(command, posting_actor, payload)
     try:
         dispatch_document = execute_command(command.name)
     except Exception:

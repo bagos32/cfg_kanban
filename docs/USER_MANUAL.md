@@ -1,13 +1,24 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.57
+**Guide version:** 2.58
 
 **Updated:** 12 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.58 Shared Logistics outbound posting bridge:** A separate Company checkbox,
+`allow_dispatch_posting` (**Enable Internal Transfer Dispatch Posting Bridge**),
+lets shared-terminal Confirm Dispatch use the existing ERP Command in a private
+short worker for same-Company outbound Material Transfers. Current mirrored and
+executor Stock Entry Read/Create/Write, Submit when applicable, source Company,
+operator Complete and route responsibility are checked again before posting.
+The terminal keeps its native ERP permissions. Pending/failure feedback is
+visible; duplicate requests reuse the original command. Receipt, intercompany
+and recovery posting keep their existing paths. See
+[setup and acceptance](TEST_DISPATCH_POSTING_BRIDGE.md).
 
 **2.57 Loading Manifest stock checks:** The existing Company stock bridge now
 covers route Manifest tag/container scans and Prepare, plus Plan lorry claim,

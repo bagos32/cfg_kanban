@@ -11,7 +11,7 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 		delivery_sessions: [], return_cases: [], vehicle_warehouses: [], open_reconciliations: [],
 		recent_reconciliations: [], can_reconcile: false, reconciliation: null,
 		lookup: null, scan_mode: "lookup", live_timer: null, live_revision: null,
-		dispatch_plan_line: null, live_request: false, interaction_epoch: 0, lookup_epoch: 0, home_point_page: 0 };
+		dispatch_plan_line: null, dispatch_busy: false, live_request: false, interaction_epoch: 0, lookup_epoch: 0, home_point_page: 0 };
 	field_assets.then(() => window.cfg_field_ui?.mountSwitch(page, "logistics", () => ({employee: state.operator?.employee})));
 	const $sticky = $("<div class='cfg-logistics-sticky'></div>").appendTo(page.main);
 	const $scanner = $(`<div class="frappe-card cfg-logistics-scanner">
@@ -265,7 +265,7 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 		const stored_token = localStorage.getItem(session_key);
 		const frozen = Number(frappe.dom?.freeze_count || 0) > 0 ||
 			$("#freeze:visible, .freeze-message:visible").length > 0;
-		return is_current_panel() && !document.hidden && $(wrapper).is(":visible") && !$(".modal:visible").length &&
+		return !state.dispatch_busy && is_current_panel() && !document.hidden && $(wrapper).is(":visible") && !$(".modal:visible").length &&
 			!frozen && state.token === requested_token && stored_token === requested_token &&
 			state.interaction_epoch === requested_epoch;
 	}
@@ -468,6 +468,9 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 			`<div class="alert alert-warning"><strong>${__("TAG LOADING SCAN ARMED")}</strong> · ${e(m.name)} · ${__("Scan each already-reserved physical Stock Tag as it is loaded into the claimed lorry.")}</div>` :
 			`<div class="alert alert-warning"><strong>${__("DISPATCH SCANNING ARMED")}</strong> · ${e(m.name)} · ${__("Scanned tags will be added to this Manifest.")}</div>`;
 		if (state.scan_mode === "receipt") mode_notice = `<div class="alert alert-success"><strong>${__("RECEIPT SCANNING ARMED")}</strong> · ${e(m.name)} · ${__("Only tags listed on this Manifest will be accepted.")}</div>`;
+		const dispatch_request = m.dispatch_posting_request;
+		const dispatch_notice = dispatch_request && ["Pending", "Running"].includes(dispatch_request.state) ?
+			`<div class="alert alert-info" role="status">${__("ERP dispatch request")}: <strong>${e(dispatch_request.command_name)}</strong> · ${e(dispatch_request.state)}. ${__("The recorded transfer is waiting for the worker. Refresh this Manifest to review its outcome; do not create another transfer.")}</div>` : "";
 		const rendered_container_actions = new Set();
 		const lines = (m.lines || []).map((row) => {
 			const scan_status = window.cfg_field_ui?.manifestStatus(row, m);
@@ -490,7 +493,7 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 				<strong>${e(m.manifest_type || __("Movement Manifest"))} · ${e(m.logistics_route)}</strong></div><span class="indicator-pill ${state_colour(m.state)}">${e(m.state)}</span></div>
 			<div class="cfg-logistics-route"><div><small>${__("FROM")}</small><strong>${e(m.source_company)}</strong><span>${e(m.source_warehouse)}</span></div>
 				<div class="cfg-logistics-arrow">→</div><div><small>${__("TO")}</small><strong>${e(m.destination_company)}</strong><span>${e(m.destination_warehouse)}</span></div></div>
-			${mode_notice}${confirmation_notice}${inventory_notice}${tag_policy}${non_stock_notice}
+			${mode_notice}${confirmation_notice}${inventory_notice}${tag_policy}${non_stock_notice}${dispatch_notice}
 			${receipt_mode ? `<div class="cfg-logistics-receipt-progress"><strong>${__("Receipt scans: {0} of {1}", [receipt_scanned, physical_lines.length])}</strong><span>${m.can_receive ? (physical_lines.length ? __("Arm Receipt Scanning and scan every physical tag.") : __("This movement uses ERP stock without physical tags; confirm the physical receipt.")) : __("Switch to an operator assigned to the route's Receipt Responsibility.")}</span></div>` : ""}
 			<div class="cfg-logistics-lines">${lines || `<div class="text-muted p-3">${__("No tags scanned")}</div>`}</div>
 			<div class="cfg-logistics-docs"><span>${e(m.dispatch_document_type || __("Dispatch document"))}: <strong>${e(m.dispatch_stock_entry || m.dispatch_delivery_note || __("Not created"))}</strong></span>
@@ -3416,85 +3419,103 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 	}
 
 	async function confirm_dispatch() {
-		const internal = state.manifest.manifest_type === "Internal Warehouse Transfer";
-		const document_label = state.manifest.non_stock_operational_tracking ?
-			__("Kanban Movement") : internal ? __("Stock Entry") : __("Delivery Note");
-		const response = await frappe.call({
-			method: "cfg_kanban.api.logistics.get_dispatch_requirements",
-			args: { manifest_name: state.manifest.name, operator_session_token: state.token },
-			freeze: true,
-			freeze_message: __("Checking {0} requirements...", [document_label]),
-		});
-		const requirements = response.message.fields || [];
-		if (!requirements.length) {
-			return frappe.confirm(internal ?
-				(state.manifest.non_stock_operational_tracking ?
-					__("Confirm physical tagged movement? This non-stock Item will update only the Kanban Handling Unit ledger and location.") :
-					__("Confirm physical movement and create the ERPNext Material Transfer Stock Entry?")) :
-				__("Confirm physical dispatch and create the source-company Delivery Note?"), async () => {
-				await manifest_action("confirm_dispatch", __("Creating {0}...", [document_label]));
+		if (state.dispatch_busy || !state.manifest) return;
+		state.dispatch_busy = true;
+		const manifest_name = state.manifest.name, token = state.token;
+		try {
+			const internal = state.manifest.manifest_type === "Internal Warehouse Transfer";
+			const document_label = state.manifest.non_stock_operational_tracking ?
+				__("Kanban Movement") : internal ? __("Stock Entry") : __("Delivery Note");
+			const post = async (extra) => {
+				if (state.token !== token || localStorage.getItem(session_key) !== token ||
+					state.manifest?.name !== manifest_name || !is_current_panel()) {
+					return dispatch_failure(new Error(__("Manifest or operator changed. Close this confirmation and review the current Manifest.")));
+				}
+				return manifest_action("confirm_dispatch", __("Creating {0}...", [document_label]), extra);
+			};
+			const response = await frappe.call({
+				method: "cfg_kanban.api.logistics.get_dispatch_requirements",
+				args: { manifest_name: state.manifest.name, operator_session_token: state.token },
+				freeze: true,
+				freeze_message: __("Checking {0} requirements...", [document_label]),
 			});
-		}
-		const fields = requirements.map((row, index) => {
-			if (row.scope === "table") {
+			const checked = await wait_dispatch(response.message, manifest_name, token);
+			const requirements = checked.fields || [];
+			if (!requirements.length) {
+				return frappe.confirm(internal ?
+					(state.manifest.non_stock_operational_tracking ?
+						__("Confirm physical tagged movement? This non-stock Item will update only the Kanban Handling Unit ledger and location.") :
+						__("Confirm physical movement and create the ERPNext Material Transfer Stock Entry?")) :
+					__("Confirm physical dispatch and create the source-company Delivery Note?"), async () => {
+					await post();
+				});
+			}
+			const fields = requirements.map((row, index) => {
+				if (row.scope === "table") {
+					return {
+						fieldname: `required_erp_${index}`,
+						label: __(row.label),
+						fieldtype: "Table",
+						options: row.options,
+						reqd: 1,
+						data: row.default || [],
+						in_place_edit: true,
+						fields: (row.fields || []).map((column) => ({
+							fieldname: column.fieldname,
+							label: __(column.label),
+							fieldtype: column.fieldtype,
+							options: column.options,
+							default: column.default,
+							reqd: column.reqd ? 1 : 0,
+							in_list_view: 1,
+							columns: 2,
+						})),
+						description: __("Add one or more rows. Percentage allocations must total 100%."),
+					};
+				}
 				return {
 					fieldname: `required_erp_${index}`,
 					label: __(row.label),
-					fieldtype: "Table",
+					fieldtype: row.fieldtype,
 					options: row.options,
+					default: row.default,
 					reqd: 1,
-					data: row.default || [],
-					in_place_edit: true,
-					fields: (row.fields || []).map((column) => ({
-						fieldname: column.fieldname,
-						label: __(column.label),
-						fieldtype: column.fieldtype,
-						options: column.options,
-						default: column.default,
-						reqd: column.reqd ? 1 : 0,
-						in_list_view: 1,
-						columns: 2,
-					})),
-					description: __("Add one or more rows. Percentage allocations must total 100%."),
+					description: __("Required ERP document value"),
 				};
-			}
-			return {
-				fieldname: `required_erp_${index}`,
-				label: __(row.label),
-				fieldtype: row.fieldtype,
-				options: row.options,
-				default: row.default,
-				reqd: 1,
-				description: __("Required ERP document value"),
-			};
-		});
-		const dialog = new frappe.ui.Dialog({
-			title: __("Required {0} Details", [document_label]),
-			fields,
-			primary_action_label: __("Confirm Dispatch"),
-			primary_action: async (values) => {
-				const required_erp_inputs = { parent: {}, tables: {} };
-				requirements.forEach((row, index) => {
-					const value = values[`required_erp_${index}`];
-					if (row.scope === "table") {
-						required_erp_inputs.tables[row.fieldname] = value || [];
-						return;
-					}
-					if (row.scope === "parent") {
-						required_erp_inputs.parent[row.fieldname] = value;
-						return;
-					}
-					if (!required_erp_inputs.tables[row.table_field]) required_erp_inputs.tables[row.table_field] = [];
-					if (!required_erp_inputs.tables[row.table_field][row.row_index]) required_erp_inputs.tables[row.table_field][row.row_index] = {};
-					required_erp_inputs.tables[row.table_field][row.row_index][row.fieldname] = value;
-				});
-				dialog.hide();
-				await manifest_action("confirm_dispatch", __("Creating {0}...", [document_label]), {
-					required_erp_inputs: JSON.stringify(required_erp_inputs),
-				});
-			},
-		});
-		dialog.show();
+			});
+			const dialog = new frappe.ui.Dialog({
+				title: __("Required {0} Details", [document_label]),
+				fields,
+				primary_action_label: __("Confirm Dispatch"),
+				primary_action: async (values) => {
+					const required_erp_inputs = { parent: {}, tables: {} };
+					requirements.forEach((row, index) => {
+						const value = values[`required_erp_${index}`];
+						if (row.scope === "table") {
+							required_erp_inputs.tables[row.fieldname] = value || [];
+							return;
+						}
+						if (row.scope === "parent") {
+							required_erp_inputs.parent[row.fieldname] = value;
+							return;
+						}
+						if (!required_erp_inputs.tables[row.table_field]) required_erp_inputs.tables[row.table_field] = [];
+						if (!required_erp_inputs.tables[row.table_field][row.row_index]) required_erp_inputs.tables[row.table_field][row.row_index] = {};
+						required_erp_inputs.tables[row.table_field][row.row_index][row.fieldname] = value;
+					});
+					dialog.hide();
+					await post({
+						required_erp_inputs: JSON.stringify(required_erp_inputs),
+					});
+				},
+			});
+			dialog.show();
+		} catch (error) {
+			dispatch_failure(error);
+		} finally {
+			state.dispatch_busy = false;
+			focus_scanner();
+		}
 	}
 
 	function confirm_receipt() {
@@ -3518,16 +3539,70 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 	}
 
 	async function manifest_action(method, message, extra) {
-		const response = await frappe.call({ method: `cfg_kanban.api.logistics.${method}`, args: {
-			manifest_name: state.manifest.name, event_token: unique_token(), operator_session_token: state.token,
-			...(extra || {}),
-		}, freeze: true, freeze_message: message });
-		state.manifest = response.message;
-		if (TERMINAL_STATES.has(state.manifest.state)) localStorage.removeItem(last_manifest_key);
-		else localStorage.setItem(last_manifest_key, state.manifest.name);
-		if ((state.scan_mode === "dispatch" && state.manifest.state !== "Draft") ||
-			(state.scan_mode === "receipt" && !state.manifest.can_receive)) state.scan_mode = "lookup";
-		render_active(); await refresh_list(); focus_scanner();
+		const posting = method === "confirm_dispatch";
+		if (posting && state.dispatch_busy) return;
+		if (posting) { state.dispatch_busy = true; $active.find(".confirm-dispatch").prop("disabled", true); }
+		const manifest_name = state.manifest.name, token = state.token;
+		try {
+			const response = await frappe.call({ method: `cfg_kanban.api.logistics.${method}`, args: {
+				manifest_name: state.manifest.name, event_token: unique_token(), operator_session_token: state.token,
+				...(extra || {}),
+			}, freeze: true, freeze_message: message });
+			const value = await wait_dispatch(response.message, manifest_name, token);
+			if (posting && (state.token !== token || state.manifest?.name !== manifest_name)) return;
+			if (response.message?._cfg_dispatch_bridge) {
+				const current = await frappe.call({method: "cfg_kanban.api.logistics.get_manifest",
+					args: {manifest_name, operator_session_token: token}});
+				if (state.token !== token || state.manifest?.name !== manifest_name) return;
+				state.manifest = current.message;
+			} else state.manifest = value;
+			if (TERMINAL_STATES.has(state.manifest.state)) localStorage.removeItem(last_manifest_key);
+			else localStorage.setItem(last_manifest_key, state.manifest.name);
+			if ((state.scan_mode === "dispatch" && state.manifest.state !== "Draft") ||
+				(state.scan_mode === "receipt" && !state.manifest.can_receive)) state.scan_mode = "lookup";
+			render_active(); await refresh_list(); focus_scanner();
+		} catch (error) {
+			if (!posting) throw error;
+			// Read back the original Manifest after a lost/failed posting response.
+			// This is never a retry of the stock mutation.
+			if (state.token === token && state.manifest?.name === manifest_name) {
+				try {
+					const current = await frappe.call({method: "cfg_kanban.api.logistics.get_manifest",
+						args: {manifest_name, operator_session_token: token}});
+					if (state.token === token && state.manifest?.name === manifest_name) { state.manifest = current.message; render_active(); }
+				} catch (_) { /* Preserve the original dispatch error and request. */ }
+			}
+			dispatch_failure(error);
+		} finally {
+			if (posting) { state.dispatch_busy = false; $active.find(".confirm-dispatch").prop("disabled", false); }
+			focus_scanner();
+		}
+	}
+
+	function dispatch_failure(error) {
+		const message = server_error_message(error,
+			__("Dispatch was not completed. Review the Manifest and its ERP Command before retrying."));
+		scanner_error(message);
+		frappe.msgprint({title: __("Dispatch needs review"), indicator: "red", message: frappe.utils.escape_html(message)});
+	}
+
+	async function wait_dispatch(value, manifest_name, token) {
+		if (!value?._cfg_dispatch_bridge) return value;
+		const job_name = value.job_name;
+		for (let attempt = 0; attempt < 90; attempt++) {
+			if (state.token !== token || localStorage.getItem(session_key) !== token ||
+				state.manifest?.name !== manifest_name || !is_current_panel()) {
+				throw new Error(__("View or operator changed. Reopen the Manifest to review the recorded dispatch; do not start another posting."));
+			}
+			if (value.state === "Completed" && Object.prototype.hasOwnProperty.call(value, "value")) return value.value;
+			if (["Failed", "Cancelled"].includes(value.state)) throw new Error(`${value.message} (${job_name})`);
+			$scanner.find(".scanner-message").text(__("ERP dispatch request {0}: {1}. Waiting for the recorded request...", [job_name, value.state]));
+			await new Promise(resolve => setTimeout(resolve, attempt < 5 ? 250 : 1000));
+			const next = await frappe.call({method: "cfg_kanban.services.dispatch_posting_bridge.result",
+				args: {job_name, operator_session_token: token}});
+			value = next.message;
+		}
+		throw new Error(__("ERP dispatch request {0} is still pending. Reopen the same Manifest to review its command; do not post a second transfer.", [job_name]));
 	}
 
 	async function refresh_list(prime_revision = true, apply_guard = () => true) {
