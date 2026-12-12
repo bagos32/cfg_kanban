@@ -48,6 +48,8 @@ class TestDispatchApprovals(unittest.TestCase):
         self.sql = []
         self.native = False
         self.native_link_denied = False
+        self.native_company_denied = False
+        self.native_checks = []
         self.allowed_companies = []
         self.executor_denied = set()
         self.data = {}
@@ -93,6 +95,9 @@ class TestDispatchApprovals(unittest.TestCase):
         self.f.permissions = Row(get_user_permissions=lambda user: {'Company': self.allowed_companies},
             get_allowed_docs_for_doctype=lambda values, doctype: [r['doc'] for r in values
                 if not r.get('applicable_for') or r['applicable_for'] == doctype])
+        self.f.permissions.has_permission = self.quiet_native_permission
+        self.f.local = Row(request=object())
+        self.f.session = Row(user=self.session.terminal_user)
         self.f.db = Row(get_value=self.get_value, sql=self.lock_plan)
         self.planning = functions('services/dispatch_planning.py', dict(frappe=self.f, cint=lambda x: int(x or 0),
             record=lambda kind, **values: self.events.append((kind, values)), now_datetime=lambda: dt.datetime(2026, 12, 11, 12)))
@@ -114,7 +119,14 @@ class TestDispatchApprovals(unittest.TestCase):
             return doctype not in self.executor_denied
         if doctype == PLAN and self.native_link_denied:
             return False
+        if doctype == 'Company' and self.native_company_denied:
+            return False
         return self.native
+
+    def quiet_native_permission(self, doctype, ptype, doc=None, user=None, raise_exception=True):
+        self.assertFalse(raise_exception)
+        self.native_checks.append((doctype, doc.name if doc is not None else None, user))
+        return self.f.has_permission(doctype, ptype, doc=doc, user=user)
 
     def get_value(self, doctype, name, field):
         if isinstance(name, dict):
@@ -202,13 +214,131 @@ class TestDispatchApprovals(unittest.TestCase):
         self.allowed_companies = [{'doc': 'Company B', 'applicable_for': PLAN}]
         self.assertEqual(self.listing()['rows'], [])
 
-    def test_bridge_is_explicit_opt_in_and_has_no_native_fallback_when_enabled(self):
+    def test_mirror_only_supervisor_still_requires_explicit_company_opt_in(self):
         self.setup.allow_dispatch_approvals = 0
         self.assertEqual(self.listing()['rows'], [])
         with self.assertRaises(PermissionError): self.review()
-        self.setup.allow_dispatch_approvals = 1; self.native = True
+
+    def native_operator(self):
+        self.native = True
         self.operator.erp_bridge_roles = []
+
+    def test_native_supervisor_lists_reviews_and_approves_with_bridge_enabled_without_mirror(self):
+        self.native_operator()
+        self.executor_denied.update((PLAN, 'Company'))
+        self.data['User']['private@example.com'].enabled = 0
+        result = self.listing()
+        self.assertEqual([row['name'] for row in result['rows']], ['DPL-1'])
+        self.assertEqual(result['rows'][0]['permission_mode'], 'Native ERP User')
+        review = self.review()
+        self.assertEqual(review['permission_mode'], 'Native ERP User')
+        self.assertEqual(review['lines'][0]['requested_qty'], 24)
+        self.assertFalse(self.approve(review['review_hash'])['already_approved'])
+        self.assertTrue(self.approve(review['review_hash'])['already_approved'])
+        self.assertEqual(len(self.events), 1)
+        self.assertEqual(self.events[0][1]['operator'], 'SUP')
+        self.assertEqual(self.f.session.user, self.session.terminal_user)
+        self.assertIn((PLAN, self.plan.name, self.session.terminal_user), self.native_checks)
+        self.assertIn(('Company', self.plan.company, self.session.terminal_user), self.native_checks)
+
+    def test_matching_mirror_read_denial_cannot_use_broader_native_permissions(self):
+        self.native = True
+        self.meta[PLAN].permissions = [Row(role='Stock Manager', read=1)]
+        self.assertEqual(self.listing()['rows'], [])
+        with self.assertRaisesRegex(PermissionError, 'Mirrored ERP roles need Read'): self.review()
+        with self.assertRaises(PermissionError): self.approve('HASH')
+        self.assertFalse(self.events)
+
+    def test_matching_mirror_field_and_executor_denials_cannot_use_native_permissions(self):
+        self.native = True
+        self.fields['requested_qty'].permlevel = 1
+        with self.assertRaisesRegex(PermissionError, 'selected roles cannot read'): self.review()
+        self.fields['requested_qty'].permlevel = 0
+        self.executor_denied.add(PLAN)
+        self.assertEqual(self.listing()['rows'], [])
+        with self.assertRaisesRegex(PermissionError, 'private execution user'): self.review()
+        self.assertFalse(self.events)
+
+    def test_native_supervisor_keeps_company_and_dispatch_responsibility_checks(self):
+        self.native_operator(); digest = self.review()['review_hash']
+        self.allowed_companies = [{'doc': 'Company B', 'applicable_for': PLAN}]
+        self.assertEqual(self.listing()['rows'], [])
+        with self.assertRaisesRegex(PermissionError, 'Company'): self.approve(digest)
+        self.allowed_companies = []
+        self.operator.responsibilities = [Row(responsibility='Other team')]
+        self.assertEqual(self.listing()['rows'], [])
+        with self.assertRaisesRegex(PermissionError, 'responsibility'): self.review()
+        with self.assertRaisesRegex(PermissionError, 'responsibility'): self.approve(digest)
+        self.assertFalse(self.events)
+        self.operator.view_all_responsibilities = 1
+        self.assertEqual(len(self.listing()['rows']), 1)
+
+    def test_native_permission_revocation_blocks_next_approval(self):
+        self.native_operator(); digest = self.review()['review_hash']
+        self.native_link_denied = True
+        self.assertEqual(self.listing()['rows'], [])
+        with self.assertRaisesRegex(PermissionError, 'Native Read'): self.approve(digest)
+        self.assertEqual(self.plan.state, 'Awaiting Approval')
+        self.assertFalse(self.events)
+
+    def test_native_plan_read_needs_exact_company_read_without_borrowing_executor(self):
+        self.native_operator(); self.native_company_denied = True
+        self.assertEqual(self.listing()['rows'], [])
+        with self.assertRaisesRegex(PermissionError, 'Native Read'): self.review()
+        with self.assertRaises(PermissionError): self.approve('HASH')
+        self.assertFalse(self.events)
+
+    def test_native_field_restrictions_still_protect_parent_and_line_projection(self):
+        self.native_operator(); self.fields['customer'].permlevel = 1
+        self.assertEqual(self.listing()['rows'], [])
         with self.assertRaises(PermissionError): self.review()
+        self.fields['customer'].permlevel = 0; self.fields['requested_qty'].permlevel = 1
+        with self.assertRaises(PermissionError): self.approve('HASH')
+        self.assertFalse(self.events)
+
+    def test_native_authority_requires_real_http_terminal_not_worker_or_mobile_context(self):
+        self.native_operator()
+        for field, original, replacement in [('request', self.f.local.request, None),
+                                               ('cfg_mobile_actor', None, Row(employee='SUP'))]:
+            self.f.local[field] = replacement
+            with self.assertRaisesRegex(PermissionError, 'Native Read'): self.review()
+            self.assertEqual(self.listing()['rows'], [])
+            self.f.local[field] = original
+        self.f.session.user = 'private@example.com'
+        with self.assertRaisesRegex(PermissionError, 'Native Read'): self.approve('HASH')
+        self.assertFalse(self.events)
+
+    def test_another_permission_bridge_actor_cannot_select_native_dispatch_authority(self):
+        self.native_operator(); marker = model.ACTOR.set({'executor': 'private@example.com'})
+        try:
+            with self.assertRaisesRegex(PermissionError, 'Native Read'): self.review()
+            self.assertEqual(self.listing()['rows'], [])
+        finally:
+            model.ACTOR.reset(marker)
+
+    def test_out_of_scope_or_expired_mirrors_do_not_disable_independent_native_rights(self):
+        self.native = True
+        assignment = self.operator.erp_bridge_roles[0]
+        for mutation in ({'company': 'Company B'}, {'responsibility': 'Other team'},
+                         {'operation': 'Other operation'}, {'workstation': 'Other station'},
+                         {'effective_until': '2026-12-10'}):
+            original = dict(assignment); assignment.update(mutation)
+            self.assertEqual(self.review()['permission_mode'], 'Native ERP User')
+            assignment.clear(); assignment.update(original)
+        self.data['Role']['Dispatch Supervisor'].disabled = 1
+        self.assertEqual(self.review()['permission_mode'], 'Native ERP User')
+
+    def test_native_roles_do_not_replace_supervisor_override_or_employee_checks(self):
+        self.native_operator()
+        for row, field, value in [(self.operator, 'kanban_role', 'Operator'),
+                                  (self.operator, 'can_override', 0),
+                                  (self.data['Employee']['SUP'], 'status', 'Left'),
+                                  (self.session, 'employee', 'OTHER'), (self.session, 'active', 0)]:
+            original = row[field]; row[field] = value
+            with self.assertRaises(PermissionError): self.listing()
+            with self.assertRaises(PermissionError): self.approve('HASH')
+            row[field] = original
+        self.assertFalse(self.events)
 
     def test_native_existing_manager_uses_native_permissions_when_bridge_off(self):
         self.setup.allow_dispatch_approvals = 0; self.native = True

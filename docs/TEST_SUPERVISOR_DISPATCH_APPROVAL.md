@@ -1,7 +1,7 @@
 # Supervisor Dispatch Approval — setup and acceptance
 
-Date: 11 December 2026. Base revision: `888f976`.
-Implementation: working changes, not yet committed/deployed by the owner.
+Initial adapter: 11 December 2026, committed in `2c4fdca`.
+Native permission coexistence: 12 December 2026, base `817b925`; pending owner commit/deployment.
 
 ## Scope
 
@@ -55,10 +55,40 @@ Use real site Employee/Profile IDs in place of names in this example.
 7. Check the terminal account's existing Company User Permissions. They remain
    an upper bound even when Sara has a matching mirrored Company row.
 
-With this Company switch enabled, this adapter always requires its mirror gates;
-it does not silently fall back to a native role if a mirror grant is revoked.
-With the switch disabled, a supervisor can still use the native path if their
-terminal has native Plan/Company Read. Linked Employee restrictions apply there.
+A current matching mirror retains all its Read, field and private-executor gates,
+even when the ERP login has broader native permissions. Its failure is not
+retried through native access. Where no current mirror matches, an independently
+authorised native ERP login can use its native Read on the exact Plan and Company,
+including with the Company bridge enabled. A mirror-only terminal still needs
+an enabled bridge and valid scoped role; it cannot borrow the executor's rights.
+
+## Native ERP supervisor alongside an enabled bridge
+
+1. Use an ERP login already authorised to read the exact Dispatch Plan and Company.
+   Do not add or remove ERP roles merely to run the test. Native User Permissions
+   and linked Employee restrictions remain applicable.
+2. Identify a valid active Kanban Supervisor with **Can Override** and the Plan's
+   dispatch responsibility, or authorised View All. The ERP login alone is not a
+   supervisor/operator identity.
+3. Keep the Company's bridge and **Enable Supervisor Dispatch Approval Bridge** on
+   for mirror-only staff. This native supervisor needs no new mirror row. Existing
+   mirror rows for other Companies/responsibilities do not match this Plan.
+4. Select **Dispatch Approval**, **Priority = All**, find the test Plan and Refresh.
+   Expect its card/review to show **Native ERP User**, then approve it and check the
+   existing Plan/Event audit. The fixed flow posts no stock or ERP document.
+5. Recheck the reported `DPL-2026-00034` after deployment if it is still **Awaiting
+   Approval**. If it has already progressed, use a new disposable pending Plan.
+6. In an authorised test setup, deny the native login Read on that exact Plan or
+   Company after opening the dialog. The next approval must fail with no Plan
+   transition; the private executor's rights must not satisfy this native check.
+7. Separately test a native login whose operator also has a current matching mirror.
+   Expect **Mirrored ERP Roles** and denial when that mirror's field/Read/executor
+   ceiling fails, even though native rights are broader.
+
+Rights are selected per request. Removing/expiring a mirror does not grant native
+rights: only an ERP login independently passing the current native checks can use
+that path. Native authority cannot be selected from a private worker, paired-mobile
+execution context or another permission bridge actor.
 
 ## Basic test
 
@@ -88,9 +118,14 @@ terminal has native Plan/Company Read. Linked Employee restrictions apply there.
 | Ordinary operator or Supervisor without Override | Listing/review/approval refused; no Plan changes |
 | Other Responsibility without View All | Plan absent; direct review/approval denied |
 | Other Company or Company User Permission restriction | Plan absent; direct requests denied |
-| Mirror expires, is removed, disabled or no longer matches scope | Next server request denied, including an open review |
+| Mirror-only operator's role expires, is removed, disabled or no longer matches scope | Next server request denied, including an open review; no native rights are granted |
 | Private executor loses Read, is disabled or becomes a Website User | Review/approval denied |
 | Parent or child review field Read is restricted | Restricted data not returned; review/approval denied |
+| Enabled bridge, no matching mirror, independently authorised native ERP login | List/review/approval work as Native ERP User; supervisor and Company scope still apply |
+| Matching mirror fails while ERP login has broader native rights | Denied by the mirror; no native retry |
+| Native exact Plan or Company Read revoked after review | Next approval denied; no executor rights borrowed |
+| Native user lacks Override, Plan responsibility or active Employee identity | List/direct review/approval denied |
+| Private worker, mobile actor, another bridge actor or mismatched HTTP login | Cannot select native authority |
 | Direct ERP Plan, Employee or report opening as terminal | Native permissions continue to apply |
 | Other Action Centre queues as mirror-only terminal | No native manager signals/tasks/route-change data returned |
 | Double tap or retry an uncertain approval | One Plan transition and one approval Event |
@@ -110,10 +145,19 @@ mobile routes have no new mutation capability.
 
 ## Local verification and live record
 
-Local verification: **377 Python tests passed**, **32 Node test entries passed**.
-This includes 29 focused Dispatch Approval backend tests and 18 focused UI/page
-tests, alongside existing dispatch, schema, supervisor and permission-bridge
-regressions. No live ERP site or physical tablet was accessed for these checks.
+Native coexistence verification (12 December 2026): **198 Python tests passed**
+across Dispatch Approval, Driver bridge, permission bridge, supervisor approval
+and workforce Action Centre coverage. This includes **40 focused Dispatch
+Approval tests**. **52 UI checks passed**: Dispatch Approval 19, Driver bridge
+15, permission bridge 9 and supervisor route changes 9. Coverage includes native
+list/review/approval and retry, exact Plan/Company native denial and revocation,
+HTTP identity binding, supervisor/Company/responsibility checks, field ceilings,
+matching-mirror precedence and no retry after a mirror/executor denial.
+
+Initial adapter verification (11 December 2026): **377 Python tests passed**,
+**32 Node test entries passed**, including the original 29 Dispatch Approval and
+18 UI/page tests with dispatch/schema/supervisor/permission-bridge regressions.
+No live ERP site or physical tablet was accessed for these offline checks.
 
 Automated tests exercise the real adapter and shared transition with in-memory
 Frappe/transaction doubles, role/Company/field denials, idempotent retry, stale

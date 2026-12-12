@@ -57,6 +57,16 @@ test('loads Dispatch Approval with passive session checks and approved display f
  assert.match(h.node('.cfg-dispatch-rows').content, /Review \/ Approve Plan/);
  assert.match(h.node('.cfg-dispatch-identity').content, /Sara/); assert(!h.node('.cfg-dispatch-login').visible);
 });
+test('the same approval queue and review display native permission mode', async () => {
+ const native = {...plan(), permission_mode: 'Native ERP User'};
+ const h = harness({respond: request => {
+  if (request.method.endsWith('list_dispatch_approvals')) return {operator: {employee: 'SUP', employee_name: 'Sara'}, rows: [native]};
+  if (request.method.endsWith('review_dispatch_approval')) return native;
+ }});
+ await h.panel.refresh(); assert.match(h.node('.cfg-dispatch-rows').content, /Native ERP User/);
+ await h.panel.open('DPL-1'); assert.match(h.dialogs[0].options.fields[0].options, /Native ERP User/);
+ assert.equal(h.data.get('cfg_kanban_operator_session'), 'TOKEN');
+});
 test('without an operator login the panel asks for identity and performs no protected reads', async () => {
  const h = harness({session: null}); await h.panel.refresh();
  assert.equal(h.calls.length, 0); assert.match(h.node('.cfg-dispatch-notice').content, /Supervisor/);

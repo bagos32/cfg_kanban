@@ -1,13 +1,21 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.61
+**Guide version:** 2.62
 
 **Updated:** 12 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.62 Native Dispatch Approval coexistence:** Enabling the Company Dispatch
+Approval bridge no longer forces a native-authorised supervisor to configure a
+mirror. With no current matching mirror, the actual HTTP ERP login must pass
+native Read on the exact Dispatch Plan and Company. Matching mirrors retain
+their field/executor ceilings. Supervisor Override, Company and dispatch scope,
+fresh reviewed facts, locking and audit apply to both paths. See
+[remote approval setup](#remote-dispatch-approval-in-the-supervisor-action-centre).
 
 **2.61 Dispatch Review lorry count selection:** **Closed Lorry Stock Count** now
 shows readable closed counts for the saved Plan's Company and lorry, closed after
@@ -4732,11 +4740,24 @@ Company's **CFG Kanban Permission Bridge**:
    Kanban transition authorised by Override. No roles are assigned to the
    terminal user automatically. Company User Permissions remain an upper bound.
 
-When that Company's dispatch bridge is enabled, it is mandatory for this
-adapter; invalid/expired mirror rows do not fall back to native access. With the
-bridge off, existing native Plan/Company Read applies, including ordinary linked
-Employee restrictions. Opening the page with **Kanban Terminal** does not reveal
-legacy manager queues or grant direct DocType/report access.
+Native ERP supervisors and mirror-only terminals can use the same enabled
+Company. For each Plan, a current matching mirrored role takes precedence and
+must pass all existing role, field and private-executor Read checks. Its denial
+is never retried using broader native rights. If there is no current matching
+mirror (including no rows, another Company/responsibility, expired dates or a
+disabled role), the actual HTTP ERP login may use its own native Read on the
+exact Plan and Company. Native field permissions and ordinary linked Employee
+restrictions still apply. The queue/review displays **Native ERP User** or
+**Mirrored ERP Roles** as the permission mode. The bridge checkbox is not a
+requirement for native access; it enables the scoped mirror path.
+
+Both paths require the validated active supervisor Employee, Override and Plan
+dispatch responsibility (or authorised View All). Company User Permissions
+remain an upper bound. Every list/review/approval rechecks the applicable rights;
+an already-open dialog does not retain revoked access. Native routing is limited
+to the actual HTTP terminal login, not a private worker, paired-mobile execution
+or another permission bridge actor. Opening the page with **Kanban Terminal**
+does not reveal legacy manager queues or grant direct DocType/report access.
 
 The dispatch cards show Company, Plan, linked Office Trip if present, customer,
 warehouses, required date, priority, submitted time and permission mode. **Find**

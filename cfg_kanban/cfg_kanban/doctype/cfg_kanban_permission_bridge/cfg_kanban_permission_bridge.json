@@ -62,7 +62,7 @@
    "label": "Enable Supervisor Dispatch Approval Bridge",
    "fieldtype": "Check",
    "default": "0",
-   "description": "Bounded Dispatch Plan listing, review and approval for Kanban Supervisors. Company and dispatch responsibility, Override, current mirrored Read and private execution-user Read are checked. Does not grant native DocType access or post stock."
+   "description": "Enable Company-scoped mirrored Dispatch Plan listing, review and approval for Kanban Supervisors. Matching mirrors retain their Read and private execution-user checks. With no current matching mirror, the ERP login may use its own native Read on the exact Plan and Company. Supervisor Override and dispatch responsibility remain required. Does not grant native DocType access or post stock."
   },
   {
    "fieldname": "notes",

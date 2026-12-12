@@ -50,10 +50,19 @@ def _company_allowed(company, terminal_user, doctype=PLAN):
     return not allowed or company in allowed
 
 
+def _native_read(doctype, session, doc=None):
+    """Use only this HTTP terminal's real permissions, never a private executor."""
+    if (roles.current_actor() is not None or getattr(frappe.local, 'request', None) is None
+            or getattr(frappe.local, 'cfg_mobile_actor', None) is not None
+            or frappe.session.user != session.terminal_user):
+        return False
+    return frappe.permissions.has_permission(doctype, 'read', doc=doc,
+        user=session.terminal_user, raise_exception=False)
+
+
 def _companies(operator, session):
     companies = set()
-    if (frappe.has_permission(PLAN, 'read', user=session.terminal_user)
-            and frappe.has_permission('Company', 'read', user=session.terminal_user)):
+    if _native_read(PLAN, session) and _native_read('Company', session):
         companies.update(frappe.get_list('Company', pluck='name', limit_page_length=0))
     assigned = {r.get('company') for r in operator.get('erp_bridge_roles') or [] if r.get('company')}
     if assigned:
@@ -83,18 +92,20 @@ def _authorize(plan, operator, session, detail=False):
         {'company': plan.company, 'enabled': 1, 'allow_dispatch_approvals': 1}, 'name')
     meta = frappe.get_meta(PLAN)
     owner = plan.owner == session.terminal_user
+    selected = []
     if setup_name:
-        if session.get('development_proxy'):
-            _deny('Use a real supervisor operator session for mirrored Dispatch Approval')
-        setup = frappe.get_doc(BRIDGE, setup_name)
         context = dict(company=plan.company, responsibility=plan.dispatch_responsibility,
                        operation=None, workstation=None)
         assignments = operator.get('erp_bridge_roles') or []
         active = {r.get('erp_role') for r in assignments if r.get('erp_role')
                   and not frappe.get_doc('Role', r.get('erp_role')).disabled}
         selected = roles.selected_roles(assignments, context, active, getdate())
-        if not selected:
-            _deny('No current mirrored ERP Role covers this Company and dispatch responsibility')
+    if selected:
+        # A matching mirror keeps its field/executor ceilings even when native
+        # rights are broader. Never retry its denial through another authority.
+        if session.get('development_proxy'):
+            _deny('Use a real supervisor operator session for mirrored Dispatch Approval')
+        setup = frappe.get_doc(BRIDGE, setup_name)
         selected = sorted(set(selected) | (set(frappe.get_roles(session.terminal_user)) & {'All', 'Desk User'}))
         if not roles.allowed(meta.permissions, selected, 'read', is_owner=owner):
             _deny('Mirrored ERP roles need Read on CFG Kanban Dispatch Plan')
@@ -112,8 +123,9 @@ def _authorize(plan, operator, session, detail=False):
         mode = 'Mirrored ERP Roles'
     else:
         for doctype, doc in ((PLAN, plan), ('Company', company)):
-            if not frappe.has_permission(doctype, 'read', doc=doc, user=session.terminal_user):
-                _deny('Native Read is unavailable; configure the Company Dispatch Approval bridge')
+            if not _native_read(doctype, session, doc):
+                _deny('Native Read is unavailable for this Dispatch Plan or Company. '
+                      'Use an authorised ERP login or assign a current Company/responsibility mirror.')
         selected = frappe.get_roles(session.terminal_user)
         mode = 'Native ERP User'
     if mode == 'Mirrored ERP Roles' or session.terminal_user != 'Administrator':
