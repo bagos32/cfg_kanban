@@ -42,6 +42,58 @@ class TestMarkPlannedMetadata(unittest.TestCase):
     def test_draft_to_planned_allows_equivalent_db_and_browser_values(self):
         before=native_doc();doc=Doc(browser_values(before));doc.state='Planned';doc.flags=Doc()
         model.protect_trip_metadata(doc,before)
+
+    def test_new_and_editable_drafts_store_receiving_windows_in_whole_seconds(self):
+        for before in (None, native_doc()):
+            with self.subTest(existing=before is not None):
+                doc = native_doc()
+                row = doc.stops[0]
+                row.planner_window_start = '00:00:00.000001'
+                row.planner_window_end = dt.timedelta(hours=19, minutes=49, microseconds=999999)
+                model.protect_trip_metadata(doc, before)
+                self.assertEqual(row.planner_window_start, '00:00:00')
+                self.assertEqual(row.planner_window_end, '19:49:00')
+                self.assertEqual(model.clock(row.planner_window_start, dt.date(2026, 12, 11)).hour, 0)
+
+    def test_protected_legacy_windows_keep_saved_precision_across_desk_projection(self):
+        for state, generated, approved in (
+            ('Planned', False, False),
+            ('Draft', True, False),
+            ('Draft', False, True),
+        ):
+            with self.subTest(state=state, generated=generated, approved=approved):
+                before = native_doc()
+                before.stops[0].planner_window_start = dt.timedelta(hours=15, minutes=49, seconds=6, microseconds=978650)
+                before.stops[0].planner_window_end = dt.timedelta(hours=19, minutes=49, microseconds=576000)
+                if generated:
+                    before.dispatch_generated_on = '2026-12-11 15:50:00'
+                if approved:
+                    before.google_route_application = 'RGA-LEGACY'
+                doc = browser_values(before)
+                doc.state = state
+                doc.stops[0].update(planner_window_start='15:49:06', planner_window_end='19:49:00')
+                model.protect_trip_metadata(doc, before)
+                self.assertEqual(doc.stops[0].planner_window_start, before.stops[0].planner_window_start)
+                self.assertEqual(doc.stops[0].planner_window_end, before.stops[0].planner_window_end)
+                self.assertEqual(model.canonical_planning_metadata(doc), model.canonical_planning_metadata(before))
+
+    def test_protected_windows_still_reject_real_edits(self):
+        cases = (
+            ('15:49:06.978650', '15:49:07'),
+            ('15:49:06.978650', '15:49:06.100'),
+            ('15:49:06', '15:49:06.100'),
+            ('15:49:06.978650', '15:49'),
+        )
+        for saved, posted in cases:
+            with self.subTest(saved=saved, posted=posted):
+                before = native_doc()
+                before.stops[0].planner_window_start = saved
+                doc = browser_values(before)
+                doc.state = 'Planned'
+                doc.stops[0].planner_window_start = posted
+                with self.assertRaisesRegex(ValueError, 'editable Draft'):
+                    model.protect_trip_metadata(doc, before)
+
     def test_generated_or_started_trip_can_save_equivalent_values_without_unlocking_inputs(self):
         for state,extra in [('Planned',{}),('Draft',dict(dispatch_plans=[Doc(dispatch_plan='PLAN')])),
                 ('Draft',dict(dispatch_generated_on='2026-12-01 10:00:00')),('Draft',dict(open_route_plan='POOL')),
@@ -142,5 +194,27 @@ class TestMarkPlannedController(unittest.TestCase):
         h.trip.save();values=browser_values(h.trip);h.browser_reload()
         h.trip.update(Doc(values));h.trip.state='Planned';h.trip.save()
         self.assertEqual(h.data[h.b.ns['TRIP']][h.trip.name].state,'Planned');self.assertTrue(h.plans());h.ledger.assert_not_called()
+
+    def test_mark_planned_with_legacy_window_roundtrip_generates_dispatch(self):
+        h = dispatch_fixtures.TestTripDispatch()
+        h.setUp()
+        self.addCleanup(h.doCleanups)
+        h.trip.state = 'Draft'
+        h.trip.save()
+        # Model a fractional window already saved before whole-second validation.
+        saved = h.data[h.b.ns['TRIP']][h.trip.name]
+        original = dt.timedelta(hours=15, minutes=49, seconds=6, microseconds=978650)
+        saved.stops[0].planner_window_start = original
+        values = browser_values(saved)
+        values.stops[0].planner_window_start = '15:49:06'
+        h.browser_reload()
+        h.trip.update(Doc(values))
+        h.trip.state = 'Planned'
+        h.trip.save()
+        stored = h.data[h.b.ns['TRIP']][h.trip.name]
+        self.assertEqual(stored.state, 'Planned')
+        self.assertEqual(stored.stops[0].planner_window_start, original)
+        self.assertTrue(h.plans())
+        h.ledger.assert_not_called()
 
 if __name__=='__main__':unittest.main()
