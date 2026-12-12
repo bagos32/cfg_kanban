@@ -449,4 +449,89 @@ class TestDriverRouteActions(unittest.TestCase):
         self.assertTrue(fields['driver_route_snapshot_json']['read_only'])
         self.assertIn('Closed Incomplete',fields['driver_route_state']['options'])
 
+
+    def resume_context(self, session=None, n=1):
+        name=session or self.v.p1.delivery_session
+        return self.ns['driver_action_context'](self.trip.name,'TOKEN',self.v.keys[n-1],delivery_session=name)
+
+    def test_resuming_existing_delivery_reads_current_step_without_starting_another(self):
+        self.start();self.begin_stop();before=list(self.calls)
+        name=self.v.p1.delivery_session;context=self.resume_context(name)
+        self.assertEqual(context['delivery_session'],name)
+        self.assertEqual(context['resume_delivery_session'],name)
+        self.assertEqual(context['next_step'],'Confirm Allocations');self.assertEqual(self.calls,before)
+
+    def test_resuming_customer_scoped_session_does_not_require_root_plan_header_link(self):
+        self.start();self.begin_stop()
+        scoped=copy.deepcopy(self.v.p1);name=scoped.delivery_session
+        original=self.ns['_customer_plan'];self.v.p1.delivery_session=None
+        self.ns['_customer_plan']=lambda plan,key:scoped if plan==scoped.name and key==self.v.keys[0] else original(plan,key)
+        context=self.resume_context(name)
+        self.assertEqual(context['delivery_session'],name);self.assertEqual(context['dispatch_plan'],scoped.name)
+        self.assertIsNone(self.v.p1.delivery_session)
+
+    def test_wrong_stop_or_foreign_session_is_rejected_before_any_mutation(self):
+        self.start();self.begin_stop();before=list(self.calls)
+        for name,n in [(self.v.p1.delivery_session,2),('FOREIGN',1)]:
+            with self.subTest(name=name,n=n),self.assertRaises(PermissionError):self.resume_context(name,n)
+        self.assertEqual(self.calls,before);self.assertFalse(self.data.get(views.NOTE))
+
+    def test_resume_checks_customer_company_and_dispatch_responsibility(self):
+        self.start();self.begin_stop();session=self.data[views.SESSION][self.v.p1.delivery_session]
+        for field,value in [('customer','OTHER'),('selling_company','B')]:
+            old=session[field];session[field]=value
+            with self.assertRaises(PermissionError):self.resume_context()
+            session[field]=old
+        self.v.p1._operator_denied=1
+        with self.assertRaises(PermissionError):self.resume_context()
+
+    def test_resume_of_closed_session_does_not_complete_other_work_or_restart_it(self):
+        self.proof_policy='No Proof Required';self.start();self.begin_stop();self.act();self.act()
+        before=list(self.calls);context=self.resume_context()
+        self.assertEqual(context['next_step'],'Done');self.assertEqual(self.calls,before)
+
+    def test_existing_draft_is_presented_for_erp_review_without_creating_another_dn(self):
+        self.auto_submit=False;self.start();self.begin_stop();self.act();self.act()
+        before=list(self.calls);context=self.resume_context()
+        self.assertEqual(context['next_step'],'Await ERP');self.assertTrue(context['delivery_note'])
+        self.assertEqual(self.calls,before);self.assertEqual(len(self.data[views.NOTE]),1)
+
+    def test_pinned_delivery_note_creation_retry_and_reconciliation_reuse_same_session(self):
+        self.start();self.begin_stop();self.act()
+        context=self.resume_context();name=context['delivery_session']
+        request=self.request('Create Delivery Note');request['delivery_session']=name
+        first=self.perform(request);again=self.perform(request)
+        self.assertEqual(first,again);self.assertEqual(sum(row[0]=='note' for row in self.calls),1)
+        self.assertEqual(self.v.p1.delivery_session,name)
+        result=self.ns['reconcile_driver_action'](**request)
+        self.assertEqual(result,first)
+
+    def test_session_replaced_after_preview_cannot_receive_the_old_create_request(self):
+        self.start();self.begin_stop();self.act()
+        request=self.request('Create Delivery Note');request['delivery_session']=self.v.p1.delivery_session
+        self.v.p1.delivery_session='REPLACED'
+        before=list(self.calls)
+        with self.assertRaises(PermissionError):self.perform(request)
+        self.assertEqual(self.calls,before);self.assertFalse(self.data.get(views.NOTE))
+
+    def test_resume_never_selects_another_pending_plan_at_same_stop(self):
+        self.start();self.begin_stop()
+        name=self.v.p1.delivery_session
+        other=copy.deepcopy(self.v.p1);other.name='OTHER-PLAN';other.delivery_session=None
+        self.data[office.PLAN][other.name]=other
+        link=copy.deepcopy(self.trip.dispatch_plans[0]);link.dispatch_plan=other.name
+        self.trip.dispatch_plans.insert(0,link)
+        # Source projection is covered independently; this test isolates the
+        # actual context resolver against two authorised Plans for one stop.
+        original=self.ns['_views']();mock=Row(**original)
+        mock.get_driver_trip=lambda *args,**kw:{};self.ns['_views']=lambda:mock
+        context=self.resume_context(name)
+        self.assertEqual(context['dispatch_plan'],self.v.p1.name)
+        self.assertEqual(context['delivery_session'],name);self.assertNotEqual(context['next_step'],'Begin Delivery')
+
+    def test_original_non_resume_request_hash_remains_compatible(self):
+        request=self.ns['_request'](self.trip.name,'Create Delivery Note',self.v.keys[0],self.v.p1.name,{},0,'SCOPE')
+        self.assertNotIn('delivery_session',request)
+
+
 if __name__=='__main__':unittest.main()

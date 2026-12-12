@@ -855,3 +855,54 @@ class TestNativeDriverRouteWithCompanyBridge(DriverFixture):
     def test_outer_operator_token_is_passed_to_original_native_api(self):
         result=self.d.dispatch(GET,{'trip_name':'TRIP'},operator_session_token='TOKEN')
         self.assertEqual(result['trip']['name'],'TRIP');self.assertFalse(self.queued)
+
+
+class TestDriverNativeCheckboxDefaults(DriverFixture):
+    def setUp(self):
+        super().setUp()
+        self.field=Row(fieldname='ignore_pricing_rule',fieldtype='Check',permlevel=1,default='0')
+        self.meta['Delivery Note'].fields.append(self.field)
+        self.doc=Record(self,doctype='Delivery Note',company='A',customer='CUSTOMER',ignore_pricing_rule=0)
+        self.actor=self.d._actor(self.trip,self.profile,self.session)
+
+    def validate(self,method='before_insert'):
+        with self.d._private(self.actor):self.p.validate_write(self.doc,method)
+
+    def test_native_unchecked_default_allows_create_without_field_write(self):
+        self.validate();self.assertEqual(self.doc.ignore_pricing_rule,0)
+        self.assertFalse(model.field_allowed(self.meta['Delivery Note'].permissions,self.actor['roles'],self.field,'create'))
+
+    def test_no_read_grant_is_added_for_the_restricted_checkbox(self):
+        self.validate()
+        with self.assertRaises(PermissionError):self.p.require(self.actor,'Delivery Note','read',self.doc,['ignore_pricing_rule'])
+
+    def test_enabled_value_is_still_denied(self):
+        self.doc.ignore_pricing_rule=1
+        with self.assertRaises(PermissionError):self.validate()
+
+    def test_false_override_of_an_enabled_default_is_still_denied(self):
+        self.field.default='1'
+        with self.assertRaises(PermissionError):self.validate()
+
+    def test_zero_non_checkbox_field_is_still_denied(self):
+        self.field.fieldtype='Int'
+        with self.assertRaises(PermissionError):self.validate()
+
+    def test_existing_document_change_to_zero_still_requires_field_write(self):
+        self.doc.name='DN';self.data.setdefault('Delivery Note',{})['DN']=self.doc
+        self.doc._before=Row(ignore_pricing_rule=1)
+        with self.assertRaises(PermissionError):self.validate('validate')
+
+    def test_unchanged_saved_default_does_not_become_a_new_edit_on_submit(self):
+        self.doc.name='DN';self.data.setdefault('Delivery Note',{})['DN']=self.doc
+        self.doc._before=Row(ignore_pricing_rule=0)
+        self.validate('before_submit')
+
+    def test_unrelated_populated_restricted_field_is_not_skipped(self):
+        self.meta['Delivery Note'].fields.append(Row(fieldname='private_rate',fieldtype='Currency',permlevel=1))
+        self.doc.private_rate=25
+        with self.assertRaises(PermissionError):self.validate()
+
+    def test_explicit_level_one_write_keeps_the_existing_authorised_behavior(self):
+        self.meta['Delivery Note'].permissions.append(Row(role='Inspection Role',permlevel=1,write=1))
+        self.doc.ignore_pricing_rule=1;self.validate()

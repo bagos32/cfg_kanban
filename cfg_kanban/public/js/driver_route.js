@@ -301,14 +301,14 @@
     $root.on('change.cfg_driver', '.cfg-driver-closed', event => app.showClosed(event.currentTarget.checked));
     $root.on('click.cfg_driver', '.cfg-driver-change', async () => { window.cfg_driver_mobile_print?.forget?.(); action?.close(); stopCamera(); await gps?.operatorChanged(); app.changeOperator(); focus(); });
     $root.on('click.cfg_driver', '.cfg-driver-refresh', () => action ? action.refresh() : app.refresh());
-    function execute(stop, operation, outcome) {
+    function execute(stop, operation, outcome, deliverySession) {
       if (action || !app.session() || !app.state.detail || app.state.stale || app.state.busy) return;
       if(stop)app.viewStop(stop);
       stopCamera();
       const actionTrip=app.state.selected, actionToken=app.session();
       try {
         action = window.cfg_driver_route_actions.open({frappe, host:$root.find('.cfg-driver-action-host'),
-          trip:app.state.selected, stop:stop || null, operation, outcome, owner:()=>app.state.operator?.employee, token:()=>app.session(),
+          trip:app.state.selected, stop:stop || null, operation, outcome, deliverySession, owner:()=>app.state.operator?.employee, token:()=>app.session(),
           active:()=>app.state.active && route(), detail:()=>app.state.detail,
           refresh:()=>app.refresh(app.state.selected, true), storage:localStorage, locks:navigator.locks,
           // Run after the departure's Web Lock is released; GPS has its own durable action.
@@ -352,9 +352,12 @@
     $root.on('click.cfg_driver', '.cfg-driver-complete-stop', event => execute($(event.currentTarget).attr('data-complete-stop')));
     $root.on('click.cfg_driver', '.cfg-driver-open-delivery', event => {
       const name = $(event.currentTarget).attr('data-delivery');
-      action?.close();
-      if (!app.session() || app.state.stale || !app.state.detail?.stops?.some(stop => stop.plans.some(plan => plan.session_accessible && plan.delivery_session === name)||stop.open_sale?.delivery_session===name)) return;
-      frappe.route_options = { cfg_driver_delivery_session: name }; frappe.set_route('kanban-logistics');
+      if (!app.session() || app.state.stale || app.state.busy || !app.state.active) return;
+      const matches = (app.state.detail?.stops || []).filter(stop => (stop.plans || []).some(plan =>
+        plan.session_accessible && plan.delivery_session === name && !['Closed','Cancelled'].includes(plan.session_state)));
+      if (matches.length !== 1) { notice(tr('This delivery is no longer available at the selected stop. Refresh Driver Route.')); return focus(); }
+      if (action) { notice(tr('Close the current action before opening another delivery.')); return focus(); }
+      execute(matches[0].stop_key, null, null, name);
     });
     $root.on('click.cfg_driver','.cfg-driver-directions',event=>{if(!app.session()||!app.state.operator||!app.state.detail||app.state.stale||app.state.busy||!app.state.active){event.preventDefault();notice(tr('Refresh the route before opening directions.'));}});
     $root.on('click.cfg_driver', '.cfg-driver-camera', () => {

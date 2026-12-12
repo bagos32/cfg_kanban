@@ -382,3 +382,40 @@ Build and reload all affected terminal pages after deployment. For a real denied
 operation, retain its action/Job diagnostic and review that adapter's actual
 Company, role, field and action requirements rather than giving the terminal
 ERPNext manager access.
+
+
+## Resume an unfinished delivery from Driver Route
+
+Use **Open existing delivery · DPL-…** on the customer's route card. It opens the
+existing Driver Route action panel at that customer's saved Delivery Session;
+it no longer navigates this button to the shared Logistics page. Opening the
+panel only reads the next step. Review and Confirm remain explicit actions.
+Close an already open action form before opening another session so its unsaved
+inputs are retained.
+
+The selected Trip, stop and Delivery Session stay bound through context refresh,
+mutation, retry and reconciliation. A changed session/Plan/customer/Company is
+rejected rather than selecting a different delivery. A consolidated Plan can
+have a blank root `delivery_session`: its customer-scoped session is used. Do not
+copy a child session into the root header to work around that design.
+
+A submitted DN continues through the existing goods/proof/stop gates. An existing
+Draft remains **Await ERP** for the normal authorised ERP submission path. A
+closed session is shown as closed; this button does not start another delivery
+or complete other Plans automatically. Resolve an older uncertain request before
+opening new work; reading its outcome cannot automatically post the newly
+selected session.
+
+### Unchecked protected checkbox defaults during creation
+
+Native Frappe inserts fill missing defaults before `before_insert`. For a new
+Driver bridge document, an unchanged restricted **Check** field with disabled
+zero default may remain zero without granting field-level Write. This resolves
+`Delivery Note.ignore_pricing_rule` when its configured default is `0`.
+
+This supplies no field Read, no permission to enable the checkbox, no permission
+to disable an enabled default, and no permission to edit an existing protected
+value. Non-Check fields and other restricted values retain their checks. Native
+executor Create/Write/Submit, mirrored base rights and operational posting gates
+remain mandatory. No broad level-1 or direct terminal-role grant is needed for
+this disabled creation default.

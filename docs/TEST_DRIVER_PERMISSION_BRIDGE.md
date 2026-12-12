@@ -438,3 +438,70 @@ Python tests and 41 JavaScript runner tests; the focused Driver client script
 contains 15 checks. Record the deployed
 revision, ERP login, scanned Employee, Trip and actual live results above before
 accepting the reported site case. No live server was changed by this code review.
+
+
+## Unfinished DN resume and native Check defaults — 12 December 2026
+
+Working base: `69cb406` plus the pending fix. Record the actual deployed revision
+and live outcomes below. No stock or delivery records were changed by local tests.
+
+Reported source evidence:
+
+- Dispatch Plan: `DPL-2026-00033`.
+- Customer-scoped session: `KDS-2026-00020`, `Awaiting Confirmation`.
+- Customer Dispatch Stop: `RST-2026-20706`; no linked Delivery Note.
+- `Delivery Note.ignore_pricing_rule`: Check, permission level 1, default `'0'`;
+  the unsaved builder preview reported `None`.
+- The Driver bridge hook interpreted the native insertion default zero as a
+  restricted field change. Frappe's native insertion fills defaults before its
+  before-insert hooks ([v15 insertion/default handling](https://raw.githubusercontent.com/frappe/frappe/v15.69.2/frappe/model/document.py)).
+
+### Live acceptance
+
+1. Deploy/build/cache-clear/restart by the owner-managed workflow. Keep the actual
+   limited terminal ERP login, existing mirrored role rows and private executor;
+   do not grant level-1 Write or a direct Stock User/manager role to work around
+   the disabled default. Sign in with the authorised operator credential.
+2. Open the actual assigned Trip in **Driver Route**, select the customer linked
+   to DPL-2026-00033 and click **Open existing delivery · DPL-2026-00033**.
+3. Verify Driver Route stays open and its action panel targets
+   **KDS-2026-00020** at the correct stop. Opening must not create another session,
+   DN, ERP Command or stock movement. A blank root Plan session is permitted for
+   per-customer consolidated work; keep its stored root link unchanged.
+4. The next step for the reported state should be the existing product-check
+   gate if required, then **Create Delivery Note**. Check displayed quantities,
+   UOM, customer and any mandatory ERP inputs. Confirm once.
+5. Verify one DN is associated with the same session, its configured Draft versus
+   submitted status is respected, and any submitted stock movement occurs once.
+   Confirm the new Driver Bridge Job succeeds and its diagnostic no longer
+   rejects the unchanged zero checkbox. Independent ERP validations still apply.
+6. Continue the existing proof and stop-completion steps. Inspect the actual
+   customer-scoped record, DN rows, stock ledger and Driver/ERP audits. The next
+   customer's delivery remains independent.
+
+| Rejection / recovery case | Expected | Live result |
+| --- | --- | --- |
+| Enabled `ignore_pricing_rule` without field Write | Denied; no protected-field permission is created | Pending |
+| Configured default 1, supplied value 0 | Denied; no override of an enabled default | Pending |
+| Existing protected field changed to 0 | Existing Write restriction remains | Pending |
+| Restricted Currency/Int/Data or another populated protected value | Denied as before | Pending |
+| Restricted Check Read / print visibility | Existing Read rules remain; no Read grant is added | Pending |
+| Another Session/stop/Company/customer or changed Plan link | Refused before a new DN/stock mutation | Pending |
+| Two Plans at the same customer stop | The clicked session is selected exactly; no first-row fallback | Pending |
+| Consolidated Plan root session blank | Exact per-stop session is resumed; no root rewrite | Pending |
+| Draft DN already exists | Await ERP; no second DN or automatic draft submission | Pending |
+| Double confirmation / lost response / retry | Original token and session pin retained; native command/receipt reused | Pending |
+| Reconcile an older request while another session was selected | Original request is resolved, panel closes; newly selected session is not auto-posted | Pending |
+| Another action form is open | Existing form retained; visible instruction to close it first | Pending |
+| Driver/assistant removed, Company/role revoked or operator changed | Existing current-identity checks deny access; no login-clear workaround | Pending |
+
+Automated evidence: 19 focused backend cases cover the native checkbox guard,
+exact session resolution, root-header absence, existing draft/closed work,
+creation/retry/reconciliation and changed bindings. Browser/RPC doubles cover the
+in-page button, read-only opening, session pinning and old-request reconciliation.
+The related run completed **683 Python tests: 671 passed, 12 skipped** (optional
+Jinja/cryptography dependencies absent locally) and **182 JavaScript tests passed**.
+Live ERP controllers, concurrent posting and real-tablet acceptance remain pending.
+
+Deployed revision / actual Trip / DN / Driver Bridge Job / tester / outcome:
+**fill after the live test**.

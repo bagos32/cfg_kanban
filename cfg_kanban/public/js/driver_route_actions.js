@@ -48,6 +48,7 @@
     const id=env.nonce();const value={v:1,trip:s.trip,actor:env.owner(),status:'Pending',id,attempts:0,
      request:{trip_name:s.trip,action,event_token:id,expected_revision:context.revision,scope_hash:context.scope_hash,
        stop_key:context.stop_key||null,dispatch_plan:context.dispatch_plan||null,payload:JSON.parse(JSON.stringify(payload))}};
+    if(context.resume_delivery_session)value.request.delivery_session=context.resume_delivery_session;
     if(!actions.includes(action))fail('Unsupported driver action.');write(value);s.pending=value;s.baseline=mark(value);return send(value,false);});},
    async retry(){return run(async()=>{const saved=loaded();if(!saved||saved.status!=='Pending')fail('No original driver request is pending.');return send(saved,true);});},
    async reconcile(reason){return run(async()=>{actor();const saved=loaded();if(!saved||saved.status!=='Pending')fail('No driver request needs reconciliation.');
@@ -73,7 +74,7 @@
   const f=options.frappe,e=f.utils.escape_html,host=options.host,tr=value=>typeof __==='function'?__(value):value;
   const owner=options.owner(),token=options.token();
   let context=null,inputs={},inputScanner=null,camera=null,cameraVersion=0,closed=false,loading=false,tools=null,epoch=0,arrival='',automatic=false,returnReview=null,quantityReview=null;
-  let productCheck=null,stockChild=null,routeOrder=null,routeSelected=null,draggedStop=null,routePage=0;
+  let productCheck=null,stockChild=null,routeOrder=null,routeSelected=null,draggedStop=null,routePage=0,resumeConflict=false;
   let tail=Promise.resolve();
   const valid=()=>!closed&&options.owner()===owner&&options.token()===token&&options.active();
   const focus=()=>{if(stockChild)return stockChild.focus();if(productCheck&&context?.next_step==='Verify Delivery Goods')return productCheck.focus();if(valid())host.find('.driver-action-scan').trigger('focus');};
@@ -84,12 +85,13 @@
    if(!valid()||loading||c.state.pending)return;
    if(quantityReview||returnReview)throw new Error('Return to Edit before refreshing an unsubmitted review.');
    loading=true;const version=++epoch;
-   try{const next=await rpc(prefix+'driver_action_context',{trip_name:options.trip,stop_key:options.stop||null,operation:options.operation||null,outcome_name:options.outcome||null,operator_session_token:options.token()});if(!valid()||version!==epoch)return;if(next.product_verification?.required){await f.require('/assets/cfg_kanban/js/delivery_product_checks.js');if(!valid()||version!==epoch)return;}context=next;render();}
+   try{const next=await rpc(prefix+'driver_action_context',{trip_name:options.trip,stop_key:options.stop||null,operation:options.operation||null,outcome_name:options.outcome||null,delivery_session:options.deliverySession||null,operator_session_token:options.token()});if(!valid()||version!==epoch)return;if(next.product_verification?.required){await f.require('/assets/cfg_kanban/js/delivery_product_checks.js');if(!valid()||version!==epoch)return;}context=next;render();}
    finally{loading=false;update();focus();}
   }
   async function recorded(result){
    if(['Begin Delivery','Begin Open Sale'].includes(result.action)){quantityReview=null;}
    if(!valid())return;await options.refresh();if(!valid())return;
+   if(resumeConflict){close();return;}
    options.recorded?.(result);
    if(result.result?.stop_completed){close();return;}
    if(['Request Stop Cancellation','Cancel Customer Stop','Start Route','Collect Old Return','Release Refused Stock','Add Assistant','Change Route Order','Request Route Change','Cancel Route Change','Decide Route Change'].includes(result.action)){close();return;}
@@ -379,7 +381,9 @@
    .on('dragover.cfg_driver_action','.driver-order-row',event=>{if(draggedStop&&!c.state.pending&&!c.state.busy)event.preventDefault();})
    .on('drop.cfg_driver_action','.driver-order-row',event=>{event.preventDefault();const key=$(event.currentTarget).attr('data-order-key'),source=draggedStop;draggedStop=null;queue(()=>{orderEditable();routeOrder.move(source,key);routeSelected=source;routePage=Math.floor(routeOrder.keys().indexOf(source)/10);drawOrder();});})
    .on('dragend.cfg_driver_action','.driver-order-row',()=>{draggedStop=null;});
-  c.restore(options.trip);render();if(!c.state.pending)queue(load);
+  c.restore(options.trip);
+  resumeConflict=Boolean(options.deliverySession&&c.state.pending&&c.state.pending.request.delivery_session!==options.deliverySession);
+  render();if(!c.state.pending)queue(load);
   return {scan:value=>queue(()=>scan(value)),close,focus,controller:c,refresh:()=>queue(()=>c.state.pending?c.reconcile():load())};
  }
  const api={controller,open,stopOrder,cancellationSummary};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.cfg_driver_route_actions=api;

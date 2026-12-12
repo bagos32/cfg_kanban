@@ -186,10 +186,28 @@ test('logistics handoff calls its established session reader without a delivery 
   await new Function('frappe','sync_session_from_storage','load','open_delivery_session','return (async()=>{'+source.slice(start,end)+'})()')(
     {route_options:{cfg_driver_delivery_session:'DEL1'}},()=>false,async()=>{},async name=>{opened=name;});assert.equal(opened,'DEL1');
 });
-test('opening existing delivery selects exact session and only navigates to its established workflow', async () => {
-  const h=domHarness();await h.view.show(trip);const target=new h.Node();target.attributes['data-delivery']='DEL1';
+test('opening existing delivery stays in Driver Route and pins its exact stop and session', async () => {
+  const h=domHarness();await h.view.show(trip);const target=new h.Node();target.attributes['data-delivery']='DEL1';let opened;
+  window.cfg_driver_route_actions={open:options=>{opened=options;return{close:()=>options.onClose(),focus(){}};}};
   h.events.get('click.cfg_driver .cfg-driver-open-delivery')({currentTarget:target});
-  assert.deepEqual(frappe.route_options,{cfg_driver_delivery_session:'DEL1'});assert.deepEqual(h.routes.at(-1),['kanban-logistics']);h.view.hide();
+  assert.equal(opened.trip,trip);assert.equal(opened.stop,'STOP1');assert.equal(opened.deliverySession,'DEL1');
+  assert.equal(h.routes.length,0);assert.equal(frappe.route_options,undefined);h.view.hide();
+});
+test('stale or ambiguous delivery buttons cannot select another saved session', async () => {
+  const h=domHarness();await h.view.show(trip);let opened=0;
+  window.cfg_driver_route_actions={open:()=>{opened++;return{close(){},focus(){}};}};
+  const target=new h.Node();target.attributes['data-delivery']='OTHER';
+  const click=h.events.get('click.cfg_driver .cfg-driver-open-delivery');click({currentTarget:target});
+  assert.equal(opened,0);assert.match(h.nodes.get('.cfg-driver-notice').caption,/no longer available/);
+  target.attributes['data-delivery']='DEL1';h.view.app.state.detail.stops.push({...structuredClone(stop),stop_key:'STOP2'});
+  click({currentTarget:target});assert.equal(opened,0);h.view.hide();
+});
+test('opening a second existing delivery preserves the current action form', async () => {
+  const h=domHarness();await h.view.show(trip);let opened=0,closed=0;
+  window.cfg_driver_route_actions={open:options=>{opened++;return{close:()=>{closed++;options.onClose();},focus(){}};}};
+  const target=new h.Node();target.attributes['data-delivery']='DEL1';const click=h.events.get('click.cfg_driver .cfg-driver-open-delivery');
+  click({currentTarget:target});click({currentTarget:target});assert.equal(opened,1);assert.equal(closed,0);
+  assert.match(h.nodes.get('.cfg-driver-notice').caption,/Close the current action/);h.view.hide();
 });
 test('existing Logistics adapter consumes handoff without starting or posting a delivery', async () => {
   const source=fs.readFileSync(path.join(__dirname,'../cfg_kanban/page/kanban_logistics/kanban_logistics.js'),'utf8');

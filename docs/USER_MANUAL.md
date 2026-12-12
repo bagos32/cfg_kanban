@@ -1,13 +1,23 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.59
+**Guide version:** 2.60
 
 **Updated:** 12 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.60 Existing delivery resume and disabled creation defaults:** Driver Route's
+**Open existing delivery** opens its existing action panel for the exact saved
+Trip/stop/Delivery Session, including per-stop sessions under a consolidated Plan.
+The target remains pinned through retry/reconciliation; opening creates no work.
+New Driver bridge documents may retain a restricted Check field's unchanged zero
+default without receiving field Write. Enabled values, existing edits, field
+Read and all native posting gates remain protected. See
+[resume guidance](USER_GUIDE_DRIVER_PERMISSION_BRIDGE.md#resume-an-unfinished-delivery-from-driver-route)
+and [acceptance checks](TEST_DRIVER_PERMISSION_BRIDGE.md#unfinished-dn-resume-and-native-check-defaults--12-december-2026).
 
 **2.59 Native Driver Route coexistence:** A Company-enabled Driver Route bridge
 now allows an operator without a matching mirror role to use the original native

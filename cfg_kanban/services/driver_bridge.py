@@ -200,7 +200,7 @@ def _requirements(actor, method, arguments):
         if action not in ACTIONS or action not in policy.INTENT_RIGHTS:
             _deny('This driver action is not registered for bridge execution')
         _request(actor['trip'].name, action, arguments.get('stop_key'), arguments.get('dispatch_plan'),
-                 arguments.get('payload'), arguments.get('expected_revision'), arguments.get('scope_hash'))
+                 arguments.get('payload'), arguments.get('expected_revision'), arguments.get('scope_hash'), arguments.get('delivery_session'))
         if action == 'Add Assistant' and actor['trip'].driver != actor['profile'].employee:
             _deny('Only the Assigned Driver can add assistants')
         if action == 'Add Assistant':

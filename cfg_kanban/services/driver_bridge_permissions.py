@@ -130,6 +130,16 @@ def query_conditions(doctype, user=None):
 
 
 
+def _unchecked_native_default(field, value):
+    """An omitted restricted Check is filled with zero by native insert().
+
+    Only accept the unchanged disabled default on new documents. This grants no
+    field Read, enabled value, non-Check value or later edit permission.
+    """
+    return (field.fieldtype == 'Check' and field.get('default') in (None, '', 0, '0')
+            and value in (0, '0', False))
+
+
 def validate_write(doc, method=None):
     actor = current()
     if not actor:
@@ -161,6 +171,8 @@ def validate_write(doc, method=None):
     for field in meta.fields:
         if int(field.get('permlevel') or 0) and (not before or doc.get(field.fieldname) != before.get(field.fieldname)):
             if doc.get(field.fieldname) not in (None, ''):
+                if action == 'create' and _unchecked_native_default(field, doc.get(field.fieldname)):
+                    continue
                 require(actor, doc.doctype, 'create' if action == 'create' else 'write', doc, [field.fieldname])
 
 

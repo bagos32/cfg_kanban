@@ -141,7 +141,8 @@ def _owned(doc, operator):
     _delivery()._require_customer_delivery(operator)
 
 
-def _request(trip_name, action, stop_key, dispatch_plan, payload, expected_revision, scope_hash):
+def _request(trip_name, action, stop_key, dispatch_plan, payload, expected_revision, scope_hash,
+             delivery_session=None):
     if action not in ACTIONS:
         frappe.throw('Select a supported driver route action')
     values = json.loads(payload or '{}') if isinstance(payload, str) else (payload or {})
@@ -149,9 +150,15 @@ def _request(trip_name, action, stop_key, dispatch_plan, payload, expected_revis
         frappe.throw('Unexpected driver action fields; quantities and stock sources come from the saved trip')
     if expected_revision is None or cint(expected_revision) < 0 or not scope_hash:
         frappe.throw('Refresh the route before confirming its current revision')
-    return dict(trip_name=trip_name, action=action, stop_key=stop_key or None,
+    request = dict(trip_name=trip_name, action=action, stop_key=stop_key or None,
         dispatch_plan=dispatch_plan or None, payload=values,
         expected_revision=cint(expected_revision), scope_hash=str(scope_hash))
+    if delivery_session:
+        if (not isinstance(delivery_session, str) or len(delivery_session) > 140
+                or action not in ('Confirm Allocations', 'Verify Delivery Goods', 'Create Delivery Note', 'Open Proof', 'Submit Proof')):
+            frappe.throw('Select an existing delivery action for this Delivery Session')
+        request['delivery_session'] = delivery_session
+    return request
 
 
 def _key(doc, actor, event_token):
@@ -421,10 +428,37 @@ def _target(doc, request, snapshot):
     return stop
 
 
+def _resume_delivery_plan(doc, operator, stop_key, delivery_session):
+    """Resolve a saved per-stop session; never create or choose another one."""
+    if (not isinstance(stop_key, str) or not isinstance(delivery_session, str)
+            or not stop_key or not delivery_session or len(stop_key) > 140 or len(delivery_session) > 140):
+        frappe.throw('Select the exact saved customer stop and Delivery Session', frappe.PermissionError)
+    stop = next((row for row in doc.stops if row.stop_key == stop_key), None)
+    if not stop or stop.get('cancellation_request'):
+        frappe.throw('The selected delivery stop is no longer active; refresh Driver Route', frappe.PermissionError)
+    matches = []
+    for link in _customer_links(doc, stop_key):
+        plan = _customer_plan(link.dispatch_plan, stop_key)
+        if plan.delivery_session == delivery_session:
+            matches.append(plan)
+    if len(matches) != 1:
+        frappe.throw('The selected delivery no longer belongs to this exact Trip stop; refresh Driver Route', frappe.PermissionError)
+    plan = matches[0]
+    _planning()._assert_plan_authorized(plan, operator)
+    session = _session(plan, operator, stop)
+    if session.name != delivery_session or session.selling_company != doc.company or session.customer != stop.customer:
+        frappe.throw('The selected delivery belongs to another Trip customer or Company', frappe.PermissionError)
+    return plan.name
+
+
 @frappe.whitelist()
-def driver_action_context(trip_name, operator_session_token, stop_key=None, operation=None, outcome_name=None):
+def driver_action_context(trip_name, operator_session_token, stop_key=None, operation=None, outcome_name=None,
+                          delivery_session=None):
     operator, _session = require_operator(operator_session_token)
     doc = _views()._trip(trip_name, operator)
+    if delivery_session and operation:
+        frappe.throw('Resume the saved delivery without selecting another driver operation')
+    resume_plan = _resume_delivery_plan(doc, operator, stop_key, delivery_session) if delivery_session else None
     result = dict(trip_name=doc.name, route_state=doc.get('driver_route_state') or 'Not Started',
         revision=cint(doc.driver_route_revision), scope_hash=_core(doc),
         can_start=bool(operator.can_start), can_complete=bool(operator.can_complete),
@@ -485,9 +519,13 @@ def driver_action_context(trip_name, operator_session_token, stop_key=None, oper
             if sale:return sale
         return dict(result, next_step='Complete Stop')
     rows = _customer_links(doc,key)
+    if resume_plan:
+        rows = [row for row in rows if row.dispatch_plan == resume_plan]
     for row in rows:
         plan = _customer_plan(row.dispatch_plan,key)
         _planning()._assert_plan_authorized(plan, operator)
+        if delivery_session and plan.delivery_session != delivery_session:
+            frappe.throw('The selected Delivery Session changed; refresh Driver Route', frappe.PermissionError)
         if not plan.delivery_session:
             packs = []
             if plan.get('has_loose_tags'):
@@ -498,11 +536,16 @@ def driver_action_context(trip_name, operator_session_token, stop_key=None, oper
                 quantities=[dict(dispatch_allocation=r.name,item_code=r.item_code,source_label=' · '.join(filter(None,[r.item_code,frappe.db.get_value('CFG Kanban Handling Unit',r.handling_unit,'handling_unit_id') if r.handling_unit else 'Untagged ERP stock',r.batch_no])),batch_no=r.batch_no,stock_uom=r.stock_uom,prepared_qty=r.allocated_qty,accepted_qty=r.allocated_qty,refusal_reason='',condition='Good / Unwanted') for r in _prepared()._loaded_allocations(plan)])
         delivery = _delivery().get_delivery_session(plan.delivery_session, operator_session_token)
         state = delivery['state']
+        if delivery_session and state in ('Closed', 'Cancelled'):
+            return dict(result, next_step='Done', dispatch_plan=plan.name,
+                delivery_session=delivery_session, message='This Delivery Session is already closed; refresh the customer stop')
         if state == 'Closed':
             continue
         result.update(dispatch_plan=plan.name, delivery_session=delivery['name'], session_state=state,
             auto_submit_delivery_note=delivery['auto_submit_delivery_note'],
             product_verification=delivery.get('product_verification'))
+        if delivery_session:
+            result['resume_delivery_session'] = delivery_session
         check = delivery.get('product_verification')
         if check and check['required'] and not check['ready'] and state in ('Allocating Stock','Awaiting Confirmation','ERP Document Pending'):
             return dict(result, next_step='Verify Delivery Goods')
@@ -522,11 +565,14 @@ def driver_action_context(trip_name, operator_session_token, stop_key=None, oper
 
 @frappe.whitelist()
 def perform_driver_action(trip_name, action, event_token, operator_session_token, expected_revision=None,
-                          scope_hash=None, stop_key=None, dispatch_plan=None, payload=None):
+                          scope_hash=None, stop_key=None, dispatch_plan=None, payload=None,
+                          delivery_session=None):
     operator, session = require_operator(operator_session_token)
     doc = _root(trip_name)
-    request = _request(trip_name, action, stop_key, dispatch_plan, payload, expected_revision, scope_hash)
+    request = _request(trip_name, action, stop_key, dispatch_plan, payload, expected_revision, scope_hash, delivery_session)
     _owned(doc, operator)
+    if delivery_session and _resume_delivery_plan(doc, operator, stop_key, delivery_session) != dispatch_plan:
+        frappe.throw('The selected Delivery Session differs from this Dispatch Plan', frappe.PermissionError)
     key = _key(doc, operator.employee, event_token)
     receipt = _receipt(key, request)
     if receipt:
@@ -693,7 +739,7 @@ def perform_driver_action(trip_name, action, event_token, operator_session_token
 @frappe.whitelist()
 def reconcile_driver_action(trip_name, action, event_token, operator_session_token, expected_revision=None,
                             scope_hash=None, stop_key=None, dispatch_plan=None, payload=None,
-                            request_actor=None, void_reason=None):
+                            request_actor=None, void_reason=None, delivery_session=None):
     operator, session = require_operator(operator_session_token)
     doc = _root(trip_name)
     _owned(doc, operator)
@@ -701,7 +747,7 @@ def reconcile_driver_action(trip_name, action, event_token, operator_session_tok
     if actor != operator.employee and not (_views()._all(operator) and operator.can_override):
         frappe.throw('Only an authorized Supervisor may reconcile another operator request', frappe.PermissionError)
     _delivery()._require_customer_delivery(operator)
-    request = _request(trip_name, action, stop_key, dispatch_plan, payload, expected_revision, scope_hash)
+    request = _request(trip_name, action, stop_key, dispatch_plan, payload, expected_revision, scope_hash, delivery_session)
     key = _key(doc, actor, event_token); receipt = _receipt(key, request)
     if receipt:
         return receipt
