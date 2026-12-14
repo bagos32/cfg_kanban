@@ -2,6 +2,74 @@
 
 Prepared 1 December 2026 above `e102bd5`. Test data only. Native ERP site and physical scanning were not accessed. No real stock/document or ERP version was changed.
 
+## ERP closing balance regression — 14 December 2026
+
+Working base **`57fe370`**; correction pending owner commit and deployment. The
+owner supplied read-only production evidence for **KSR-2026-00001**, Company
+**Wasilah FZD Trading Sdn Bhd**, Warehouse **F02 - FZD**, Item **NB1,5KG**, Stock
+UOM **Nos**, without Batch/serial control. The active certificate dimension is
+`cfg_process_certificate_set`, with the reported stock in its blank bucket.
+
+| Supplied fact | Value |
+| --- | --- |
+| Native `get_stock_balance` and `Bin.actual_qty` | Both 0 |
+| Sum of active `Stock Ledger Entry.actual_qty` | −603 |
+| Saved `balance_json`: ERP / tagged / excess | −603 / 600 / 1,203 |
+| Latest SLE `MAT-SLE-2026-31232`, DN `MAT-DN-27360-1` | 14 December 2026; actual −1,000; closing 0 |
+| SLE `MAT-SLE-2022-17859`, Stock Reconciliation `MAT-RECO-00024-1` | 30 November 2022; actual 0; closing 1,726 |
+
+This establishes that the historical movement sum is not the native closing
+balance. It does not isolate the exact older three-unit difference. The expected
+fresh comparison is **ERP 0, Tagged 600, Excess 600, Untagged ERP 0**. No stock or
+tag was changed while obtaining these diagnostics.
+
+The corrected reader uses the latest active `qty_after_transaction` only for
+unbatched, non-serial Items without legacy Batch/bundle history. It respects one
+as-of site datetime per scope, exact Company/Warehouse/Item, posting/creation
+ordering and cancelled/future exclusions. Named certificate quantities remain
+separate; an unexplained mismatch against the overall closing balance stops
+reconciliation rather than redistributing stock across certificates. Batch and
+bundle scopes keep their exact movement reader. All reads keep `FOR UPDATE` and
+the existing Bin/tag lock order; no permissions or posting guards changed.
+
+Local results: **169 Python tests passed**, including **73 reconciliation
+tests**, and **21 reconciliation form/report JavaScript tests passed**. New
+coverage consists of three service-flow regressions and ten SQL-semantics tests.
+The latter execute the application's actual SELECT statements against SQLite
+ledger fixtures with parameter adaptation and `FOR UPDATE` removed. They verify
+the presence of the locking clauses but do **not** establish MariaDB locking or
+native concurrent transaction behavior. Synthetic older rows reproduce a −603
+movement sum with a zero closing balance; they are not asserted as the actual
+missing production history.
+
+Covered offline: zero versus genuinely negative closing stock; positive tags
+against ERP zero; same-timestamp ordering and the inclusive current-time boundary;
+cancelled/future and foreign-scope rows; exact direct/bundled Batch quantities
+without duplication; serial fallback; distinct and negative certificate buckets;
+global reset ambiguity; zeroed named certificate buckets; invalid closing facts;
+full Load → Review → Apply zero correction and retry, with one Kanban ledger
+entry and no ERP stock mutation. Related container/ledger and DocType schema
+regressions also pass. Changed sources parse and changed-line whitespace is
+checked before handover.
+
+| Live check after owner deployment | Expected | Result |
+| --- | --- | --- |
+| Reopen unapplied KSR-2026-00001 without loading | Original load-time comparison stays visible; opening is not a recalculation | Pending |
+| Record entered counts, then Load Kanban Tags (No Scan) again | Fresh comparison is 0 / 600 / 600 / 0 if ERP and tags remain as reported; counts/selections reset | Pending |
+| Select all physically absent affected tags, enter verified zero, Save and Review | Zero accepted if other tags in the scope also fit ERP zero; no tag or ERP change before Apply | Pending |
+| Apply and retry on the same reconciliation/review | Selected tags Empty; one audited Kanban correction; ERP/Bin/SLE unchanged | Pending |
+| Leave a positive tagged quantity against ERP zero, or use a genuinely negative ERP balance | Review blocked without a stock change | Pending |
+| Isolated Batch/bundle and certificate stock | Exact quantities stay separate; no whole-Item quantity borrowed or duplicate counting | Pending |
+| Live named certificate totals disagree with an overall reset | Explicit certificate-history blocker; no automatic allocation or tag change | Pending |
+| ERP posting races with Review/Apply | Native stock locks and fresh review reject stale results; no partial correction | Pending |
+| Native permissions, transfer evidence and previous datetime-save checks | Existing restrictions and immutable Applied audit remain effective | Pending |
+
+Record the deployed revision, actor, actual counts and before/after evidence.
+Reload the saved comparison through **Load**, not a direct JSON or quantity edit.
+These results cover Stock Tag Reconciliation; other stock dashboards and Trip
+Handover readers were not changed by this correction. Native acceptance remains
+pending.
+
 ## Loaded-record datetime save regression — 14 December 2026
 
 Working base `891522d`; fix pending owner commit/deployment. The reported action

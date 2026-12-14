@@ -1,13 +1,23 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.66
+**Guide version:** 2.67
 
 **Updated:** 14 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.67 Stock Tag Reconciliation ERP balance correction:** Unbatched, non-serial
+stock without live certificate splits uses the authoritative ledger closing
+quantity rather than a lifetime movement sum. Absolute Stock Reconciliation
+resets can make those numbers differ. Batch/bundle and certificate scopes remain
+separate; real negative stock still blocks correction. After deployment, use
+**Load Kanban Tags (No Scan)** again on the existing unapplied reconciliation to
+refresh its saved comparison; this resets entered counts/selections. Re-enter
+physically verified quantities, then Save → Review → Apply. No ERP adjustment is
+created. See [balance recovery and limits](USER_GUIDE_STOCK_TAG_RECONCILIATION.md#erp-closing-balance-correction--14-december-2026).
 
 **2.66 Stock Tag Reconciliation save correction:** Saving loaded/edited verified
 counts accepts unchanged protected timestamps received as browser JSON text.
@@ -5445,6 +5455,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.67 | 14 December 2026 | Corrected unbatched Stock Tag Reconciliation ERP balances using the current ledger closing quantity; retained exact Batch/bundle/certificate scopes, negative-stock blocks and existing transaction controls. Documented reloading saved comparisons and verified-zero recovery. |
 | 2.66 | 14 December 2026 | Fixed Stock Tag Reconciliation browser-save datetime comparison; retained exact protected facts, review invalidation, native permissions and Applied audit immutability. |
 | 2.65 | 12 December 2026 | Added the optional All-by-default old-return Item Group/subgroup filter and bounded live code/name search across the permitted catalogue; current group is checked on new-line review/save, without refiltering existing notes. |
 | 2.64 | 12 December 2026 | Added scoped mirrored old-return Location/Item/Batch inputs, visible Driver Route waiting status, concurrent-read sharing and lighter pending-result permission work; terminal results retain fresh full checks. |
@@ -7641,6 +7652,26 @@ snapshot is rewritten, and reopening creates no stock movement or new Google cal
 [the dispatch-setup correction and live retest](TEST_GOOGLE_APPLY_AND_DRIVER_ROAD.md).
 
 ## Stock Tag reconciliation after external ERP transactions — 1 December 2026
+
+**ERP balance correction, 14 December 2026:** For unbatched, non-serial Items
+without legacy Batch/bundle history, the ERP comparison uses the latest active
+`Stock Ledger Entry.qty_after_transaction` at the current site date/time. A raw
+sum of `actual_qty` can differ after absolute Stock Reconciliation resets.
+Cancelled/future rows are excluded. Exact Batch/bundle and Process Certificate
+Set quantities remain separate; unexplained live certificate totals block the
+action for history review instead of assigning a global reset to one certificate.
+Real negative balances are not converted to zero.
+
+For the reported `NB1,5KG` case, native ERP balance 0 and Tagged 600 mean **ERP 0,
+Tagged 600, Excess 600, Untagged ERP 0**. After deployment, open the existing
+unapplied reconciliation and choose **Load Kanban Tags (No Scan)** again to replace
+the saved `balance_json` comparison. Loading resets entered counts/selections;
+record them first, then re-enter the physically verified quantities. Zero is
+valid for a same-warehouse correction if all remaining tags fit current ERP
+stock. Save → Review → Apply changes only selected Kanban tags/ledger/audit, with
+no new ERP stock movement. Applied history remains immutable. See [recovery and
+scope limits](USER_GUIDE_STOCK_TAG_RECONCILIATION.md#erp-closing-balance-correction--14-december-2026)
+and [pending live checks](TEST_STOCK_TAG_RECONCILIATION.md#erp-closing-balance-regression--14-december-2026).
 
 **Save correction, 14 December 2026:** A loaded record's unchanged timestamps can
 arrive from Desk as strings. The guard now compares their actual datetime values,

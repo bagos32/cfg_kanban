@@ -276,29 +276,80 @@ def _dimension():
     return row.target_fieldname
 
 
+def _unbatched_closing_balance(scope, meta, moment):
+    """Native ledger closing quantity for genuinely unbatched, non-serial stock.
+
+    Stock Reconciliation can set qty_after_transaction without an equivalent
+    actual_qty delta. A lifetime movement sum is then not the stock balance.
+    Never substitute the whole Item balance for a Batch/serial/legacy-bundle scope.
+    """
+    company, warehouse, item, batch = scope
+    if batch:
+        return None
+    flags = frappe.db.get_value('Item', item, ['has_batch_no', 'has_serial_no'], as_dict=True)
+    if not flags or cint(flags.has_batch_no) or cint(flags.has_serial_no):
+        return None
+    cancelled = ' and ifnull(sle.is_cancelled, 0)=0' if meta.has_field('is_cancelled') else ''
+    where = '''sle.company=%s and sle.warehouse=%s and sle.item_code=%s
+        and (sle.posting_date < %s or (sle.posting_date=%s and sle.posting_time <= %s))'''
+    params = (company, warehouse, item, moment.date(), moment.date(), moment.time())
+    legacy = []
+    if meta.has_field('batch_no'):
+        legacy.append("ifnull(sle.batch_no, '')!=''")
+    if meta.has_field('serial_and_batch_bundle'):
+        legacy.append("ifnull(sle.serial_and_batch_bundle, '')!=''")
+    if legacy and frappe.db.sql(f'''select sle.name from `tabStock Ledger Entry` sle
+            where {where}{cancelled} and ({' or '.join(legacy)}) limit 1 for update''', params):
+        return None
+    rows = frappe.db.sql(f'''select sle.qty_after_transaction
+        from `tabStock Ledger Entry` sle where {where}{cancelled}
+        order by sle.posting_date desc, sle.posting_time desc, sle.creation desc, sle.name desc
+        limit 1 for update''', params, as_dict=True)
+    if rows and rows[0].qty_after_transaction is None:
+        frappe.throw('ERP closing quantity is missing; review the Stock Ledger before reconciling tags')
+    balance = flt(rows[0].qty_after_transaction) if rows else 0.0
+    if not math.isfinite(balance):
+        frappe.throw('ERP closing quantity is invalid; review the Stock Ledger before reconciling tags')
+    return balance
+
+
 def _erp_quantities(scope, dimension):
-    """Current locking reads, including v15 bundles, scoped to one Item/Batch/Warehouse."""
+    """Current locking reads using one as-of time and exact Batch/certificate scopes."""
     company, warehouse, item, batch = scope
     meta = frappe.get_meta('Stock Ledger Entry')
+    moment = get_datetime(now_datetime())
+    closing = _unbatched_closing_balance(scope, meta, moment)
+    if closing is not None and not dimension:
+        return {'': closing}
     cert = 'ifnull(sle.' + dimension + ", '')" if dimension else "''"
     batch_field = "ifnull(sle.batch_no, '')" if meta.has_field('batch_no') else "''"
     cancelled = ' and ifnull(sle.is_cancelled, 0)=0' if meta.has_field('is_cancelled') else ''
     unbundled = " and ifnull(sle.serial_and_batch_bundle, '')=''" if meta.has_field('serial_and_batch_bundle') else ''
-    params = (company, warehouse, item, batch)
+    window = ' and (sle.posting_date < %s or (sle.posting_date=%s and sle.posting_time <= %s))'
+    params = (*scope, moment.date(), moment.date(), moment.time())
     rows = frappe.db.sql(f'''select {cert} as certificate, sle.actual_qty as qty
         from `tabStock Ledger Entry` sle
         where sle.company=%s and sle.warehouse=%s and sle.item_code=%s and {batch_field}=%s
-        {cancelled}{unbundled} order by sle.name for update''', params, as_dict=True)
+        {cancelled}{unbundled}{window} order by sle.name for update''', params, as_dict=True)
     if meta.has_field('serial_and_batch_bundle'):
         rows += frappe.db.sql(f'''select {cert} as certificate, entry.qty
             from `tabStock Ledger Entry` sle
             join `tabSerial and Batch Entry` entry on entry.parent=sle.serial_and_batch_bundle
             where sle.company=%s and sle.warehouse=%s and sle.item_code=%s and ifnull(entry.batch_no, '')=%s
-            {cancelled} order by sle.name, entry.name for update''', params, as_dict=True)
+            {cancelled}{window} order by sle.name, entry.name for update''', params, as_dict=True)
     result = {}
     for row in rows:
         key = row.certificate or ''
         result[key] = result.get(key, 0) + flt(row.qty)
+    if closing is not None:
+        if any(key and abs(qty) > EPS for key, qty in result.items()):
+            # Keep explicit certificate quantities separate. A global reset
+            # cannot tell us which certificate's contents were changed.
+            if abs(sum(result.values()) - closing) > EPS:
+                frappe.throw(f'{warehouse} / {item}: ERP certificate movement totals differ from the '
+                    'ERP closing balance; review the certificate allocation history before reconciling tags')
+        else:
+            result[''] = closing
     return result
 
 

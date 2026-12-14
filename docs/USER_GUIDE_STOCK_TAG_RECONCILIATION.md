@@ -2,6 +2,53 @@
 
 1 December 2026. This is an implemented correction workflow with offline tests. Native ERPNext acceptance is still required.
 
+## ERP closing balance correction — 14 December 2026
+
+**ERP comparison when tags were loaded** (`balance_json`) is a saved snapshot.
+For an unbatched, non-serial Item, a lifetime sum of Stock Ledger Entry
+`actual_qty` can differ from ERPNext's stock balance: Stock Reconciliation can
+set an absolute `qty_after_transaction` without a matching movement delta.
+The reconciliation now reads the latest active ledger closing quantity at the
+current site date/time for that Company, Warehouse and Item. Cancelled and
+future-posted rows are excluded. Review and Apply read the current balance again
+under the existing stock locks; a changed balance still invalidates the Review.
+
+Reported example: `KSR-2026-00001`, `NB1,5KG`, `F02 - FZD`, Company **Wasilah FZD
+Trading Sdn Bhd**. ERPNext and Bin showed **0 Nos**, while the historical movement
+sum was **−603 Nos** and Kanban tags held **600 Nos**. The correct comparison is
+**ERP 0, Tagged 600, Tag Excess 600, Untagged ERP 0**. The ERP column is neither
+−603 nor −600. Supplied history proves the two balance methods differ, but does
+not identify a specific historical three-unit transaction. This is a calculation
+correction, independent of mirrored roles; it requires no ERP stock adjustment.
+
+Batch, serial and legacy Batch/bundle scopes never borrow the whole Item's
+closing balance. Live Process Certificate Set quantities remain separate. If
+their summed movements disagree with the Item closing balance, the action stops
+and asks for certificate-allocation history review; it cannot guess which
+certificate an absolute stock reset changed. If every named certificate bucket
+is zero, the unassigned bucket can use the closing balance. Genuine negative
+balances remain blockers and are never clamped to zero.
+
+After the owner deploys this correction:
+
+1. Open the existing **unapplied** reconciliation and record any entered verified
+   counts you need to retain.
+2. Choose **Load Kanban Tags (No Scan)** again. This refreshes the saved ERP/tag
+   comparison and **resets entered counts and selections**. Merely reopening the
+   form does not replace the old comparison.
+3. Confirm the current comparison, then select affected tags and re-enter their
+   physically verified remaining quantities. If none remains, zero is valid.
+   Keep **Verified Warehouse** at the source for a count/consumption correction.
+   Positive stock moved elsewhere still needs the submitted transfer evidence.
+4. **Save → Review Corrections → Apply Tag Reconciliation**. All other tags in
+   the same scope still count: any remaining positive tagged quantity cannot fit
+   ERP zero. A successful zero correction empties only the selected tags and
+   retains their identities/history; it posts no ERP movement.
+
+Keep the existing reconciliation audit and never edit `balance_json` directly.
+Applied records remain immutable. See the [balance acceptance
+record](TEST_STOCK_TAG_RECONCILIATION.md#erp-closing-balance-regression--14-december-2026).
+
 ## Saving loaded counts — 14 December 2026 correction
 
 The message **“Tag reconciliation facts are controlled; use Load, Review and

@@ -20,6 +20,7 @@ class TestStockTagReconciliation(unittest.TestCase):
         self.data=self.h.data;self.f=self.h.frappe
         self.data[DT]={};self.denied=set();self.references={};self.queries=[];self.dimension='cfg_process_certificate_set'
         self.erp={('TEST','STORE','PRODUCT','BATCH'):{'CERTSET':10}}
+        self.closing={}
         self.bundled={};self.whole=False;self.fail_audit=False;self.row_sequence=0
         self.data[HU]['S'].original_qty=10
         self.data['Company']={'TEST':Row(doctype='Company',name='TEST'),'OTHER':Row(doctype='Company',name='OTHER')}
@@ -98,8 +99,14 @@ class TestStockTagReconciliation(unittest.TestCase):
         if 'from `tabBin`' in query:return [('BIN',)]
         if 'join `tabCFG Kanban Dispatch Plan` plan' in query:return [('ACTIVE',)] if 'CFG Kanban Dispatch Allocation' in self.references else []
         if 'from `tabStock Ledger Entry`' in query:
+            if query.lstrip().startswith('select sle.name'):
+                return []  # No legacy batch/bundle history in this operational fixture.
+            if query.lstrip().startswith('select sle.qty_after_transaction'):
+                key=(*args[:3],'')
+                balance=self.closing.get(key,sum(self.erp.get(key,{}).values()))
+                return [Row(qty_after_transaction=balance)]
             data=self.bundled if 'join `tabSerial and Batch Entry`' in query else self.erp
-            result=data.get(tuple(args),{})
+            result=data.get(tuple(args[:4]),{})
             return [Row(certificate=(k if self.dimension else ''),qty=v) for k,v in result.items()]
         if 'from `tabCFG Kanban Handling Unit`' in query and 'inventory_company=' in query:
             company,warehouse,item,batch=args
@@ -353,7 +360,9 @@ class TestStockTagReconciliation(unittest.TestCase):
         for query,args in queries:
             self.assertIn('sle.company=%s',query);self.assertIn('sle.warehouse=%s',query)
             self.assertIn('sle.item_code=%s',query);self.assertIn('is_cancelled',query);self.assertIn('for update',query)
-            self.assertEqual(args,('TEST','STORE','PRODUCT','BATCH'))
+            self.assertEqual(args[:4],('TEST','STORE','PRODUCT','BATCH'))
+            self.assertEqual(args[4:],(dt.date(2026,12,1),dt.date(2026,12,1),dt.time(12)))
+            self.assertIn('sle.posting_time <= %s',query)
         direct=[q for q,a in queries if 'join `tabSerial and Batch Entry`' not in q]
         self.assertTrue(all("ifnull(sle.serial_and_batch_bundle, '')=''" in q for q in direct))
     def test_no_batch_and_disabled_certificate_dimension_use_the_same_erp_scope(self):
@@ -361,6 +370,30 @@ class TestStockTagReconciliation(unittest.TestCase):
         self.erp={('TEST','STORE','PRODUCT',''):{'':10}}
         self.load();self.choose(7);self.review();self.apply()
         self.assertEqual(self.data[HU]['S'].current_qty,7);self.assertIsNone(self.data[HU]['S'].batch_no)
+    def test_unbatched_ledger_reset_allows_verified_zero_once_without_an_erp_correction(self):
+        self.data[HU]['S'].update(batch_no=None,current_qty=600,available_qty=600,original_qty=600,process_certificate_set=None)
+        self.erp={('TEST','STORE','PRODUCT',''):{'':-603}}
+        self.closing={('TEST','STORE','PRODUCT',''):0}
+        self.load()
+        comparison=json.loads(self.data[DT]['REC1'].balance_json)[0]
+        self.assertEqual((comparison['erp_qty'],comparison['tagged_qty'],comparison['tagged_excess']),(0,600,600))
+        stock=self.stock_snapshot();self.choose(0);self.review();self.apply();self.apply()
+        self.assertEqual(self.data[HU]['S'].current_qty,0);self.assertEqual(self.data[HU]['S'].identity_state,'Empty')
+        self.assertEqual(len(self.data[base.LEDGER]),1);self.assertEqual(self.stock_snapshot(),stock)
+    def test_genuine_negative_unbatched_erp_closing_balance_still_blocks_zero(self):
+        self.data[HU]['S'].update(batch_no=None,process_certificate_set=None)
+        self.erp={('TEST','STORE','PRODUCT',''):{'':-603}}
+        self.closing={('TEST','STORE','PRODUCT',''):-3}
+        self.load();self.choose(0)
+        with self.assertRaisesRegex(ValueError,'ERP -3'):self.review()
+        self.assertFalse(self.data[base.LEDGER])
+    def test_unbatched_positive_tag_count_cannot_exceed_authoritative_zero_balance(self):
+        self.data[HU]['S'].update(batch_no=None,process_certificate_set=None)
+        self.erp={('TEST','STORE','PRODUCT',''):{'':20}}
+        self.closing={('TEST','STORE','PRODUCT',''):0}
+        self.load();self.choose(1)
+        with self.assertRaisesRegex(ValueError,'ERP 0'):self.review()
+        self.assertFalse(self.data[base.LEDGER])
     def test_reason_and_explicit_tag_selection_are_required(self):
         with self.assertRaisesRegex(ValueError,'Select affected'):self.review()
         self.choose(8);self.data[DT]['REC1'].reason=' '
@@ -474,5 +507,153 @@ class TestStockTagReconciliation(unittest.TestCase):
     def test_transfer_choice_helper_returns_actual_posted_rows(self):
         self.transfer();result=self.service.transfer_rows('REC1','SE1','PRODUCT','DEST')
         self.assertEqual(result[0]['value'],'SED1')
+
+class TestERPClosingBalances(unittest.TestCase):
+    """Execute the actual read SQL against ledger rows; MariaDB locks remain live checks."""
+    def setUp(self):
+        import sqlite3
+        self.db=sqlite3.connect(':memory:');self.db.row_factory=sqlite3.Row
+        self.addCleanup(self.db.close)
+        self.db.execute('''create table `tabStock Ledger Entry` (
+            name text primary key, company text, warehouse text, item_code text,
+            posting_date text, posting_time text, creation text, voucher_type text,
+            voucher_no text, actual_qty real, qty_after_transaction real,
+            batch_no text, serial_and_batch_bundle text, is_cancelled integer,
+            cfg_process_certificate_set text)''')
+        self.db.execute('create table `tabSerial and Batch Entry` (name text, parent text, batch_no text, qty real)')
+        self.db.execute('create table `tabBin` (name text, item_code text, warehouse text)')
+        self.db.execute("insert into `tabBin` values ('BIN', 'NB1,5KG', 'F02 - FZD')")
+        self.scope=('Wasilah FZD Trading Sdn Bhd','F02 - FZD','NB1,5KG','')
+        self.flags=Row(has_batch_no=0,has_serial_no=0)
+        self.fields={'batch_no','serial_and_batch_bundle','is_cancelled','cfg_process_certificate_set'}
+        self.queries=[];self.sequence=0;self.now=dt.datetime(2026,12,14,17,0,0,100000)
+        def throw(message,*args):raise ValueError(message)
+        f=Row(get_meta=lambda name:Row(has_field=lambda field:field in self.fields),throw=throw,
+            db=Row(sql=self.sql,get_value=lambda doctype,name,fields,**kw:self.flags))
+        self.service=base.functions('services/stock_tag_reconciliation.py',None,dict(frappe=f,
+            math=math,json=json,hashlib=__import__('hashlib'),ContextVar=ContextVar,datetime=dt.datetime,
+            cint=lambda v:int(v or 0),flt=lambda v:float(v or 0),now_datetime=lambda:self.now,
+            get_datetime=lambda v:v if isinstance(v,dt.datetime) else dt.datetime.fromisoformat(v)))
+
+    def sql(self,query,params=(),as_dict=False):
+        import re
+        self.assertTrue(query.lstrip().lower().startswith('select'))
+        self.assertIn('for update',query.lower())
+        self.queries.append((query,params))
+        adapted=[]
+        for value in params:
+            if isinstance(value,dt.time):value=value.isoformat(timespec='microseconds')
+            elif isinstance(value,(dt.date,dt.datetime)):value=value.isoformat()
+            adapted.append(value)
+        statement=re.sub(r'\s+for update\b','',query,flags=re.IGNORECASE).replace('%s','?')
+        rows=self.db.execute(statement,adapted).fetchall()
+        return [Row(dict(row)) for row in rows] if as_dict else [tuple(row) for row in rows]
+
+    def add(self,qty,closing,when='2026-12-14 12:00:00',**values):
+        self.sequence+=1;moment=dt.datetime.fromisoformat(when)
+        row=dict(name='SLE-'+str(self.sequence).zfill(4),company=self.scope[0],warehouse=self.scope[1],
+            item_code=self.scope[2],posting_date=moment.date().isoformat(),
+            posting_time=moment.time().isoformat(timespec='microseconds'),
+            creation=(moment+dt.timedelta(microseconds=self.sequence)).isoformat(' '),
+            voucher_type='Stock Entry',voucher_no='STE-'+str(self.sequence),actual_qty=qty,
+            qty_after_transaction=closing,batch_no=None,serial_and_batch_bundle=None,
+            is_cancelled=0,cfg_process_certificate_set=None)
+        row.update(values);columns=','.join(row)
+        self.db.execute('insert into `tabStock Ledger Entry` ('+columns+') values ('+','.join('?' for value in row)+')',list(row.values()))
+        return row['name']
+
+    def balances(self,scope=None,dimension='cfg_process_certificate_set'):
+        return self.service._erp_quantities(scope or self.scope,dimension)
+
+    def test_reported_minus_603_history_uses_zero_closing_balance_and_shows_excess_600(self):
+        self.add(1123,1123,'2022-11-29 12:00:00')
+        self.add(0,1726,'2022-11-30 17:00:00',voucher_type='Stock Reconciliation',voucher_no='MAT-RECO-00024-1')
+        self.add(-1726,0,'2022-12-01 12:00:00')
+        self.add(1000,1000,'2026-12-10 17:14:05.882584',voucher_no='MAT-STE-16783')
+        self.add(-1000,0,'2026-12-14 11:22:41.494230',voucher_type='Delivery Note',voucher_no='MAT-DN-27360-1')
+        self.assertEqual(self.db.execute('select sum(actual_qty) from `tabStock Ledger Entry`').fetchone()[0],-603)
+        before=list(self.db.execute('select * from `tabStock Ledger Entry`'))
+        self.assertEqual(self.balances(),{'':0})
+        self.assertEqual(self.balances(dimension=None),{'':0})
+        with patch.dict(self.service._loaded_balances.__globals__,{
+                '_dimension':lambda:'cfg_process_certificate_set',
+                '_scope_units':lambda scope:[Row(process_certificate_set=None,current_qty=600)]}):
+            rows=self.service._loaded_balances(Row(company=self.scope[0],warehouse=self.scope[1],
+                lines=[Row(item_code=self.scope[2],batch_no=None)]))
+        self.assertEqual((rows[0]['erp_qty'],rows[0]['tagged_qty'],rows[0]['tagged_excess']),(0,600,600))
+        self.assertEqual(list(self.db.execute('select * from `tabStock Ledger Entry`')),before)
+
+    def test_posting_creation_order_cancellations_future_rows_and_scope_are_respected(self):
+        self.add(10,10,'2026-12-14 12:00:00')
+        self.add(-3,7,'2026-12-14 12:00:00')
+        self.add(100,107,'2026-12-14 13:00:00',is_cancelled=1)
+        self.add(-8,-1,'2026-12-14 18:00:00')
+        self.add(900,900,'2026-12-14 15:00:00',company='OTHER COMPANY')
+        self.add(900,900,'2026-12-14 15:00:00',warehouse='OTHER WAREHOUSE')
+        self.add(900,900,'2026-12-14 15:00:00',item_code='OTHER ITEM')
+        self.assertEqual(self.balances(),{'':7})
+        self.add(1,8,self.now.isoformat(' '))
+        self.assertEqual(self.balances(),{'':8})
+        self.assertTrue(all(self.scope[0] in args and self.scope[1] in args and self.scope[2] in args for query,args in self.queries))
+
+    def test_real_negative_or_missing_ledger_is_not_fabricated_as_positive_stock(self):
+        self.assertEqual(self.balances(),{'':0})
+        self.add(-3,-3)
+        self.assertEqual(self.balances(),{'':-3})
+
+    def test_batched_and_serial_scopes_do_not_borrow_whole_item_closing_quantity(self):
+        self.flags.has_batch_no=1
+        self.add(4,4,batch_no='LOT-A');self.add(6,10,batch_no='LOT-B')
+        self.assertEqual(self.balances((*self.scope[:3],'LOT-A')),{'':4})
+        self.assertEqual(self.balances((*self.scope[:3],'LOT-B')),{'':6})
+        self.assertEqual(self.balances(),{})
+        self.flags.has_batch_no=0;self.flags.has_serial_no=1
+        self.add(3,99)
+        self.assertEqual(self.balances(),{'':3})
+
+    def test_legacy_batch_and_bundle_history_keep_exact_scope_and_no_double_counting(self):
+        self.add(4,4,batch_no='LOT-A')
+        self.add(6,10,serial_and_batch_bundle='BUNDLE')
+        self.db.execute("insert into `tabSerial and Batch Entry` values ('B1','BUNDLE','LOT-B',6)")
+        self.add(2,12)
+        # Even inconsistent legacy Item flags must not borrow the other Batch's stock.
+        self.assertEqual(self.balances(),{'':2})
+        self.assertEqual(self.balances((*self.scope[:3],'LOT-A')),{'':4})
+        self.assertEqual(self.balances((*self.scope[:3],'LOT-B')),{'':6})
+
+    def test_explicit_certificate_stock_stays_separate_when_totals_match_closing(self):
+        self.add(5,5,cfg_process_certificate_set='CERT-A')
+        self.add(7,12,cfg_process_certificate_set='CERT-B')
+        self.add(2,14)
+        self.assertEqual(self.balances(),{'CERT-A':5,'CERT-B':7,'':2})
+        self.add(-2,12,'2026-12-14 13:00:00',cfg_process_certificate_set='CERT-A')
+        self.assertEqual(self.balances(),{'CERT-A':3,'CERT-B':7,'':2})
+        self.add(-10,2,'2026-12-14 14:00:00',cfg_process_certificate_set='CERT-B')
+        self.assertEqual(self.balances(),{'CERT-A':3,'CERT-B':-3,'':2})
+
+    def test_global_reset_cannot_guess_which_live_certificate_lost_quantity(self):
+        self.add(5,5,cfg_process_certificate_set='CERT-A')
+        self.add(0,0,'2026-12-14 13:00:00',voucher_type='Stock Reconciliation')
+        with self.assertRaisesRegex(ValueError,'certificate movement totals differ'):self.balances()
+
+    def test_consumed_certificate_buckets_do_not_prevent_unassigned_closing_reset(self):
+        self.add(5,5,cfg_process_certificate_set='CERT-A')
+        self.add(-5,0,'2026-12-14 13:00:00',cfg_process_certificate_set='CERT-A')
+        self.add(-603,0,'2026-12-14 14:00:00',voucher_type='Stock Reconciliation')
+        self.assertEqual(self.balances(),{'CERT-A':0,'':0})
+
+    def test_future_bundled_movement_is_excluded_by_the_same_asof_window(self):
+        self.flags.has_batch_no=1
+        self.add(4,4,batch_no='LOT-A')
+        self.add(-3,1,'2026-12-14 18:00:00',serial_and_batch_bundle='FUTURE')
+        self.db.execute("insert into `tabSerial and Batch Entry` values ('F','FUTURE','LOT-A',-3)")
+        self.assertEqual(self.balances((*self.scope[:3],'LOT-A')),{'':4})
+
+    def test_invalid_closing_quantity_fails_closed(self):
+        self.add(3,None)
+        with self.assertRaisesRegex(ValueError,'closing quantity is missing'):self.balances()
+        self.db.execute('update `tabStock Ledger Entry` set qty_after_transaction=?',(float('inf'),))
+        with self.assertRaisesRegex(ValueError,'closing quantity is invalid'):self.balances()
+
 
 if __name__=='__main__':unittest.main()
