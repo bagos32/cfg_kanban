@@ -1,13 +1,22 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.65
+**Guide version:** 2.66
 
-**Updated:** 12 December 2026
+**Updated:** 14 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.66 Stock Tag Reconciliation save correction:** Saving loaded/edited verified
+counts accepts unchanged protected timestamps received as browser JSON text.
+`loaded_on`, `reviewed_on` and `applied_on` are compared as exact datetimes,
+including microseconds. Changed facts and loaded snapshots remain protected;
+count changes still invalidate the previous Review. This corrects the false
+**Tag reconciliation facts are controlled** save error without changing roles
+or stock posting. See
+[recovery and acceptance](USER_GUIDE_STOCK_TAG_RECONCILIATION.md#saving-loaded-counts--14-december-2026-correction).
 
 **2.65 Old-return Item Group and complete Item search:** **CFG Kanban Settings →
 Customer Return Workflows → Old Customer Return Item Group**
@@ -5436,6 +5445,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.66 | 14 December 2026 | Fixed Stock Tag Reconciliation browser-save datetime comparison; retained exact protected facts, review invalidation, native permissions and Applied audit immutability. |
 | 2.65 | 12 December 2026 | Added the optional All-by-default old-return Item Group/subgroup filter and bounded live code/name search across the permitted catalogue; current group is checked on new-line review/save, without refiltering existing notes. |
 | 2.64 | 12 December 2026 | Added scoped mirrored old-return Location/Item/Batch inputs, visible Driver Route waiting status, concurrent-read sharing and lighter pending-result permission work; terminal results retain fresh full checks. |
 | 2.54 | 11 December 2026 | Replaced the optional Logistics Warehouse revision exception with a quiet native Read gate; added a minimal configured-mirror hint to shared operator identities while preserving bridge checks, Company limits, session handling and direct ERPNext permissions. |
@@ -7631,6 +7641,16 @@ snapshot is rewritten, and reopening creates no stock movement or new Google cal
 [the dispatch-setup correction and live retest](TEST_GOOGLE_APPLY_AND_DRIVER_ROAD.md).
 
 ## Stock Tag reconciliation after external ERP transactions — 1 December 2026
+
+**Save correction, 14 December 2026:** A loaded record's unchanged timestamps can
+arrive from Desk as strings. The guard now compares their actual datetime values,
+preserving microseconds, instead of rejecting a harmless representation change.
+If saving counts showed **Tag reconciliation facts are controlled; use Load,
+Review and Apply**, deploy the correction and reload the existing Draft before
+resuming Save → Review → Apply. Check/re-enter any unsaved quantities. Native
+permissions, genuine controlled-field rejection and Applied immutability still
+apply; a mirror-role change is not needed for this timestamp error. See the
+[acceptance record](TEST_STOCK_TAG_RECONCILIATION.md#loaded-record-datetime-save-regression--14-december-2026).
 
 Use **CFG Dispatch Control → Stock Tag Reconciliation** (a normal Desk form), or **Kanban
 Operational Inventory Balance → Reconcile Stock Tags**, when ERPNext consumption/transfer took

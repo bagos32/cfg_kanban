@@ -2,6 +2,26 @@
 
 1 December 2026. This is an implemented correction workflow with offline tests. Native ERPNext acceptance is still required.
 
+## Saving loaded counts — 14 December 2026 correction
+
+The message **“Tag reconciliation facts are controlled; use Load, Review and
+Apply”** is a protected-facts validation, separate from mirrored-role permission
+checks. A normal loaded-record save could trigger it because Desk sends
+`loaded_on` as datetime text while the saved document returns a Python datetime.
+The exact same timestamp was incorrectly compared as a different value/type.
+
+The guard now compares `loaded_on`, `reviewed_on` and `applied_on` as exact
+datetimes, including microseconds. Actual timestamp changes, forged state/review
+facts and edited loaded snapshots remain rejected. Editing verified counts still
+invalidates the old review, and an Applied record remains immutable.
+
+After the owner deploys the fix, reload the existing reconciliation, check or
+re-enter unsaved verified counts, then **Save → Review Corrections → Apply Tag
+Reconciliation**. Keep the existing record and its audit history. Saving itself
+does not change tags or ERP stock. The fix requires no permission-matrix change,
+new environment or schema field. Live Desk verification is recorded in the
+[acceptance guide](TEST_STOCK_TAG_RECONCILIATION.md#loaded-record-datetime-save-regression--14-december-2026).
+
 ## Purpose and limits
 
 Use this when a submitted ERPNext movement or consumption occurred outside Kanban and the physical Stock Tags no longer agree with ERP stock. **ERPNext remains the stock authority.** The action changes only the existing tags' operational quantities/warehouses and writes immutable Kanban quantity-ledger/audit entries. It creates no Stock Entry, Stock Reconciliation, Delivery Note, Purchase Receipt or Stock Ledger Entry and changes no ERP valuation.

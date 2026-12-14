@@ -1,11 +1,12 @@
 """Supervisor repair of tag identity against already-posted ERP stock; never ERP posting."""
 from contextvars import ContextVar
+from datetime import datetime
 import hashlib
 import json
 import math
 
 import frappe
-from frappe.utils import cint, flt, now_datetime
+from frappe.utils import cint, flt, get_datetime, now_datetime
 
 from cfg_kanban.services.events import record
 from cfg_kanban.services.idempotency import canonical_key
@@ -25,6 +26,7 @@ SNAPSHOT = ('handling_unit_id', 'tag_kind', 'identity_state', 'item_code', 'batc
     'physical_container', 'virtual_content', 'loose_tag', 'serial_count')
 CONTROLLED = ('state', 'loaded_on', 'review_hash', 'review_json', 'reviewed_on', 'applied_on',
               'applied_by', 'applied_operator', 'balance_json')
+DATETIME_FACTS = frozenset(('loaded_on', 'reviewed_on', 'applied_on'))
 
 
 def _hash(value):
@@ -90,6 +92,25 @@ def _inputs(doc):
                      r.transfer_stock_entry, r.transfer_detail) for r in doc.get('lines') or []))
 
 
+def _controlled_value(field, value):
+    if not value:
+        return None
+    if field in DATETIME_FACTS:
+        # Desk JSON retains datetime text while the database returns datetime
+        # objects. Compare the exact timestamp, preserving microseconds. This
+        # does not authorize new/changed facts or alter any persisted audit data.
+        try:
+            if not isinstance(value, (str, datetime)):
+                raise TypeError('Invalid datetime fact type')
+            parsed = get_datetime(value)
+            if not isinstance(parsed, datetime):
+                raise ValueError('Invalid datetime fact')
+            return parsed
+        except (ValueError, TypeError, OverflowError):
+            frappe.throw('Tag reconciliation facts are controlled; use Load, Review and Apply')
+    return value
+
+
 def validate_document(doc):
     """Native Desk/API saves cannot forge server snapshots or an applied receipt."""
     _read('Company', doc.company); _warehouse(doc.warehouse, doc.company)
@@ -100,7 +121,7 @@ def validate_document(doc):
         frappe.throw('Applied tag reconciliations are immutable; prepare a new correction')
     for field in CONTROLLED:
         expected = before.get(field) if before else ('Draft' if field == 'state' else None)
-        if (doc.get(field) or None) != (expected or None):
+        if _controlled_value(field, doc.get(field)) != _controlled_value(field, expected):
             frappe.throw('Tag reconciliation facts are controlled; use Load, Review and Apply')
     if before and before.get('lines'):
         if any(doc.get(f) != before.get(f) for f in ('company', 'warehouse', 'item_code')):

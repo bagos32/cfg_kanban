@@ -2,6 +2,39 @@
 
 Prepared 1 December 2026 above `e102bd5`. Test data only. Native ERP site and physical scanning were not accessed. No real stock/document or ERP version was changed.
 
+## Loaded-record datetime save regression — 14 December 2026
+
+Working base `891522d`; fix pending owner commit/deployment. The reported action
+was saving after loading/editing tag quantities. Offline reproduction serialized
+the loaded document as browser JSON, kept the same timestamp and edited a
+verified quantity. `loaded_on` changed representation from Python datetime to
+text, raising **Tag reconciliation facts are controlled; use Load, Review and
+Apply** before normal input invalidation. This guard does not evaluate mirrored
+roles. The correction normalizes only the three protected datetime facts for
+comparison, preserving their exact timestamps and microseconds.
+
+Local results: **156 Python tests passed**, including six new timestamp/save
+regressions and existing reconciliation, quantity-ledger/repacking and DocType
+schema coverage. **21 reconciliation form/report JavaScript tests passed**.
+Tests use offline ERP/SQL/permission/DOM adapters. No live record, role or stock
+was changed. Actual Desk serialization/database and permission-engine acceptance
+remain pending.
+
+| Live test after owner deployment | Expected | Result |
+| --- | --- | --- |
+| Open an existing loaded Draft, edit selected verified counts and Save | Unchanged loaded timestamp is accepted; counts save; Stock Tags and ERP stock are unchanged | Pending |
+| Review, reload and save without input changes | Reviewed state and review identity are retained | Pending |
+| Change a count/reason after Review and Save | State resets to Draft and old review/hash/time are cleared; review again before Apply | Pending |
+| Review and Apply valid corrections, retry the same review | One recorded Kanban correction/audit; no duplicate ledger entry or ERP movement | Pending |
+| Controlled timestamp differs by one microsecond, invalid timestamp or forged state/hash/JSON | Rejected; no stock/audit update | Pending |
+| Loaded before quantity or other snapshot altered | Existing snapshot protection rejects it | Pending |
+| Applied record edited | Existing immutability rejection remains | Pending |
+| Native Company/Warehouse denial or insufficient Supervisor authority | Existing access rejection remains | Pending |
+
+Record the deployed revision, test reconciliation ID, actor and before/after
+quantity-ledger/ERP evidence. Reuse the existing Draft after reload; there is no
+data migration, permission grant or manual timestamp repair step.
+
 ## Required behavior
 
 The owner approved Supervisor-entered verified quantities per tag, and relocation of selected existing tags using an already-submitted ERP transfer as evidence. There is no automatic FIFO/FEFO write-down. ERP remains stock/valuation authority; only Kanban quantity/location ledger and audit facts change.

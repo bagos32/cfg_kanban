@@ -41,8 +41,9 @@ class TestStockTagReconciliation(unittest.TestCase):
         def throw(message,exc=ValueError):raise exc(message)
         self.f.throw=throw
         self.service=base.functions('services/stock_tag_reconciliation.py',None,dict(frappe=self.f,math=math,json=json,
-            hashlib=__import__('hashlib'),ContextVar=ContextVar,cint=lambda v:int(v or 0),flt=lambda v:float(v or 0),
+            hashlib=__import__('hashlib'),ContextVar=ContextVar,datetime=dt.datetime,cint=lambda v:int(v or 0),flt=lambda v:float(v or 0),
             now_datetime=lambda:dt.datetime(2026,12,1,12),canonical_key=lambda *v:__import__('hashlib').sha256(json.dumps(v,default=str).encode()).hexdigest(),
+            get_datetime=lambda value:value if isinstance(value,dt.datetime) else dt.datetime.fromisoformat(value),
             require_operator=self.auth,resolve_logistics_scan=self.h.resolve,post_quantity_event=self.h.service.post_quantity_event,
             certificates=self.certificates,record=self.record))
         # The real current Manifest/Delivery guard reads through the same SQL fixture.
@@ -130,6 +131,10 @@ class TestStockTagReconciliation(unittest.TestCase):
     def review(self):return self.call('review','REC1','TOKEN')
     def apply(self,key=None):return self.call('apply','REC1',key or self.data[DT]['REC1'].review_hash,'TOKEN')
     def stock_snapshot(self):return {d:copy.deepcopy(self.data.get(d,{})) for d in ('Stock Entry','Delivery Note','Purchase Receipt','Stock Ledger Entry','Bin')}
+    def browser_document(self):
+        values=json.loads(json.dumps(self.doc(DT,'REC1').as_dict(),default=str))
+        values['lines']=[Row(row) for row in values['lines']]
+        return self.doc(values)
     def transfer(self,qty=10,tag_qty=None):
         self.data['Stock Entry']['SE1']=Row(doctype='Stock Entry',name='SE1',docstatus=1,purpose='Material Transfer',company='TEST',modified='2026-12-01 10:00:00',items=[Row(name='SED1',idx=1,item_code='PRODUCT',stock_uom='Kg',s_warehouse='STORE',t_warehouse='DEST',process_certificate_set='CERTSET',transfer_qty=qty,batch_no='BATCH')])
         self.erp[('TEST','STORE','PRODUCT','BATCH')]={'CERTSET':0};self.erp[('TEST','DEST','PRODUCT','BATCH')]={'CERTSET':qty}
@@ -242,6 +247,60 @@ class TestStockTagReconciliation(unittest.TestCase):
     def test_native_float_roundtrip_keeps_review_and_apply_stable(self):
         self.choose(8);self.review();self.data[DT]['REC1'].lines[0].verified_qty=8.0;self.apply()
         self.assertEqual(self.data[HU]['S'].current_qty,8)
+    def test_browser_datetime_text_can_save_verified_counts_then_review_and_apply_once(self):
+        self.data[DT]['REC1'].loaded_on=dt.datetime(2026,12,14,12,0,0,123456)
+        stock=self.stock_snapshot();tags=copy.deepcopy(self.data[HU]);ledger=copy.deepcopy(self.data[base.LEDGER])
+        doc=self.browser_document();self.assertIsInstance(doc.loaded_on,str)
+        doc.lines[0].selected=1;doc.lines[0].verified_qty=5;doc.save()
+        self.assertEqual(self.data[HU],tags);self.assertEqual(self.data[base.LEDGER],ledger)
+        self.assertEqual(self.data[DT]['REC1'].state,'Draft')
+        self.review();self.apply();self.apply()
+        self.assertEqual(self.data[HU]['S'].current_qty,5);self.assertEqual(len(self.data[base.LEDGER]),1)
+        self.assertEqual(self.stock_snapshot(),stock)
+
+    def test_unchanged_browser_save_preserves_review_and_input_change_invalidates_it(self):
+        self.choose(8);self.review();key=self.data[DT]['REC1'].review_hash
+        doc=self.browser_document();self.assertIsInstance(doc.reviewed_on,str);doc.save()
+        self.assertEqual(self.data[DT]['REC1'].state,'Reviewed');self.assertEqual(self.data[DT]['REC1'].review_hash,key)
+        doc=self.browser_document();doc.lines[0].verified_qty=7;doc.save()
+        self.assertEqual(self.data[DT]['REC1'].state,'Draft');self.assertFalse(self.data[DT]['REC1'].review_hash)
+        self.assertFalse(self.data[DT]['REC1'].reviewed_on)
+        with self.assertRaises(ValueError):self.apply(key)
+
+    def test_equivalent_datetime_formats_preserve_exact_microseconds(self):
+        for text in ('2026-12-14 12:01:02.123456','2026-12-14T12:01:02.123456'):
+            for field in self.service.DATETIME_FACTS:
+                with self.subTest(field=field,text=text):
+                    self.assertEqual(self.service._controlled_value(field,text),dt.datetime(2026,12,14,12,1,2,123456))
+
+    def test_forged_or_invalid_timestamps_still_fail_without_stock_or_audit_changes(self):
+        self.choose(8);self.review();before=copy.deepcopy(self.data)
+        for field in ('loaded_on','reviewed_on','applied_on'):
+            for value in ('not a timestamp','2026-12-01 12:00:00.000001','2026-12-01 12:00:00+00:00',True,42,{'unexpected':'object'},['2026-12-01 12:00:00']):
+                doc=self.browser_document();doc[field]=value
+                with self.subTest(field=field,value=value),self.assertRaisesRegex(ValueError,'facts are controlled'):doc.save()
+                self.assertEqual(self.data,before)
+        with patch.dict(self.service._controlled_value.__globals__,{'get_datetime':lambda value:None}):
+            with self.assertRaisesRegex(ValueError,'facts are controlled'):
+                self.service._controlled_value('applied_on','2026-12-01 12:00:00')
+
+    def test_browser_edit_cannot_forge_other_controlled_facts_or_loaded_snapshots(self):
+        self.choose(8);self.review();before=copy.deepcopy(self.data)
+        for field,value in [('state','Applied'),('review_hash','forged'),('review_json','{}'),('balance_json','[]'),('applied_operator','OTHER'),('applied_by','Administrator')]:
+            doc=self.browser_document();doc[field]=value
+            with self.subTest(field=field),self.assertRaisesRegex(ValueError,'facts are controlled'):doc.save()
+        doc=self.browser_document();doc.lines[0].before_qty=999
+        with self.assertRaisesRegex(ValueError,'snapshots cannot be edited'):doc.save()
+        self.assertEqual(self.data,before)
+
+    def test_datetime_fix_keeps_native_permissions_supervisor_checks_and_applied_immutability(self):
+        self.denied.add(('Company','TEST','read'))
+        with self.assertRaises(PermissionError):self.browser_document().save()
+        self.denied.clear();self.profile.kanban_role='Operator'
+        with self.assertRaises(PermissionError):self.review()
+        self.profile.kanban_role='Supervisor';self.choose(8);self.review();self.apply()
+        doc=self.browser_document();doc.reason='change after apply'
+        with self.assertRaisesRegex(ValueError,'immutable'):doc.save()
     def test_reload_replaces_stale_snapshots_and_clears_old_review(self):
         self.choose(8);self.review();self.data[HU]['S'].current_qty=9;self.data[HU]['S'].available_qty=9;self.load()
         self.assertEqual(self.data[DT]['REC1'].state,'Draft');self.assertEqual(self.data[DT]['REC1'].lines[0].before_qty,9)
