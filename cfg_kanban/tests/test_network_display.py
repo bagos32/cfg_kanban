@@ -110,7 +110,7 @@ class Env:
             planned_qty=10,kanban_card='CARD',sales_order=None,production_policy='Digital',source_warehouse='W',destination_warehouse='W')
         self.add('Work Order','WO',company='A')
         self.add('Job Card','JC',company='A',status='Work In Progress',docstatus=1,for_quantity=10,total_completed_qty=3)
-        self.add('CFG Kanban Process Execution','EXEC',kanban_cycle='CYCLE',kanban_master='MASTER',job_card='JC',workstation='RINSE',
+        self.add('CFG Kanban Process Execution','EXEC',kanban_cycle='CYCLE',kanban_master='MASTER',job_card='JC',workstation='RINSE',runtime_allocation=None,
             status='In Progress',operation='Rinse',sequence=1,lane_sequence=1,target_qty=10,allocated_qty=10,input_available_qty=5,
             processed_qty=3,good_qty=3,reject_qty=0,released_qty=3,blocked=0,creation='2026-12-02',modified='one')
         self.add('CFG Kanban Dispatch Queue','QUEUE',process_execution='EXEC',queue_position=2,sequence_source='Supervisor',
@@ -279,6 +279,76 @@ class NetworkDisplayTests(unittest.TestCase):
         result=self.e.net['display_data']()
         self.assertEqual(result['stations'][0]['rows'][0]['effective_priority'],'Normal')
         self.assertEqual(self.e.writes,before)
+
+    def test_floor_and_tv_count_shared_job_card_once_without_closing_allocation(self):
+        doctype = 'CFG Kanban Process Execution'
+        mirror = self.e.data[doctype]['EXEC']
+        mirror.update(target_qty=1800, good_qty=900)
+        cycle = self.e.data['CFG Kanban Cycle']['CYCLE']
+        self.e.add('CFG Kanban Cycle', 'RUNTIME-CYCLE', **{
+            k: v for k, v in cycle.items() if k not in ('name', 'doctype')
+        })
+        template = {k: v for k, v in mirror.items() if k not in ('name', 'doctype')}
+        runtime = self.e.add(doctype, 'RUNTIME', **dict(template, kanban_cycle='RUNTIME-CYCLE',
+                                                     runtime_allocation='ALLOCATION'))
+        self.e.add('Job Card', 'NEXT-JC', company='A', status='Open', docstatus=0,
+                   for_quantity=1800, total_completed_qty=0)
+        self.e.add(doctype, 'NEXT', **dict(template, job_card='NEXT-JC', status='Ready', good_qty=0))
+
+        device = self.e.approve()
+        before = list(self.e.writes)
+        office = self.e.dash.get_dashboard
+        office.__globals__['overlay_dispatch'] = lambda rows: rows
+        object.__setattr__(self.e.profile, 'check_permission', lambda permission: None)
+        self.e.frappe.session.user = 'OFFICE'
+        data = office(self.e.profile.name)
+        self.assertEqual([r.name for r in data['stations'][0]['current']], ['RUNTIME'])
+        self.assertEqual([r.name for r in data['stations'][0]['queue']], ['NEXT'])
+        tv = self.e.prod['snapshot'](device, self.e.profile)
+        self.assertEqual([r['name'] for r in tv['stations'][0]['rows']], ['RUNTIME', 'NEXT'])
+        self.assertEqual(tv['statistics'], data['statistics'])
+        self.assertEqual(data['statistics']['running'], 1)
+        self.assertEqual(data['statistics']['good_qty'], 900)
+        self.assertEqual(data['statistics']['target_qty'], 3600)
+
+        mirror.update(status='Completed', good_qty=1800)
+        runtime.good_qty = 1800
+        self.e.profile.show_completed = 1
+        data = office(self.e.profile.name)
+        self.assertEqual([r.name for r in data['stations'][0]['current']], ['RUNTIME'])
+        self.assertEqual([r.name for r in data['stations'][0]['queue']], ['NEXT'])
+        self.assertEqual(data['statistics']['running'], 1)
+        self.assertEqual(data['statistics']['good_qty'], 1800)
+        self.assertEqual(data['statistics']['target_qty'], 3600)
+        tv = self.e.prod['snapshot'](device, self.e.profile)
+        self.assertEqual([r['name'] for r in tv['stations'][0]['rows']], ['RUNTIME', 'NEXT'])
+        self.assertEqual(tv['statistics'], data['statistics'])
+        self.assertEqual(runtime.status, 'In Progress')
+        self.assertEqual(self.e.writes, before)
+
+    def test_projection_preserves_distinct_allocations_and_mirrored_cumulative_progress(self):
+        shared = dict(job_card='JC', work_order='WO', operation='Rinse', workstation='RINSE',
+                      status='In Progress', priority='Normal', blocked=0)
+        mirror = Row(shared, name='MIRROR', runtime_allocation=None, target_qty=10, good_qty=8, reject_qty=1)
+        first = Row(shared, name='RUNTIME1', runtime_allocation='ALLOC1', target_qty=3, good_qty=2, reject_qty=1)
+        second = Row(shared, name='RUNTIME2', runtime_allocation='ALLOC2', target_qty=2, good_qty=1, reject_qty=0)
+        other = Row(shared, name='OTHER', runtime_allocation='ALLOC3', workstation='PACK',
+                    target_qty=10, good_qty=3, reject_qty=0)
+        visible, stats = self.e.dash._station_projection([mirror, first, second, other])
+        self.assertEqual([r.name for r in visible], ['RUNTIME1', 'RUNTIME2', 'OTHER'])
+        self.assertEqual((stats['running'], stats['good_qty'], stats['target_qty'], stats['reject_qty']),
+                         (3, 11, 20, 2))
+
+        first.status = second.status = 'Completed'
+        visible, stats = self.e.dash._station_projection([mirror, first, second])
+        self.assertIn(mirror, visible)
+        self.assertEqual((stats['running'], stats['good_qty'], stats['target_qty']), (1, 8, 10))
+
+        first.status = 'Ready'
+        visible, stats = self.e.dash._station_projection([mirror, first])
+        self.assertEqual([r.name for r in visible], ['MIRROR', 'RUNTIME1'])
+        self.assertEqual((stats['running'], stats['ready']), (1, 1))
+
     def test_refresh_new_data_profile_assignment_and_reload(self):
         d=self.e.approve();first=self.e.net['display_data']()
         self.e.cache.values.clear();self.e.data['CFG Kanban Process Execution']['EXEC'].good_qty=7

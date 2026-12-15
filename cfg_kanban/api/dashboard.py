@@ -71,6 +71,7 @@ def get_dashboard(profile_name):
             frappe.throw("This Dashboard Profile has no enabled workstation")
 
     executions = overlay_dispatch(_execution_rows(profile, workstation_names))
+    executions, statistics = _station_projection(executions)
     can_control_dispatch = profile.access_mode == "Supervisor" and bool(
         set(frappe.get_roles()).intersection({"Manufacturing Manager", "System Manager"})
     )
@@ -106,7 +107,7 @@ def get_dashboard(profile_name):
             "description": profile.description,
             "can_control_dispatch": can_control_dispatch,
         },
-        "statistics": _statistics(executions),
+        "statistics": statistics,
         "stations": stations,
         "sequence_source": "Persistent dispatch queue; supervisor overrides are audited and do not change the BOM route",
     }
@@ -124,6 +125,7 @@ def _execution_rows(profile, workstation_names, reader=None):
         "CFG Kanban Process Execution",
         filters=filters,
         fields=["name", "kanban_cycle", "kanban_master", "operation", "sequence", "lane_sequence", "job_card",
+                "runtime_allocation",
                 "workstation", "status", "target_qty", "allocated_qty", "input_available_qty",
                 "processed_qty", "good_qty", "reject_qty", "released_qty", "blocked",
                 "creation", "modified"],
@@ -205,6 +207,42 @@ def _readiness(row):
     if row.status == "Ready":
         return "Ready"
     return row.status
+
+
+def _station_projection(rows):
+    """Show active allocations while counting the mirrored Job Card quantities once."""
+    working = ("In Progress", "Paused")
+    by_job = {}
+    for row in rows:
+        if row.job_card and row.work_order:
+            key = (row.work_order, row.job_card, row.operation, row.workstation)
+            by_job.setdefault(key, []).append(row)
+
+    hidden_mirrors = set()
+    accounted_allocations = set()
+    for executions in by_job.values():
+        mirrors = [row for row in executions if not row.runtime_allocation]
+        allocations = [row for row in executions if row.runtime_allocation]
+        if len(mirrors) != 1 or not allocations:
+            continue
+        accounted_allocations.update(row.name for row in allocations)
+        mirror = mirrors[0]
+        # A queued allocation must not hide a running or paused main-card execution.
+        replaces = working if mirror.status in working else ACTIVE_EXECUTION_STATUSES
+        if any(row.status in replaces for row in allocations):
+            hidden_mirrors.add(mirror.name)
+
+    visible = [row for row in rows if row.name not in hidden_mirrors]
+    statistics = _statistics(visible)
+    if accounted_allocations:
+        quantities = [row for row in rows if row.name not in accounted_allocations]
+        statistics.update(
+            target_qty=sum(flt(row.target_qty) for row in quantities),
+            good_qty=sum(flt(row.good_qty) for row in quantities),
+            # ERP feedback mirrors good quantity only. Rejects belong to each execution.
+            reject_qty=sum(flt(row.reject_qty) for row in rows),
+        )
+    return visible, statistics
 
 
 def _statistics(rows):

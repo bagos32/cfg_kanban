@@ -72,7 +72,9 @@ def _build(device, profile, stations):
     # overlay_entries is pure. Fill only absent pause metadata for its existing
     # pure serializer; private/person fields are discarded by PUBLIC_FIELDS.
     result = overlay_entries(rows, {r.process_execution: r for r in entries})
-    return {'rows': [{k: r.get(k) for k in PUBLIC_FIELDS + ('blocked', 'priority')} for r in result], 'dependencies': dependencies,
+    result, statistics = dashboard._station_projection(result)
+    return {'rows': [{k: r.get(k) for k in PUBLIC_FIELDS} for r in result],
+            'statistics': statistics, 'dependencies': dependencies,
             'created': time.time(), 'updated_at': str(frappe.utils.now_datetime())}
 
 
@@ -96,7 +98,7 @@ def snapshot(device, profile):
     stations = [r.workstation for r in selected]
     # Entire profile (including child filters/revision) + explicit authority scope.
     basis = {'site': frappe.local.site, 'company': device.company, 'authority': device.authorized_by,
-             'profile': profile.as_dict(), 'version': 2}
+             'profile': profile.as_dict(), 'version': 3}
     encoded = json.dumps(basis, sort_keys=True, default=str)
     key = 'cfg-display-snapshot:' + hashlib.sha256(encoded.encode()).hexdigest()
     cached = frappe.cache.get_value(key, expires=True)
@@ -121,4 +123,4 @@ def snapshot(device, profile):
             'profile': {'title': profile.profile_name, 'columns': int(profile.column_count or 3),
                 'refresh_seconds': max(10, int(profile.refresh_interval_seconds or 30)),
                 'show_alerts': bool(profile.show_alerts), 'show_statistics': bool(profile.show_statistics)},
-            'statistics': dashboard._statistics(rows) if profile.show_statistics else {}, 'stations': output}
+            'statistics': cached['statistics'] if profile.show_statistics else {}, 'stations': output}
