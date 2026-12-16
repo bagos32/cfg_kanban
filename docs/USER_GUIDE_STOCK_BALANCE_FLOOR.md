@@ -28,9 +28,11 @@ is a separate increment; existing paired displays keep their current behaviour.
    on every request, including newly created Warehouses. Each Company needs at
    least one eligible Warehouse. A lorry may be selected as an ordinary leaf
    Warehouse when its posted ERP balance is part of the intended scope.
-5. Optionally set **Stock Item Filter** (`stock_item`) for one active ERP stock
-   Item, or the existing **Item Group** (`item_group`), which includes subgroups.
-   If both are set, both must match. Only Items with **Maintain Stock** enabled
+5. In **Stock Items** (`stock_items`), select one or several active ERP stock
+   Items. The native multi-select shows each choice as a removable pill. Leave it
+   empty for all permitted Items within the existing **Item Group** (`item_group`),
+   which includes subgroups. When both are set, every selected Item must match the
+   group; clear Item Group to choose across groups. Only Items with **Maintain Stock** enabled
    (`is_stock_item=1`, `disabled=0`) appear. Non-stock Operational Inventory is
    deferred. **Show Items with Zero On Hand** (`stock_include_zero_items`) defaults
    on. Turning it off hides Items with zero in every selected Warehouse, including
@@ -56,6 +58,10 @@ is a separate increment; existing paired displays keep their current behaviour.
    `/app/kanban-floor?profile=<saved profile ID>`. The Floor profile selector also
    lists readable active Stock Balance profiles. Wide screens use a table;
    small screens stack labelled company quantities within each Item row.
+
+Enable **Use ERPNext Company Abbreviations** (`stock_company_abbreviations`) if
+shorter company headings are wanted. It defaults off, retaining full names.
+The full Company identity remains in the warehouse breakdown and permissions.
 
 ## Selectable list details
 
@@ -183,3 +189,40 @@ separately. The child value fields still use Frappe's native parent-aware field
 permissions. No Administrator bypass or unrestricted quantity query was added.
 Genuine Company, Warehouse, Item, Bin, Profile and field restrictions continue to
 reject incomplete scope. See the [regression and live retest](TEST_STOCK_BALANCE_FLOOR.md#profile-table-read-correction--16-december-2026).
+
+## Multi-Item selection and Company abbreviations — 16 December 2026
+
+Update base: **2090791**. Owner commit/deployed revision: **Pending**.
+
+- **Stock Items** is `stock_items`, a native **Table MultiSelect** using the child
+  DocType **CFG Kanban Stock Item**, whose required Link is `item_code` → **Item**.
+  Choose the first Item, then search/select more. Remove a pill to remove that
+  Item. Save before reopening the saved screen. The board keeps stable Item Code
+  order; selection order does not reorder production or stock operations.
+- The post-model-sync patch
+  `cfg_kanban.patches.v1_12.migrate_stock_balance_item_selection` moves an existing
+  Stock Balance Profile's single `stock_item` into `stock_items` and clears the
+  hidden legacy fallback. Existing new multi-selections are preserved. Reruns do
+  not add duplicates. Removing the final pill therefore selects all permitted
+  Items within Item Group; it cannot resurrect an old hidden single selection.
+  The patch only changes Profile configuration, never stock or tag records.
+- Item Group and selected Items apply together. Invalid, duplicate, disabled or
+  non-stock selections are rejected. Clear Item Group when selecting Items across
+  different groups. Every explicitly selected Item must remain readable; a hidden
+  selected Item refuses the snapshot, rather than displaying a partial list as
+  the configured selection. Unfiltered profiles retain native Item row filtering.
+- Summary, safety counts and warehouse source queries are limited to the saved
+  selection. A direct drill request for an unselected Item is refused. Changing
+  the selection invalidates the old stock snapshot/detail token. Maximum Stock
+  Items and source bounds still apply.
+- **Use ERPNext Company Abbreviations**, `stock_company_abbreviations`, is a Check
+  field defaulting to **off**. Enable it to use the actual **Company.abbr** in
+  company-column headings. Blank/whitespace-only abbreviations use full Company
+  Name. Duplicate labels append Company Name so columns stay distinguishable.
+  Native Read of `Company.abbr` is required when enabled; it is not read when off.
+  Company identities, ordering, stock sums and drill requests continue to use the
+  full Company record. This is a heading preference, not a Company scope change.
+
+Use the normal owner-run migration/build/cache/restart sequence, then reload the
+Dashboard Profile form. Live migration and native multi-select interaction remain
+part of [site acceptance](TEST_STOCK_BALANCE_FLOOR.md#multi-item-selection-and-company-abbreviations--16-december-2026).

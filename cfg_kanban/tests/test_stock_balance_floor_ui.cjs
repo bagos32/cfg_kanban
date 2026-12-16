@@ -96,6 +96,14 @@ test('stock labels are literal text, never HTML or executable links',()=>{
  const v=renderer().render(d),nodes=walk(v.element);
  assert(v.element.textContent.includes('<img'));assert(!nodes.some(n=>['img','script','audio','video'].includes(n.tag)));
 });
+test('abbreviated company headers keep full Company identities for warehouse drill-down',()=>{
+ const d=data();d.columns[2].label='MFG';d.columns[3].label='SALE';
+ const view=renderer().render(d),nodes=walk(view.element);
+ assert(nodes.some(n=>n.tag==='th'&&n.text==='MFG'));assert(nodes.some(n=>n.tag==='th'&&n.text==='SALE'));
+ assert.equal(nodes.find(n=>n.tag==='button').attributes['data-company'],'A');
+ assert(nodes.find(n=>n.tag==='button').attributes['aria-label'].endsWith('/ A'));
+ assert(view.element.textContent.includes('2,400'));
+});
 test('pagination preserves every Item and all company totals before slicing',()=>{
  const d=data();d.rows=Array.from({length:12},(_,i)=>({...d.rows[0],name:'ITEM'+i,item_code:'ITEM'+i}));
  const seen=new Set();for(let page=0;page<3;page++)for(const n of walk(renderer().render(d,{page}).element))if(n.attributes['data-line'])seen.add(n.attributes['data-line']);
@@ -159,7 +167,12 @@ test('small-screen stacking and required profile metadata are present',()=>{
  const css=fs.readFileSync(path.join(root,'public/css/sales_delivery_queue.css'),'utf8');assert(css.includes('@media(max-width:760px)'));assert(css.includes('.cfg-stock-floor td:before'));
  const schema=JSON.parse(fs.readFileSync(path.join(root,'cfg_kanban/doctype/cfg_kanban_dashboard_profile/cfg_kanban_dashboard_profile.json'),'utf8'));
  assert(schema.fields.find(f=>f.fieldname==='view_type').options.split('\n').includes('Stock Balance'));
- for(const name of ['stock_companies','stock_warehouses','stock_item','stock_page_rows','stock_max_items','stock_include_zero_items','stock_columns','stock_layout_preview','stock_highlight_safety'])assert(schema.fields.some(f=>f.fieldname===name));
+ for(const name of ['stock_companies','stock_warehouses','stock_items','stock_page_rows','stock_max_items','stock_include_zero_items','stock_columns','stock_layout_preview','stock_highlight_safety','stock_company_abbreviations'])assert(schema.fields.some(f=>f.fieldname===name));
+ assert.equal(schema.fields.find(f=>f.fieldname==='stock_items').fieldtype,'Table MultiSelect');
+ assert.equal(schema.fields.find(f=>f.fieldname==='stock_item').hidden,1);
+ const itemSchema=JSON.parse(fs.readFileSync(path.join(root,'cfg_kanban/doctype/cfg_kanban_stock_item/cfg_kanban_stock_item.json'),'utf8'));
+ assert.equal(itemSchema.istable,1);assert.equal(itemSchema.fields.length,1);assert.equal(itemSchema.fields[0].options,'Item');
+ assert.equal(itemSchema.fields[0].reqd,1);assert.equal(itemSchema.fields[0].in_list_view,1);
  for(const slug of ['cfg_kanban_stock_company','cfg_kanban_stock_warehouse'])assert.equal(JSON.parse(fs.readFileSync(path.join(root,'cfg_kanban/doctype',slug,slug+'.json'),'utf8')).istable,1);
 });
 
@@ -179,7 +192,8 @@ test('Dashboard Profile uses the existing column grid for Stock, including defau
  assert.equal(frm.doc.access_mode,'Read Only');assert.deepEqual(Array.from(frm.doc.stock_columns,r=>r.column),labels);
  assert.equal(gridOptions[0][2],labels.join('\n'));assert.equal(requests[0].args.view_type,'Stock Balance');
  assert.equal(toggled.item_group,true);assert.equal(toggled.company,false);
- assert.equal(queries.stock_item().filters.is_stock_item,1);assert.equal(queries['warehouse:stock_warehouses'](null,'warehouse','one').filters.company,'A');
+ assert.equal(queries.stock_items().filters.is_stock_item,1);assert.equal(queries.stock_items().filters.disabled,0);
+ assert.equal(queries['warehouse:stock_warehouses'](null,'warehouse','one').filters.company,'A');
  profile.refresh(frm);await new Promise(resolve=>setImmediate(resolve));
  frm.doc.stock_columns=[{column:'Item'}];await buttons['Reset Default Columns']();
  assert.equal(frm.doc.stock_columns.length,6);assert.equal(frm.doc.delivery_columns[0].column,'Customer');

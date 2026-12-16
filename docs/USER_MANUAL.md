@@ -1,13 +1,22 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.69
+**Guide version:** 2.70
 
 **Updated:** 16 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.70 Stock Balance multi-Item selection and Company headings:** **Dashboard
+Profile → Stock Items** (`stock_items`, Table MultiSelect **CFG Kanban Stock
+Item.item_code**) now selects several active Items. Empty means all permitted
+Items within the optional Item Group filter. Migration preserves existing
+single-Item selections in this list. Enable **Use ERPNext Company Abbreviations**
+(`stock_company_abbreviations`) to use native **Company.abbr** in company column
+headings; full Company scope and Warehouse details remain unchanged. See
+[the setup guide](USER_GUIDE_STOCK_BALANCE_FLOOR.md#multi-item-selection-and-company-abbreviations--16-december-2026).
 
 **2.69 Stock Balance Profile Read correction:** Fixed the false complete-scope
 permission denial, including for Administrator. Frappe's permitted database-field
@@ -5476,6 +5485,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.70 | 16 December 2026 | Added Stock Items multi-selection with a preserving post-model-sync migration from the single-Item field, complete selected-Item permission checks and optional native Company abbreviation headings. |
 | 2.69 | 16 December 2026 | Corrected Stock Balance parent Table permission checks that falsely denied Administrator and ordinary readers. Added native Frappe field-catalogue regression coverage and retained custom table/child field Read levels, full scope checks and cache revocation. |
 | 2.68 | 16 December 2026 | Added the read-only Stock Balance Floor provider, explicit ordered Company/Warehouse scope, same-snapshot Warehouse drill-down, native Item Safety Stock comparison and selectable list columns. Added permission-aware caching, stale-data clearing and the Desk-first acceptance guide; multi-company TV remains deferred. |
 | 2.67 | 14 December 2026 | Corrected unbatched Stock Tag Reconciliation ERP balances using the current ledger closing quantity; retained exact Batch/bundle/certificate scopes, negative-stock blocks and existing transaction controls. Documented reloading saved comparisons and verified-zero recovery. |
@@ -7801,7 +7811,8 @@ separate from Sales Order commitments and changes no stock or operational work.
 | --- | --- |
 | Stock Companies (display order) | `stock_companies`, Table **CFG Kanban Stock Company**: `company`, `warehouse_scope` = Selected Warehouses or All Eligible Warehouses. Add 1–8 distinct Companies; drag rows to order company columns. All scope must be explicit. |
 | Selected Stock Warehouses | `stock_warehouses`, Table **CFG Kanban Stock Warehouse**: `company`, `warehouse`. At least one selected Warehouse per Selected scope Company; none for an All scope Company. Active leaves must belong to that Company; disabled/group/Transit-type Warehouses are rejected. |
-| Item scope | `stock_item` for one active Maintain Stock Item; existing `item_group` includes descendants. Both filters apply when supplied. Generic Company, Warehouse and workstation settings do not define this multi-company view. |
+| Item scope | **Stock Items** (`stock_items`, Table MultiSelect **CFG Kanban Stock Item.item_code**) selects one or several active Maintain Stock Items; blank means all permitted Items. Existing `item_group` includes descendants and also restricts the selection. Clear Item Group to select across groups. Old `stock_item` values are migrated into the list and that hidden legacy fallback is cleared. Generic Company, Warehouse and workstation settings do not define this multi-company view. |
+| Company headings | **Use ERPNext Company Abbreviations** (`stock_company_abbreviations`), default off. On uses native `Company.abbr`, requires its Read permission and falls back to full Company Name when blank. Duplicate headings include Company Name. Full Company records still control all totals, permissions and drill-down. |
 | Zero balances | `stock_include_zero_items`, default on. Off hides Items with zero in every selected Warehouse; offsetting positive/negative positions remain. Keep on to see zero-stock safety shortages. |
 | Stock Balance Columns | `stock_columns`, Table **CFG Kanban Dashboard Column**. Approved keys: `item_code` (Item), `item_name` (Item Name), `stock_uom` (Stock UOM), `company_balances` (Company Balances), `combined_on_hand` (Combined On Hand), `safety_stock` (Safety Stock). All six default on. No arbitrary fields. |
 | Column order, visibility, width and format | Drag rows; `enabled` = Show; `width_weight` 1–100; `alignment` Auto/Left/Center/Right; compatible `display_format` Auto/Text/Whole Number/One Decimal. Enable 1–6 distinct choices. Company Balances expands to the ordered Companies and shares its width between them. `stock_layout_preview` previews the choices; Reset Default Columns restores them. Keep Item and Stock UOM visible. |

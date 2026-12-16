@@ -119,3 +119,27 @@ also tested. No running ERP database was used.
 | Native stock reader | Full saved scope opens without any additional role grant. | Pending |
 | Restricted reader | A denied Company/Warehouse/Bin or higher-permission Table/child value still refuses the scope, including after caching. | Pending |
 | Operational integrity | No stock/tag changes occur when reading or refreshing the board. | Pending |
+
+## Multi-Item selection and Company abbreviations — 16 December 2026
+
+Update base: **2090791**. Owner commit/deployed revision: **Pending**.
+
+Local validation: **219 Python tests passed**, including **52 Stock provider/API
+and native field-permission tests** and **6 configuration migration tests**.
+**39 Node tests passed**, including **19 Stock UI/configuration tests**. Native
+Frappe v15.69.2 field-permission source was supplied as described above; SQL uses
+offline adapters. No native site migration or hardware acceptance is implied.
+
+| Live check | Expected | Result |
+| --- | --- | --- |
+| Existing single-Item Profile | After migration the original Item is selected in Stock Items and board totals are unchanged. The hidden legacy field is cleared. | Pending |
+| Select several Items | Choose FLV_WATER and TPJ, Save and open the board. Only those two Items appear, with the existing full-company totals, UOM and safety indicators. | Pending |
+| Remove/change/clear | Remove TPJ and save: it disappears. Change selection while an old snapshot exists: old detail tokens are refused. Clear all pills and save: all permitted Items within Item Group return, without restoring the legacy Item. | Pending |
+| Group and selection | Select an Item outside Item Group: Save gives guidance. Clear Item Group to select across groups. Duplicate, missing, disabled and non-stock selections cannot become a valid scope. | Pending |
+| Read restrictions | Deny one explicitly selected Item, the multi-select container Read level or its child Item field: refuse the cached/new scope. Administrator opens it normally. Unselected Items cannot be requested through the detail API. | Pending |
+| Company abbreviation option | Default off shows full names. Enable to show native ERPNext abbreviations; Company order, totals and full-name warehouse breakdown stay the same. | Pending |
+| Abbreviation permissions/fallback | Blank uses Company Name; duplicate headings remain distinguishable. Denied/revoked `Company.abbr` Read refuses abbreviation mode, including cached requests. Full-name mode does not require that field. | Pending |
+| Migration repeat/failure | Rerun creates no duplicate Item rows and preserves an existing multi-selection. Failed child insertion leaves the legacy filter intact; framework transaction rollback/retry remains the recovery path. No stock or tag documents change. | Pending |
+
+The original native Profile Table correction also covers the new Table MultiSelect
+container. It is never mistaken for a database value field.

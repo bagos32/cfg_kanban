@@ -47,7 +47,7 @@
     }
     frappe.ui.form.on('CFG Kanban Dashboard Profile',{
         setup(frm){
-            frm.set_query('stock_item',()=>({filters:{is_stock_item:1,disabled:0}}));
+            frm.set_query('stock_items',()=>({filters:{is_stock_item:1,disabled:0}}));
             frm.set_query('company','stock_warehouses',()=>({filters:{name:['in',(frm.doc.stock_companies||[]).map(r=>r.company).filter(Boolean)]}}));
             frm.set_query('warehouse','stock_warehouses',(doc,cdt,cdn)=>({filters:{company:locals[cdt][cdn].company||'__none__',is_group:0,disabled:0,warehouse_type:['!=','Transit']}}));
         },

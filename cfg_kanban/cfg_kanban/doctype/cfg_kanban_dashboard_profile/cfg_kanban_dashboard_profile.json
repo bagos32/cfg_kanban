@@ -90,8 +90,10 @@
   "sync_tile_columns",
   "stock_section",
   "stock_companies",
+  "stock_company_abbreviations",
   "stock_warehouses",
   "stock_item",
+  "stock_items",
   "stock_include_zero_items",
   "stock_page_rows",
   "stock_max_items",
@@ -651,10 +653,13 @@
   },
   {
    "fieldname": "stock_item",
-   "label": "Stock Item Filter",
+   "label": "Legacy Stock Item Filter",
    "fieldtype": "Link",
    "options": "Item",
-   "depends_on": "eval:doc.view_type=='Stock Balance'"
+   "depends_on": "eval:doc.view_type=='Stock Balance'",
+   "hidden": 1,
+   "read_only": 1,
+   "description": "Migrated to Stock Items. Retained for older saved configurations only."
   },
   {
    "fieldname": "stock_include_zero_items",
@@ -698,6 +703,22 @@
    "fieldname": "stock_layout_preview",
    "label": "Stock Balance Layout Preview",
    "fieldtype": "HTML",
+   "depends_on": "eval:doc.view_type=='Stock Balance'"
+  },
+  {
+   "fieldname": "stock_items",
+   "label": "Stock Items",
+   "fieldtype": "Table MultiSelect",
+   "options": "CFG Kanban Stock Item",
+   "description": "Select one or more active stock Items. Leave empty for all permitted Items within Item Group. Clear Item Group to select across groups. Rows remain ordered by Item Code.",
+   "depends_on": "eval:doc.view_type=='Stock Balance'"
+  },
+  {
+   "fieldname": "stock_company_abbreviations",
+   "label": "Use ERPNext Company Abbreviations",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Use Company.abbr for company column headings. Totals, permissions and Warehouse details still use the full Company record. Blank abbreviations use Company names.",
    "depends_on": "eval:doc.view_type=='Stock Balance'"
   }
  ],

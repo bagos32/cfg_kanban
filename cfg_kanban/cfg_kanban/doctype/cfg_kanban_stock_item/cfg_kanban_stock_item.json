@@ -1,0 +1,21 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Stock Item",
+ "module": "CFG Kanban",
+ "istable": 1,
+ "editable_grid": 1,
+ "field_order": [
+  "item_code"
+ ],
+ "fields": [
+  {
+   "fieldname": "item_code",
+   "label": "Item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "reqd": 1,
+   "in_list_view": 1
+  }
+ ],
+ "permissions": []
+}

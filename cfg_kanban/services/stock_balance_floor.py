@@ -43,11 +43,12 @@ def _profile_tables(user):
     # containers. Check each container's actual metadata/Read level separately;
     # its child value fields still use the native parent-aware catalogue below.
     meta = frappe.get_meta(PROFILE)
-    for name, child in (('stock_companies', 'CFG Kanban Stock Company'),
-                        ('stock_warehouses', 'CFG Kanban Stock Warehouse'),
-                        ('stock_columns', 'CFG Kanban Dashboard Column')):
+    for name, child, kind in (('stock_companies', 'CFG Kanban Stock Company', 'Table'),
+                             ('stock_warehouses', 'CFG Kanban Stock Warehouse', 'Table'),
+                             ('stock_columns', 'CFG Kanban Dashboard Column', 'Table'),
+                             ('stock_items', 'CFG Kanban Stock Item', 'Table MultiSelect')):
         field = meta.get_field(name)
-        if not field or field.fieldtype != 'Table' or field.options != child:
+        if not field or field.fieldtype != kind or field.options != child:
             _deny()
         level = int(field.permlevel or 0)
         if level and level not in meta.get_permlevel_access(permission_type='read', user=user):
@@ -96,13 +97,27 @@ def configuration(profile):
             frappe.throw('Select at least one Warehouse for each Selected Warehouses Company')
     columns = lists.columns(profile.get('stock_columns'), COLUMNS, DEFAULT_COLUMNS, 'Stock Balance', maximum=len(COLUMNS))
     highlight_safety = profile.get('stock_highlight_safety') not in (0, '0')
+    items = []
+    for row in profile.get('stock_items') or []:
+        item = row.get('item_code')
+        if not isinstance(item, str) or not item.strip() or item in items:
+            frappe.throw('Choose distinct Items in Stock Items')
+        items.append(item)
+    # Backwards-compatible read until the post-model-sync migration moves the
+    # original single selection into stock_items and clears the legacy field.
+    if not items and profile.get('stock_item'):
+        items = [profile.stock_item]
+    max_items = lists.integer(profile.get('stock_max_items'), 500, 1, 2000, 'Maximum Stock Items')
+    if len(items) > max_items:
+        frappe.throw('Stock Balance scope is too large; increase Maximum Stock Items or narrow its selection')
     return dict(companies=companies, columns=columns, highlight_safety=highlight_safety,
+        company_abbreviations=profile.get('stock_company_abbreviations') in (1, '1'),
         read_safety=highlight_safety or any(c['key'] == 'safety_stock' for c in columns),
         page_rows=lists.integer(profile.get('stock_page_rows'), 25, 5, 100, 'Stock rows per page'),
-        max_items=lists.integer(profile.get('stock_max_items'), 500, 1, 2000, 'Maximum Stock Items'),
+        max_items=max_items,
         refresh=lists.integer(profile.get('refresh_interval_seconds'), 30, 10, 300, 'Stock refresh interval'),
         include_zero=profile.get('stock_include_zero_items') not in (0, '0'),
-        item=profile.get('stock_item') or None, item_group=profile.get('item_group') or None)
+        items=items, item_group=profile.get('item_group') or None)
 
 
 def _warehouses(config):
@@ -135,10 +150,17 @@ def _warehouses(config):
 def validate_configuration(profile):
     config = configuration(profile)
     _warehouses(config)
-    if config['item']:
-        item = frappe.get_doc('Item', config['item'])
-        if not item.is_stock_item or item.disabled:
-            frappe.throw('Stock Balance currently supports active ERP stock Items only')
+    if config['items']:
+        items = _raw('Item', ['name', 'is_stock_item', 'disabled', 'item_group'], {'name': ['in', config['items']]}, config['max_items'])
+        if {r.name for r in items} != set(config['items']) or any(not r.is_stock_item or r.disabled for r in items):
+            frappe.throw('Stock Balance currently supports existing active ERP stock Items only')
+        if config['item_group']:
+            group = frappe.get_doc('Item Group', config['item_group'])
+            groups = _raw('Item Group', ['name'], dict(lft=['>=', group.lft], rgt=['<=', group.rgt]), 10000)
+            allowed_groups = {r.name for r in groups}
+            if any(item.item_group not in allowed_groups for item in items):
+                frappe.throw('Selected Stock Items must match the Item Group or its subgroups; '
+                             'clear Item Group to select Items across groups')
     return config
 
 
@@ -146,17 +168,25 @@ def _scope(profile, user):
     if not profile.active or user in (None, '', 'Guest') or user != frappe.session.user:
         _deny()
     config = configuration(profile)
-    _fields(PROFILE, ['name', 'stock_item', 'item_group', 'stock_highlight_safety'], user)
+    _fields(PROFILE, ['name', 'item_group', 'stock_highlight_safety', 'stock_company_abbreviations'], user)
+    if not profile.get('stock_items') and profile.get('stock_item'):
+        _fields(PROFILE, ['stock_item'], user)
     _profile_tables(user)
     _fields('CFG Kanban Stock Company', ['company', 'warehouse_scope'], user, PROFILE)
     _fields('CFG Kanban Stock Warehouse', ['company', 'warehouse'], user, PROFILE)
     _fields('CFG Kanban Dashboard Column', ['column', 'enabled', 'width_weight', 'alignment', 'display_format'], user, PROFILE)
+    _fields('CFG Kanban Stock Item', ['item_code'], user, PROFILE)
     if not _read(PROFILE, ['name'], {'name': profile.name}, user, 1):
         _deny()
     company_names = [r['company'] for r in config['companies']]
-    companies = _read('Company', ['name'], {'name': ['in', company_names]}, user, MAX_COMPANIES)
+    company_fields = ['name', 'abbr'] if config['company_abbreviations'] else ['name']
+    companies = _read('Company', company_fields, {'name': ['in', company_names]}, user, MAX_COMPANIES)
     if set(company_names) != {r.name for r in companies}:
         _deny()
+    labels = {r.name: (r.get('abbr') or '').strip() or r.name for r in companies} if config['company_abbreviations'] else {r.name:r.name for r in companies}
+    for company in config['companies']:
+        label = labels[company['company']]
+        company['label'] = label if list(labels.values()).count(label) == 1 else label+' ('+company['company']+')'
     warehouses = _warehouses(config)
     warehouse_names = [r.name for r in warehouses]
     visible = _read('Warehouse', WAREHOUSE_FIELDS, {'name': ['in', warehouse_names]}, user, MAX_WAREHOUSES)
@@ -170,13 +200,14 @@ def _scope(profile, user):
         descendants = _raw('Item Group', ['name'],
             dict(lft=['>=', group[0].lft], rgt=['<=', group[0].rgt]), 10000)
         filters['item_group'] = ['in', [r.name for r in descendants]]
-    if config['item']:
-        filters['name'] = config['item']
+    if config['items']:
+        filters['name'] = ['in', config['items']]
     item_fields = ITEM_FIELDS + (['safety_stock'] if config['read_safety'] else [])
     items = _read('Item', item_fields, filters, user, config['max_items'])
     items.sort(key=lambda r: (r.name.casefold(), r.name, r.stock_uom or ''))
-    if config['item'] and not items:
-        # An exact Item selection must not quietly disappear through permissions.
+    if config['items'] and {r.name for r in items} != set(config['items']):
+        # No saved explicit selection may quietly disappear through permissions,
+        # inactive Item flags or the optional Item Group intersection.
         _deny()
     if any(not r.stock_uom for r in items):
         frappe.throw('Stock data unavailable: resolve the Item Stock UOM before displaying balances')
@@ -271,7 +302,7 @@ def _data(profile, user):
     # including newly created Warehouses/Bins and access revocations.
     basis = dict(site=frappe.local.site, user=user, profile=profile.as_dict(),
         warehouses=[dict(r) for r in warehouses], items=[dict(r) for r in items],
-        bins=sorted((r.name, r.item_code, r.warehouse) for r in expected), version=2)
+        bins=sorted((r.name, r.item_code, r.warehouse) for r in expected), version=3)
     key = 'cfg-stock-floor:'+hashlib.sha256(json.dumps(basis, sort_keys=True, default=str).encode()).hexdigest()
     cached = lists.cached(key, lambda: _build(profile, user, config, warehouses, items, expected, source_filter),
                           ttl=min(30, config['refresh']))
@@ -288,7 +319,7 @@ def _columns(config):
             if col['alignment'] == 'auto':
                 col['alignment'] = 'right'
         if col['key'] == 'company_balances':
-            columns.extend(dict(col, key='company_'+str(i), label=r['company'], company=r['company'],
+            columns.extend(dict(col, key='company_'+str(i), label=r.get('label') or r['company'], company=r['company'],
                 weight=col['weight']/len(config['companies'])) for i, r in enumerate(config['companies']))
         else:
             columns.append(col)
