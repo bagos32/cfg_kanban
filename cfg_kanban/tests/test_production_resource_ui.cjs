@@ -14,7 +14,7 @@ async function runTests(root=path.resolve(__dirname,'../..')){
    get_value(k){return this.values[k];}
    async set_value(k,v){if(this.values[k]===v)return;this.values[k]=v;if(fields[k]?.change)await fields[k].change();}
    set_df_property(n,k,v){this.props[n+':'+k]=v;}
-   get_field(n){return {set_focus:()=>h.focus++,$input:{on:()=>{}},$wrapper:{html:()=>{}}};}
+   get_field(n){return {set_focus:()=>h.focus++,$input:{on:()=>{},val(){}},$wrapper:{html:()=>{}}};}
    get_primary_btn(){return {trigger:()=>this.options.primary_action({...this.values})};}
    show(){}hide(){this.visible=false;this.onhide?.();}
    $wrapper={is:()=>this.visible};

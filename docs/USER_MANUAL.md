@@ -3253,6 +3253,10 @@ lists, checked labels and custom titles are remembered by that terminal.
 
 Inside **Start Operation Material Run → Scanner Input**, `100` sets **New Output
 Boundary** to `100`; `+5` makes it `105`; another `20` replaces it with `20`.
+**Scanner Input** clears after every scan. Repeatedly scan the same `+1` label
+to add one each time: `100` → `+1` → `+1` → `+1` produces `103`. Enter and Tab
+scanner suffixes are supported. If an older open panel accepts only one scan,
+reload it after installing the repeat-scan correction; the QR labels are unchanged.
 Blank addition starts at zero. Numeric padding and exact decimals are preserved;
 addition to non-numeric text or an overlong result is refused. Raw numbers do not
 edit Material Quantity: use the existing `CFG:QTY:MATERIAL:n` labels for that.

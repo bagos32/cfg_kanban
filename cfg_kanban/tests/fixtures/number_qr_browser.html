@@ -14,7 +14,7 @@ class Wrap{
  on(spec,fn){for(const n of this.nodes){n.handlers||={};n.handlers[spec]=fn;n.addEventListener(spec.split('.')[0],fn);}return this;}
  html(value){for(const n of this.nodes)n.innerHTML=value;return this;}
  find(selector){return new Wrap(this.nodes.flatMap(n=>[...n.querySelectorAll(selector)]));}
- val(){return this.nodes[0]?.value;}trigger(event){this.nodes[0]?.click();return this;}
+ val(value){if(arguments.length){for(const n of this.nodes)n.value=value;return this;}return this.nodes[0]?.value;}trigger(event){this.nodes[0]?.click();return this;}
 }
 const $=input=>typeof input==='string'?new Wrap([...document.querySelectorAll(input.replace(/:visible/g,''))].filter(n=>!n.hidden)):input instanceof Wrap?input:new Wrap(input);
 const __=(text,args)=>String(text).replace(/\{(\d+)\}/g,(_,i)=>args?.[i]??'{'+i+'}');
@@ -28,18 +28,22 @@ const frappe={utils:{get_random:()=>`TEST-${++fixture.sequence}`,escape_html:v=>
   const preview={rule_row:'BAG',item_code:'BAG',stock_uom:'Nos',source_visible_code:a.scan_value,qty:Number(a.quantity||0)};
   return {message:request.method.endsWith('identify_material_run_scan')?{scan_type:'Material',preview}:preview};},
  ui:{Dialog:class{
-  constructor(options){this.options=options;this.fields={};const element=document.createElement('section');element.className='modal';element.setAttribute('role','dialog');element.innerHTML='<h2></h2><div class="fields"></div>';element.querySelector('h2').textContent=options.title;this.element=element;this.$wrapper=new Wrap(element);
+  constructor(options){this.options=options;this.fields={};this.model={};const element=document.createElement('section');element.className='modal';element.setAttribute('role','dialog');element.innerHTML='<h2></h2><div class="fields"></div>';element.querySelector('h2').textContent=options.title;this.element=element;this.$wrapper=new Wrap(element);
    for(const df of options.fields){const box=document.createElement('div');box.className='field'+(df.fieldtype==='HTML'?' full':'');element.querySelector('.fields').append(box);let input;
     if(df.fieldtype!=='HTML'){const label=document.createElement('label');label.textContent=df.label||df.fieldname;box.append(label);
      input=document.createElement(df.fieldtype==='Select'?'select':df.fieldtype==='Button'?'button':'input');input.id='f-'+df.fieldname;label.htmlFor=input.id;if(df.fieldtype!=='Select')input.type=df.fieldtype==='Float'?'number':df.fieldtype==='Button'?'button':'text';
      if(df.fieldtype==='Select')for(const text of String(df.options||'').split('\n')){const option=document.createElement('option');option.value=option.textContent=text;input.append(option);}
      if(df.fieldtype==='Button'){input.textContent=df.label;input.addEventListener('click',df.click);}else input.value=df.default??'';box.append(input);}
+    this.model[df.fieldname]=df.default;
+    if(input&&df.fieldtype==='Data'){let timer;input.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>this.set_value(df.fieldname,input.value),500);});input.addEventListener('change',()=>this.set_value(df.fieldname,input.value));}
     const field={df:{...df},$input:new Wrap(input),$wrapper:new Wrap(box),set_focus:()=>input?.focus()};this.fields[df.fieldname]=field;
    }
    this.primary=document.createElement('button');this.primary.type='button';this.primary.textContent=options.primary_action_label;this.primary.addEventListener('click',()=>options.primary_action({}));element.append(this.primary);fixture.dialog=this;
   }
   get_field(name){return this.fields[name];}get_value(name){return this.fields[name]?.$input.nodes[0]?.value;}
-  set_value(name,value){const field=this.fields[name];if(field?.$input.nodes[0])field.$input.nodes[0].value=value??'';return Promise.resolve();}
+  // Frappe ControlData updates its model on a debounced input event. An equal
+  // model assignment can be skipped while the visible wedge input is nonempty.
+  set_value(name,value){if(this.model[name]===value)return Promise.resolve();this.model[name]=value;const field=this.fields[name];if(field?.$input.nodes[0])field.$input.nodes[0].value=value??'';return Promise.resolve();}
   set_df_property(name,key,value){const f=this.fields[name];f.df[key]=value;if(key==='hidden')f.$wrapper.nodes[0].hidden=!!value;if(key==='read_only'&&f.$input.nodes[0])f.$input.nodes[0].readOnly=!!value;}
   get_primary_btn(){return new Wrap(this.primary);}show(){document.querySelector('#dialogs').append(this.element);}hide(){this.element.remove();this.onhide?.();}
  }}};

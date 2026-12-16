@@ -3479,6 +3479,10 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		const field = dialog.get_field("scanner_command");
 		const raw_value = String(raw_command || "").trim();
 		const command = raw_value.toUpperCase();
+		// Wedge input reaches the DOM before ControlData's debounced model update.
+		// set_value("") may skip an equal model value, leaving the previous scan
+		// visible. Clear synchronously so the next label cannot append to it.
+		if (field.$input) field.$input.val("");
 		await dialog.set_value("scanner_command", "");
 		const selection_values = dialog.cfg_scanner_selection_values || [];
 		const selection_field = dialog.cfg_scanner_selection_field;

@@ -35,7 +35,7 @@ async function runTests(root=path.resolve(__dirname,'../..')) {
                 set_value(key,value){this.values[key]=value;return Promise.resolve();}
                 get_value(key){return this.values[key];}
                 set_df_property(name,key,value){this.props[name+':'+key]=value;}
-                get_field(name){return {df:{read_only:this.props[name+':read_only']},$input:{on(){}},$wrapper:{html:value=>{h.guides[name]=value;}},set_focus:()=>h.focus++};}
+                get_field(name){return {df:{read_only:this.props[name+':read_only']},$input:{on(){},val(){}},$wrapper:{html:value=>{h.guides[name]=value;}},set_focus:()=>h.focus++};}
                 get_primary_btn(){return {trigger:()=>this.options.primary_action({...this.values})};}
                 show(){}
                 hide(){this.visible=false;if(this.onhide)this.onhide();}

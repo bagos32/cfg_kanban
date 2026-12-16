@@ -132,7 +132,7 @@ async function runTests(root = path.resolve(__dirname, '../..'), panelOverride) 
                 set_value(key,value){this.values[key]=value;return Promise.resolve();}
                 get_value(key){return this.values[key];}
                 set_df_property(){}
-                get_field(name){return {$input:{on(){}},$wrapper:{html:value=>{h.fields[name]=value;}},set_focus:()=>h.focus++};}
+                get_field(name){return {$input:{on(){},val(){}},$wrapper:{html:value=>{h.fields[name]=value;}},set_focus:()=>h.focus++};}
                 get_primary_btn(){return {trigger:()=>this.options.primary_action({...this.values})};}
                 show(){}
                 hide(){this.visible=false;if(this.onhide)this.onhide();}

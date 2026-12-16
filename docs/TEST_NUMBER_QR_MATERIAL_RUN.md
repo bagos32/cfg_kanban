@@ -1,6 +1,7 @@
 # Plain-number QR labels and Material Run output boundary
 
-Base revision: **b0f9996**. Prepared 16 December 2026. This extends the existing
+Feature base revision: **b0f9996**; repeat-scan correction base: **be28df5**.
+Prepared 16 December 2026. This extends the existing
 Production Operator scanner, command-label printer and Material Run dialog.
 It creates no new transaction, permission, Card type or ERP stock movement.
 Live-site and physical keyboard-wedge acceptance must be recorded separately.
@@ -34,6 +35,10 @@ Live-site and physical keyboard-wedge acceptance must be recorded separately.
 3. For an operation configured to capture an output boundary, scan `100` into
    **Scanner Input**. **New Output Boundary** becomes `100`. Scan `+5`: it becomes
    `105`. A later `20` replaces it with `20`; it does not append digits.
+   Scanner Input must empty after each scan. Repeating the same `+1` label adds
+   one every time: `100` → `+1` → `+1` → `+1` becomes `103`. Use Enter or Tab as
+   the scanner suffix. The repeat-scan correction requires reloading an older
+   open panel after updating; it does not require reprinting the labels.
 4. Addition to a blank boundary starts from zero. Numeric leading-zero padding is
    retained during addition: `00100` then `+5` becomes `00105`. Decimal arithmetic
    remains exact: `0.1` then `+0.2` becomes `0.3`. The existing 140-character
@@ -88,6 +93,7 @@ Use scanner Enter/Tab suffix and actual kiosk/full-screen mode.
 | --- | --- | --- |
 | QR content | Scan the printed labels into a neutral text field: exactly `100` and `+5`, without a CFG prefix. Custom title does not change payload. | Pending |
 | Set/add/replace | Open the run, scan 100 → +5 → 20. Boundary is 100 → 105 → 20; Material Quantity stays unchanged. | Pending |
+| Repeated same label | Scan 100 → +1 → +1 → +1. Boundary reaches 103; Scanner Input empties each time. Repeat with Tab suffix, after a pause and after a rejected scan. No old scan text reappears. | Pending |
 | Empty/zero/padding/decimal | Blank +5 becomes 5; 0 sets zero; 00100 +5 becomes 00105; 0.1 +0.2 becomes 0.3. | Pending |
 | Text/malformed/limit | +5 against LOT-A, malformed + input and overlong arithmetic show an error, preserve the last good boundary and restore focus. | Pending |
 | Physical numeric tag | Unarmed numeric source tag resolves as material; explicit Boundary Next then the same code captures the boundary. Wrong/held/expired sources retain native rejection. | Pending |
@@ -122,11 +128,28 @@ These results use synthetic fixtures rather than a running Frappe site. Native
 ERPNext integration, physical scanner and kiosk acceptance remain **Pending** in
 the table above. No site migration, build, deployment or stock posting was run.
 
+### Repeat-scan correction
+
+The original fixture always cleared the DOM when setting a dialog value and
+missed Frappe ControlData's equal-model-value optimization. Real keyboard-wedge
+input changes the visible field before the debounced model update. An attempted
+`set_value("")` can therefore skip the visible reset, leaving the next label to
+append to the previous scan. The shared confirmation-scanner handler now clears
+the DOM synchronously before updating the model. Arithmetic, physical-identity
+classification, operator authorization and the final confirmation are unchanged.
+
+The revised model/DOM fixture reproduced the bug before the fix, and all six new
+focused scanner tests initially failed. With the correction, **187 Python tests**,
+**115 JavaScript checks** and **eight isolated Chrome checks** pass, including `100` then repeated
+`+1`, Enter/Tab, delayed input events, error recovery, material quantity commands,
+numeric physical tags and frozen confirmation payloads. The five existing QR
+images still decode to their original payloads. Live-device checks remain Pending.
+
 ## Repeatable offline checks
 
 ```bash
 python3 -B -m unittest cfg_kanban.tests.test_number_labels cfg_kanban.tests.test_operator_auth cfg_kanban.tests.test_material_run_scan_routing cfg_kanban.tests.test_operation_material_run_contract
-node --test cfg_kanban/tests/test_number_input.cjs cfg_kanban/tests/test_number_labels_ui.cjs
+node --test cfg_kanban/tests/test_confirmation_scanner_input.cjs cfg_kanban/tests/test_number_input.cjs cfg_kanban/tests/test_number_labels_ui.cjs
 node cfg_kanban/tests/test_material_run_pre_use_ui.cjs
 node cfg_kanban/tests/run_number_qr_browser.mjs
 ```
