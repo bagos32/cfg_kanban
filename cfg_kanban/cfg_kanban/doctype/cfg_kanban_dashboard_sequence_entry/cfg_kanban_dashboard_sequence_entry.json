@@ -1,0 +1,33 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Dashboard Sequence Entry",
+ "module": "CFG Kanban",
+ "istable": 1,
+ "editable_grid": 1,
+ "field_order": [
+  "dashboard_profile",
+  "page_seconds"
+ ],
+ "fields": [
+  {
+   "fieldname": "dashboard_profile",
+   "label": "Dashboard Profile",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Dashboard Profile",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 8
+  },
+  {
+   "fieldname": "page_seconds",
+   "label": "Seconds per Page",
+   "fieldtype": "Int",
+   "default": "15",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "Show every page of this Profile for 5–300 seconds each, then move to the next Profile."
+  }
+ ],
+ "permissions": []
+}

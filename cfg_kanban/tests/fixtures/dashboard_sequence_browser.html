@@ -1,0 +1,75 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard Sequence — synthetic browser acceptance</title>
+<link rel="stylesheet" href="/cfg_kanban/public/css/sales_delivery_queue.css">
+<style>:root{--text-color:#172b4d;--text-muted:#52606d}body{margin:20px;font:18px system-ui;background:white;color:var(--text-color)}button,select{font:inherit;padding:7px}.cfg-sequence-controls{display:flex;gap:16px;align-items:center;margin:16px 0}.cfg-sequence-controls strong{color:#185abc}.btn-link{border:0;background:transparent;color:#185abc}</style>
+</head><body><label>Combined Profile <select id="profile"></select></label><main id="app"></main>
+<script>
+// Minimal native-DOM adapter for the Floor's Frappe/jQuery UI boundaries. The
+// application controller, real timers, list renderer and CSS are not replaced.
+class Q{
+ constructor(nodes){this.nodes=Array.isArray(nodes)?nodes:[nodes];this.length=this.nodes.length;this.nodes.forEach((n,i)=>this[i]=n);}
+ empty(){this[0].replaceChildren();return this;}
+ text(value){if(value===undefined)return this[0].textContent;this[0].textContent=value;return this;}
+ html(value){this[0].textContent=value;return this;}
+ appendTo(target){target[0].append(this[0]);return this;}
+ prependTo(target){target[0].prepend(this[0]);return this;}
+ find(selector){return new Q([...this[0].querySelectorAll(selector)]);}
+ remove(){this.nodes.forEach(n=>n.remove());return this;}
+ prop(name,value){this[0][name]=value;return this;}
+ attr(name,value){if(value===undefined)return this[0].getAttribute(name);this[0].setAttribute(name,value);return this;}
+ addClass(value){this[0].classList.add(...value.split(' '));return this;}
+ removeClass(value){this[0].classList.remove(...value.split(' '));return this;}
+ toggleClass(value,on){this[0].classList.toggle(value,on);return this;}
+ on(type,selector,fn){if(typeof selector==='function'){fn=selector;selector=null;}for(const node of this.nodes)node.addEventListener(type.split('.')[0],event=>{const target=selector?event.target.closest(selector):node;if(target)fn.call(target,event);});return this;}
+}
+window.$=input=>{
+ if(input==='.modal:visible')return new Q([]);
+ if(typeof input!=='string')return new Q(input);
+ if(input.startsWith('<')){const t=document.createElement('template');t.innerHTML=input;return new Q(t.content.firstChild);}
+ return new Q([...document.querySelectorAll(input)]);
+};
+window.__=value=>value;
+window.fixture={calls:[],frames:[],fail:false};
+function leaf(name,count){return {mode:'stock_balance',snapshot_token:'synthetic-'+name,today:'2026-12-16',updated_at:'Synthetic current snapshot',data_age_seconds:0,
+ profile:{name,title:name,profile_name:name,access_mode:'Read Only',page_rows:5,show_statistics:0,refresh_interval_seconds:10,stale_seconds:30},group_by:'None',warnings:[],
+ columns:[{key:'item_code',label:'Item',kind:'text',weight:30},{key:'stock_uom',label:'Stock UOM',kind:'text',weight:10},{key:'company_0',label:'MFG',company:'Full Manufacturing Company',kind:'stock_quantity',weight:30},{key:'combined_on_hand',label:'Combined On Hand',kind:'stock_quantity',weight:30}],
+ rows:Array.from({length:count},(_,i)=>({name:name+i,item_code:name+i,stock_uom:'Nos',company_0:100+i,combined_on_hand:100+i}))};}
+window.frappe={pages:{'kanban-floor':{}},utils:{get_url_arg:()=>null,escape_html:value=>String(value)},require:async()=>{},
+ ui:{make_app_page:()=>({main:$(document.getElementById('app')),add_field:options=>{
+  const select=document.getElementById('profile'),field={df:{},get_value:()=>select.value,set_value:value=>{select.value=value;},refresh:()=>{select.replaceChildren(...field.df.options.map(row=>new Option(row.label,row.value)));}};
+  select.onchange=()=>options.change();return field;
+ },set_primary_action(){},add_inner_button(){}})},
+ call:async request=>{
+  fixture.calls.push(request);
+  if(request.method.endsWith('get_profiles'))return {message:[{name:'COMBINED',profile_name:'Five pages then two pages',view_type:'Profile Sequence'},{name:'SECOND_COMBINATION',profile_name:'Two pages then five pages',view_type:'Profile Sequence'}]};
+  if(fixture.fail)throw Error('Synthetic access failure');
+  const entries=(request.args.profile_name==='SECOND_COMBINATION'?['B','A']:['A','B']).map(profile=>({profile,title:'Profile '+profile,page_seconds:5}));
+  const index=Number(request.args.sequence_position)||0,current=entries[index].profile;
+  return {message:{mode:'profile_sequence',sequence:{name:request.args.profile_name,title:request.args.profile_name,version:'browser-v1',index,entries,current_profile:current,page_seconds:5},dashboard:leaf(current,current==='A'?25:10)}};
+ }};
+function currentFrame(){const banner=document.querySelector('.cfg-sequence-controls'),title=document.querySelector('.cfg-soq-heading h2');if(!banner||!title)return null;const m=banner.textContent.match(/Page (\d+)\/(\d+)/);return m?title.textContent+':'+(Number(m[1])-1):null;}
+new MutationObserver(()=>{const frame=currentFrame();if(frame&&fixture.frames.at(-1)!==frame)fixture.frames.push(frame);}).observe(document.getElementById('app'),{subtree:true,childList:true,characterData:true});
+window.runDashboardSequenceTests=async function(){
+ const checks=[],assert=(condition,label)=>{if(!condition)throw Error(label);checks.push(label);};
+ const wait=async(predicate,limit)=>{const deadline=performance.now()+limit;while(!predicate()){if(performance.now()>deadline)throw Error('Timed out waiting for sequence: '+JSON.stringify(fixture.frames));await new Promise(resolve=>setTimeout(resolve,50));}};
+ await wait(()=>fixture.frames.length>=8,39000);
+ assert(JSON.stringify(fixture.frames.slice(0,8))===JSON.stringify(['A:0','A:1','A:2','A:3','A:4','B:0','B:1','A:0']),'Five pages complete, then two pages, then loop');
+ assert(fixture.calls.filter(r=>r.method.endsWith('get_dashboard')).length>3,'Source refresh continues during playback');
+ document.querySelector('.cfg-sequence-pause').click();const paused=currentFrame();await new Promise(resolve=>setTimeout(resolve,5200));
+ assert(currentFrame()===paused,'Pause holds the current page');
+ document.querySelector('.cfg-sequence-pause').click();await wait(()=>currentFrame()!==paused,6000);
+ assert(currentFrame()==='A:1','Resume waits and advances the same profile');
+ const select=document.getElementById('profile');select.value='SECOND_COMBINATION';select.dispatchEvent(new Event('change'));
+ await wait(()=>currentFrame()==='B:0',2000);
+ assert(location.search.includes('SECOND_COMBINATION'),'URL keeps the selected combined Profile');
+ assert(document.querySelectorAll('tbody tr').length===5,'Existing page size is preserved');
+ fixture.fail=true;await frappe.pages['kanban-floor'].on_page_show();
+ assert(!document.querySelector('.cfg-soq-table'),'Access/refresh failure clears source quantities');
+ assert(document.getElementById('app').textContent.includes('paused'),'Failure identifies the paused sequence');
+ frappe.pages['kanban-floor'].on_page_hide();return {checks,frames:fixture.frames,calls:fixture.calls.length};
+};
+</script>
+<script src="/cfg_kanban/public/js/sales_delivery_queue.js"></script>
+<script src="/cfg_kanban/cfg_kanban/page/kanban_floor/kanban_floor.js"></script>
+<script>frappe.pages['kanban-floor'].on_page_load(document.getElementById('app'));</script>
+</body></html>

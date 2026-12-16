@@ -25,13 +25,14 @@
         $('<small></small>').text(rows.length+' '+__('visible columns')).appendTo(target);
     }
     async function view(frm){
-        const type=frm.doc.view_type,stock=type==='Stock Balance',sync=type==='Process Synchronization Board',service=type==='Service Task Floor',list=listViews.includes(type);
-        frm.toggle_display(['workstations','queue_depth','column_count','show_completed'],!list&&!stock);
-        frm.toggle_display('default_shift',service?frm.doc.service_completed_retention==='Current Shift':!list&&!stock);
-        frm.toggle_display(['production_line','warehouse','customer','company'],!service&&!sync&&!stock);
-        frm.toggle_display('item_group',!service&&!sync);
-        if((service||sync||stock)&&frm.doc.access_mode!=='Read Only')await frm.set_value('access_mode','Read Only');
-        frm.toggle_enable('access_mode',!service&&!sync&&!stock);
+        const type=frm.doc.view_type,sequence=type==='Profile Sequence',stock=type==='Stock Balance',sync=type==='Process Synchronization Board',service=type==='Service Task Floor',list=listViews.includes(type);
+        frm.toggle_display(['workstations','queue_depth','column_count','show_completed'],!list&&!stock&&!sequence);
+        frm.toggle_display(['refresh_interval_seconds','show_statistics','show_alerts'],!sequence);
+        frm.toggle_display('default_shift',service?frm.doc.service_completed_retention==='Current Shift':!list&&!stock&&!sequence);
+        frm.toggle_display(['production_line','warehouse','customer','company'],!service&&!sync&&!stock&&!sequence);
+        frm.toggle_display('item_group',!service&&!sync&&!sequence);
+        if((service||sync||stock||sequence)&&frm.doc.access_mode!=='Read Only')await frm.set_value('access_mode','Read Only');
+        frm.toggle_enable('access_mode',!service&&!sync&&!stock&&!sequence);
         if(!list)return;
         const request=(frm.__cfg_list_request||0)+1;frm.__cfg_list_request=request;
         const info=await catalogue(frm);if(frm.doc.view_type!==type||frm.__cfg_list_request!==request)return;
@@ -47,6 +48,7 @@
     }
     frappe.ui.form.on('CFG Kanban Dashboard Profile',{
         setup(frm){
+            frm.set_query('dashboard_profile','sequence_entries',()=>({filters:{active:1,view_type:['!=','Profile Sequence'],name:['!=',frm.doc.name||'__new__']}}));
             frm.set_query('stock_items',()=>({filters:{is_stock_item:1,disabled:0}}));
             frm.set_query('company','stock_warehouses',()=>({filters:{name:['in',(frm.doc.stock_companies||[]).map(r=>r.company).filter(Boolean)]}}));
             frm.set_query('warehouse','stock_warehouses',(doc,cdt,cdn)=>({filters:{company:locals[cdt][cdn].company||'__none__',is_group:0,disabled:0,warehouse_type:['!=','Transit']}}));

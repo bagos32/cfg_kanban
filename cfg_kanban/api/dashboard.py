@@ -20,7 +20,7 @@ def get_profiles():
     _require_dashboard_role()
     filters = {"active": 1}
     if not set(frappe.get_roles()).intersection({"Manufacturing User", "Manufacturing Manager", "System Manager"}):
-        views = ["Logistics and Delivery"]
+        views = ["Logistics and Delivery", "Profile Sequence"]
         if frappe.has_permission("Bin", "read"):
             views.append("Stock Balance")
         if frappe.has_permission("Sales Order", "read"):
@@ -40,12 +40,31 @@ def get_profiles():
 
 
 @frappe.whitelist()
-def get_dashboard(profile_name):
+def get_dashboard(profile_name, sequence_position=0, sequence_version=None):
     _require_dashboard_role()
+    profile = _read_profile(profile_name)
+    if profile.view_type == 'Profile Sequence':
+        from cfg_kanban.services.dashboard_sequence import snapshot
+        return snapshot(profile, frappe.session.user, sequence_position, sequence_version, _sequence_source)
+    return _profile_dashboard(profile)
+
+
+def _read_profile(profile_name):
     profile = frappe.get_doc("CFG Kanban Dashboard Profile", profile_name)
     profile.check_permission("read")
     if not profile.active:
         frappe.throw("Dashboard Profile is inactive")
+    return profile
+
+
+def _sequence_source(profile_name):
+    profile = _read_profile(profile_name)
+    if profile.view_type == 'Profile Sequence':
+        frappe.throw('Nested Profile Sequences are not supported')
+    return _profile_dashboard(profile)
+
+
+def _profile_dashboard(profile):
     if profile.view_type == "Stock Balance":
         from cfg_kanban.services.stock_balance_floor import snapshot
         return snapshot(profile, frappe.session.user)

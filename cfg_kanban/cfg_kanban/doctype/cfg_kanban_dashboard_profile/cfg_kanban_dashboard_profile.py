@@ -5,6 +5,9 @@ from frappe.utils import cint
 
 class CFGKanbanDashboardProfile(Document):
     def validate(self):
+        if self.view_type == 'Profile Sequence':
+            from cfg_kanban.services.dashboard_sequence import validate_configuration
+            validate_configuration(self)
         if self.view_type == "Stock Balance":
             from cfg_kanban.services.stock_balance_floor import validate_configuration
             validate_configuration(self)

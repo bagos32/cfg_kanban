@@ -99,7 +99,9 @@
   "stock_max_items",
   "stock_highlight_safety",
   "stock_columns",
-  "stock_layout_preview"
+  "stock_layout_preview",
+  "sequence_section",
+  "sequence_entries"
  ],
  "fields": [
   {
@@ -123,7 +125,7 @@
    "fieldname": "view_type",
    "label": "View Type",
    "fieldtype": "Select",
-   "options": "Management Overview\nPlant Queue\nSupervisor Sequence Control\nStation Display\nWarehouse Response\nLogistics and Delivery\nSales Progress\nSales Order Delivery Queue\nService Task Floor\nProcess Synchronization Board\nStock Balance",
+   "options": "Management Overview\nPlant Queue\nSupervisor Sequence Control\nStation Display\nWarehouse Response\nLogistics and Delivery\nSales Progress\nSales Order Delivery Queue\nService Task Floor\nProcess Synchronization Board\nStock Balance\nProfile Sequence",
    "default": "Station Display",
    "reqd": 1,
    "in_list_view": 1,
@@ -720,6 +722,21 @@
    "default": "0",
    "description": "Use Company.abbr for company column headings. Totals, permissions and Warehouse details still use the full Company record. Blank abbreviations use Company names.",
    "depends_on": "eval:doc.view_type=='Stock Balance'"
+  },
+  {
+   "fieldname": "sequence_section",
+   "label": "Combined Profile — Sequence",
+   "fieldtype": "Section Break",
+   "description": "Complete all pages of each saved Profile in row order, then loop. Signed-in Kanban Floor only. Source filters, refresh and native permissions remain in force.",
+   "depends_on": "eval:doc.view_type=='Profile Sequence'"
+  },
+  {
+   "fieldname": "sequence_entries",
+   "label": "Profiles to Cycle (display order)",
+   "fieldtype": "Table",
+   "options": "CFG Kanban Dashboard Sequence Entry",
+   "description": "Add 1–20 active individual Profiles. Drag rows to order them. Each row sets seconds per page; nested sequences are not supported.",
+   "depends_on": "eval:doc.view_type=='Profile Sequence'"
   }
  ],
  "permissions": [

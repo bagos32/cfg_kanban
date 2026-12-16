@@ -1,6 +1,7 @@
 frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Kanban Floor"), single_column: true });
-	const state = { profile: null, timer: null, profiles: [], data: null, dragged: null, salesPage: 0, staleTimer: null, syncExpires: 0, loadSerial: 0, stockDialog: null };
+	const state = { profile: null, timer: null, profiles: [], data: null, dragged: null, salesPage: 0, staleTimer: null, syncExpires: 0, loadSerial: 0, stockDialog: null,
+        sequence: null, sequenceTimer: null, sequencePaused: false, sequenceTurned: 0, sequenceNeedsDwell: false, pageCount: 1, sourceProfile: null, visible: true, initialised: false };
 	const profile_field = page.add_field({
 		label: __("Display Profile"), fieldtype: "Select", fieldname: "profile",
 		change: () => select_profile(profile_field.get_value()),
@@ -16,6 +17,7 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 		profile_field.refresh();
 		const requested = frappe.utils.get_url_arg("profile");
 		const selected = state.profiles.find((row) => row.name === requested || row.profile_name === requested) || state.profiles[0];
+		state.initialised = true;
 		if (selected) {
 			profile_field.set_value(selected.name);
 			await select_profile(selected.name);
@@ -27,38 +29,42 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 
 	async function select_profile(name) {
 		if (!name) return;
-		if(state.profile!==name){state.loadSerial++;if(state.stockDialog){const old=state.stockDialog;state.stockDialog=null;old.hide();}clearTimeout(state.staleTimer);state.syncExpires=0;state.data=null;$root.empty();}
+		if(state.profile!==name){state.profile=name;state.loadSerial++;state.sequence=null;state.sequencePaused=false;state.sequenceNeedsDwell=false;state.sourceProfile=null;clearTimeout(state.sequenceTimer);if(state.stockDialog){const old=state.stockDialog;state.stockDialog=null;old.hide();}clearTimeout(state.staleTimer);state.syncExpires=0;state.data=null;$root.empty();}
 		state.profile = name; state.salesPage=0;
 		history.replaceState(null, "", `${location.pathname}?profile=${encodeURIComponent(name)}`);
 		await load_dashboard();
 	}
 
 	async function load_dashboard() {
-		if (!state.profile || state.stockDialog) return;
+		if (!state.profile || state.stockDialog || !state.visible) return;
 		const serial=++state.loadSerial, requested_profile=state.profile, requested_at=performance.now();
+		const args={profile_name:state.profile};
+        if(state.sequence){args.sequence_position=state.sequence.index;args.sequence_version=state.sequence.version;}
 		let response;
         try { response = await frappe.call({
-			method: "cfg_kanban.api.dashboard.get_dashboard", args: { profile_name: state.profile },
-			freeze: !state.timer, freeze_message: __("Loading Kanban Floor..."),
+			method: "cfg_kanban.api.dashboard.get_dashboard", args,
+			freeze: !state.timer&&!state.sequence, freeze_message: __("Loading Kanban Floor..."),
 		}); } catch(error) {
             if(state.profile!==requested_profile||serial!==state.loadSerial)return;
-            if(['sales_order_delivery','service_task_floor','process_synchronization','stock_balance'].includes(state.data?.mode) || ['Sales Order Delivery Queue','Service Task Floor','Process Synchronization Board','Stock Balance'].includes(state.profiles.find(p=>p.name===requested_profile)?.view_type)){
-                clearTimeout(state.staleTimer);state.data=null;$root.empty().text(__('Dashboard list could not refresh. Review access or profile scope, then Refresh.'));schedule(30);return;
+            if(state.sequence || ['sales_order_delivery','service_task_floor','process_synchronization','stock_balance'].includes(state.data?.mode) || ['Profile Sequence','Sales Order Delivery Queue','Service Task Floor','Process Synchronization Board','Stock Balance'].includes(state.profiles.find(p=>p.name===requested_profile)?.view_type)){
+                dashboard_error();return;
             }
             throw error;
         }
 		if (state.profile!==requested_profile||serial!==state.loadSerial) return;
+        const sequence=response.message.mode==='profile_sequence'?response.message.sequence:null;
+        if(sequence)response.message=response.message.dashboard;
 		if (["sales_order_delivery", "service_task_floor", "process_synchronization", "stock_balance"].includes(response.message.mode)) {
             try { await frappe.require("cfg_sales_delivery_queue.bundle.js"); }
             catch(error){
                 if(state.profile!==requested_profile||serial!==state.loadSerial)return;
-                clearTimeout(state.staleTimer);state.data=null;$root.empty().text(__('Dashboard display could not load. Refresh to retry.'));schedule(30);return;
+                dashboard_error(__('Dashboard display could not load. Refresh to retry.'));return;
             }
             if(state.profile!==requested_profile||serial!==state.loadSerial)return;
             clearTimeout(state.staleTimer);
-            state.data=response.message;
-            if(['process_synchronization','stock_balance'].includes(state.data.mode)){
-                state.syncExpires=requested_at+(Number(state.data.profile.stale_seconds)||12)*1000-Number(state.data.data_age_seconds||0)*1000;
+            apply_snapshot(response.message,sequence);
+            if(state.sequence||['process_synchronization','stock_balance'].includes(state.data.mode)){
+                state.syncExpires=requested_at+(Number(state.data.profile.stale_seconds)||(state.sequence?Math.min(300,Math.max(30,2*Number(state.data.profile.refresh_interval_seconds||30))):12))*1000-Number(state.data.data_age_seconds||0)*1000;
                 if(!check_sync_age()){schedule(5);return;}
                 state.staleTimer=setTimeout(check_sync_age,Math.max(0,state.syncExpires-performance.now()));
             }else state.syncExpires=0;
@@ -66,47 +72,129 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
             schedule(response.message.profile.refresh_interval_seconds||30);return;
         }
 		if (response.message.mode === "logistics") {
-			await frappe.require("/assets/cfg_kanban/js/logistics_floor.js");
+			try{await frappe.require("/assets/cfg_kanban/js/logistics_floor.js");}catch(error){if(state.profile===requested_profile&&serial===state.loadSerial)dashboard_error();return;}
 			if (state.profile!==requested_profile||serial!==state.loadSerial) return;
-			state.data=response.message;
-			$root.html(window.cfg_logistics_floor.render(response.message,frappe.utils.escape_html));
+			apply_snapshot(response.message,sequence);
+			try{$root.html(window.cfg_logistics_floor.render(response.message,frappe.utils.escape_html));}catch(error){dashboard_error();return;}
+            sequence_rendered(1,requested_at);
 			schedule(response.message.profile.refresh_interval_seconds || 30);
 			return;
 		}
-		render(response.message);
+        apply_snapshot(response.message,sequence);
+		try{render(response.message);}catch(error){dashboard_error();return;}
+        sequence_rendered(1,requested_at);
 		schedule(response.message.profile.refresh_interval_seconds || 30);
 	}
 
+    function apply_snapshot(data,sequence){
+        const previous=state.sequence;
+        if(sequence){
+            if(!previous||previous.version!==sequence.version||previous.current_profile!==sequence.current_profile||previous.index!==sequence.index){
+                state.salesPage=0;state.sequenceNeedsDwell=true;
+            }else if(!state.data)state.sequenceNeedsDwell=true;
+            state.sequence=sequence;state.sourceProfile=sequence.current_profile;
+        }else{
+            state.sequence=null;state.sequenceNeedsDwell=false;state.sourceProfile=state.profile;clearTimeout(state.sequenceTimer);
+        }
+        state.data=data;
+    }
+
     function check_sync_age(){
         if(state.syncExpires && performance.now()>=state.syncExpires){
-            const stock=state.data?.mode==='stock_balance';state.data=null;$root.empty().addClass('cfg-stock-unavailable').text(__(stock?'Stock data stale · balances cleared. Refresh to reconnect.':'Data Stale · resource readiness cleared. Reconnecting…'));if(state.stockDialog)state.stockDialog.get_field('stock_detail').$wrapper.empty().text(__('Stock snapshot expired. Close and refresh the board.'));return false;
+            const stock=state.data?.mode==='stock_balance',sync=state.data?.mode==='process_synchronization';state.data=null;clearTimeout(state.sequenceTimer);$root.empty().addClass('cfg-stock-unavailable').text(__(stock?'Stock data stale · balances cleared. Refresh to reconnect.':sync?'Data Stale · resource readiness cleared. Reconnecting…':'Dashboard data stale · values cleared. Refresh to reconnect.'));if(state.stockDialog)state.stockDialog.get_field('stock_detail').$wrapper.empty().text(__('Stock snapshot expired. Close and refresh the board.'));return false;
         }
         return true;
     }
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden)check_sync_age();});
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden){check_sync_age();if(state.sequence){state.sequenceTurned=performance.now();if(state.data)arm_sequence();else load_dashboard();}}else clearTimeout(state.sequenceTimer);});
 
     function render_sales(){
         if(!state.data||!check_sync_age())return;
-        const queue=window.CFGDashboardList.render(state.data,{page:state.salesPage});
+        let queue;
+        try{
+            queue=window.CFGDashboardList.render(state.data,{page:state.salesPage});
+            // A fresh result may have fewer pages. Finish its last current page
+            // instead of wrapping back to page one on every refresh.
+            if(state.sequence&&state.salesPage>=queue.pages)queue=window.CFGDashboardList.render(state.data,{page:Math.max(0,queue.pages-1)});
+        }catch(error){dashboard_error();return;}
         state.salesPage=queue.page;$root.empty().removeClass("cfg-supervisor cfg-stock-unavailable");$root[0].appendChild(queue.element);
         const nav=$("<div class='d-flex my-3' style='gap:8px'></div>").appendTo($root);
-        $("<button class='btn btn-default btn-sm'></button>").text(__("Previous Page")).prop('disabled',queue.page===0).appendTo(nav).on('click',()=>{state.salesPage--;render_sales();});
-        $("<button class='btn btn-default btn-sm'></button>").text(__("Next Page")).prop('disabled',queue.page+1>=queue.pages).appendTo(nav).on('click',()=>{state.salesPage++;render_sales();});
+        $("<button class='btn btn-default btn-sm'></button>").text(__("Previous Page")).prop('disabled',queue.page===0).appendTo(nav).on('click',()=>{state.salesPage--;state.sequenceTurned=performance.now();render_sales();});
+        $("<button class='btn btn-default btn-sm'></button>").text(__("Next Page")).prop('disabled',queue.page+1>=queue.pages).appendTo(nav).on('click',()=>{state.salesPage++;state.sequenceTurned=performance.now();render_sales();});
+        sequence_rendered(queue.pages);
+    }
+
+    function dashboard_error(message){
+        clearTimeout(state.staleTimer);clearTimeout(state.sequenceTimer);state.data=null;
+        $root.empty().text(message||__(state.sequence?'Profile Sequence paused: could not refresh the selected Profile. Review access or configuration, then Refresh.':'Dashboard list could not refresh. Review access or profile scope, then Refresh.'));
+        schedule(30);
+    }
+
+    function sequence_rendered(pages,requested_at){
+        if(!state.sequence)return;
+        if(state.sequenceNeedsDwell){state.sequenceTurned=performance.now();state.sequenceNeedsDwell=false;}
+        state.pageCount=Math.max(1,pages);
+        if(requested_at!==undefined){
+            clearTimeout(state.staleTimer);
+            const age=Math.min(300,Math.max(30,2*Number(state.data.profile.refresh_interval_seconds||30)));
+            state.syncExpires=requested_at+age*1000-Number(state.data.data_age_seconds||0)*1000;
+            if(!check_sync_age())return;
+            state.staleTimer=setTimeout(check_sync_age,Math.max(0,state.syncExpires-performance.now()));
+        }
+        sequence_controls();arm_sequence();
+    }
+
+    function sequence_controls(){
+        if(!state.sequence||!state.data)return;
+        $root.find('.cfg-sequence-controls').remove();
+        const s=state.sequence,bar=$("<div class='cfg-sequence-controls d-flex align-items-center mb-3' style='gap:12px;flex-wrap:wrap'></div>").prependTo($root);
+        $('<strong></strong>').text(s.title).appendTo(bar);
+        $('<span></span>').text(__('Profile')+' '+(s.index+1)+'/'+s.entries.length+' · '+s.entries[s.index].title+' · '+__('Page')+' '+(state.salesPage+1)+'/'+state.pageCount+' · '+s.page_seconds+'s / '+__('page')).appendTo(bar);
+        $("<button class='btn btn-default btn-sm cfg-sequence-pause'></button>").text(__(state.sequencePaused?'Resume Sequence':'Pause Sequence')).appendTo(bar).on('click',toggle_sequence);
+    }
+
+    function toggle_sequence(){
+        state.sequencePaused=!state.sequencePaused;state.sequenceTurned=performance.now();sequence_controls();arm_sequence();
+    }
+
+    function sequence_blocked(){
+        return !state.visible||document.hidden||Boolean(state.stockDialog)||Boolean($('.modal:visible').length);
+    }
+
+    function arm_sequence(){
+        clearTimeout(state.sequenceTimer);
+        if(!state.sequence||!state.data||state.sequencePaused||!state.visible||document.hidden)return;
+        const wait=sequence_blocked()?1000:Math.max(0,Number(state.sequence.page_seconds)*1000-(performance.now()-state.sequenceTurned));
+        state.sequenceTimer=setTimeout(advance_sequence,wait);
+    }
+
+    async function advance_sequence(){
+        if(!state.sequence||state.sequencePaused||!state.visible||document.hidden)return;
+        if(sequence_blocked()){state.sequenceTurned=performance.now();arm_sequence();return;}
+        if(!state.data||!check_sync_age()){await load_dashboard();return;}
+        if(performance.now()-state.sequenceTurned<state.sequence.page_seconds*1000){arm_sequence();return;}
+        if(state.salesPage+1<state.pageCount){
+            state.salesPage++;state.sequenceTurned=performance.now();render_sales();return;
+        }
+        state.sequence.index=(state.sequence.index+1)%state.sequence.entries.length;
+        state.salesPage=0;state.data=null;state.loadSerial++;clearTimeout(state.staleTimer);clearTimeout(state.timer);state.timer=null;
+        $root.empty().text(__('Loading next Dashboard Profile…'));
+        await load_dashboard();
     }
 
     async function stock_details(item_code,company){
-        const data=state.data,profile=state.profile;
+        const data=state.data,profile=state.profile,source_profile=state.sourceProfile||profile;
         if(!data||data.mode!=='stock_balance'||state.stockDialog||!check_sync_age())return;
         clearTimeout(state.timer);state.timer=null;
+        clearTimeout(state.sequenceTimer);
         const dialog=new frappe.ui.Dialog({title:__('Stock Warehouse Breakdown'),fields:[{fieldname:'stock_detail',fieldtype:'HTML'}]});
         state.stockDialog=dialog;
         const body=dialog.get_field('stock_detail').$wrapper;
         body.empty().text(__('Checking current access and saved stock snapshot…'));
-        dialog.$wrapper.one('hidden.bs.modal',()=>{if(state.stockDialog===dialog){state.stockDialog=null;if(state.profile===profile)load_dashboard();}});
+        dialog.$wrapper.one('hidden.bs.modal',()=>{if(state.stockDialog===dialog){state.stockDialog=null;state.sequenceTurned=performance.now();if(state.profile===profile)load_dashboard();}});
         dialog.show();
         try{
             const response=await frappe.call({method:'cfg_kanban.api.dashboard.get_stock_breakdown',type:'POST',
-                args:{profile_name:profile,item_code,company,snapshot_token:data.snapshot_token}});
+                args:{profile_name:source_profile,item_code,company,snapshot_token:data.snapshot_token}});
             if(state.stockDialog!==dialog||state.profile!==profile||state.data!==data||!check_sync_age())return;
             const detail=response.message,number=v=>new Intl.NumberFormat(undefined,{maximumFractionDigits:detail.quantity_precision??3}).format(Number(v));
             body.empty();$('<p></p>').text(detail.item_code+' · '+detail.company+' · '+detail.stock_uom).appendTo(body);
@@ -118,7 +206,7 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
         }catch(error){
             if(state.stockDialog!==dialog||state.profile!==profile)return;
             body.empty().text(__('Warehouse breakdown unavailable. Close and refresh to review access or updated stock.'));
-            clearTimeout(state.staleTimer);state.data=null;$root.empty().addClass('cfg-stock-unavailable').text(__('Stock Balance unavailable. Refresh to review access or saved scope.'));
+            clearTimeout(state.staleTimer);clearTimeout(state.sequenceTimer);state.data=null;$root.empty().addClass('cfg-stock-unavailable').text(__('Stock Balance unavailable. Refresh to review access or saved scope.'));
         }
     }
     $root.on('click','.cfg-stock-drill',function(){stock_details($(this).attr('data-item'),$(this).attr('data-company'));});
@@ -306,6 +394,12 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 		return "orange";
 	}
 
-	$(window).on("beforeunload.cfg-kanban-floor", () => {clearTimeout(state.timer);clearTimeout(state.staleTimer);});
+    frappe.pages['kanban-floor'].on_page_hide=()=>{
+        state.visible=false;state.loadSerial++;clearTimeout(state.timer);clearTimeout(state.sequenceTimer);clearTimeout(state.staleTimer);
+        if(state.stockDialog){const old=state.stockDialog;state.stockDialog=null;old.hide();}
+        if(state.sequence){state.data=null;$root.empty();}
+    };
+    frappe.pages['kanban-floor'].on_page_show=()=>{state.visible=true;state.sequenceTurned=performance.now();check_sync_age();if(state.initialised)return load_dashboard();};
+	$(window).on("beforeunload.cfg-kanban-floor", () => {clearTimeout(state.timer);clearTimeout(state.staleTimer);clearTimeout(state.sequenceTimer);});
 	initialise();
 };

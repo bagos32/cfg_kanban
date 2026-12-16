@@ -1,13 +1,23 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.70
+**Guide version:** 2.71
 
 **Updated:** 16 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.71 Combined Profile sequences:** Create separate named **Dashboard Profiles**
+with **View Type = Profile Sequence**. Choose ordered source profiles in
+**Profiles to Cycle (display order)** (`sequence_entries`), each with its own
+**Seconds per Page** (`page_seconds`, default 15). Kanban Floor completes every
+current page of a source before moving on and loops the full list. Multiple
+combinations can reuse the same profiles. Refresh, pause, stock drill-down and
+current native access remain protected. This increment is signed-in Desk only.
+See [setup](USER_GUIDE_DASHBOARD_SEQUENCES.md) and
+[acceptance](TEST_DASHBOARD_SEQUENCES.md).
 
 **2.70 Stock Balance multi-Item selection and Company headings:** **Dashboard
 Profile → Stock Items** (`stock_items`, Table MultiSelect **CFG Kanban Stock
@@ -5485,6 +5495,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.71 | 16 December 2026 | Added independent read-only Profile Sequence combinations with ordered source profiles, complete page rotation, per-source page duration, pause/dialog/lifecycle safeguards, native permission checks and existing provider/cache reuse. |
 | 2.70 | 16 December 2026 | Added Stock Items multi-selection with a preserving post-model-sync migration from the single-Item field, complete selected-Item permission checks and optional native Company abbreviation headings. |
 | 2.69 | 16 December 2026 | Corrected Stock Balance parent Table permission checks that falsely denied Administrator and ordinary readers. Added native Frappe field-catalogue regression coverage and retained custom table/child field Read levels, full scope checks and cache revocation. |
 | 2.68 | 16 December 2026 | Added the read-only Stock Balance Floor provider, explicit ordered Company/Warehouse scope, same-snapshot Warehouse drill-down, native Item Safety Stock comparison and selectable list columns. Added permission-aware caching, stale-data clearing and the Desk-first acceptance guide; multi-company TV remains deferred. |
@@ -7855,6 +7866,49 @@ Company paired-TV approval. Multi-company device authorization and non-stock
 Operational Inventory remain separate increments; existing TV profiles are
 unchanged. See [step-by-step setup](USER_GUIDE_STOCK_BALANCE_FLOOR.md) and
 [native acceptance checks](TEST_STOCK_BALANCE_FLOOR.md).
+
+## Combined profiles — Profile Sequence in Kanban Floor
+
+Create another **CFG Kanban Dashboard Profile**, give it a distinct **Profile Name**
+(`profile_name`), choose **View Type** (`view_type`) = **Profile Sequence**, enable
+**Active** (`active`) and keep **Access Mode** (`access_mode`) = **Read Only**.
+Create as many separate named combinations as needed; they reuse saved profiles.
+
+| Setting | Exact field / behaviour |
+| --- | --- |
+| Combined Profile — Sequence | `sequence_section`, shown only for Profile Sequence. |
+| Profiles to Cycle (display order) | `sequence_entries`, Table **CFG Kanban Dashboard Sequence Entry**. Add 1–20 rows and drag them to order. |
+| Dashboard Profile | Child `dashboard_profile`, Link to an active individual **CFG Kanban Dashboard Profile**. A source can be reused in several combinations or repeated in one. Self-reference and nested sequences are rejected. |
+| Seconds per Page | Child `page_seconds`, whole seconds 5–300, default 15. Applies to every rendered page in that row's source. |
+| Saved screen | **Open Saved Screen** opens `/app/kanban-floor?profile=<combined name>`. The URL/selector retain the combined profile while its sources cycle. |
+
+For source A with five pages and B with two, playback is **A1 → A2 → A3 → A4 → A5
+→ B1 → B2 → A1**, repeating. Existing source settings determine columns, filters,
+grouping, rows/tiles per page, refresh and actual page count. Unpaginated station
+and Logistics Floor views each count as one existing screen; tall pages are not
+automatically scrolled. Adjust source rows/tiles per page to fit the monitor.
+
+The banner shows combination, source position/name, current page and duration.
+**Pause Sequence** holds a page while data refresh continues. **Resume Sequence**
+and manual page changes begin a fresh dwell. Routine refresh keeps the page and
+playback clock; settings/order changes restart the next fresh cycle. Stock detail
+dialogs pause both refresh and rotation and keep the actual source Profile's
+snapshot/Company/Item checks. Modal dialogs, browser hiding and leaving the Floor
+cannot consume pages unattended. Source failure or stale expiry clears old values
+and holds advancement instead of silently skipping a failed selection.
+
+Native Read of the combined Profile, its Table/child fields and all selected
+source Profile metadata is required. The current source then uses its exact
+existing API/provider, roles, Company/record/field restrictions and cache. Only
+that source's operational data is loaded. Sequence responses always disable
+dispatch controls; direct operational interfaces retain their existing authority.
+No User Permission, operator mirror grant, stock/work record or assignment is
+created by playback. The current paired-TV whitelist rejects Profile Sequence;
+this delivery is for signed-in **Kanban Floor** first.
+
+See [complete setup and limits](USER_GUIDE_DASHBOARD_SEQUENCES.md) and
+[native-site checks](TEST_DASHBOARD_SEQUENCES.md). Normal owner-run migration/build/
+cache/restart adds the new view/table; no external service setup is required.
 
 ## Service Task Floor — shared configurable Dashboard lists
 

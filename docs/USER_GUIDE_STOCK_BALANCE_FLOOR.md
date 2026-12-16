@@ -4,6 +4,11 @@ Implementation base: `5c08f7a`. Owner commit and deployment: **Pending**.
 This increment is a signed-in Desk board. Multi-company browser-paired TV access
 is a separate increment; existing paired displays keep their current behaviour.
 
+To cycle several saved Stock Balance or other Dashboard profiles in one screen,
+create a separate **Profile Sequence**. It completes every page of each source
+before moving to the next and loops. Multiple named combinations can reuse the
+same profiles; see [combined Profile setup](USER_GUIDE_DASHBOARD_SEQUENCES.md).
+
 ## Configure the saved screen
 
 1. After the owner deploys the code using the normal migration, asset build, cache
