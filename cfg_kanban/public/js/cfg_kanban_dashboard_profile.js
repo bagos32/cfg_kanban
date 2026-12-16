@@ -1,7 +1,7 @@
 /* Shared allowlisted list-view configuration; operational actions live elsewhere. */
 (function(){
-    const listViews=['Sales Order Delivery Queue','Service Task Floor','Process Synchronization Board'];
-    function table(frm){return frm.doc.view_type==='Process Synchronization Board'?'sync_columns':frm.doc.view_type==='Service Task Floor'?'service_columns':'delivery_columns';}
+    const listViews=['Sales Order Delivery Queue','Service Task Floor','Process Synchronization Board','Stock Balance'];
+    function table(frm){return frm.doc.view_type==='Stock Balance'?'stock_columns':frm.doc.view_type==='Process Synchronization Board'?'sync_columns':frm.doc.view_type==='Service Task Floor'?'service_columns':'delivery_columns';}
     async function catalogue(frm){
         const view=frm.doc.view_type;
         const response=await frappe.call({method:'cfg_kanban.api.dashboard.get_view_columns',args:{view_type:view}});
@@ -15,22 +15,23 @@
         frm.refresh_field(name);preview(frm);
     }
     function preview(frm){
-        const service=frm.doc.view_type==='Service Task Floor',target=frm.get_field(service?'service_layout_preview':'delivery_layout_preview')?.$wrapper;if(!target)return;
+        const stock=frm.doc.view_type==='Stock Balance',service=frm.doc.view_type==='Service Task Floor',target=frm.get_field(stock?'stock_layout_preview':service?'service_layout_preview':'delivery_layout_preview')?.$wrapper;if(!target)return;
         target.empty();
         const rows=(frm.doc[table(frm)]||[]).filter(r=>r.enabled);
-        $('<p class="text-muted"></p>').text(__('Relative widths; the TV adapts rows per page to its screen and text size. Edit each column row for alignment and format.')).appendTo(target);
+        $('<p class="text-muted"></p>').text(__(stock?'Drag rows to order columns; Show controls visibility. Company Balances expands to the ordered Stock Companies and shares its width between them. Safety Stock is the Item threshold, once per row, compared with Combined On Hand.':'Relative widths; the TV adapts rows per page to its screen and text size. Edit each column row for alignment and format.')).appendTo(target);
         const bar=$('<div class="d-flex" style="gap:4px;min-height:50px"></div>').appendTo(target);
         rows.forEach(row=>$('<div class="border rounded p-2 small" style="min-width:0;overflow-wrap:anywhere"></div>').text(row.column||'—')
             .css('flex',Math.max(1,Number(row.width_weight)||10)+' 1 0').appendTo(bar));
         $('<small></small>').text(rows.length+' '+__('visible columns')).appendTo(target);
     }
     async function view(frm){
-        const type=frm.doc.view_type,sync=type==='Process Synchronization Board',service=type==='Service Task Floor',list=listViews.includes(type);
-        frm.toggle_display(['workstations','queue_depth','column_count','show_completed'],!list);
-        frm.toggle_display('default_shift',service?frm.doc.service_completed_retention==='Current Shift':!list);
-        frm.toggle_display(['production_line','warehouse','customer','item_group'],!service&&!sync);
-        if((service||sync)&&frm.doc.access_mode!=='Read Only')await frm.set_value('access_mode','Read Only');
-        frm.toggle_enable('access_mode',!service&&!sync);
+        const type=frm.doc.view_type,stock=type==='Stock Balance',sync=type==='Process Synchronization Board',service=type==='Service Task Floor',list=listViews.includes(type);
+        frm.toggle_display(['workstations','queue_depth','column_count','show_completed'],!list&&!stock);
+        frm.toggle_display('default_shift',service?frm.doc.service_completed_retention==='Current Shift':!list&&!stock);
+        frm.toggle_display(['production_line','warehouse','customer','company'],!service&&!sync&&!stock);
+        frm.toggle_display('item_group',!service&&!sync);
+        if((service||sync||stock)&&frm.doc.access_mode!=='Read Only')await frm.set_value('access_mode','Read Only');
+        frm.toggle_enable('access_mode',!service&&!sync&&!stock);
         if(!list)return;
         const request=(frm.__cfg_list_request||0)+1;frm.__cfg_list_request=request;
         const info=await catalogue(frm);if(frm.doc.view_type!==type||frm.__cfg_list_request!==request)return;
@@ -45,6 +46,11 @@
         preview(frm);
     }
     frappe.ui.form.on('CFG Kanban Dashboard Profile',{
+        setup(frm){
+            frm.set_query('stock_item',()=>({filters:{is_stock_item:1,disabled:0}}));
+            frm.set_query('company','stock_warehouses',()=>({filters:{name:['in',(frm.doc.stock_companies||[]).map(r=>r.company).filter(Boolean)]}}));
+            frm.set_query('warehouse','stock_warehouses',(doc,cdt,cdn)=>({filters:{company:locals[cdt][cdn].company||'__none__',is_group:0,disabled:0,warehouse_type:['!=','Transit']}}));
+        },
         refresh(frm){
             view(frm).catch(error=>frappe.msgprint(error.message||__('Could not load approved Dashboard columns.')));
             if(listViews.includes(frm.doc.view_type))frm.add_custom_button(__('Reset Default Columns'),()=>fill(frm));
@@ -62,5 +68,6 @@
         delivery_columns_add:preview,delivery_columns_remove:preview,delivery_columns_move:preview,
         service_columns_add:preview,service_columns_remove:preview,service_columns_move:preview,
         sync_columns_add:preview,sync_columns_remove:preview,sync_columns_move:preview,
+        stock_columns_add:preview,stock_columns_remove:preview,stock_columns_move:preview,
     });
 }());

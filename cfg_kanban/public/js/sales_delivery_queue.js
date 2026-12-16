@@ -14,6 +14,12 @@
     }
     function value(row,column){
         var v=row[column.key];
+        if(column.kind==='stock_quantity'){
+            if(v===null||v===undefined)return 'Unavailable';
+            if(column.display_format==='Text')return String(v);
+            var digits=column.display_format==='Whole Number'?0:column.display_format==='One Decimal'?1:column.precision??3;
+            return new Intl.NumberFormat(undefined,{maximumFractionDigits:digits}).format(Number(v));
+        }
         if(column.kind==='supply')return row.supply_mode==='Make to Order'?'In production: '+(row.in_making_qty===null?'—':row.in_making_qty+' '+row.uom):'Allocated ready: '+(row.ready_qty===null?'Unknown':row.ready_qty+' '+row.uom);
         if(column.kind==='percent'&&(v===null||v===undefined))return row.production_state||'—';
         if(column.key==='delivery_date'&&!v)return 'Missing date';
@@ -31,17 +37,19 @@
     }
     function render(data,options){
         options=options||{};
+        var stock=data.mode==='stock_balance';
+        if(stock&&options.network)throw new Error('Stock Balance paired TV support is not enabled');
         var per=size(data,options),pages=Math.max(1,Math.ceil(data.rows.length/per));
         var page=Math.max(0,Number(options.page)||0)%pages,rows=data.rows.slice(page*per,(page+1)*per);
         var service=data.mode==='service_task_floor';
-        var section=el('section',undefined,'cfg-soq'+(service?' cfg-service-floor':'')+(options.network?' cfg-soq-network':''));
+        var section=el('section',undefined,'cfg-soq'+(stock?' cfg-stock-floor':service?' cfg-service-floor':'')+(options.network?' cfg-soq-network':''));
         var header=el('div',undefined,'cfg-soq-heading');header.appendChild(el('h2',data.profile.title));
-        header.appendChild(el('small',(service?data.profile.layout:'Sales Order item commitments')+' · '+data.today+' · Page '+(page+1)+'/'+pages));section.appendChild(header);
+        header.appendChild(el('small',(stock?'Posted ERP On Hand · refreshed '+data.updated_at:service?data.profile.layout:'Sales Order item commitments')+' · '+data.today+' · Page '+(page+1)+'/'+pages));section.appendChild(header);
         if(data.profile.show_statistics){
             var stats=el('div',undefined,'cfg-soq-stats');
-            (service?['assigned','waiting','in_progress','awaiting_verification','correction_required','completed','cancelled','bypassed','overdue','due_soon','unassigned']:['Overdue','Due Today','Due Tomorrow','Upcoming','Missing Date','On Hold','Delivered']).forEach(function(k){
+            (stock?['items','companies','warehouses'].concat(data.statistics.below_safety===undefined?[]:['below_safety']):service?['assigned','waiting','in_progress','awaiting_verification','correction_required','completed','cancelled','bypassed','overdue','due_soon','unassigned']:['Overdue','Due Today','Due Tomorrow','Upcoming','Missing Date','On Hold','Delivered']).forEach(function(k){
                 if(k==='Delivered'&&!data.statistics[k])return;
-                var count=el('span',((data.statistics_labels||{})[k]||k)+(service?' tasks: ':' lines: ')+Number(data.statistics[k]||0),'cfg-soq-count '+k.toLowerCase().replace(/\s/g,'-'));
+                var count=el('span',((data.statistics_labels||{})[k]||k)+(stock?': ':service?' tasks: ':' lines: ')+Number(data.statistics[k]||0),'cfg-soq-count '+k.toLowerCase().replace(/\s/g,'-'));
                 if(service){var colorKey={assigned:'waiting',awaiting_verification:'verification',correction_required:'correction'}[k]||k;count.style.borderColor=(data.profile.colors||{})[colorKey]||'#8198b855';}
                 stats.appendChild(count);
             });section.appendChild(stats);
@@ -52,19 +60,28 @@
         var head=el('thead'),tr=el('tr');data.columns.forEach(function(c){var th=el('th',c.label);if(c.alignment&&c.alignment!=='auto')th.style.textAlign=c.alignment;tr.appendChild(th);});head.appendChild(tr);table.appendChild(head);
         var body=el('tbody'),lastGroup=null;
         rows.forEach(function(row){
-            var group=service?row[data.group_by]||'':data.group_by==='Customer'?row.customer:row.delivery_date||'Missing Date';
+            var group=stock?'':service?row[data.group_by]||'':data.group_by==='Customer'?row.customer:row.delivery_date||'Missing Date';
             if(service&&data.group_by!=='None'&&group!==lastGroup){var summary=(data.groups||[]).find(function(g){return g.key===group;});
                 var groupRow=el('tr',undefined,'cfg-service-group'),groupCell=el('td');groupCell.setAttribute('colspan',data.columns.length);
                 groupCell.appendChild(el('strong',summary?summary.label:group||'Unassigned'));
                 if(summary)groupCell.appendChild(el('small','Assigned '+summary.assigned+' · Waiting '+summary.waiting+' · In Progress '+summary.in_progress+' · Verification '+summary.awaiting_verification+' · Correction '+summary.correction_required+' · Completed '+summary.completed+' · Overdue '+summary.overdue+' · Follow-up '+summary.outstanding_supervision));
                 groupRow.appendChild(groupCell);body.appendChild(groupRow);}
-            var line=el('tr',undefined,'cfg-soq-row '+(service?'cfg-service-row':row.due_band.toLowerCase().replace(/\s/g,'-')+(row.order_status==='On Hold'?' on-hold':'')));
+            var line=el('tr',undefined,'cfg-soq-row '+(stock?'cfg-stock-row':service?'cfg-service-row':row.due_band.toLowerCase().replace(/\s/g,'-')+(row.order_status==='On Hold'?' on-hold':'')));
+            if(stock&&data.profile.highlight_safety&&row.below_safety)line.className+=' cfg-stock-below-safety';
             if(service){line.style.borderLeftColor=(data.profile.colors||{})[row.highlight]||'transparent';line.setAttribute('data-highlight',row.highlight);}
             line.setAttribute('data-line',row.name);
             if(data.group_by!=='None'&&group!==lastGroup){line.className+=' cfg-soq-group-start';lastGroup=group;}
             data.columns.forEach(function(column,index){
                 var cell=el('td');cell.title=value(row,column);cell.setAttribute('data-label',column.label);if(column.alignment&&column.alignment!=='auto')cell.style.textAlign=column.alignment;
-                cell.appendChild(el('div',value(row,column),'cfg-soq-value'));
+                if(stock&&column.company){
+                    var button=el('button',value(row,column),'btn btn-link cfg-stock-drill');
+                    button.type='button';button.setAttribute('data-company',column.company);button.setAttribute('data-item',row.item_code);
+                    button.setAttribute('aria-label','Warehouse breakdown: '+row.item_code+' / '+column.company);
+                    cell.appendChild(button);
+                }else cell.appendChild(el('div',value(row,column),'cfg-soq-value'));
+                if(stock&&column.key==='combined_on_hand')cell.className='cfg-stock-combined';
+                if(stock&&index===0&&data.profile.highlight_safety&&row.below_safety)cell.appendChild(el('small','Below Safety Stock','cfg-stock-safety-note'));
+                if(stock&&column.key==='safety_stock'&&row.safety_stock===0)cell.appendChild(el('small','No positive threshold','cfg-stock-safety-note'));
                 if(column.kind==='supply'){
                     var hint=row.supply_mode==='Make to Order'?'Posted: '+row.posted_qty+' '+row.uom+' · Not started: '+row.planned_production_qty+' '+row.uom:
                         row.unallocated_qty===null?'Unallocated supply: '+(row.supply_note||'not verified'):'Shared unallocated (conservative): '+row.unallocated_qty+' '+row.uom+' · '+row.warehouse;
@@ -72,7 +89,7 @@
                     if(row.supply_mode==='Unknown')hint='Production access restricted · '+hint;
                     cell.appendChild(el('small',hint,'cfg-soq-supply-hint'));
                 }
-                if(index===0){cell.appendChild(el('small',service?row.status+' · '+row.deadline+(row.has_assignment?'':' · Unassigned'):row.due_band+(row.order_status==='On Hold'?' · ON HOLD':''),'cfg-soq-due'));}
+                if(index===0&&!stock){cell.appendChild(el('small',service?row.status+' · '+row.deadline+(row.has_assignment?'':' · Unassigned'):row.due_band+(row.order_status==='On Hold'?' · ON HOLD':''),'cfg-soq-due'));}
                 if(column.kind==='percent'&&row[column.key]!==null&&row[column.key]!==undefined){
                     var progress=el('div',undefined,'cfg-soq-progress'),bar=el('i');bar.style.width=Math.max(0,Math.min(100,Number(row[column.key])||0))+'%';progress.appendChild(bar);cell.appendChild(progress);
                 }
@@ -80,8 +97,8 @@
             });body.appendChild(line);
         });
         table.appendChild(body);section.appendChild(table);
-        if(!rows.length)section.appendChild(el('p',service?'No matching published Tasks in this reader’s permitted scope.':'No matching delivery lines in this reader’s permitted scope.','cfg-soq-empty'));
-        section.appendChild(el('small',service?'Deadline indicators overlap lifecycle totals. Checklist counts are persisted evidence, not time-based completion. Actual Performing Operator means Started By. TV is read only.':'Shared unallocated repeats by Item / Warehouse; do not add across orders · Order UOM quantities · Dispatch rechecks stock/QC','cfg-soq-note'));
+        if(!rows.length)section.appendChild(el('p',stock?'No matching ERP stock Items in this reader’s permitted scope.':service?'No matching published Tasks in this reader’s permitted scope.':'No matching delivery lines in this reader’s permitted scope.','cfg-soq-empty'));
+        section.appendChild(el('small',stock?'Posted ERP On Hand in saved non-Transit Warehouses · Stock UOM quantities · Warehouse totals include untagged stock · Reservations are not deducted · Safety Stock is the Item threshold, once against Combined On Hand · Display rounding does not change quantities; breakdown uses ERP precision':service?'Deadline indicators overlap lifecycle totals. Checklist counts are persisted evidence, not time-based completion. Actual Performing Operator means Started By. TV is read only.':'Shared unallocated repeats by Item / Warehouse; do not add across orders · Order UOM quantities · Dispatch rechecks stock/QC','cfg-soq-note'));
         return {element:section,page:page,pages:pages,pageSize:per};
     }
     root.CFGSalesDeliveryQueue={render:render,pageSize:size};

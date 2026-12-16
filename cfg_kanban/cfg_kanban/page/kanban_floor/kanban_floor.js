@@ -1,6 +1,6 @@
 frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Kanban Floor"), single_column: true });
-	const state = { profile: null, timer: null, profiles: [], data: null, dragged: null, salesPage: 0, staleTimer: null, syncExpires: 0 };
+	const state = { profile: null, timer: null, profiles: [], data: null, dragged: null, salesPage: 0, staleTimer: null, syncExpires: 0, loadSerial: 0, stockDialog: null };
 	const profile_field = page.add_field({
 		label: __("Display Profile"), fieldtype: "Select", fieldname: "profile",
 		change: () => select_profile(profile_field.get_value()),
@@ -27,33 +27,37 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 
 	async function select_profile(name) {
 		if (!name) return;
-		if(state.profile!==name){clearTimeout(state.staleTimer);state.syncExpires=0;state.data=null;$root.empty();}
+		if(state.profile!==name){state.loadSerial++;if(state.stockDialog){const old=state.stockDialog;state.stockDialog=null;old.hide();}clearTimeout(state.staleTimer);state.syncExpires=0;state.data=null;$root.empty();}
 		state.profile = name; state.salesPage=0;
 		history.replaceState(null, "", `${location.pathname}?profile=${encodeURIComponent(name)}`);
 		await load_dashboard();
 	}
 
 	async function load_dashboard() {
-		if (!state.profile) return;
-		const requested_profile=state.profile, requested_at=performance.now();
+		if (!state.profile || state.stockDialog) return;
+		const serial=++state.loadSerial, requested_profile=state.profile, requested_at=performance.now();
 		let response;
         try { response = await frappe.call({
 			method: "cfg_kanban.api.dashboard.get_dashboard", args: { profile_name: state.profile },
-			freeze: !state.timer, freeze_message: __("Loading production floor..."),
+			freeze: !state.timer, freeze_message: __("Loading Kanban Floor..."),
 		}); } catch(error) {
-            if(state.profile!==requested_profile)return;
-            if(['sales_order_delivery','service_task_floor','process_synchronization'].includes(state.data?.mode) || ['Sales Order Delivery Queue','Service Task Floor','Process Synchronization Board'].includes(state.profiles.find(p=>p.name===requested_profile)?.view_type)){
+            if(state.profile!==requested_profile||serial!==state.loadSerial)return;
+            if(['sales_order_delivery','service_task_floor','process_synchronization','stock_balance'].includes(state.data?.mode) || ['Sales Order Delivery Queue','Service Task Floor','Process Synchronization Board','Stock Balance'].includes(state.profiles.find(p=>p.name===requested_profile)?.view_type)){
                 clearTimeout(state.staleTimer);state.data=null;$root.empty().text(__('Dashboard list could not refresh. Review access or profile scope, then Refresh.'));schedule(30);return;
             }
             throw error;
         }
-		if (state.profile!==requested_profile) return;
-		if (["sales_order_delivery", "service_task_floor", "process_synchronization"].includes(response.message.mode)) {
-            await frappe.require("cfg_sales_delivery_queue.bundle.js");
-            if(state.profile!==requested_profile)return;
+		if (state.profile!==requested_profile||serial!==state.loadSerial) return;
+		if (["sales_order_delivery", "service_task_floor", "process_synchronization", "stock_balance"].includes(response.message.mode)) {
+            try { await frappe.require("cfg_sales_delivery_queue.bundle.js"); }
+            catch(error){
+                if(state.profile!==requested_profile||serial!==state.loadSerial)return;
+                clearTimeout(state.staleTimer);state.data=null;$root.empty().text(__('Dashboard display could not load. Refresh to retry.'));schedule(30);return;
+            }
+            if(state.profile!==requested_profile||serial!==state.loadSerial)return;
             clearTimeout(state.staleTimer);
             state.data=response.message;
-            if(state.data.mode==='process_synchronization'){
+            if(['process_synchronization','stock_balance'].includes(state.data.mode)){
                 state.syncExpires=requested_at+(Number(state.data.profile.stale_seconds)||12)*1000-Number(state.data.data_age_seconds||0)*1000;
                 if(!check_sync_age()){schedule(5);return;}
                 state.staleTimer=setTimeout(check_sync_age,Math.max(0,state.syncExpires-performance.now()));
@@ -63,7 +67,7 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
         }
 		if (response.message.mode === "logistics") {
 			await frappe.require("/assets/cfg_kanban/js/logistics_floor.js");
-			if (state.profile!==requested_profile) return;
+			if (state.profile!==requested_profile||serial!==state.loadSerial) return;
 			state.data=response.message;
 			$root.html(window.cfg_logistics_floor.render(response.message,frappe.utils.escape_html));
 			schedule(response.message.profile.refresh_interval_seconds || 30);
@@ -75,7 +79,7 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 
     function check_sync_age(){
         if(state.syncExpires && performance.now()>=state.syncExpires){
-            state.data=null;$root.empty().text(__('Data Stale · resource readiness cleared. Reconnecting…'));return false;
+            const stock=state.data?.mode==='stock_balance';state.data=null;$root.empty().addClass('cfg-stock-unavailable').text(__(stock?'Stock data stale · balances cleared. Refresh to reconnect.':'Data Stale · resource readiness cleared. Reconnecting…'));if(state.stockDialog)state.stockDialog.get_field('stock_detail').$wrapper.empty().text(__('Stock snapshot expired. Close and refresh the board.'));return false;
         }
         return true;
     }
@@ -84,11 +88,40 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
     function render_sales(){
         if(!state.data||!check_sync_age())return;
         const queue=window.CFGDashboardList.render(state.data,{page:state.salesPage});
-        state.salesPage=queue.page;$root.empty().removeClass("cfg-supervisor");$root[0].appendChild(queue.element);
+        state.salesPage=queue.page;$root.empty().removeClass("cfg-supervisor cfg-stock-unavailable");$root[0].appendChild(queue.element);
         const nav=$("<div class='d-flex my-3' style='gap:8px'></div>").appendTo($root);
         $("<button class='btn btn-default btn-sm'></button>").text(__("Previous Page")).prop('disabled',queue.page===0).appendTo(nav).on('click',()=>{state.salesPage--;render_sales();});
         $("<button class='btn btn-default btn-sm'></button>").text(__("Next Page")).prop('disabled',queue.page+1>=queue.pages).appendTo(nav).on('click',()=>{state.salesPage++;render_sales();});
     }
+
+    async function stock_details(item_code,company){
+        const data=state.data,profile=state.profile;
+        if(!data||data.mode!=='stock_balance'||state.stockDialog||!check_sync_age())return;
+        clearTimeout(state.timer);state.timer=null;
+        const dialog=new frappe.ui.Dialog({title:__('Stock Warehouse Breakdown'),fields:[{fieldname:'stock_detail',fieldtype:'HTML'}]});
+        state.stockDialog=dialog;
+        const body=dialog.get_field('stock_detail').$wrapper;
+        body.empty().text(__('Checking current access and saved stock snapshot…'));
+        dialog.$wrapper.one('hidden.bs.modal',()=>{if(state.stockDialog===dialog){state.stockDialog=null;if(state.profile===profile)load_dashboard();}});
+        dialog.show();
+        try{
+            const response=await frappe.call({method:'cfg_kanban.api.dashboard.get_stock_breakdown',type:'POST',
+                args:{profile_name:profile,item_code,company,snapshot_token:data.snapshot_token}});
+            if(state.stockDialog!==dialog||state.profile!==profile||state.data!==data||!check_sync_age())return;
+            const detail=response.message,number=v=>new Intl.NumberFormat(undefined,{maximumFractionDigits:detail.quantity_precision??3}).format(Number(v));
+            body.empty();$('<p></p>').text(detail.item_code+' · '+detail.company+' · '+detail.stock_uom).appendTo(body);
+            $('<p class="text-muted"></p>').text(__('Snapshot')+': '+detail.updated_at).appendTo(body);
+            const table=$('<table class="cfg-stock-detail"></table>').appendTo(body);
+            const heading=$('<tr></tr>').appendTo(table);$('<th></th>').text(__('Warehouse')).appendTo(heading);$('<th></th>').text(__('On Hand')).appendTo(heading);
+            for(const row of detail.warehouses){const tr=$('<tr></tr>').appendTo(table);$('<td></td>').text(row.warehouse).appendTo(tr);$('<td class="text-right"></td>').text(number(row.qty)).appendTo(tr);}
+            const total=$('<tr></tr>').appendTo(table);$('<th></th>').text(__('Company total')).appendTo(total);$('<th class="text-right"></th>').text(number(detail.qty)+' '+detail.stock_uom).appendTo(total);
+        }catch(error){
+            if(state.stockDialog!==dialog||state.profile!==profile)return;
+            body.empty().text(__('Warehouse breakdown unavailable. Close and refresh to review access or updated stock.'));
+            clearTimeout(state.staleTimer);state.data=null;$root.empty().addClass('cfg-stock-unavailable').text(__('Stock Balance unavailable. Refresh to review access or saved scope.'));
+        }
+    }
+    $root.on('click','.cfg-stock-drill',function(){stock_details($(this).attr('data-item'),$(this).attr('data-company'));});
 
 	function schedule(seconds) {
 		if (state.timer) clearTimeout(state.timer);

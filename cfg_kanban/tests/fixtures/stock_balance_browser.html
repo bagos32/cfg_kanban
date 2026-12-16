@@ -1,0 +1,38 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stock Balance browser regression — synthetic data</title>
+<link rel="stylesheet" href="/cfg_kanban/public/css/sales_delivery_queue.css">
+<style>:root{--text-color:#172b4d;--text-muted:#52606d}body{margin:16px;font:16px system-ui;background:white;color:var(--text-color)}button{cursor:pointer}.btn-link{border:0;background:transparent;color:#185abc}</style>
+</head><body><main id="screen"></main>
+<script src="/cfg_kanban/public/js/sales_delivery_queue.js"></script>
+<script>
+window.runStockBalanceTests=async function(){
+ const checks=[],assert=(condition,message)=>{if(!condition)throw Error(message);checks.push(message);};
+ const sample={mode:'stock_balance',snapshot_token:'synthetic',today:'2026-12-16',updated_at:'2026-12-16 12:00:00',group_by:'None',warnings:[],
+  profile:{title:'Two-company Stock Balance',page_rows:25,show_statistics:true,highlight_safety:true},
+  statistics:{items:2,companies:2,warehouses:3,below_safety:1},statistics_labels:{items:'Items',companies:'Companies',warehouses:'Warehouses',below_safety:'Below Safety Stock'},
+  columns:[{key:'item_code',label:'Item',kind:'text',weight:18},{key:'item_name',label:'Item Name',kind:'text',weight:22},
+    {key:'stock_uom',label:'Stock UOM',kind:'text',weight:8},{key:'company_0',label:'Manufacturing Co.',company:'A',kind:'stock_quantity',weight:14,precision:6},
+    {key:'company_1',label:'Sales Co.',company:'B',kind:'stock_quantity',weight:14,precision:6},{key:'combined_on_hand',label:'Combined On Hand',kind:'stock_quantity',weight:14,precision:6},
+    {key:'safety_stock',label:'Safety Stock',kind:'stock_quantity',weight:10,precision:6}],
+  rows:[{name:'FLV_WATER',item_code:'FLV_WATER',item_name:'Flavored Water',stock_uom:'Litre',company_0:1800,company_1:600,combined_on_hand:2400,safety_stock:2500,below_safety:true},
+    {name:'TPJ',item_code:'TPJ',item_name:'Flour',stock_uom:'Bag',company_0:50,company_1:0,combined_on_hand:50,safety_stock:0,below_safety:false}]};
+ const host=document.getElementById('screen'),render=d=>host.replaceChildren(CFGDashboardList.render(d).element);
+ render(sample);await new Promise(resolve=>requestAnimationFrame(resolve));
+ assert(host.querySelectorAll('tbody tr').length===2,'Each Item is one independent row');
+ assert(host.querySelectorAll('thead th').length===7,'Company group expands; Safety Stock appears once');
+ assert(host.textContent.includes('2,400'),'Combined On Hand is visible');
+ assert(host.querySelectorAll('.cfg-stock-below-safety').length===1&&host.textContent.includes('Below Safety Stock'),'Low safety stock has a text indicator');
+ const buttons=[...host.querySelectorAll('.cfg-stock-drill')];
+ assert(buttons.length===4&&buttons.some(button=>button.textContent==='0'),'Zero company balance remains selectable');
+ buttons[0].focus();assert(document.activeElement===buttons[0]&&buttons[0].getAttribute('aria-label').includes('FLV_WATER'),'Warehouse drill target is keyboard focusable and named');
+ const mobile=matchMedia('(max-width:760px)').matches;
+ assert(getComputedStyle(host.querySelector('tbody tr')).display===(mobile?'grid':'table-row'),'Responsive rows match viewport');
+ assert(document.documentElement.scrollWidth<=innerWidth+1,'No horizontal document overflow');
+ if(mobile)assert(getComputedStyle(host.querySelector('td'),'::before').content.includes('Item'),'Stacked cells retain column labels');
+ const custom=structuredClone(sample);custom.columns=[custom.columns[6],custom.columns[0],custom.columns[2],custom.columns[5]];render(custom);
+ assert(host.querySelector('th').textContent==='Safety Stock'&&host.querySelectorAll('th').length===4,'Saved column order and visibility are rendered');
+ custom.rows[0].item_code='<img src=x onerror=alert(1)>';render(custom);
+ assert(host.textContent.includes('<img')&&!host.querySelector('img'),'Item labels stay literal text');
+ render(sample);return {viewport:[innerWidth,innerHeight],checks};
+};
+</script></body></html>

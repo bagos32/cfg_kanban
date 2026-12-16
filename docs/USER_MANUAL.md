@@ -1,13 +1,24 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.67
+**Guide version:** 2.68
 
-**Updated:** 14 December 2026
+**Updated:** 16 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.68 Stock Balance Floor:** A new read-only **Stock Balance** Dashboard Profile
+shows current posted ERP quantities across explicitly selected Companies and
+non-Transit leaf Warehouses. Company totals open their matching Warehouse detail.
+Choose and order Item, Item Name, Stock UOM, Company Balances, Combined On Hand and
+Safety Stock in the shared Dashboard Column table. Native **Item.safety_stock** is
+shown once per Item and compared with Combined On Hand; below-threshold rows can
+be highlighted. This first increment uses the signed-in Desk user's native Read
+scope. Multi-company paired TV and non-stock Operational Inventory remain separate
+increments. See [setup and definitions](USER_GUIDE_STOCK_BALANCE_FLOOR.md) and
+[acceptance record](TEST_STOCK_BALANCE_FLOOR.md).
 
 **2.67 Stock Tag Reconciliation ERP balance correction:** Unbatched, non-serial
 stock without live certificate splits uses the authoritative ledger closing
@@ -5455,6 +5466,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.68 | 16 December 2026 | Added the read-only Stock Balance Floor provider, explicit ordered Company/Warehouse scope, same-snapshot Warehouse drill-down, native Item Safety Stock comparison and selectable list columns. Added permission-aware caching, stale-data clearing and the Desk-first acceptance guide; multi-company TV remains deferred. |
 | 2.67 | 14 December 2026 | Corrected unbatched Stock Tag Reconciliation ERP balances using the current ledger closing quantity; retained exact Batch/bundle/certificate scopes, negative-stock blocks and existing transaction controls. Documented reloading saved comparisons and verified-zero recovery. |
 | 2.66 | 14 December 2026 | Fixed Stock Tag Reconciliation browser-save datetime comparison; retained exact protected facts, review invalidation, native permissions and Applied audit immutability. |
 | 2.65 | 12 December 2026 | Added the optional All-by-default old-return Item Group/subgroup filter and bounded live code/name search across the permitted catalogue; current group is checked on new-line review/save, without refiltering existing notes. |
@@ -7766,13 +7778,69 @@ and [verification / live acceptance](TEST_SALES_ORDER_DELIVERY_QUEUE.md). Deploy
 migration/build/restart for the new Profile fields and Dashboard Column child table;
 keep the current Browser Pairing and reload the TV assets.
 
+## Stock Balance — Desk Floor and selectable list details
+
+Create an active **CFG Kanban Dashboard Profile**, **View Type** (`view_type`) =
+**Stock Balance**, **Access Mode** (`access_mode`) = **Read Only**. Add explicitly
+ordered Companies and non-Transit leaf Warehouses using the Stock tables. Save
+and select **Open Saved Screen** for `/app/kanban-floor?profile=...`. This view is
+separate from Sales Order commitments and changes no stock or operational work.
+
+| Setting / DocType | Exact field names and setup |
+| --- | --- |
+| Stock Companies (display order) | `stock_companies`, Table **CFG Kanban Stock Company**: `company`, `warehouse_scope` = Selected Warehouses or All Eligible Warehouses. Add 1–8 distinct Companies; drag rows to order company columns. All scope must be explicit. |
+| Selected Stock Warehouses | `stock_warehouses`, Table **CFG Kanban Stock Warehouse**: `company`, `warehouse`. At least one selected Warehouse per Selected scope Company; none for an All scope Company. Active leaves must belong to that Company; disabled/group/Transit-type Warehouses are rejected. |
+| Item scope | `stock_item` for one active Maintain Stock Item; existing `item_group` includes descendants. Both filters apply when supplied. Generic Company, Warehouse and workstation settings do not define this multi-company view. |
+| Zero balances | `stock_include_zero_items`, default on. Off hides Items with zero in every selected Warehouse; offsetting positive/negative positions remain. Keep on to see zero-stock safety shortages. |
+| Stock Balance Columns | `stock_columns`, Table **CFG Kanban Dashboard Column**. Approved keys: `item_code` (Item), `item_name` (Item Name), `stock_uom` (Stock UOM), `company_balances` (Company Balances), `combined_on_hand` (Combined On Hand), `safety_stock` (Safety Stock). All six default on. No arbitrary fields. |
+| Column order, visibility, width and format | Drag rows; `enabled` = Show; `width_weight` 1–100; `alignment` Auto/Left/Center/Right; compatible `display_format` Auto/Text/Whole Number/One Decimal. Enable 1–6 distinct choices. Company Balances expands to the ordered Companies and shares its width between them. `stock_layout_preview` previews the choices; Reset Default Columns restores them. Keep Item and Stock UOM visible. |
+| Safety Stock | Native **Item.safety_stock**, in Item Stock UOM, once per row against Combined On Hand. `stock_highlight_safety` defaults on for a text/colour Below Safety Stock indicator. Blank/0 means no positive threshold; at the threshold is not below. No warehouse reorder-level fallback and no automatic replenishment. |
+| Refresh and limits | `refresh_interval_seconds` 10–300 (start 30); `stock_page_rows` 5–100 (default 25); `stock_max_items` 1–2,000 (default 500); `show_statistics` controls counts. At most 2,000 Warehouses, 50,000 Bins and 50,000 Item/Warehouse detail positions. Oversized scopes are refused rather than truncated. |
+
+Every row represents one Item and Stock UOM. Native **Bin.actual_qty** supplies the
+latest posted quantity once per selected leaf; company sums add to Combined On
+Hand. Real negative and fractional stock is retained. Auto uses native stock
+precision; custom display rounding changes no calculation. Draft or expected
+receipts, Transit, provisional WIP and extra tag/certificate rows add no on-hand
+stock. Stock without tags is included. Reservations are not deducted: this is
+not an available-to-dispatch calculation. Future-dated active ledger postings
+make the scope unavailable for current-day comparison.
+
+Click/tap a company quantity to open **Stock Warehouse Breakdown** for the exact
+saved Item/Company snapshot. Warehouse rows, including zero, sum to that company's
+underlying cell. Details show ERP precision and timestamp. An expired/changed
+snapshot requires a fresh board. The saved Profile controls both APIs; the
+browser cannot supply another Warehouse scope.
+
+The signed-in Desk user's native Read on Profile/Company/Warehouse/Item/Bin and
+needed fields is checked on every request, before cache hits. Missing Company,
+Warehouse or source access rejects the whole combined scope; native Item
+restrictions filter rows. An exact denied Item is refused. Safety Stock Read is
+required whenever its column or highlight uses it. Hiding the column and disabling
+the highlight stops reading/returning the threshold. No costs, confidential
+personnel information or private media is exposed. This view does not grant or
+invoke Kanban mirrored-role authority.
+
+The data cache lasts at most 30 seconds per site/user/effective saved scope.
+Permission and source membership changes are checked before reuse. The visible
+timestamp is the build time. Request failure or stale expiry clears old quantities,
+including an open breakdown; it cannot label them live. Close details and Refresh
+after resolving the cause. At expiry, bounds are twice the refresh interval,
+minimum 30 and maximum 300 seconds. Profile switches ignore old responses.
+
+This is the **Desk-first increment**. Stock Balance cannot use the current exact-
+Company paired-TV approval. Multi-company device authorization and non-stock
+Operational Inventory remain separate increments; existing TV profiles are
+unchanged. See [step-by-step setup](USER_GUIDE_STOCK_BALANCE_FLOOR.md) and
+[native acceptance checks](TEST_STOCK_BALANCE_FLOOR.md).
+
 ## Service Task Floor — shared configurable Dashboard lists
 
-**Service Task Floor** and **Sales Order Delivery Queue** use the same configurable
+**Service Task Floor**, **Sales Order Delivery Queue** and **Stock Balance** use the same configurable
 **CFG Kanban Dashboard Column** table, relative-width preview, formatting, pagination,
 TV scaling and shared cache helpers. They have separate approved data providers;
 Service Task layouts all use `cfg_kanban.services.service_task_floor.snapshot`.
-Neither view creates transaction records or changes operational sequencing.
+These views create no transaction records and do not change operational sequencing.
 
 ### Configure a Service Task screen
 

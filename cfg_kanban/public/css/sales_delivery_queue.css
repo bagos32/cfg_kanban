@@ -26,3 +26,12 @@
 .cfg-sync-network{height:100%;overflow:hidden;}.cfg-sync-network .cfg-sync-grid{flex:1;min-height:0;}.cfg-sync-network .cfg-sync-tile{min-height:0;}
 body .cfg-sync-network{color:var(--text,#e2e8f0);}.cfg-sync-network .cfg-sync-tile{color:#0f172a;}
 @media(max-width:700px){.cfg-sync-heading{align-items:flex-start;flex-direction:column;}.cfg-sync-tile-body{gap:8px;}.cfg-sync-shape{width:3em;flex-basis:3em;}.cfg-sync-details{font-size:.8em;}.cfg-sync-grid{grid-template-columns:1fr;}.cfg-sync-table{font-size:.75em;}}
+
+/* Desk Stock Balance reuses the Dashboard list engine and its pagination. */
+.cfg-stock-floor .cfg-soq-table{font-size:1em}.cfg-stock-floor .cfg-soq-value{-webkit-line-clamp:unset;white-space:normal}
+.cfg-stock-floor .cfg-stock-drill{padding:5px 0;font-size:1em;font-variant-numeric:tabular-nums;text-decoration:underline;white-space:normal}
+.cfg-stock-floor .cfg-stock-combined{font-weight:800;background:#8198b812;font-variant-numeric:tabular-nums}
+.cfg-stock-floor .cfg-stock-below-safety{border-left:5px solid #c15312;background:#c1531210}.cfg-stock-floor .cfg-stock-safety-note{display:block;font-size:.8em;color:var(--text-muted)}.cfg-stock-floor .cfg-stock-below-safety .cfg-stock-safety-note{color:#a8440b;font-weight:700}
+.cfg-stock-floor .cfg-stock-row.cfg-stock-below-safety{border-left:5px solid #c15312}[data-theme="dark"] .cfg-stock-floor .cfg-stock-below-safety .cfg-stock-safety-note{color:#e6a46f}
+.cfg-stock-detail{width:100%;border-collapse:collapse}.cfg-stock-detail td,.cfg-stock-detail th{padding:8px;border-bottom:1px solid #8198b855}
+@media(max-width:760px){.cfg-stock-floor .cfg-soq-heading{align-items:flex-start;flex-direction:column}.cfg-stock-floor colgroup,.cfg-stock-floor thead{display:none}.cfg-stock-floor .cfg-soq-table,.cfg-stock-floor tbody{display:block}.cfg-stock-floor .cfg-stock-row{display:grid;grid-template-columns:1fr;gap:2px;border:1px solid #8198b855;border-radius:8px;margin-bottom:12px;padding:8px}.cfg-stock-floor td{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:8px;align-items:center;text-align:right}.cfg-stock-floor td:before{content:attr(data-label);text-align:left;font-size:.85em;color:var(--text-muted)}.cfg-stock-floor .cfg-stock-drill{text-align:right;width:100%}}

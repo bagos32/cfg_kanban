@@ -87,7 +87,17 @@
   "sync_rules",
   "sync_sort",
   "sync_text_scale",
-  "sync_tile_columns"
+  "sync_tile_columns",
+  "stock_section",
+  "stock_companies",
+  "stock_warehouses",
+  "stock_item",
+  "stock_include_zero_items",
+  "stock_page_rows",
+  "stock_max_items",
+  "stock_highlight_safety",
+  "stock_columns",
+  "stock_layout_preview"
  ],
  "fields": [
   {
@@ -111,7 +121,7 @@
    "fieldname": "view_type",
    "label": "View Type",
    "fieldtype": "Select",
-   "options": "Management Overview\nPlant Queue\nSupervisor Sequence Control\nStation Display\nWarehouse Response\nLogistics and Delivery\nSales Progress\nSales Order Delivery Queue\nService Task Floor\nProcess Synchronization Board",
+   "options": "Management Overview\nPlant Queue\nSupervisor Sequence Control\nStation Display\nWarehouse Response\nLogistics and Delivery\nSales Progress\nSales Order Delivery Queue\nService Task Floor\nProcess Synchronization Board\nStock Balance",
    "default": "Station Display",
    "reqd": 1,
    "in_list_view": 1,
@@ -615,6 +625,80 @@
    "label": "Resource Tile Columns",
    "fieldtype": "Int",
    "default": "2"
+  },
+  {
+   "fieldname": "stock_section",
+   "label": "Stock Balance — Desk",
+   "fieldtype": "Section Break",
+   "depends_on": "eval:doc.view_type=='Stock Balance'",
+   "description": "Posted ERP On Hand across explicit Company and non-Transit leaf Warehouse scopes. Multi-company TV and non-stock operational inventory are separate increments."
+  },
+  {
+   "fieldname": "stock_companies",
+   "label": "Stock Companies (display order)",
+   "fieldtype": "Table",
+   "options": "CFG Kanban Stock Company",
+   "depends_on": "eval:doc.view_type=='Stock Balance'",
+   "description": "One row per Company. Drag rows to order columns. All eligible warehouses must be chosen explicitly."
+  },
+  {
+   "fieldname": "stock_warehouses",
+   "label": "Selected Stock Warehouses",
+   "fieldtype": "Table",
+   "options": "CFG Kanban Stock Warehouse",
+   "depends_on": "eval:doc.view_type=='Stock Balance'",
+   "description": "Required for Selected Warehouses Companies. Every Warehouse must be an active non-group non-Transit leaf in that Company."
+  },
+  {
+   "fieldname": "stock_item",
+   "label": "Stock Item Filter",
+   "fieldtype": "Link",
+   "options": "Item",
+   "depends_on": "eval:doc.view_type=='Stock Balance'"
+  },
+  {
+   "fieldname": "stock_include_zero_items",
+   "label": "Show Items with Zero On Hand",
+   "fieldtype": "Check",
+   "default": "1",
+   "depends_on": "eval:doc.view_type=='Stock Balance'"
+  },
+  {
+   "fieldname": "stock_page_rows",
+   "label": "Stock Rows per Page",
+   "fieldtype": "Int",
+   "default": "25",
+   "depends_on": "eval:doc.view_type=='Stock Balance'"
+  },
+  {
+   "fieldname": "stock_max_items",
+   "label": "Maximum Stock Items",
+   "fieldtype": "Int",
+   "default": "500",
+   "depends_on": "eval:doc.view_type=='Stock Balance'",
+   "description": "Refuses an oversized scope; it never truncates stock totals. Narrow Stock Item or Item Group when needed."
+  },
+  {
+   "fieldname": "stock_highlight_safety",
+   "label": "Highlight Below Safety Stock",
+   "fieldtype": "Check",
+   "default": "1",
+   "description": "Compare native Item Safety Stock once with Combined On Hand in the selected scope. Zero or blank means no positive threshold.",
+   "depends_on": "eval:doc.view_type=='Stock Balance'"
+  },
+  {
+   "fieldname": "stock_columns",
+   "label": "Stock Balance Columns",
+   "fieldtype": "Table",
+   "options": "CFG Kanban Dashboard Column",
+   "description": "Select, order and size the approved columns. Company Balances expands into the ordered Stock Companies. Keep Item and Stock UOM visible for clear quantities.",
+   "depends_on": "eval:doc.view_type=='Stock Balance'"
+  },
+  {
+   "fieldname": "stock_layout_preview",
+   "label": "Stock Balance Layout Preview",
+   "fieldtype": "HTML",
+   "depends_on": "eval:doc.view_type=='Stock Balance'"
   }
  ],
  "permissions": [

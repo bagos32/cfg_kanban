@@ -1,0 +1,31 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Stock Company",
+ "module": "CFG Kanban",
+ "istable": 1,
+ "editable_grid": 1,
+ "field_order": [
+  "company",
+  "warehouse_scope"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "warehouse_scope",
+   "label": "Warehouse Scope",
+   "fieldtype": "Select",
+   "options": "Selected Warehouses\nAll Eligible Warehouses",
+   "default": "Selected Warehouses",
+   "reqd": 1,
+   "in_list_view": 1
+  }
+ ],
+ "permissions": []
+}

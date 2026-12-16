@@ -21,6 +21,8 @@ def get_profiles():
     filters = {"active": 1}
     if not set(frappe.get_roles()).intersection({"Manufacturing User", "Manufacturing Manager", "System Manager"}):
         views = ["Logistics and Delivery"]
+        if frappe.has_permission("Bin", "read"):
+            views.append("Stock Balance")
         if frappe.has_permission("Sales Order", "read"):
             views.append("Sales Order Delivery Queue")
         if frappe.has_permission("CFG Kanban Task", "read"):
@@ -44,6 +46,9 @@ def get_dashboard(profile_name):
     profile.check_permission("read")
     if not profile.active:
         frappe.throw("Dashboard Profile is inactive")
+    if profile.view_type == "Stock Balance":
+        from cfg_kanban.services.stock_balance_floor import snapshot
+        return snapshot(profile, frappe.session.user)
     if profile.view_type == "Process Synchronization Board":
         from cfg_kanban.services.process_sync_board import snapshot
         return snapshot(profile, frappe.session.user)
@@ -264,6 +269,10 @@ def get_view_columns(view_type):
     """Only the approved view catalogue, never arbitrary DocType field discovery."""
     _require_dashboard_role()
     frappe.has_permission('CFG Kanban Dashboard Profile', 'read', throw=True)
+    if view_type == 'Stock Balance':
+        from cfg_kanban.services.stock_balance_floor import COLUMNS, DEFAULT_COLUMNS
+        return dict(columns=[dict(key=key, label=value[0], kind=value[1], available=True)
+            for key, value in COLUMNS.items()], defaults=DEFAULT_COLUMNS)
     if view_type == 'Process Synchronization Board':
         from cfg_kanban.services.process_sync_board import COLUMNS, DEFAULT_COLUMNS, model
         return dict(columns=[dict(key=k,label=v[0],kind=v[1],available=True)for k,v in COLUMNS.items()],defaults=DEFAULT_COLUMNS,
@@ -280,3 +289,15 @@ def get_view_columns(view_type):
         from cfg_kanban.services.sales_delivery_queue import COLUMNS, DEFAULT_COLUMNS
         return dict(columns=[dict(key=key, label=value[0], kind=value[1], available=True) for key, value in COLUMNS.items()], defaults=DEFAULT_COLUMNS)
     frappe.throw('Select a supported configurable list view')
+
+
+@frappe.whitelist(methods=['POST'])
+def get_stock_breakdown(profile_name, item_code, company, snapshot_token):
+    """Read only the saved profile's approved Item / Company warehouse scope."""
+    _require_dashboard_role()
+    profile = frappe.get_doc('CFG Kanban Dashboard Profile', profile_name)
+    profile.check_permission('read')
+    if not profile.active or profile.view_type != 'Stock Balance':
+        frappe.throw('Choose an active Stock Balance Profile', frappe.PermissionError)
+    from cfg_kanban.services.stock_balance_floor import breakdown
+    return breakdown(profile, frappe.session.user, item_code, company, snapshot_token)
