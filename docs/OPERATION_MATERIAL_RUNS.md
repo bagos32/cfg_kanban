@@ -396,3 +396,24 @@ Migration installs the Batch fields. The earlier uncommitted Item-wide exclusion
 replaced; there is no whole-Item FEFO exemption in this change. Live and multi-tab acceptance remain
 pending: test both automatic omission and explicit scan, multiple tags per Batch, release,
 expired/held/certificate-invalid stock, a role without Manager authority and normal ERP receipt.
+
+## Plain number QR entry — 16 December 2026
+
+**Scanner Help → Print Command Labels → Number Input Values** generates raw
+plain-number and +number QRs separately from typed Material Quantity commands.
+In Start Operation Material Run, `100` sets **New Output Boundary**, `+5` changes
+it to `105`, and another plain number replaces it. Blank addition starts at zero;
+textual values cannot be incremented. Exact decimal arithmetic and numeric
+leading-zero padding are retained within the existing 140-character boundary
+limit. Number scans do not open a run or post stock.
+
+Numeric physical tags keep server-side identity priority. For an intentional
+boundary matching a known numeric tag, first scan **CFG:CMD:MATERIAL_RUN_BOUNDARY**
+or touch **Scan Output Boundary Next**. Use **CFG:SELECT:n** for an exact operation
+choice, and **CFG:QTY:MATERIAL:n** for material quantities. Other pages and source
+provenance are unchanged. None-mode operations refuse additive boundary capture.
+An unacknowledged confirmation freezes the original value and retry token.
+
+See [printing, scanner steps and acceptance](TEST_NUMBER_QR_MATERIAL_RUN.md).
+No new DocType, role grant or external dependency is required; reload the Operator
+Panel after the normal deployment. Physical scanner/kiosk acceptance is pending.

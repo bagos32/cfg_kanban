@@ -375,6 +375,12 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 
 	async function dispatch_scanner_command(raw_value) {
 		const value = raw_value.toUpperCase();
+        const number_dialog = state.active_command_dialog;
+        if (number_dialog?.cfg_accept_number_scans && number_dialog.$wrapper?.is(":visible") &&
+            (window.CFGNumberInput?.parse(raw_value) || value.startsWith("+"))) {
+            await handle_confirmation_scanner_value(number_dialog, raw_value);
+            return true;
+        }
 		const command = value.startsWith("CFG:CMD:") ? value.slice(8) : "";
 		if (!command && !value.startsWith("CFG:QTY:")) return false;
 
@@ -1120,6 +1126,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			<p><strong>${__("Production material commands")}</strong>: <code>CFG:CMD:START_MATERIAL_RUN</code>, <code>CFG:CMD:CANCEL_MATERIAL_RUN</code>, <code>CFG:CMD:PREPARE_MATERIALS</code>, <code>CFG:CMD:RECORD_WIP_BIN_USE</code>, <code>CFG:CMD:RECORD_LOOSE_WIP_USE</code>, <code>CFG:CMD:PREPARE_LOOSE_WIP_CONSUMPTION</code>, <code>CFG:SELECT:1</code>, <code>CFG:QTY:MATERIAL:10</code>, <code>CFG:CMD:SCAN_MATERIALS</code>, <code>CFG:CMD:NO_SOURCE</code>, <code>CFG:CMD:FULL_BIN</code>, <code>CFG:CMD:SUBMIT_MATERIALS</code>, <code>CFG:CMD:PREPARE_RECEIPT</code>.</p>
 			<p>${__("An unacknowledged Certificate Progress report is saved in this browser. Reopen and scan Confirm to retry the same micro-lot unchanged; Cancel and refresh retain it. Corrections are enabled only after the server confirms rejection. Do not clear browser storage or repeat the micro-lot in another browser.")}</p>
 			<p>${__("Start Material Run enforces warehouse-local FEFO and rejects expired tags. An unrestricted supervisor can scan CFG:CMD:APPROVE_MATERIAL_FEFO_OVERRIDE, select the Work Order context with CFG:SELECT:n, scan a reason, then Confirm. The approval covers the entire Work Order and all later micro-runs/cards; CFG:CMD:REVOKE_MATERIAL_FEFO_OVERRIDE revokes it. Expired material is never allowed. Cancel safely closes either dialog.")}</p>
+            <p>${__("Number Input labels: Scanner Help → Print Command Labels → Number Input Values creates Plain Numbers and Add Numbers QR codes. In Start Material Run, 100 sets New Output Boundary; +5 changes 100 to 105 (blank starts at zero). These raw numbers do not change Material Quantity; use CFG:QTY:MATERIAL:n for that. Numeric physical source IDs keep their server lookup priority. Scan CFG:CMD:MATERIAL_RUN_BOUNDARY first to explicitly use a conflicting number as the boundary. Addition to text is refused; existing numbered selection and other pages retain their own rules.")}</p>
 			<p>${__("Start Material Run shows an ordered Ready to confirm checklist: new output boundary when required, destination Hopper if configured, previous-operation Hopper input, then each configured material quantity and physical source. Red rows show missing/invalid evidence; green rows show checked quantities and sources. Recognized physical sources may be scanned out of order and map by Item. A source-first scan waits for quantity. CFG:SELECT:n selects a material; NEXT_MATERIALS/PREVIOUS_MATERIALS page choices. CFG:CMD:MATERIAL_RUN_BOUNDARY explicitly captures the new output boundary next; incoming source boundaries never replace it. Touch uses Apply Quantity and Read Scan. Confirm rechecks stock, FEFO and input certificates; Cancel returns scanner focus.")}</p>
 			<p>${__("Work Order yield/quantity exceptions: scan CFG:CMD:APPROVE_WO_YIELD or CFG:CMD:REVOKE_WO_YIELD, choose context, scan reason and Confirm. Corrections: CFG:CMD:CORRECT_MATERIAL_USE, choose operation then allocation with CFG:SELECT:n, scan CFG:QTY:MATERIAL:n and a reason, then Confirm. Cancel is safe. Submitted ERP records require controlled recovery. For certificate-controlled material, prepare Start Material Run with Quantity, source tag and Confirm while Ready, then Start Operation. Both input gate stages are checked before each run and again at progress. Progress actual material quantities use each component stock UOM. Lists use ten numbered choices per page; CFG:CMD:NEXT_MATERIALS and CFG:CMD:PREVIOUS_MATERIALS change pages.")}</p>
 			<p><strong>${__("Certificate Process commands")}</strong>: <code>CFG:CMD:START_CERTIFICATE_PROCESS</code>, <code>CFG:CMD:COMPLETE_CERTIFICATE_PROCESS</code>, <code>CFG:CMD:REPORT_CERTIFICATE_PROGRESS</code>, <code>CFG:CMD:CLOSE_CERTIFICATE_PROCESS</code>, <code>CFG:CMD:SUBMIT_CERTIFICATE_PROCESS</code>, <code>CFG:CMD:CANCEL_CERTIFICATE_PROCESS</code>. Field-arm commands are <code>CFG:CMD:CERTIFICATE_OUTPUT_TAG</code>, <code>CFG:CMD:CERTIFICATE_BATCH</code>, <code>CFG:CMD:CERTIFICATE_EXPIRY</code>, <code>CFG:CMD:CERTIFICATE_SERIAL_START</code>, and <code>CFG:CMD:CERTIFICATE_SERIAL_END</code>. Scan the field command and then its physical/value barcode.</p>
@@ -1149,10 +1156,14 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 	async function configure_scanner_command_sheet() {
 		let catalog = [];
 		let catalog_quantity_signature = "";
+        let catalog_number_signature = "", catalog_request = 0, catalog_ready = false;
+        let saved_quantity_steps = "1, 5, 10, 50, 100", saved_number_steps = "0, 1, 5, 10, 50, 100";
 		let selected = new Set();
 		let custom_labels = {};
 		try {
 			const saved = JSON.parse(localStorage.getItem(command_print_key) || "{}");
+            if (typeof saved.quantity_steps === "string") saved_quantity_steps = saved.quantity_steps;
+            if (typeof saved.number_steps === "string") saved_number_steps = saved.number_steps;
 			selected = new Set(Array.isArray(saved.selected) ? saved.selected : []);
 			custom_labels = saved.custom_labels && typeof saved.custom_labels === "object" ?
 				saved.custom_labels : {};
@@ -1165,8 +1176,11 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			size: "extra-large",
 			fields: [
 				{ fieldname: "quantity_steps", label: __("Routine Good / Material Quantity Values"),
-					fieldtype: "Data", reqd: 1, default: "1, 5, 10, 50, 100",
+					fieldtype: "Data", reqd: 1, default: saved_quantity_steps,
 					description: __("Creates Good +quantity plus absolute and additive Material Quantity commands. Change this list, then leave the field to refresh the catalogue.") },
+                { fieldname: "number_steps", label: __("Number Input Values"), fieldtype: "Data",
+                    default: saved_number_steps,
+                    description: __("Creates raw plain-number and +number QR labels. Plain numbers set a value; +numbers add in supported numeric inputs. Up to 24 values, including zero. Blank omits these labels.") },
 				{ fieldname: "command_selector", fieldtype: "HTML" },
 			],
 			primary_action_label: __("Print Selected"),
@@ -1178,7 +1192,13 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 				.split(",").map((value) => value.trim()).filter(Boolean);
 		}
 
+        function number_steps() {
+            return String(dialog.get_value("number_steps") || "")
+                .split(",").map(value => value.trim()).filter(Boolean);
+        }
+
 		function capture_editor() {
+            if (!catalog_ready) return;
 			const $body = dialog.get_field("command_selector").$wrapper;
 			selected = new Set();
 			custom_labels = {};
@@ -1223,39 +1243,47 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 
 		async function load_catalog(preserve_editor = false) {
 			if (preserve_editor) capture_editor();
+            const ticket = ++catalog_request, quantities = quantity_steps(), numbers = number_steps();
+            catalog_ready = false;
 			const $wrapper = dialog.get_field("command_selector").$wrapper;
 			$wrapper.html(`<div class="text-muted p-3">${__("Loading registered scanner commands...")}</div>`);
 			const response = await frappe.call({
 				method: "cfg_kanban.api.operator.get_scanner_command_catalog",
-				args: { quantity_steps: quantity_steps() },
+				args: { quantity_steps: quantities, number_steps: numbers },
 			});
+            if (ticket !== catalog_request || !dialog.$wrapper.is(":visible")) return;
 			catalog = response.message || [];
-			catalog_quantity_signature = quantity_steps().join(",");
+			catalog_quantity_signature = quantities.join(",");
+            catalog_number_signature = numbers.join(",");
 			const available = new Set(catalog.map((row) => row.payload));
 			selected = new Set([...selected].filter((payload) => available.has(payload)));
 			custom_labels = Object.fromEntries(
 				Object.entries(custom_labels).filter(([payload]) => available.has(payload))
 			);
 			render_catalog();
+            catalog_ready = true;
 		}
 
 		function save_editor() {
 			localStorage.setItem(command_print_key, JSON.stringify({
 				selected: [...selected], custom_labels,
+                quantity_steps: String(dialog.get_value("quantity_steps") || ""),
+                number_steps: String(dialog.get_value("number_steps") || ""),
 			}));
 		}
 
 		async function generate_sheet(print_all) {
 			capture_editor();
-			if (catalog_quantity_signature !== quantity_steps().join(",")) {
+			if (!catalog_ready || catalog_quantity_signature !== quantity_steps().join(",") || catalog_number_signature !== number_steps().join(",")) {
 				await load_catalog();
 			}
+            if (!catalog_ready) return frappe.msgprint(__("Wait for the current label choices to finish loading."));
 			if (!print_all && !selected.size) {
 				return frappe.msgprint(__("Select at least one command label to print."));
 			}
 			save_editor();
 			print_scanner_command_sheet(
-				quantity_steps(), [...selected], custom_labels, print_all
+				quantity_steps(), [...selected], custom_labels, print_all, number_steps()
 			);
 		}
 
@@ -1264,10 +1292,11 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		$print_all.on("click", () => generate_sheet(true));
 		dialog.get_primary_btn().before($print_all);
 		dialog.get_field("quantity_steps").$input.on("change", () => load_catalog(true));
+        dialog.get_field("number_steps").$input.on("change", () => load_catalog(true));
 		await load_catalog();
 	}
 
-	async function print_scanner_command_sheet(quantity_steps, selected_payloads, custom_labels, print_all) {
+	async function print_scanner_command_sheet(quantity_steps, selected_payloads, custom_labels, print_all, number_steps) {
 		const popup = window.open("", "_blank", "width=1000,height=800");
 		if (!popup) {
 			frappe.msgprint(__("Allow pop-ups for this site to print scanner command labels."));
@@ -1276,7 +1305,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		popup.document.write(`<p style="font-family:Arial;padding:20px">${__("Preparing command labels...")}</p>`);
 		try {
 			const response = await frappe.call({ method: "cfg_kanban.api.operator.get_scanner_command_sheet",
-				args: { quantity_steps, selected_payloads, custom_labels, print_all: print_all ? 1 : 0 } });
+				args: { quantity_steps, selected_payloads, custom_labels, print_all: print_all ? 1 : 0, number_steps } });
 			const labels = (response.message || []).map((row) => `<div class="command-label">
 				<div class="command-title">${frappe.utils.escape_html(row.custom_label || row.label)}</div>
 				${row.custom_label ? `<div class="command-standard">${__("Standard")}: ${frappe.utils.escape_html(row.label)}</div>` : ""}
@@ -2667,6 +2696,8 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		const candidates = material_run_candidates().filter(row => !preferred_execution || row.name === preferred_execution);
 		if (!candidates.length) return scanner_command_message(__("No Ready or started operation on this Card has Material Run Control enabled."));
 		if (candidates.length > 10) return scanner_command_message(__("More than ten operations are eligible. Open the exact Process or Station Card first."));
+        if (!window.CFGNumberInput) await frappe.require("/assets/cfg_kanban/js/number_input.js");
+        if (!window.CFGNumberInput) return frappe.throw(__("Number input is unavailable. Reload the Operator Panel."));
 		const values = candidates.map(row => row.name);
 		const options = candidates.map((row, i) => `${i + 1}. ${row.operation} · ${row.workstation || "-"} · ${row.job_card || "-"}`);
 		const contexts = Object.fromEntries(candidates.map(row => [row.name, {
@@ -2705,7 +2736,8 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			{fieldname:"material_run_guide",fieldtype:"HTML"},
 			{fieldname:"execution_name",label:__("Operation Context"),fieldtype:"Select",options:(candidates.length === 1 ? values : ["",...values]).join("\n"),default:candidates.length === 1 ? values[0] : "",read_only:candidates.length === 1},
 			{fieldname:"material_draw_summary",fieldtype:"HTML"},
-			{fieldname:"output_serial_boundary",label:__("New Output Boundary"),fieldtype:"Data",description:__("This operation's new output boundary. Incoming source boundaries remain on their original records.")},
+			{fieldname:"output_serial_boundary",label:__("New Output Boundary"),fieldtype:"Data",description:__("Scan 100 to set this boundary, or +5 to add five. Blank starts at zero for addition. Incoming source boundaries stay on their original records.")},
+            {fieldname:"scan_boundary_next",label:__("Scan Output Boundary Next"),fieldtype:"Button",click:()=>dialog.cfg_boundary_capture_handler()},
 			{fieldname:"material_quantity",label:__("Material Quantity"),fieldtype:"Float",default:0},
 			{fieldname:"apply_material_quantity",label:__("Apply Quantity"),fieldtype:"Button",click:()=>dialog.cfg_quantity_handler(Number(dialog.get_value("material_quantity") || 0))},
 			{fieldname:"material_source_scan",label:__("Source Tag / Hopper / Output Boundary"),fieldtype:"Data"},
@@ -2740,6 +2772,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 				throw error;
 			} finally { dialog.cfg_material_run_submitting = false; refresh(); focus(); }
 		}});
+        dialog.cfg_accept_number_scans = true;
 		dialog.cfg_material_sources = {};
 		dialog.cfg_material_draws = [];
 		dialog.cfg_pending_material_qty = 0;
@@ -2801,6 +2834,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
                 contexts[name].resources=response.message||[];
             }
 			dialog.set_df_property("output_serial_boundary","hidden",contexts[name]?.boundary_mode === "None" && !contexts[name]?.boundary_required);
+            dialog.set_df_property("scan_boundary_next","hidden",contexts[name]?.boundary_mode === "None" && !contexts[name]?.boundary_required);
 			refresh();
 		};
 		dialog.cfg_selection_changed = load_context;
@@ -2830,12 +2864,22 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			const value = String(raw || "").trim();if (!value) return;
 			if (value.toUpperCase() === "CFG:CMD:MATERIAL_RUN_BOUNDARY") return dialog.cfg_boundary_capture_handler();
 			if (/^CFG:CMD:(NEXT|PREVIOUS)_MATERIALS$/i.test(value)) return dialog.cfg_material_page_handler(value);
+            const number = window.CFGNumberInput.parse(value);
+
 			const generation = dialog.cfg_material_run_generation, quantity_before = dialog.get_value("material_quantity");
 			const classified = (await frappe.call({method:"cfg_kanban.services.operation_material_runs.identify_material_run_scan",args:{execution_name:dialog.get_value("execution_name"),scan_value:value,quantity:Number(dialog.cfg_pending_material_qty || 0),capture_boundary:dialog.cfg_capture_boundary ? 1 : 0,operator_session_token:state.session_token},freeze:true,freeze_message:__("Checking scanned identity...")})).message;
 			if (generation !== dialog.cfg_material_run_generation || !dialog.$wrapper.is(":visible")) return;
 			if (classified.scan_type === "Boundary") {
-				if (dialog.get_value("output_serial_boundary") && !dialog.cfg_capture_boundary) return frappe.throw(__("The output boundary is already set. Use Scan Output Boundary Next to replace it."));
-				await dialog.set_value("output_serial_boundary",classified.boundary);dialog.cfg_capture_boundary = false;
+                if (current.boundary_mode === "None" && !current.boundary_required) return frappe.throw(__("This operation is not configured to capture an output boundary."));
+                if (value.startsWith("+") && !number) return frappe.throw(__("Scan a valid +number, such as +5."));
+				if (dialog.get_value("output_serial_boundary") && !dialog.cfg_capture_boundary && !number) return frappe.throw(__("The output boundary is already set. Use Scan Output Boundary Next to replace it."));
+                let boundary = classified.boundary;
+                if (number) {
+                    try { boundary = window.CFGNumberInput.apply(dialog.get_value("output_serial_boundary"), value); }
+                    catch (error) { return frappe.throw(__(error.message)); }
+                }
+                lock();
+				await dialog.set_value("output_serial_boundary",boundary);dialog.cfg_capture_boundary = false;
 			} else if (classified.scan_type === "Hopper") {
 				const before = dialog.cfg_hopper_preview, after = classified.preview;
 				if (dialog.cfg_hopper_scan && ((before?.handling_unit && after.handling_unit && before.handling_unit !== after.handling_unit) || (dialog.cfg_hopper_scan !== value && !(before?.handling_unit && before.handling_unit === after.handling_unit)) || (before?.hopper_fill && after.hopper_fill && before.hopper_fill !== after.hopper_fill))) {

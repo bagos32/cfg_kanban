@@ -18,6 +18,8 @@ async function runTests(root=path.resolve(__dirname,'../..')) {
             if(request.method.endsWith('identify_material_run_scan') && (request.args.capture_boundary || request.args.scan_value.startsWith('NEW-')))return {message:{scan_type:'Boundary',boundary:request.args.scan_value}};
             if(request.method.endsWith('identify_material_run_scan') && request.args.scan_value.startsWith('HOPPER'))return {message:{scan_type:'Hopper',preview:{visible_code:request.args.scan_value,work_order:'WO',item_code:'PRODUCT',loaded_qty:5,available_qty:3,run_qty:3,stock_uom:'Nos'}}};
             const source=h.materials[request.args.scan_value];
+            if(!source && request.method.endsWith('identify_material_run_scan') && (/^[0-9]+(?:\.[0-9]+)?$/.test(request.args.scan_value)||request.args.scan_value.startsWith('+')) && h.state.context.executions.find(e=>e.name===request.args.execution_name).material_run_context.boundary_mode!=='None')return {message:{scan_type:'Boundary',boundary:request.args.scan_value}};
+            if(!source && request.args.scan_value.startsWith('+') && h.state.context.executions.find(e=>e.name===request.args.execution_name).material_run_context.boundary_mode==='None')throw Error('Output boundary not configured');
             if(!source)throw Error('Unconfigured source');
             if(request.args.quantity>10)throw Error('Requested quantity exceeds available');
             const preview={...source,qty:Number(request.args.quantity || 0)};
@@ -41,12 +43,16 @@ async function runTests(root=path.resolve(__dirname,'../..')) {
         const api=new Function('state','frappe','__','scanner_command_message','load_card','bind_confirmation_scanner','window',
             candidates+dialogs+'\nreturn {open:open_material_run_dialog,candidates:material_run_candidates};')(
                 h.state,frappe,value=>value,value=>h.messages.push(value),async()=>{},
-                (dialog,focus,values,field)=>{dialog.cfg_scanner_selection_values=values;dialog.cfg_scanner_selection_field=field;dialog.onhide=()=>h.focus++;},
-                {setTimeout:fn=>fn()});
+                (dialog,focus,values,field)=>{dialog.cfg_scanner_selection_values=values;dialog.cfg_scanner_selection_field=field;h.state.active_command_dialog=dialog;dialog.onhide=()=>{h.state.active_command_dialog=null;h.focus++;};},
+                {setTimeout:fn=>fn(),CFGNumberInput:require(path.join(root,'cfg_kanban/public/js/number_input.js'))});
         h.open=api.open;h.candidates=api.candidates;h.dialog=()=>h.dialogs.at(-1);
         const scan=new Function('frappe','__','window',scanner+'\nreturn handle_confirmation_scanner_value;')(
-            frappe,value=>value,{setTimeout:fn=>fn()});
+            frappe,value=>value,{setTimeout:fn=>fn(),CFGNumberInput:require(path.join(root,'cfg_kanban/public/js/number_input.js'))});
         h.scan=value=>scan(h.dialog(),value);
+        const dispatch=panel.slice(panel.indexOf('\tasync function dispatch_scanner_command('),panel.indexOf('\tfunction run_context_execution_action('));
+        const router=new Function('state','window','handle_confirmation_scanner_value',dispatch+'\nreturn dispatch_scanner_command;')(h.state,
+            {CFGNumberInput:require(path.join(root,'cfg_kanban/public/js/number_input.js'))},scan);
+        h.globalScan=router;
         h.source=async()=>{await h.scan('CFG:QTY:MATERIAL:5');await h.scan('TAG');};
         return h;
     }
@@ -300,6 +306,48 @@ async function runTests(root=path.resolve(__dirname,'../..')) {
         const h=harness();h.state.context.executions[0].material_run_context.hopper_mode='Consume Hopper';let fill='FIRST';const original=h.respond;
         h.respond=async request=>{const result=await original(request);if(result.message.scan_type==='Hopper')Object.assign(result.message.preview,{handling_unit:'HU-HOPPER',hopper_fill:fill});return result;};
         await h.open();await h.scan('HOPPER_3');fill='SECOND';await assert.rejects(h.scan('HOPPER_3'),/different Hopper or fill/);assert.equal(h.dialog().cfg_hopper_preview.hopper_fill,'FIRST');await h.source();await h.scan('CFG:CMD:CONFIRM');assert(!h.calls.some(r=>r.method.endsWith('start_scanner_run')));assert(h.guides.material_draw_summary.includes('alert-danger'));
+    });
+    test('plain numeric boundary replaces and +number adds without changing material quantity',async()=>{
+        const h=harness();Object.assign(h.state.context.executions[0].material_run_context,{boundary_mode:'Every Material Run',boundary_required:true});
+        await h.open();await h.scan('100');await h.scan('+5');assert.equal(h.dialog().get_value('output_serial_boundary'),'105');
+        await h.scan('20');assert.equal(h.dialog().get_value('output_serial_boundary'),'20');assert.equal(h.dialog().get_value('material_quantity'),0);
+        assert(!h.calls.some(r=>r.method.endsWith('start_scanner_run')));
+        await h.source();await h.scan('CFG:CMD:CONFIRM');assert.equal(h.calls.at(-1).args.output_serial_boundary,'20');
+    });
+    test('numeric stock tag keeps source priority unless boundary capture is explicitly armed',async()=>{
+        const h=harness();h.materials['100']={...h.materials.TAG};Object.assign(h.state.context.executions[0].material_run_context,{boundary_mode:'Every Material Run',boundary_required:true});
+        await h.open();await h.scan('100');assert(!h.dialog().get_value('output_serial_boundary'));assert.equal(h.dialog().cfg_active_material_rule,'BAG');
+        await h.scan('CFG:CMD:MATERIAL_RUN_BOUNDARY');await h.scan('100');assert.equal(h.dialog().get_value('output_serial_boundary'),'100');
+        assert.equal(h.calls.at(-1).args.capture_boundary,1);
+    });
+    test('global numeric scans reach only the opted-in visible material-run dialog',async()=>{
+        const h=harness();Object.assign(h.state.context.executions[0].material_run_context,{boundary_mode:'Every Material Run',boundary_required:true});
+        assert.equal(await h.globalScan('100'),false);await h.open();assert.equal(await h.globalScan('100'),true);assert.equal(await h.globalScan('+5'),true);
+        assert.equal(h.dialog().get_value('output_serial_boundary'),'105');await h.scan('CFG:CMD:CANCEL');assert.equal(await h.globalScan('+5'),false);
+        h.state.active_command_dialog={cfg_accept_number_scans:false,$wrapper:{is:()=>true}};assert.equal(await h.globalScan('2'),false);
+    });
+    test('blank +number uses zero; text and malformed additions fail without corrupting evidence',async()=>{
+        const h=harness();Object.assign(h.state.context.executions[0].material_run_context,{boundary_mode:'Every Material Run',boundary_required:true});
+        await h.open();await h.scan('+5');assert.equal(h.dialog().get_value('output_serial_boundary'),'5');
+        await h.dialog().set_value('output_serial_boundary','LOT-A');await assert.rejects(h.scan('+5'),/non-numeric/);assert.equal(h.dialog().get_value('output_serial_boundary'),'LOT-A');
+        await assert.rejects(h.scan('++5'),/valid \+number/);assert(h.focus>0);assert(!h.calls.some(r=>r.method.endsWith('start_scanner_run')));
+        await h.scan('100');assert.equal(h.dialog().get_value('output_serial_boundary'),'100');assert(!h.dialog().cfg_material_scan_error);
+    });
+    test('no-boundary operations refuse +number and still require explicit operation selection',async()=>{
+        const h=harness(2);await h.open();await h.scan('+5');assert(!h.dialog().get_value('output_serial_boundary'));assert.equal(h.calls.length,0);
+        await h.scan('CFG:SELECT:1');await assert.rejects(h.scan('+5'),/not configured/);assert(!h.dialog().get_value('output_serial_boundary'));
+    });
+    test('rapid number scans serialize and cannot edit an uncertain confirmation',async()=>{
+        const h=harness();Object.assign(h.state.context.executions[0].material_run_context,{boundary_mode:'Every Material Run',boundary_required:true});
+        await h.open();await Promise.all([h.scan('100'),h.scan('+5'),h.scan('+5')]);assert.equal(h.dialog().get_value('output_serial_boundary'),'110');
+        await h.source();h.respond=async()=>{throw Error('Network interrupted');};await assert.rejects(h.scan('CFG:CMD:CONFIRM'));
+        const payload=h.dialog().cfg_material_run_pending_request;await h.scan('+5');assert.equal(h.dialog().get_value('output_serial_boundary'),'110');assert.equal(payload.output_serial_boundary,'110');
+    });
+    test('a signed numeric physical tag also retains source priority until boundary is explicitly armed',async()=>{
+        const h=harness();h.materials['+5']={...h.materials.TAG};Object.assign(h.state.context.executions[0].material_run_context,{boundary_mode:'Every Material Run',boundary_required:true});
+        await h.open();await h.scan('100');await h.scan('+5');assert.equal(h.dialog().get_value('output_serial_boundary'),'100');
+        await h.dialog().options.fields.find(f=>f.fieldname==='scan_boundary_next').click();await h.scan('+5');assert.equal(h.dialog().get_value('output_serial_boundary'),'105');
+        assert.equal(h.calls.at(-1).args.capture_boundary,1);
     });
     const passed=[];for(const [name,fn] of cases){await fn();passed.push(name);}return passed;
 }

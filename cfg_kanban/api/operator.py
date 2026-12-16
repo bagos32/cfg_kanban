@@ -130,8 +130,52 @@ def _normalise_scanner_quantity_steps(quantity_steps=None):
     return normalized_steps
 
 
-def _scanner_command_catalog(quantity_steps=None):
+def _normalise_scanner_number_steps(number_steps=None):
+    """Literal number-label payloads; never evaluate expressions or scientific text."""
+    import re
+    from decimal import Decimal, InvalidOperation
+
+    if number_steps is None or number_steps == "":
+        number_steps = [0, 1, 5, 10, 50, 100]
+    if isinstance(number_steps, str):
+        if number_steps.strip().startswith("["):
+            try:
+                number_steps = frappe.parse_json(number_steps)
+            except (TypeError, ValueError):
+                frappe.throw("Number Input Values must be a valid list")
+        else:
+            number_steps = number_steps.split(",")
+    if isinstance(number_steps, (str, int, float)) and not isinstance(number_steps, bool):
+        number_steps = [number_steps]
+    if not isinstance(number_steps, (list, tuple)) or len(number_steps) > 24:
+        frappe.throw("Choose up to 24 Number Input Values")
+    result = []
+    for value in number_steps:
+        text = str(value).strip()
+        if type(value) in (int, float):
+            try:
+                text = format(Decimal(text), "f")
+            except InvalidOperation:
+                frappe.throw("Number Input Values must be valid numbers")
+        if len(text) > 40 or not re.fullmatch(r"(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)", text):
+            frappe.throw("Number Input Values must be plain non-negative numbers")
+        try:
+            number = Decimal(text)
+        except InvalidOperation:
+            frappe.throw("Number Input Values must be valid numbers")
+        if not number.is_finite() or number < 0 or number > 1000000 or len(text.partition(".")[2].rstrip("0")) > 6:
+            frappe.throw("Number Input Values must be between 0 and 1,000,000 with at most six decimal places")
+        canonical = format(number, "f")
+        if "." in canonical:
+            canonical = canonical.rstrip("0").rstrip(".")
+        if canonical not in result:
+            result.append(canonical)
+    return result
+
+
+def _scanner_command_catalog(quantity_steps=None, number_steps=None):
     normalized_steps = _normalise_scanner_quantity_steps(quantity_steps)
+    number_values = _normalise_scanner_number_steps(number_steps)
     command_groups = [
         ("Session Controls", [
             ("Scanner Help", "CFG:CMD:HELP", "F1"),
@@ -418,6 +462,12 @@ def _scanner_command_catalog(quantity_steps=None):
             ("Complete Selected Service Task", "CFG:CMD:SERVICE_TASK_COMPLETE", ""),
             ("Assign Service Task Operator / Supervisor", "CFG:CMD:SERVICE_TASK_ASSIGN", ""),
         ]),
+        ("Plain Numbers", [
+            (f"Number {number}", number, "") for number in number_values
+        ]),
+        ("Add Numbers", [
+            (f"Add +{number}", f"+{number}", "") for number in number_values
+        ]),
         ("Numbered Selection", [
             (f"Select Option {number}", f"CFG:SELECT:{number}", "")
             for number in range(1, 11)
@@ -474,19 +524,19 @@ def _scanner_command_catalog(quantity_steps=None):
 
 
 @frappe.whitelist()
-def get_scanner_command_catalog(quantity_steps=None):
+def get_scanner_command_catalog(quantity_steps=None, number_steps=None):
     """Return printable command metadata without generating every QR image."""
     _require_scanner_command_print_permission()
-    return _scanner_command_catalog(quantity_steps)
+    return _scanner_command_catalog(quantity_steps, number_steps)
 
 
 @frappe.whitelist()
 def get_scanner_command_sheet(
-    quantity_steps=None, selected_payloads=None, custom_labels=None, print_all=0
+    quantity_steps=None, selected_payloads=None, custom_labels=None, print_all=0, number_steps=None
 ):
     """Return validated, selected non-secret command labels with their printable QR images."""
     _require_scanner_command_print_permission()
-    catalog = _scanner_command_catalog(quantity_steps)
+    catalog = _scanner_command_catalog(quantity_steps, number_steps)
     by_payload = {row["payload"]: row for row in catalog}
     if isinstance(selected_payloads, str):
         selected_payloads = frappe.parse_json(selected_payloads)

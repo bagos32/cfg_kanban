@@ -1,0 +1,54 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Offline number QR scanner test</title>
+<style>body{font:18px Arial;margin:20px;background:#eef2f5}input,select,button{font:inherit;padding:8px}.modal{background:white;border:2px solid #8c9aac;border-radius:12px;padding:18px;margin:12px auto;max-width:1000px}.fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}.field{display:flex;flex-direction:column;gap:4px}.full{grid-column:1/-1}.alert{padding:10px;margin:8px 0;border-left:5px solid #64748b}.alert-success{border-color:#087f5b;background:#e6fcf5}.alert-danger{border-color:#c92a2a;background:#fff5f5}.alert-info{background:#e7f5ff}.alert-warning{background:#fff3bf}#messages{color:#9b2c00;min-height:28px}#main-scanner{width:90%}</style>
+<script src="/assets/cfg_kanban/js/number_input.js"></script><script src="/jsqr.js"></script></head>
+<body tabindex="0"><h1>Number QR / Start Material Run — offline fixture</h1><input id="main-scanner" aria-label="Main scanner"><p id="messages" role="status"></p><div id="dialogs"></div>
+<script>
+const fixture={calls:[],messages:[],count:1,mode:'Every Material Run',failStart:false,sequence:0};window.numberFixture=fixture;
+const state={operator:{permissions:{report_progress:true}},session_token:'SYNTHETIC',context:{card:{name:'CARD',qr_code:'CARD-QR'},cycle:{name:'CYCLE'},executions:[]},modal_scan_buffer:'',modal_scan_at:0};
+class Wrap{
+ constructor(nodes){this.nodes=Array.isArray(nodes)?nodes:[nodes].filter(Boolean);this.length=this.nodes.length;this[0]=this.nodes[0];}
+ is(selector){if(selector instanceof Wrap)return this.nodes[0]===selector.nodes[0];if(selector===':visible')return !!this.nodes[0]?.isConnected&&!this.nodes[0].hidden;return !!this.nodes[0]?.matches(selector);}
+ last(){return new Wrap(this.nodes.at(-1));}closest(selector){return new Wrap(this.nodes[0]?.closest(selector.replace(':visible','')));}
+ attr(values){for(const n of this.nodes)for(const[k,v]of Object.entries(values))n.setAttribute(k,v);return this;}
+ off(spec){for(const n of this.nodes)for(const[k,fn]of Object.entries(n.handlers||{}))if(k===spec){n.removeEventListener(k.split('.')[0],fn);delete n.handlers[k];}return this;}
+ on(spec,fn){for(const n of this.nodes){n.handlers||={};n.handlers[spec]=fn;n.addEventListener(spec.split('.')[0],fn);}return this;}
+ html(value){for(const n of this.nodes)n.innerHTML=value;return this;}
+ find(selector){return new Wrap(this.nodes.flatMap(n=>[...n.querySelectorAll(selector)]));}
+ val(){return this.nodes[0]?.value;}trigger(event){this.nodes[0]?.click();return this;}
+}
+const $=input=>typeof input==='string'?new Wrap([...document.querySelectorAll(input.replace(/:visible/g,''))].filter(n=>!n.hidden)):input instanceof Wrap?input:new Wrap(input);
+const __=(text,args)=>String(text).replace(/\{(\d+)\}/g,(_,i)=>args?.[i]??'{'+i+'}');
+const frappe={utils:{get_random:()=>`TEST-${++fixture.sequence}`,escape_html:v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')},
+ show_alert(value){fixture.messages.push(value.message);document.querySelector('#messages').textContent=value.message;},
+ msgprint(message){fixture.messages.push(message);document.querySelector('#messages').textContent=message;},
+ throw(message){fixture.messages.push(message);document.querySelector('#messages').textContent=message;throw Error(message);},
+ call:async request=>{fixture.calls.push(structuredClone(request));const a=request.args;
+  if(request.method.endsWith('start_scanner_run')){if(fixture.failStart)throw Error('Synthetic network interruption');return {message:{name:'TEST-RUN'}};}
+  if(request.method.endsWith('identify_material_run_scan')&&(a.capture_boundary||!['TAG','999'].includes(a.scan_value))){if(fixture.mode==='None')frappe.throw('No new output boundary is required here');return {message:{scan_type:'Boundary',boundary:a.scan_value}};}
+  const preview={rule_row:'BAG',item_code:'BAG',stock_uom:'Nos',source_visible_code:a.scan_value,qty:Number(a.quantity||0)};
+  return {message:request.method.endsWith('identify_material_run_scan')?{scan_type:'Material',preview}:preview};},
+ ui:{Dialog:class{
+  constructor(options){this.options=options;this.fields={};const element=document.createElement('section');element.className='modal';element.setAttribute('role','dialog');element.innerHTML='<h2></h2><div class="fields"></div>';element.querySelector('h2').textContent=options.title;this.element=element;this.$wrapper=new Wrap(element);
+   for(const df of options.fields){const box=document.createElement('div');box.className='field'+(df.fieldtype==='HTML'?' full':'');element.querySelector('.fields').append(box);let input;
+    if(df.fieldtype!=='HTML'){const label=document.createElement('label');label.textContent=df.label||df.fieldname;box.append(label);
+     input=document.createElement(df.fieldtype==='Select'?'select':df.fieldtype==='Button'?'button':'input');input.id='f-'+df.fieldname;label.htmlFor=input.id;if(df.fieldtype!=='Select')input.type=df.fieldtype==='Float'?'number':df.fieldtype==='Button'?'button':'text';
+     if(df.fieldtype==='Select')for(const text of String(df.options||'').split('\n')){const option=document.createElement('option');option.value=option.textContent=text;input.append(option);}
+     if(df.fieldtype==='Button'){input.textContent=df.label;input.addEventListener('click',df.click);}else input.value=df.default??'';box.append(input);}
+    const field={df:{...df},$input:new Wrap(input),$wrapper:new Wrap(box),set_focus:()=>input?.focus()};this.fields[df.fieldname]=field;
+   }
+   this.primary=document.createElement('button');this.primary.type='button';this.primary.textContent=options.primary_action_label;this.primary.addEventListener('click',()=>options.primary_action({}));element.append(this.primary);fixture.dialog=this;
+  }
+  get_field(name){return this.fields[name];}get_value(name){return this.fields[name]?.$input.nodes[0]?.value;}
+  set_value(name,value){const field=this.fields[name];if(field?.$input.nodes[0])field.$input.nodes[0].value=value??'';return Promise.resolve();}
+  set_df_property(name,key,value){const f=this.fields[name];f.df[key]=value;if(key==='hidden')f.$wrapper.nodes[0].hidden=!!value;if(key==='read_only'&&f.$input.nodes[0])f.$input.nodes[0].readOnly=!!value;}
+  get_primary_btn(){return new Wrap(this.primary);}show(){document.querySelector('#dialogs').append(this.element);}hide(){this.element.remove();this.onhide?.();}
+ }}};
+function scanner_command_message(message){frappe.show_alert({message});}function restore_scanner_focus(){document.querySelector('#main-scanner').focus();}async function load_card(){};
+window.addEventListener('unhandledrejection',event=>{event.preventDefault();fixture.lastRejection=String(event.reason?.message||event.reason);});
+</script><script src="/operator-fragments.js"></script>
+<script>
+fixture.setup=async function({mode='Every Material Run',count=1}={}){fixture.dialog?.hide();fixture.calls=[];fixture.messages=[];fixture.failStart=false;fixture.mode=mode;document.querySelector('#messages').textContent='';
+ state.context.executions=Array.from({length:count},(_,i)=>({name:'EXEC-'+i,status:'Ready',operation:'Packing',job_card:'JC-'+i,material_run_control:'Required Before Progress',material_run_context:{execution_status:'Ready',boundary_mode:mode,boundary_required:mode==='Every Material Run',material_rules:[{rule_row:'BAG',item_code:'BAG',stock_uom:'Nos',qty_per_output:1}]}}));await open_material_run_dialog();};
+document.addEventListener('keydown',capture_scan_behind_message);
+fixture.ready=true;
+</script></body></html>

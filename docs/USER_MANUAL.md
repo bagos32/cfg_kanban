@@ -1,13 +1,21 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.72
+**Guide version:** 2.73
 
 **Updated:** 16 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.73 Plain-number QR entry:** Scanner Help → **Print Command Labels** now
+has separate **Number Input Values** and selectable **Plain Numbers** / **Add
+Numbers** labels containing raw `100` / `+5`. In **Start Operation Material Run**,
+`100` sets **New Output Boundary** and `+5` adds five; explicit Boundary Next handles
+codes that also identify physical sources. Existing quantity/selection commands,
+source validation and final confirmation remain protected. See
+[setup and acceptance](TEST_NUMBER_QR_MATERIAL_RUN.md).
 
 **2.72 Paired TV Company scope and sequences:** Network Display Manager now
 selects explicit **Approved Companies** per Device, including its administrative
@@ -3236,6 +3244,30 @@ or Master. A scanned absolute command such as `CFG:QTY:GOOD:100` sets the field 
 scan Material `+10`, `+10`, `+1`, then the physical tag/bin to arm an odd quantity of 21 without a
 keypad.
 
+**Plain number / +number QR labels:** In **Configure Command Labels**, set
+**Number Input Values** independently of Good/Material quantities. For example,
+`0, 1, 5, 10, 50, 100` produces selectable **Plain Numbers** (`100`) and **Add
+Numbers** (`+5`). The raw QR has no CFG prefix. Up to 24 values, zero through
+1,000,000 and six decimal places, are accepted. Blank omits them. Both value
+lists, checked labels and custom titles are remembered by that terminal.
+
+Inside **Start Operation Material Run → Scanner Input**, `100` sets **New Output
+Boundary** to `100`; `+5` makes it `105`; another `20` replaces it with `20`.
+Blank addition starts at zero. Numeric padding and exact decimals are preserved;
+addition to non-numeric text or an overlong result is refused. Raw numbers do not
+edit Material Quantity: use the existing `CFG:QTY:MATERIAL:n` labels for that.
+A numeric physical source ID is still resolved on the server before it can become
+an unarmed boundary. Scan **CFG:CMD:MATERIAL_RUN_BOUNDARY** or touch **Scan Output
+Boundary Next** to deliberately capture a conflicting numeric code. Multiple
+operations still require prefixed `CFG:SELECT:n` choices. No-boundary operations
+reject +boundary entry. Confirm alone saves the resolved value through the
+existing authorized, idempotent run endpoint; uncertain confirmations freeze it.
+
+These labels are reusable text; other pages keep their current meanings. The
+pure Desk helper `window.CFGNumberInput.parse/apply` is available for explicit
+future field integrations and installs no global input interception. Follow
+[the complete guide and acceptance record](TEST_NUMBER_QR_MATERIAL_RUN.md).
+
 If an error message is open, the operator may immediately scan the next card. The panel closes the
 message and processes that scan. `CFG:CMD:DISMISS` closes the message without loading another card.
 When a Yes/No confirmation is open, `CFG:CMD:CONFIRM` selects its primary Yes/Confirm action;
@@ -5505,6 +5537,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.73 | 16 December 2026 | Added printable raw number/+number QR choices, exact output-boundary arithmetic, explicit scanner routing/source-identity priority and reusable opt-in numeric helper. Existing material/run confirmation and permissions remain unchanged. |
 | 2.72 | 16 December 2026 | Added explicit Approved Companies to browser-paired TVs, delegated read-only Stock Balance and complete Profile Sequence playback, source-bound receipts, controlled manager setup and fail-closed freshness/access checks. |
 | 2.71 | 16 December 2026 | Added independent read-only Profile Sequence combinations with ordered source profiles, complete page rotation, per-source page duration, pause/dialog/lifecycle safeguards, native permission checks and existing provider/cache reuse. |
 | 2.70 | 16 December 2026 | Added Stock Items multi-selection with a preserving post-model-sync migration from the single-Item field, complete selected-Item permission checks and optional native Company abbreviation headings. |
