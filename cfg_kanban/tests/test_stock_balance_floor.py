@@ -474,7 +474,7 @@ class StockBalanceTests(unittest.TestCase):
         self.e.profile.access_mode='Supervisor'
         with self.assertRaisesRegex(ValueError,'read-only'):validate(self.e.profile)
 
-    def test_stock_profile_cannot_be_used_by_a_paired_tv_with_single_company_approval(self):
+    def test_legacy_exact_company_helper_cannot_bypass_explicit_stock_device_scope(self):
         from cfg_kanban.tests.test_network_display import Env
         e=Env();self.addCleanup(e.close)
         e.profile.view_type='Stock Balance'

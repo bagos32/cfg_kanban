@@ -1,7 +1,7 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.71
+**Guide version:** 2.72
 
 **Updated:** 16 December 2026
 
@@ -9,13 +9,23 @@
 
 **Canonical file:** `docs/USER_MANUAL.md`
 
+**2.72 Paired TV Company scope and sequences:** Network Display Manager now
+selects explicit **Approved Companies** per Device, including its administrative
+**Primary Company**. Browser Pairing supports **Stock Balance** and **Profile
+Sequence**, including Sales sources from different approved Companies. Every
+source keeps native approving-user Read checks and existing shared caches. TVs
+finish every source page before switching, show stock as read-only text, and
+clear inaccessible or stale content. Existing devices stay primary-only until
+reviewed. See [exact setup](USER_GUIDE_NETWORK_DISPLAY_COMPANIES.md) and
+[acceptance](TEST_NETWORK_DISPLAY_COMPANIES.md).
+
 **2.71 Combined Profile sequences:** Create separate named **Dashboard Profiles**
 with **View Type = Profile Sequence**. Choose ordered source profiles in
 **Profiles to Cycle (display order)** (`sequence_entries`), each with its own
 **Seconds per Page** (`page_seconds`, default 15). Kanban Floor completes every
 current page of a source before moving on and loops the full list. Multiple
 combinations can reuse the same profiles. Refresh, pause, stock drill-down and
-current native access remain protected. This increment is signed-in Desk only.
+current native access remain protected. The original increment was signed-in Desk only; version 2.72 adds explicitly scoped paired TVs.
 See [setup](USER_GUIDE_DASHBOARD_SEQUENCES.md) and
 [acceptance](TEST_DASHBOARD_SEQUENCES.md).
 
@@ -5495,6 +5505,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.72 | 16 December 2026 | Added explicit Approved Companies to browser-paired TVs, delegated read-only Stock Balance and complete Profile Sequence playback, source-bound receipts, controlled manager setup and fail-closed freshness/access checks. |
 | 2.71 | 16 December 2026 | Added independent read-only Profile Sequence combinations with ordered source profiles, complete page rotation, per-source page duration, pause/dialog/lifecycle safeguards, native permission checks and existing provider/cache reuse. |
 | 2.70 | 16 December 2026 | Added Stock Items multi-selection with a preserving post-model-sync migration from the single-Item field, complete selected-Item permission checks and optional native Company abbreviation headings. |
 | 2.69 | 16 December 2026 | Corrected Stock Balance parent Table permission checks that falsely denied Administrator and ordinary readers. Added native Frappe field-catalogue regression coverage and retained custom table/child field Read levels, full scope checks and cache revocation. |
@@ -7810,6 +7821,43 @@ and [verification / live acceptance](TEST_SALES_ORDER_DELIVERY_QUEUE.md). Deploy
 migration/build/restart for the new Profile fields and Dashboard Column child table;
 keep the current Browser Pairing and reload the TV assets.
 
+## Network TV — Approved Companies, Stock Balance and Profile Sequence
+
+The existing **Network Display Manager** (`kanban-display-manager`) configures
+`CFG Kanban Display Device.company` as **Primary Company** and
+`approved_companies` as **Approved Companies**, a controlled Table MultiSelect of
+**CFG Kanban Display Company.company**. Select 1–8 distinct Companies, including
+the primary. A blank legacy list means primary-only. The system maintains hidden
+`company_scope_hash`; direct Device/child writes remain blocked.
+
+Set Approved Companies before choosing `dashboard_profile`. The scoped picker
+admits supported active individual views, **Stock Balance**, and **Profile
+Sequence** combinations whose complete saved sources fit the list. Stock uses
+all `stock_companies` rows, not an implicit primary-only filter. Optional
+Stock/Sequence header Company may be blank; a filled header must be approved.
+An ordinary single-Company source always requires its actual Company.
+
+Browser Pairing, HttpOnly cookies, administrator approval, credential expiry,
+network restrictions, revocation and read-only access remain standard. Native
+Read checks run as the approving office user while the request stays Guest;
+Kanban operator/mirror authority is not used. Existing source caches are shared,
+with current source access revalidated before cached delivery. Receipts also
+bind the approved Company hash, selected source revision and readable membership.
+TV stock has no Warehouse drill buttons or operational actions.
+
+A source's own columns/filters, TV page capacity, refresh and stale limit apply.
+For sequences, child `page_seconds` controls each page's dwell: finish every page,
+then switch sources, loop the full saved list. Page duration does not reset data
+age. Next-source loading clears old values; failed sources retry rather than
+skip. Stock/sequenced request failures, source expiry and authorization loss clear
+business content. Device Configure validates all sources, requires a reason and
+records the approved scope; it does not require a new pairing.
+
+Use [step-by-step multi-company TV setup](USER_GUIDE_NETWORK_DISPLAY_COMPANIES.md)
+and [the shareable acceptance record](TEST_NETWORK_DISPLAY_COMPANIES.md). The
+normal owner-run migrate/build/cache/restart installs the child metadata and
+browser assets; no new API key or external service setup is required.
+
 ## Stock Balance — Desk Floor and selectable list details
 
 Create an active **CFG Kanban Dashboard Profile**, **View Type** (`view_type`) =
@@ -7861,10 +7909,10 @@ including an open breakdown; it cannot label them live. Close details and Refres
 after resolving the cause. At expiry, bounds are twice the refresh interval,
 minimum 30 and maximum 300 seconds. Profile switches ignore old responses.
 
-This is the **Desk-first increment**. Stock Balance cannot use the current exact-
-Company paired-TV approval. Multi-company device authorization and non-stock
-Operational Inventory remain separate increments; existing TV profiles are
-unchanged. See [step-by-step setup](USER_GUIDE_STOCK_BALANCE_FLOOR.md) and
+The original Desk-first Stock Balance view now also supports paired TVs through
+explicit **Approved Companies** (version 2.72). TV quantities are read-only text;
+warehouse breakdown remains signed-in Desk only. Non-stock Operational Inventory
+remains a separate increment; existing TV Company scopes are not expanded. See [step-by-step setup](USER_GUIDE_STOCK_BALANCE_FLOOR.md) and
 [native acceptance checks](TEST_STOCK_BALANCE_FLOOR.md).
 
 ## Combined profiles — Profile Sequence in Kanban Floor
@@ -7903,8 +7951,10 @@ existing API/provider, roles, Company/record/field restrictions and cache. Only
 that source's operational data is loaded. Sequence responses always disable
 dispatch controls; direct operational interfaces retain their existing authority.
 No User Permission, operator mirror grant, stock/work record or assignment is
-created by playback. The current paired-TV whitelist rejects Profile Sequence;
-this delivery is for signed-in **Kanban Floor** first.
+created by playback. Version 2.72 also permits a **Profile Sequence** on
+`/kanban-display` when every supported source fits the Device's explicit
+**Approved Companies** and the approving user's native Read scope. Other
+Desk-only source types remain excluded from TVs.
 
 See [complete setup and limits](USER_GUIDE_DASHBOARD_SEQUENCES.md) and
 [native-site checks](TEST_DASHBOARD_SEQUENCES.md). Normal owner-run migration/build/

@@ -38,7 +38,7 @@ and evidence separately from the offline results below.
 | Source Read Only | Select a Supervisor-mode source. The combined response disables dispatch controls. Direct operational interfaces retain their existing permission checks and behaviour. Playback changes no work, stock or assignments. | Pending |
 | Fault/recovery | Offline, denied read, asset failure, hung response and stale expiry clear old values and hold the cycle. A successful retry resumes safely. Late replies from a different combination cannot overwrite the current screen. | Pending |
 | Cache/performance | Only the active source's operational dataset is fetched. Source caches are reused across requests/combinations under the original scope. Check native response/query timings with the intended number of screens. | Pending |
-| TV boundary | Profile Sequence cannot be paired using current exact-Company TV credentials. Existing paired TV views and rotation still work. | Pending |
+| TV boundary | Profile Sequence can be paired only when every supported source fits explicit Device Approved Companies. Desk-only sources, nesting and out-of-scope Company data are refused. Existing single-Company TV rotation still works. See TEST_NETWORK_DISPLAY_COMPANIES.md. | Pending |
 
 ## Local validation
 

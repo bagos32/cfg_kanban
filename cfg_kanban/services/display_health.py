@@ -19,7 +19,7 @@ MAX_DEVICES = 2000
 STATES = ('Online', 'Offline', 'Stale', 'Pending', 'Disabled', 'Revoked', 'Expired', 'Authorization Required')
 POLICY = ('name', 'company', 'dashboard_profile', 'authorized_by', 'authorized_on', 'credential_expiry',
           'device_name', 'location', 'display_theme', 'display_scale', 'stale_seconds', 'page_seconds',
-          'reload_revision', 'allowed_networks')
+          'reload_revision', 'allowed_networks', 'company_scope_hash')
 CODES = {
     'READ_ACCESS': 'The approving user or assigned profile needs office access review.',
     'AUTHORITY_DISABLED': 'The approving office user is disabled or no longer has the required role.',
@@ -118,16 +118,19 @@ def issue(device, profile, snapshot):
     """Receipt proves an authorized snapshot was issued; it grants no data access."""
     now = now_datetime()
     age = max(0, float(snapshot.get('data_age_seconds') or 0))
-    life = max(1, min(300, int(device.stale_seconds or 90) - math.ceil(age)))
+    fresh = min(int(device.stale_seconds or 90), int(snapshot.get('profile', {}).get('stale_seconds') or 300))
+    life = max(1, min(300, fresh - math.ceil(age)))
     receipt = secrets.token_urlsafe(24)
     proof = {'device': device.name, 'company': device.company, 'basis': policy_basis(device, profile),
              'snapshot_on': str(now - dt.timedelta(seconds=age)), 'issued_on': str(now), 'used': False,
              'expires_on': str(now + dt.timedelta(seconds=life))}
+    proof.update(snapshot.get('_receipt_scope') or {})
     _write(_key('receipt', _hash(receipt)), proof, life)
     def delivered(state):
         if state.get('active_error') in ('READ_ACCESS', 'AUTHORITY_DISABLED', 'NETWORK_RESTRICTED', 'DATA_UNAVAILABLE'):
             state['active_error'] = ''
-        state.update(last_delivery_on=str(now), health_interval_seconds=max(10, int(profile.refresh_interval_seconds or 30)))
+        state.update(last_delivery_on=str(now), health_interval_seconds=max(10, int(snapshot.get('profile', {}).get('refresh_seconds') or profile.refresh_interval_seconds or 30)),
+                     last_plan_revision=proof.get('plan_revision'), freshness_seconds=fresh)
     _mutate(device, delivered)
     return receipt
 
@@ -142,6 +145,8 @@ def acknowledge(device, profile, receipt):
             return False
         if proof.get('basis') != policy_basis(device, profile) or get_datetime(proof['expires_on']) <= now_datetime():
             return False
+        if proof.get('plan_revision') and not _network()._receipt_scope(profile, proof):
+            return False
         if not proof.get('used'):
             now = now_datetime()
             accepted = [True]
@@ -152,7 +157,7 @@ def acknowledge(device, profile, receipt):
                 if state.get('last_snapshot_on') and get_datetime(proof['snapshot_on']) < get_datetime(state['last_snapshot_on']):
                     return
                 state.update(last_successful_refresh=str(now), last_snapshot_on=proof['snapshot_on'],
-                    render_basis=proof['basis'], client_state='Live', client_state_on=str(now), active_error='')
+                    render_basis=proof['basis'], render_plan_revision=proof.get('plan_revision'), client_state='Live', client_state_on=str(now), active_error='')
             _mutate(device, rendered)
             if not accepted[0]:
                 return False
@@ -193,7 +198,7 @@ def bulk(devices):
 def describe(device, meta, profile, now=None):
     now = now or now_datetime()
     code = ''
-    stale = max(30, min(300, int(device.stale_seconds or 90)))
+    stale = max(30, min(300, int(device.stale_seconds or 90), int(meta.get('freshness_seconds') or 300)))
     interval = max(10, int(meta.get('health_interval_seconds') or profile.get('refresh_interval_seconds') or 30))
     offline_after = max(90, min(7200, interval * 3))
     contact_age = _age(meta.get('last_connected'), now)
@@ -209,7 +214,7 @@ def describe(device, meta, profile, now=None):
         status = 'Expired'
     elif frappe.conf.get('cfg_network_display_enabled') not in (True, 1, '1'):
         status, code = 'Disabled', 'SITE_DISABLED'
-    elif not profile or not profile.get('active') or profile.get('company') != device.company:
+    elif not profile or not profile.get('active') or (profile.get('company') != device.company and not device.get('company_scope_hash')):
         status, code = 'Authorization Required', 'PROFILE_UNAVAILABLE'
     elif contact_age is None:
         status, code = ('Pending', 'WAITING') if device.authorized_on and (_age(device.authorized_on, now) or 0) < 300 else ('Offline', 'NO_CONTACT')
@@ -219,7 +224,7 @@ def describe(device, meta, profile, now=None):
         status, code = 'Authorization Required', meta['active_error']
     elif meta.get('active_error'):
         status, code = 'Stale', meta['active_error']
-    elif meta.get('render_basis') != policy_basis(device, profile):
+    elif meta.get('render_basis') != policy_basis(device, profile) or meta.get('last_plan_revision') != meta.get('render_plan_revision'):
         status, code = 'Stale', 'CONFIG_CHANGED' if meta.get('last_successful_refresh') else 'NO_ACK'
     elif snapshot_age is None or snapshot_age >= stale:
         status, code = 'Stale', 'STALE_DATA'
@@ -243,7 +248,7 @@ def profiles(devices):
     # data or extra Profile fields are exposed through this internal lookup.
     return {r.name: r for r in frappe.get_all('CFG Kanban Dashboard Profile',
         filters={'name': ['in', names or ['__none__']]},
-        fields=['name', 'modified', 'active', 'company', 'refresh_interval_seconds'], limit_page_length=MAX_DEVICES + 1)}
+        fields=['name', 'modified', 'active', 'company', 'view_type', 'refresh_interval_seconds'], limit_page_length=MAX_DEVICES + 1)}
 
 
 def monitor_displays():

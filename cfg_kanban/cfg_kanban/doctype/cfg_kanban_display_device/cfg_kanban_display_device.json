@@ -9,6 +9,8 @@
  "field_order": [
   "device_name",
   "company",
+  "approved_companies",
+  "company_scope_hash",
   "location",
   "dashboard_profile",
   "state",
@@ -47,10 +49,11 @@
   },
   {
    "fieldname": "company",
-   "label": "Company",
+   "label": "Primary Company",
    "fieldtype": "Link",
    "options": "Company",
-   "reqd": 1
+   "reqd": 1,
+   "description": "Administrative owner. Approved Companies separately limits every displayed source."
   },
   {
    "fieldname": "location",
@@ -221,6 +224,21 @@
    "fieldname": "last_diagnostic_logged_on",
    "fieldtype": "Datetime",
    "label": "Last Diagnostic History Event",
+   "read_only": 1
+  },
+  {
+   "fieldname": "approved_companies",
+   "fieldtype": "Table MultiSelect",
+   "options": "CFG Kanban Display Company",
+   "label": "Approved Companies",
+   "read_only": 1,
+   "description": "Controlled by Display Manager. Blank legacy records authorize the Primary Company only."
+  },
+  {
+   "fieldname": "company_scope_hash",
+   "fieldtype": "Data",
+   "label": "Approved Company Scope Hash",
+   "hidden": 1,
    "read_only": 1
   }
  ],

@@ -109,9 +109,12 @@ Even if a source uses Supervisor mode when opened directly, sequence responses s
 through their existing authorized operational interfaces. No start, assignment,
 approval, dispatch sequence write or stock posting is performed by playback.
 
-This delivery is **Desk-first**, as selected for this increment. Profile Sequence
-is not accepted by current `/kanban-display` pairing, and it does not extend the
-exact-Company TV approval model or enable Stock Balance on TVs. Existing paired
-displays keep their existing profiles and page rotation.
+Version 2.72 adds paired-TV playback through explicit Device **Approved
+Companies**. The TV can combine Stock Balance and supported Sales/Service/
+production/resource sources from those Companies, completing every page before
+switching. Desk-only source types remain excluded. There are no TV pause, drill
+or operational controls. Existing TVs stay primary-only until office review.
+Follow [multi-company TV setup](USER_GUIDE_NETWORK_DISPLAY_COMPANIES.md) and
+[TV acceptance](TEST_NETWORK_DISPLAY_COMPANIES.md).
 
 Record native-site results in [the acceptance guide](TEST_DASHBOARD_SEQUENCES.md).

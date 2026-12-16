@@ -2,12 +2,18 @@
 (function(root){
     'use strict';
     function el(tag,text,cls){var n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n;}
+    function stockCards(data,options){return options.network&&data.mode==='stock_balance'&&(data.columns.length>9||root.innerWidth<root.innerHeight);}
     function size(data,options){
         var wanted=Number(data.profile.page_rows)||8;
         if(!options.network)return wanted;
         var portrait=root.innerWidth<root.innerHeight,scale=Number(options.scale||100)/100;
         var available=root.innerHeight*.60;
         var font=Math.max(18,Math.min(64,root.innerWidth*.0155))*.92*.85*scale;
+        if(stockCards(data,options)){
+            var stockFont=(portrait?Math.max(20,Math.min(64,root.innerWidth*.023)):Math.max(18,Math.min(64,root.innerWidth*.0155)))*.92*.85*scale;
+            var cardHeight=Math.ceil(data.columns.length/(portrait?2:4))*Math.max(80*scale,stockFont*3.6+root.innerHeight*.02)+stockFont*2;
+            return Math.max(1,Math.min(wanted,Math.floor(available/cardHeight)));
+        }
         if(data.mode==='service_task_floor'&&portrait)return Math.max(1,Math.min(wanted,Math.floor(available/((Math.ceil(data.columns.length/2)*80+100)*scale))));
         if(data.mode==='service_task_floor'&&scale>1.15)return Math.max(1,Math.min(wanted,Math.floor((available-Math.max(0,(data.warnings||[]).length-1)*font*6)/(font*6+root.innerHeight*.025))));
         return Math.max(1,Math.min(wanted,Math.floor(available/(portrait?340*scale:Math.max(90,font*5+root.innerHeight*.025)))));
@@ -38,11 +44,10 @@
     function render(data,options){
         options=options||{};
         var stock=data.mode==='stock_balance';
-        if(stock&&options.network)throw new Error('Stock Balance paired TV support is not enabled');
         var per=size(data,options),pages=Math.max(1,Math.ceil(data.rows.length/per));
         var page=Math.max(0,Number(options.page)||0)%pages,rows=data.rows.slice(page*per,(page+1)*per);
         var service=data.mode==='service_task_floor';
-        var section=el('section',undefined,'cfg-soq'+(stock?' cfg-stock-floor':service?' cfg-service-floor':'')+(options.network?' cfg-soq-network':''));
+        var section=el('section',undefined,'cfg-soq'+(stock?' cfg-stock-floor':service?' cfg-service-floor':'')+(options.network?' cfg-soq-network':'')+(stockCards(data,options)?' cfg-stock-cards':''));
         var header=el('div',undefined,'cfg-soq-heading');header.appendChild(el('h2',data.profile.title));
         header.appendChild(el('small',(stock?'Posted ERP On Hand · refreshed '+data.updated_at:service?data.profile.layout:'Sales Order item commitments')+' · '+data.today+' · Page '+(page+1)+'/'+pages));section.appendChild(header);
         if(data.profile.show_statistics){
@@ -73,7 +78,7 @@
             if(data.group_by!=='None'&&group!==lastGroup){line.className+=' cfg-soq-group-start';lastGroup=group;}
             data.columns.forEach(function(column,index){
                 var cell=el('td');cell.title=value(row,column);cell.setAttribute('data-label',column.label);if(column.alignment&&column.alignment!=='auto')cell.style.textAlign=column.alignment;
-                if(stock&&column.company){
+                if(stock&&column.company&&!options.network){
                     var button=el('button',value(row,column),'btn btn-link cfg-stock-drill');
                     button.type='button';button.setAttribute('data-company',column.company);button.setAttribute('data-item',row.item_code);
                     button.setAttribute('aria-label','Warehouse breakdown: '+row.item_code+' / '+column.company);

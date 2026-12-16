@@ -1,0 +1,166 @@
+{
+  "mode": "stock_balance",
+  "stations": [],
+  "rows": [
+    {
+      "name": "FLV_WATER",
+      "item_code": "FLV_WATER",
+      "item_name": "FLV_WATER name",
+      "item": "FLV_WATER \u00b7 FLV_WATER name",
+      "stock_uom": "Litre",
+      "uom": "Litre",
+      "company_0": 1800.0,
+      "company_1": 600.0,
+      "combined_on_hand": 2400.0,
+      "safety_stock": 2500.0,
+      "below_safety": true
+    },
+    {
+      "name": "TPJ",
+      "item_code": "TPJ",
+      "item_name": "TPJ name",
+      "item": "TPJ \u00b7 TPJ name",
+      "stock_uom": "Bag",
+      "uom": "Bag",
+      "company_0": 50.0,
+      "company_1": 12.0,
+      "combined_on_hand": 62.0,
+      "safety_stock": 62.0,
+      "below_safety": false
+    },
+    {
+      "name": "UNTAGGED",
+      "item_code": "UNTAGGED",
+      "item_name": "UNTAGGED name",
+      "item": "UNTAGGED \u00b7 UNTAGGED name",
+      "stock_uom": "Nos",
+      "uom": "Nos",
+      "company_0": 0.0,
+      "company_1": 7.0,
+      "combined_on_hand": 7.0,
+      "safety_stock": 5.0,
+      "below_safety": false
+    },
+    {
+      "name": "ZERO",
+      "item_code": "ZERO",
+      "item_name": "ZERO name",
+      "item": "ZERO \u00b7 ZERO name",
+      "stock_uom": "Nos",
+      "uom": "Nos",
+      "company_0": 0.0,
+      "company_1": 0.0,
+      "combined_on_hand": 0.0,
+      "safety_stock": 0.0,
+      "below_safety": false
+    },
+    {
+      "name": "SYNTHETIC",
+      "item_code": "SYNTHETIC",
+      "item_name": "Fixture fifth Item",
+      "item": "FLV_WATER \u00b7 FLV_WATER name",
+      "stock_uom": "Litre",
+      "uom": "Litre",
+      "company_0": 1800.0,
+      "company_1": 600.0,
+      "combined_on_hand": 2400.0,
+      "safety_stock": 2500.0,
+      "below_safety": true
+    }
+  ],
+  "columns": [
+    {
+      "key": "item_code",
+      "label": "Item",
+      "kind": "text",
+      "weight": 18,
+      "alignment": "auto",
+      "display_format": "Auto"
+    },
+    {
+      "key": "item_name",
+      "label": "Item Name",
+      "kind": "text",
+      "weight": 22,
+      "alignment": "auto",
+      "display_format": "Auto"
+    },
+    {
+      "key": "stock_uom",
+      "label": "Stock UOM",
+      "kind": "text",
+      "weight": 8,
+      "alignment": "auto",
+      "display_format": "Auto"
+    },
+    {
+      "key": "company_0",
+      "label": "A",
+      "kind": "stock_quantity",
+      "weight": 14.0,
+      "alignment": "right",
+      "display_format": "Auto",
+      "precision": 6,
+      "company": "A"
+    },
+    {
+      "key": "company_1",
+      "label": "B",
+      "kind": "stock_quantity",
+      "weight": 14.0,
+      "alignment": "right",
+      "display_format": "Auto",
+      "precision": 6,
+      "company": "B"
+    },
+    {
+      "key": "combined_on_hand",
+      "label": "Combined On Hand",
+      "kind": "stock_quantity",
+      "weight": 14,
+      "alignment": "right",
+      "display_format": "Auto",
+      "precision": 6
+    },
+    {
+      "key": "safety_stock",
+      "label": "Safety Stock",
+      "kind": "stock_quantity",
+      "weight": 10,
+      "alignment": "right",
+      "display_format": "Auto",
+      "precision": 6
+    }
+  ],
+  "statistics": {
+    "items": 5,
+    "companies": 2,
+    "warehouses": 3,
+    "below_safety": 1
+  },
+  "statistics_labels": {
+    "items": "Items",
+    "companies": "Companies",
+    "warehouses": "Warehouses",
+    "below_safety": "Below Safety Stock"
+  },
+  "total_matching": 5,
+  "warnings": [],
+  "today": "2026-12-16",
+  "group_by": "None",
+  "updated_at": "2026-12-16 12:00:00",
+  "data_age_seconds": 0,
+  "profile": {
+    "title": "Stock floor",
+    "profile_name": "Stock floor",
+    "view_type": "Stock Balance",
+    "access_mode": "Read Only",
+    "page_rows": 1,
+    "show_statistics": true,
+    "highlight_safety": true,
+    "refresh_interval_seconds": 30,
+    "stale_seconds": 60,
+    "can_control_dispatch": false,
+    "refresh_seconds": 30
+  }
+}

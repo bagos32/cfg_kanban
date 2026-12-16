@@ -93,8 +93,9 @@ class Env:
         dispatch=load('services/dispatch.py',dict(common))
         self.prod=load('services/display_production.py',dict(common,dashboard=self.dash,overlay_entries=dispatch['overlay_entries']))
         self.health=load('services/display_health.py',dict(common))
+        self.scope=load('services/network_display_scope.py',dict(common))
         modules={}
-        for name,ns in [('display_production',self.prod),('network_display',self.net),('display_health',self.health)]:
+        for name,ns in [('display_production',self.prod),('network_display',self.net),('display_health',self.health),('network_display_scope',self.scope)]:
             mod=types.ModuleType('cfg_kanban.services.'+name);mod.__dict__.update(ns);modules[mod.__name__]=mod
         self.module_patch=patch.dict(sys.modules,modules);self.module_patch.start()
         self.add('User','OFFICE',enabled=1);self.add('User','OTHER',enabled=1)

@@ -30,7 +30,7 @@ class NativeDisplayCacheTests(unittest.TestCase):
         import contextlib
         @contextlib.contextmanager
         def lock(*args,**kwargs):
-            waiters.append(1);cache.set_value(args[0].removesuffix(':build'),{'created':0,'rows':[],'updated_at':'now'},expires_in_sec=30)
+            waiters.append(1);cache.set_value(args[0].removesuffix(':build'),{'created':0,'rows':[],'statistics':{},'updated_at':'now'},expires_in_sec=30)
             yield
         cache.lock=lock;e.frappe.cache=cache
         e.prod['_revalidate']=lambda *a:None

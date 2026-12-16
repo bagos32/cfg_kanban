@@ -8,7 +8,7 @@ frappe.pages['kanban-display-manager'].on_page_load = function (wrapper) {
     let devices = [], busy = false, polling = false, active = true, timer, offset = 0, generation = 0, selection = 0, historyPage = 0, filling = false, failures = 0, ready = false;
     const colours = {Online:'green', Offline:'red', Stale:'orange', Pending:'blue', Disabled:'gray', Revoked:'red', Expired:'red', 'Authorization Required':'orange'};
     const filterForm = new frappe.ui.FieldGroup({body:$('<div></div>').appendTo(host), fields:[
-        {fieldname:'company', fieldtype:'Link', options:'Company', label:__('Company'), change:filterChanged},
+        {fieldname:'company', fieldtype:'Link', options:'Company', label:__('Primary Company'), change:filterChanged},
         {fieldname:'profile', fieldtype:'Link', options:'CFG Kanban Dashboard Profile', label:__('Profile'), change:filterChanged},
         {fieldtype:'Column Break'},
         {fieldname:'location', fieldtype:'Data', label:__('Location contains'), change:filterChanged},
@@ -25,11 +25,16 @@ frappe.pages['kanban-display-manager'].on_page_load = function (wrapper) {
         {fieldname:'replace_confirmed', fieldtype:'Check', label:__('I intend to replace this existing Display browser'), default:0, description:__('Re-pairing revokes its previous browser. Leave unchecked for a new TV.')},
         {fieldname:'pairing_code', fieldtype:'Data', label:__('Six-digit Browser Code')},
         {fieldname:'device_name', fieldtype:'Data', label:__('Device Name'), reqd:1},
-        {fieldname:'company', fieldtype:'Link', options:'Company', label:__('Company'), reqd:1},
+        {fieldname:'company', fieldtype:'Link', options:'Company', label:__('Primary Company'), reqd:1,
+            description:__('Administrative owner; include it in Approved Companies.')},
+        {fieldname:'approved_companies', fieldtype:'MultiSelectList', label:__('Approved Companies'),
+            description:__('Explicit TV data scope, up to 8 Companies. Every source profile must fit this list. Blank on registration uses Primary Company only.'),
+            get_data:txt=>frappe.db.get_link_options('Company',txt)},
         {fieldtype:'Column Break'},
         {fieldname:'location', fieldtype:'Data', label:__('Physical Location'), reqd:1},
         {fieldname:'dashboard_profile', fieldtype:'Link', options:'CFG Kanban Dashboard Profile', label:__('Dashboard Profile'), reqd:1,
-            get_query:()=>({filters:{active:1, company:form.get_value('company'), view_type:['in',['Station Display','Plant Queue','Supervisor Sequence Control','Sales Order Delivery Queue','Service Task Floor','Process Synchronization Board']]}})},
+            get_query:()=>({query:'cfg_kanban.services.network_display.profile_query', filters:{
+                primary_company:form.get_value('company'), approved_companies:form.get_value('approved_companies') || []}})},
         {fieldname:'display_theme', fieldtype:'Select', options:'Dark\nLight', label:__('Theme'), default:'Dark'},
         {fieldtype:'Section Break', label:__('Display Options')},
         {fieldname:'display_scale', fieldtype:'Int', label:__('Text Scale (%)'), default:100},
@@ -69,18 +74,16 @@ frappe.pages['kanban-display-manager'].on_page_load = function (wrapper) {
         ++selection; history.empty(); historyStatus.text(__('Select a Display to view its history.'));
         historyPrevious.prop('disabled',true); historyNext.prop('disabled',true);
         filling=true;
-        for(const field of fields) if(field.fieldname) form.set_value(field.fieldname,field.default ?? '');
+        for(const field of fields) if(field.fieldname) form.set_value(field.fieldname,field.fieldtype==='MultiSelectList'?[]:(field.default ?? ''));
         filling=false;
     }
     async function select() {
         const name=form.get_value('selected_device'), ticket=++selection;
         history.empty(); historyPage=0;historyPrevious.prop('disabled',true);historyNext.prop('disabled',true);
         if(!name){historyStatus.text(__('Select a Display to view its history.'));return;}
-        let row=devices.find(d=>d.name===name);
-        if(!row){
-            try{const response=await frappe.call({method:'frappe.client.get',args:{doctype:'CFG Kanban Display Device',name}});row=response.message;}
-            catch(error){if(ticket===selection){if(denied(error))clearSelection();status.text(__('Could not load this Display. Check access or connectivity.'));}return;}
-        }
+        let row;
+        try{const response=await frappe.call({method:'cfg_kanban.services.network_display.display_configuration',args:{device_name:name}});row=response.message;}
+        catch(error){if(ticket===selection){if(denied(error))clearSelection();status.text(__('Could not load this Display. Check access or connectivity.'));}return;}
         if(ticket!==selection || name!==form.get_value('selected_device'))return;
         fields.forEach(f=>{if(f.fieldname!=='selected_device' && row[f.fieldname]!==undefined)form.set_value(f.fieldname,row[f.fieldname]);});
         form.set_value('pairing_code',''); form.set_value('replace_confirmed',0); form.set_value('reason','');
@@ -114,6 +117,7 @@ frappe.pages['kanban-display-manager'].on_page_load = function (wrapper) {
         ++selection; history.empty(); historyStatus.text('');
         for (const field of ['selected_device','pairing_code','device_name','location','reason']) form.set_value(field,'');
         form.set_value('replace_confirmed',0);
+        // Preserve explicit Company/Profile choices when registering the next TV.
         status.text(__('New Display: enter this TV’s own code, name and location. Existing displays stay paired.'));
     }
     function filterChanged() {
@@ -143,7 +147,7 @@ frappe.pages['kanban-display-manager'].on_page_load = function (wrapper) {
             pill(summary,__('Credentials expiring within 7 days')+': '+Number(counts.expiring_soon||0),'orange');
             if(data.pending_unassigned!==null && data.pending_unassigned!==undefined)pill(summary,__('Unassigned browser codes')+': '+data.pending_unassigned,'blue');
             listing.empty();
-            const body=table(listing,['Display / Profile','Company / Location','Connection / Diagnostic','Last Server Contact','Browser Screen Update / Snapshot','Credential Expiry / Last IP']);
+            const body=table(listing,['Display / Profile','Primary Company / Location','Connection / Diagnostic','Last Server Contact','Browser Screen Update / Snapshot','Credential Expiry / Last IP']);
             devices.forEach(row=>{
                 const tr=$('<tr tabindex="0" role="button"></tr>').appendTo(body);
                 $('<td></td>').text(row.device_name+' · '+row.name+' / '+row.dashboard_profile).appendTo(tr);
@@ -174,6 +178,7 @@ frappe.pages['kanban-display-manager'].on_page_load = function (wrapper) {
         if (action === 'New Display') {newDisplay();return;}
         const values = form.get_values();
         if (!values) return;
+        if (!values.approved_companies?.length) values.approved_companies=[values.company];
         const registration = action === 'Register New Display';
         const replacement = action === 'Re-pair Existing Display';
         if (registration && values.selected_device)frappe.throw(__('Choose New Display before registering another TV. Use Re-pair Existing Display only to replace that browser.'));

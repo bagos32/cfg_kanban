@@ -55,5 +55,5 @@ test('hung polling clears previous readiness at the expiry deadline',()=>{
 });
 test('read-only routing, paired display manager and Desk stale watchdog are integrated',()=>{
  const base=path.join(__dirname,'../'),floor=fs.readFileSync(base+'cfg_kanban/page/kanban_floor/kanban_floor.js','utf8'),tv=fs.readFileSync(base+'public/js/network_display.js','utf8'),manager=fs.readFileSync(base+'cfg_kanban/page/kanban_display_manager/kanban_display_manager.js','utf8');
- assert(floor.includes('state.staleTimer=setTimeout(check_sync_age'));assert(floor.includes('requested_at+(Number(state.data.profile.stale_seconds)'));assert(manager.includes('Process Synchronization Board'));assert(tv.includes("data.mode === 'process_synchronization'"));assert(!tv.includes('production_resources.act'));
+ assert(floor.includes('state.staleTimer=setTimeout(check_sync_age'));assert(floor.includes('requested_at+(Number(state.data.profile.stale_seconds)'));assert(manager.includes('network_display.profile_query'));assert(fs.readFileSync(path.join(__dirname,'../services/network_display_scope.py'),'utf8').includes('Process Synchronization Board'));assert(tv.includes("data.mode === 'process_synchronization'"));assert(!tv.includes('production_resources.act'));
 });

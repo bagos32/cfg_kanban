@@ -27,7 +27,7 @@ MANAGERS = ('System Manager', 'Manufacturing Manager')
 _TRUSTED_WRITE = contextvars.ContextVar('cfg_display_write', default=False)
 _RATE = "local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end; return n"
 OPTIONS = {'dashboard_profile', 'location', 'display_scale', 'stale_seconds',
-           'page_seconds', 'allowed_networks', 'notes', 'device_name', 'display_theme'}
+           'page_seconds', 'allowed_networks', 'notes', 'device_name', 'display_theme', 'approved_companies'}
 
 
 def digest(value):
@@ -183,6 +183,86 @@ def profile_scope(name, company, user):
     return profile
 
 
+def _company_settings(value, primary):
+    from cfg_kanban.services.network_display_scope import settings
+    return settings(value, primary)
+
+
+def _company_names(device):
+    from cfg_kanban.services.network_display_scope import companies
+    return companies(device.get('approved_companies') or None, device.company)
+
+
+def _device_scope(device, *, validate=False):
+    from cfg_kanban.services import network_display_scope as scope
+    names = _company_names(device)
+    view = frappe.db.get_value('CFG Kanban Dashboard Profile', device.dashboard_profile, 'view_type')
+    if names == [device.company] and view not in ('Stock Balance', 'Profile Sequence'):
+        scope.approved(device, device.authorized_by)
+        return profile_scope(device.dashboard_profile, device.company, device.authorized_by)
+    return scope.validate(device) if validate else scope.plan(device)
+
+
+def _receipt_scope(profile, proof):
+    from cfg_kanban.services.network_display_scope import receipt_matches
+    return receipt_matches(profile, proof)
+
+
+@frappe.whitelist()
+def display_configuration(device_name):
+    """Manager editor only; fleet polling never overwrites unsaved selections."""
+    from cfg_kanban.services import network_display_scope as scope
+    _manager()
+    _rate('configuration-read', frappe.session.user, 60, 60)
+    _readable(DEVICE, device_name)
+    scope._fields(DEVICE, ['name', 'company', *sorted(OPTIONS - {'approved_companies'})], frappe.session.user)
+    scope.table(DEVICE, 'approved_companies', scope.COMPANY_ROW, 'Table MultiSelect', frappe.session.user)
+    scope._fields(scope.COMPANY_ROW, ['company'], frappe.session.user, DEVICE)
+    device = frappe.get_doc(DEVICE, device_name)
+    names = scope.approved(device, frappe.session.user)
+    return dict(name=device.name, company=device.company, approved_companies=names,
+                **{key:device.get(key) for key in OPTIONS if key != 'approved_companies'})
+
+
+@frappe.whitelist()
+def profile_query(doctype, txt, searchfield, start, page_len, filters=None):
+    """Bounded native-Read picker; no business quantities are built for searching."""
+    from cfg_kanban.services import network_display_scope as scope
+    _manager()
+    _rate('profile-query', frappe.session.user, 60, 60)
+    values = frappe.parse_json(filters) if isinstance(filters, str) else (filters or {})
+    primary = values.get('primary_company')
+    if not primary:
+        return []
+    names = scope.companies(values.get('approved_companies') or None, primary)
+    scope.approved(frappe._dict(company=primary, approved_companies=[dict(company=n) for n in names]), frappe.session.user)
+    scope._fields(scope.PROFILE, scope.PROFILE_FIELDS, frappe.session.user)
+    # Literal substring matching below avoids accepting caller SQL/search fields.
+    rows = readable_rows(scope.PROFILE, user=frappe.session.user, fields=scope.PROFILE_FIELDS,
+        filters=dict(active=1, view_type=['in', list(scope.VIEWS)]),
+        or_filters=[[scope.PROFILE, 'company', 'in', names], [scope.PROFILE, 'view_type', 'in', [scope.STOCK, scope.SEQUENCE]]], limit_page_length=201)
+    if len(rows) > 200:
+        frappe.throw('Too many Display Profiles; narrow the Approved Companies')
+    text = str(txt or '')[:140].casefold()
+    candidates = sorted((r for r in rows if text in (r.name+' '+(r.profile_name or '')).casefold()), key=lambda r:(r.name.casefold(),r.name))
+    result = []
+    for row in candidates:
+        if row.view_type not in (scope.STOCK, scope.SEQUENCE):
+            # The native metadata query already checked this ordinary source's
+            # explicit Company. Avoid fetching every candidate's child tables.
+            result.append([row.name, row.profile_name, row.view_type])
+            continue
+        context = frappe._dict(company=primary, approved_companies=[dict(company=n) for n in names],
+                               dashboard_profile=row.name, authorized_by=frappe.session.user)
+        try:
+            scope.plan(context)
+        except frappe.PermissionError:
+            continue
+        result.append([row.name, row.profile_name, row.view_type])
+    offset = _page(start, 0, 0, 200)
+    return result[offset:offset+_page(page_len, 20, 1, 50)]
+
+
 def _settings(values):
     result = {k: values[k] for k in OPTIONS if k in values}
     for key, default, low, high in [('display_scale', 100, 75, 150), ('stale_seconds', 90, 30, 300), ('page_seconds', 15, 5, 60)]:
@@ -285,7 +365,6 @@ def register_display(pairing_code, device_name, company, location, dashboard_pro
         frappe.throw('Pairing code has expired; use the current browser code')
     if pair.state != 'Pending':
         frappe.throw('This pairing code has already been authorized')
-    profile_scope(dashboard_profile, company, frappe.session.user)
     if not str(device_name).strip() or not str(location).strip():
         frappe.throw('Device Name and physical Location are required')
     values = _settings(frappe.parse_json(settings) if isinstance(settings, str) else (settings or {}))
@@ -299,17 +378,23 @@ def register_display(pairing_code, device_name, company, location, dashboard_pro
         _readable(DEVICE, device.name)
         if device.company != company or not str(reason).strip():
             frappe.throw('Re-pairing requires the same Company and a reason')
+        if 'approved_companies' not in values:
+            values['approved_companies'] = device.get('approved_companies') or None
+        values.update(_company_settings(values.get('approved_companies'), company))
+        _device_scope(frappe._dict(values), validate=True)
         _revoke_credentials(device)
         device.update(values)
         _save(device)
     else:
+        values.update(_company_settings(values.get('approved_companies'), company))
+        _device_scope(frappe._dict(values), validate=True)
         device = _new(DEVICE, **values)
     _new(CREDENTIAL, token_hash=pair.pending_hash, display_device=device.name, expires_on=device.credential_expiry)
     pair.state = 'Approved'
     pair.display_device = device.name
     _save(pair)
     _event(device, 'Authorized' if not replace_device else 'Credential Rotated', reason,
-           profile=dashboard_profile, location=location)
+           profile=dashboard_profile, location=location, approved_companies=_company_names(device))
     return {'device': device.name, 'state': device.state}
 
 
@@ -329,10 +414,15 @@ def configure_display(device_name, action, reason, settings=None):
     device = _lock(DEVICE, device_name)
     if action == 'Configure':
         values = _settings(frappe.parse_json(settings) if isinstance(settings, str) else (settings or {}))
-        profile_scope(values.get('dashboard_profile') or device.dashboard_profile, device.company, frappe.session.user)
+        values.update(_company_settings(values.get('approved_companies', device.get('approved_companies') or None), device.company))
+        proposed = frappe._dict(device.as_dict())
+        proposed.update(values)
+        proposed.authorized_by = frappe.session.user
+        proposed.authorized_on = now_datetime()
+        _device_scope(proposed, validate=True)
         device.update(values)
-        device.authorized_by = frappe.session.user
-        device.authorized_on = now_datetime()
+        device.authorized_by = proposed.authorized_by
+        device.authorized_on = proposed.authorized_on
     elif action in ('Revoke', 'Require Re-pair'):
         _revoke_credentials(device)
         device.state = 'Revoked'
@@ -345,7 +435,7 @@ def configure_display(device_name, action, reason, settings=None):
     else:
         frappe.throw('Unsupported display action')
     _save(device)
-    _event(device, action, reason, profile=device.dashboard_profile)
+    _event(device, action, reason, profile=device.dashboard_profile, approved_companies=_company_names(device))
     return {'device': device.name, 'state': device.state}
 
 
@@ -394,21 +484,24 @@ def _authenticate():
 
 
 @frappe.whitelist(allow_guest=True, methods=['POST'])
-def display_data(render_receipt=None):
+def display_data(render_receipt=None, sequence_position=0, sequence_version=None):
     _request()
     device, state = _authenticate()
     if not device:
         return {'state': state}
-    _rate('data', device.name, 12, 60)
+    _rate('data', device.name, 30, 60)
     from cfg_kanban.services.display_production import snapshot
     health = _health()
     health.contact(device, _client_ip())
     acknowledged = False
     try:
-        profile = profile_scope(device.dashboard_profile, device.company, device.authorized_by)
+        profile = _device_scope(device)
         if render_receipt:
             acknowledged = health.acknowledge(device, profile, render_receipt)
-        if profile.view_type == 'Process Synchronization Board':
+        if vars(profile).get('_cfg_display_plan'):
+            from cfg_kanban.services.network_display_scope import snapshot as scoped_snapshot
+            result = scoped_snapshot(profile, sequence_position, sequence_version)
+        elif profile.view_type == 'Process Synchronization Board':
             from cfg_kanban.services.process_sync_board import snapshot as resource_snapshot
             result = resource_snapshot(profile,device.authorized_by)
         elif profile.view_type == 'Service Task Floor':
@@ -427,9 +520,10 @@ def display_data(render_receipt=None):
         raise
     # Telemetry and device-bound receipts stay in Redis; no SQL poll heartbeat.
     receipt = health.issue(device, profile, result)
+    result.pop('_receipt_scope', None)
     return dict(state='Active', render_receipt=receipt, acknowledged=acknowledged, device=dict(name=device.device_name, location=device.location,
         display_scale=device.display_scale, display_theme=device.display_theme, page_seconds=device.page_seconds,
-        stale_seconds=min(device.stale_seconds,result['profile']['stale_seconds']) if result.get('mode')=='process_synchronization' else device.stale_seconds, reload_revision=device.reload_revision), **result)
+        stale_seconds=min(device.stale_seconds,result['profile'].get('stale_seconds') or device.stale_seconds), reload_revision=device.reload_revision), **result)
 
 
 @frappe.whitelist(allow_guest=True, methods=['POST'])
@@ -438,20 +532,21 @@ def report_display(render_receipt=None, client_state=None):
     device, state = _authenticate()
     if not device:
         return {'state': state, 'acknowledged': False}
-    _rate('health-report', device.name, 12, 60)
+    _rate('health-report', device.name, 30, 60)
+    health = _health()
+    health.contact(device, _client_ip())
     try:
-        profile = profile_scope(device.dashboard_profile, device.company, device.authorized_by)
+        profile = _device_scope(device)
+        if client_state in ('Hidden', 'Render Error', 'Stale'):
+            health.client_report(device, client_state)
+            return {'state': 'Active', 'acknowledged': False}
+        if client_state not in (None, '', 'Live'):
+            frappe.throw('Unsupported display health report')
+        accepted = health.acknowledge(device, profile, render_receipt)
+        return {'state': 'Active', 'acknowledged': accepted, 'refresh_required': bool(render_receipt and not accepted)}
     except frappe.PermissionError:
         _auth_failure(device, 'Read Scope Rejected')
         return {'state': 'Authorization Required', 'acknowledged': False}
-    health = _health()
-    health.contact(device, _client_ip())
-    if client_state in ('Hidden', 'Render Error', 'Stale'):
-        health.client_report(device, client_state)
-        return {'state': 'Active', 'acknowledged': False}
-    if client_state not in (None, '', 'Live'):
-        frappe.throw('Unsupported display health report')
-    return {'state': 'Active', 'acknowledged': health.acknowledge(device, profile, render_receipt)}
 
 
 def _page(value, default, low, high):
@@ -482,7 +577,7 @@ def manager_state(company=None, profile=None, location=None, status=None, start=
         frappe.throw('Choose a valid display status')
     fields = ['name', 'device_name', 'company', 'location', 'dashboard_profile', 'state', 'credential_expiry',
         'authorized_by', 'authorized_on', 'display_scale', 'page_seconds', 'stale_seconds', 'display_theme',
-        'allowed_networks', 'notes', 'reload_revision', *health.RUNTIME_FIELDS]
+        'allowed_networks', 'notes', 'reload_revision', 'company_scope_hash', *health.RUNTIME_FIELDS]
     fields = list(dict.fromkeys(fields))
     rows = frappe.get_list(DEVICE, filters=filters, fields=fields, limit_page_length=health.MAX_DEVICES + 1,
                            order_by='device_name asc, name asc')
@@ -520,12 +615,14 @@ def display_history(device_name, start=0):
     _rate('history-read', frappe.session.user, 60, 60)
     _readable(DEVICE, device_name)
     device = frappe.get_doc(DEVICE, device_name)
+    from cfg_kanban.services.network_display_scope import approved
+    approved(device, frappe.session.user)
     start = _page(start, 0, 0, 100000)
     rows = frappe.get_list(EVENT, filters={'display_device': device.name, 'company': device.company},
         fields=['name', 'event_type', 'actor', 'occurred_on', 'reason', 'details'],
         order_by='occurred_on desc, creation desc, name desc', limit_start=start, limit_page_length=26)
     events = []
-    allowed = {'from_state', 'to_state', 'diagnostic_code', 'profile', 'location', 'fields', 'outcome'}
+    allowed = {'from_state', 'to_state', 'diagnostic_code', 'profile', 'location', 'fields', 'outcome', 'approved_companies'}
     for row in rows[:25]:
         try:
             details = json.loads(row.details or '{}')

@@ -109,8 +109,10 @@ test('pagination preserves every Item and all company totals before slicing',()=
  const seen=new Set();for(let page=0;page<3;page++)for(const n of walk(renderer().render(d,{page}).element))if(n.attributes['data-line'])seen.add(n.attributes['data-line']);
  assert.equal(seen.size,12);
 });
-test('multi-company Stock Balance has no paired-TV renderer in this increment',()=>{
- assert.throws(()=>renderer().render(data(),{network:true}),/not enabled/);
+test('paired-TV Stock Balance uses literal quantity text with no drill buttons or controls',()=>{
+ const view=renderer().render(data(),{network:true}),nodes=walk(view.element);
+ assert(view.element.textContent.includes('2,400'));assert(view.element.textContent.includes('Manufacturing Co.'));
+ assert(!nodes.some(n=>['button','a','input','select','textarea','form'].includes(n.tag)));
 });
 test('Floor requests only a saved profile and preserves the existing shared renderer',async()=>{
  const e=floor();await e.api.initialise();assert.equal(e.api.state.data.mode,'stock_balance');
@@ -198,4 +200,10 @@ test('Dashboard Profile uses the existing column grid for Stock, including defau
  frm.doc.stock_columns=[{column:'Item'}];await buttons['Reset Default Columns']();
  assert.equal(frm.doc.stock_columns.length,6);assert.equal(frm.doc.delivery_columns[0].column,'Customer');
  assert.equal(typeof handlers['CFG Kanban Dashboard Column'].stock_columns_move,'function');
+});
+
+test('dense multi-company TVs stack labelled quantities while Desk keeps its saved table',()=>{
+ const d=data();for(let i=2;i<8;i++)d.columns.push({key:'company_'+i,company:'Company '+i,label:'Company '+i,weight:3.5,kind:'stock_quantity'});
+ assert(renderer().render(d,{network:true}).element.className.includes('cfg-stock-cards'));
+ assert(!renderer().render(d).element.className.includes('cfg-stock-cards'));
 });

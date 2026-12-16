@@ -167,7 +167,7 @@ class DashboardSequenceTests(unittest.TestCase):
         controller=load('cfg_kanban/doctype/cfg_kanban_dashboard_profile/cfg_kanban_dashboard_profile.py',dict(frappe=self.e.f,Document=Document,cint=int))
         controller['CFGKanbanDashboardProfile'].validate(self.e.root)
 
-    def test_sequence_cannot_be_paired_as_an_exact_company_tv_profile(self):
+    def test_legacy_exact_company_helper_cannot_bypass_explicit_sequence_device_scope(self):
         from cfg_kanban.tests.test_network_display import Env
         env=Env();self.addCleanup(env.close);env.profile.view_type='Profile Sequence'
         with self.assertRaises(PermissionError):env.net['profile_scope'](env.profile.name,'A','OFFICE')

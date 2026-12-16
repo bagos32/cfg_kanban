@@ -164,8 +164,8 @@ def validate_configuration(profile):
     return config
 
 
-def _scope(profile, user):
-    if not profile.active or user in (None, '', 'Guest') or user != frappe.session.user:
+def _scope(profile, user, *, display=False):
+    if not profile.active or user in (None, '', 'Guest') or (not display and user != frappe.session.user):
         _deny()
     config = configuration(profile)
     _fields(PROFILE, ['name', 'item_group', 'stock_highlight_safety', 'stock_company_abbreviations'], user)
@@ -296,8 +296,8 @@ def _precision():
     return lists.integer(value, 3, 0, 9, 'ERP stock quantity precision')
 
 
-def _data(profile, user):
-    config, warehouses, items, expected, source_filter = _scope(profile, user)
+def _data(profile, user, *, display=False):
+    config, warehouses, items, expected, source_filter = _scope(profile, user, display=display)
     # Membership and source permissions are refreshed BEFORE every cache hit,
     # including newly created Warehouses/Bins and access revocations.
     basis = dict(site=frappe.local.site, user=user, profile=profile.as_dict(),
@@ -306,7 +306,7 @@ def _data(profile, user):
     key = 'cfg-stock-floor:'+hashlib.sha256(json.dumps(basis, sort_keys=True, default=str).encode()).hexdigest()
     cached = lists.cached(key, lambda: _build(profile, user, config, warehouses, items, expected, source_filter),
                           ttl=min(30, config['refresh']))
-    return config, warehouses, cached
+    return config, warehouses, dict(cached, read_scope=key)
 
 
 def _columns(config):
@@ -327,12 +327,25 @@ def _columns(config):
 
 
 def snapshot(profile, user):
-    config, warehouses, cached = _data(profile, user)
+    return _snapshot(profile, user)
+
+
+def _display_snapshot(profile, user):
+    """Private delegated projection; only the cookie-authenticated TV API uses it.
+
+    No identity switch, generic document access or warehouse drill API is granted.
+    All source field, row, Company and membership checks still run on cache hits.
+    """
+    return _snapshot(profile, user, display=True)
+
+
+def _snapshot(profile, user, *, display=False):
+    config, warehouses, cached = _data(profile, user, display=display)
     statistics = dict(items=len(cached['rows']), companies=len(config['companies']), warehouses=len(warehouses))
     if config['read_safety']:
         statistics['below_safety'] = sum(bool(row.get('below_safety')) for row in cached['rows'])
     columns = _columns(config)
-    return dict(mode=MODE, stations=[], rows=cached['rows'], columns=columns, snapshot_token=cached['token'],
+    result = dict(mode=MODE, stations=[], rows=cached['rows'], columns=columns, snapshot_token=cached['token'],
         statistics=statistics,
         statistics_labels=dict(items='Items', companies='Companies', warehouses='Warehouses', below_safety='Below Safety Stock'),
         total_matching=len(cached['rows']), warnings=[], today=str(now_datetime().date()),
@@ -342,6 +355,9 @@ def snapshot(profile, user):
             highlight_safety=config['highlight_safety'],
             refresh_interval_seconds=config['refresh'], stale_seconds=min(300, max(30, config['refresh']*2)),
             can_control_dispatch=False))
+    if display:
+        result['_display_scope'] = cached['read_scope']
+    return result
 
 
 def breakdown(profile, user, item_code, company, snapshot_token):

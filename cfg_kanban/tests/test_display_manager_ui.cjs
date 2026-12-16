@@ -32,7 +32,7 @@ async function setup(){
     return {message:reply||{enabled:true,devices:e.devices.map(d=>({...d})),selected_accessible:!e.denied,summary:{registered:e.devices.length,Online:1},updated_on:'now',total_matching:e.devices.length}};
    }
    if(method.endsWith('.display_history')){if(e.failHistory)throw e.failHistory;return {message:{events:[],has_more:false}};}
-   if(method==='frappe.client.get')return {message:{...e.devices.find(d=>d.name===request.args.name)}};
+   if(method.endsWith('.display_configuration'))return {message:{...e.devices.find(d=>d.name===request.args.device_name),approved_companies:[...(e.devices.find(d=>d.name===request.args.device_name)?.approved_companies||['A'])]}};
    assert(method.endsWith('.register_display')||method.endsWith('.configure_display'));
    const args=JSON.parse(JSON.stringify(request.args));e.calls.push({method,args});
    if(e.defer)await new Promise(resolve=>e.release=resolve);
@@ -63,7 +63,7 @@ test('registering another TV cannot silently re-pair a selected existing display
 });
 
 test('New Display clears identity and replacement intent, retaining Company/profile setup defaults',async()=>{
- const e=await setup();e.fill({selected_device:'DEVICE-A',pairing_code:'123456',replace_confirmed:1,reason:'old reason'});
+ const e=await setup();e.fill({selected_device:'DEVICE-A'});await settle();e.fill({pairing_code:'123456',replace_confirmed:1,reason:'old reason'});
  await e.click('New Display');
  for(const key of ['selected_device','pairing_code','device_name','location','reason'])assert.equal(e.form.get_value(key),'');
  assert.equal(e.form.get_value('replace_confirmed'),0);assert.equal(e.form.get_value('company'),'A');assert.equal(e.form.get_value('dashboard_profile'),'PROD');
@@ -73,7 +73,7 @@ test('New Display clears identity and replacement intent, retaining Company/prof
 });
 
 test('re-pairing needs the explicit checkbox and a reason before an API call',async()=>{
- const e=await setup();e.fill({selected_device:'DEVICE-A',pairing_code:'123456',reason:'hardware replacement'});
+ const e=await setup();e.fill({selected_device:'DEVICE-A'});await settle();e.fill({pairing_code:'123456',reason:'hardware replacement'});
  await e.click('Re-pair Existing Display');assert.equal(e.calls.length,0);assert.match(e.errors.at(-1),/replacement confirmation/);
  e.fill({replace_confirmed:1});await e.click('Re-pair Existing Display');
  assert.equal(e.calls.length,1);assert.equal(e.calls[0].args.replace_device,'DEVICE-A');assert.equal(e.calls[0].args.replace_confirmed,1);
@@ -81,11 +81,11 @@ test('re-pairing needs the explicit checkbox and a reason before an API call',as
 });
 
 test('selecting another existing display clears the old code and replacement confirmation',async()=>{
- const e=await setup();e.fill({selected_device:'DEVICE-A',pairing_code:'123456',replace_confirmed:1});
+ const e=await setup();e.fill({selected_device:'DEVICE-A'});await settle();e.fill({pairing_code:'123456',replace_confirmed:1});
  e.devices.push({...e.devices[0],name:'DEVICE-B',device_name:'TV B'});
  // Reload manager data through the available Configure action first.
  e.fill({reason:'refresh settings'});await e.click('Configure');
- e.fill({selected_device:'DEVICE-B'});
+ e.fill({selected_device:'DEVICE-B'});await settle();
  assert.equal(e.form.get_value('pairing_code'),'');assert.equal(e.form.get_value('replace_confirmed'),0);
 });
 
@@ -151,24 +151,29 @@ test('network failure clears fleet readings but preserves edits and backs off',a
  e.failRead={exc_type:'PermissionError'};await e.click('Refresh Displays');assert.equal(e.form.get_value('pairing_code'),'');
 });
 
-test('Dashboard Profile picker includes Service Task Floor and stays aligned with the server-supported views',async()=>{
+test('profile picker delegates complete approved scope to the controlled server query',async()=>{
  const e=await setup(),field=e.form.fields.find(f=>f.fieldname==='dashboard_profile');
- e.form.set_value('company','A');const query=field.get_query();
- assert.equal(query.filters.active,1);assert.equal(query.filters.company,'A');
- assert.equal(query.filters.view_type[0],'in');assert(query.filters.view_type[1].includes('Service Task Floor'));
- const server=fs.readFileSync(path.join(__dirname,'../services/network_display.py'),'utf8');
- const supported=server.match(/profile\.view_type not in \(([\s\S]*?)\):/);assert(supported,'Server profile guard must declare its supported views');
- const names=[...supported[1].matchAll(/'([^']+)'/g)].map(match=>match[1]);
- assert.deepEqual(Array.from(query.filters.view_type[1]),names);
+ e.fill({company:'A',approved_companies:['A','B']});const query=field.get_query();
+ assert.equal(query.query,'cfg_kanban.services.network_display.profile_query');
+ assert.equal(query.filters.primary_company,'A');assert.deepEqual(query.filters.approved_companies,['A','B']);
+ const sourceScope=fs.readFileSync(path.join(__dirname,'../services/network_display_scope.py'),'utf8');
+ for(const type of ['Service Task Floor','Stock Balance','Profile Sequence'])assert(sourceScope.includes(type));
+ assert(!sourceScope.includes('Management Overview'));
 });
 
-test('profile choices follow the current Company for new registration and existing-display configuration',async()=>{
+test('profile choices follow live Approved Companies and preserve them during health polls',async()=>{
  const e=await setup(),field=e.form.fields.find(f=>f.fieldname==='dashboard_profile');
  e.fill({selected_device:'DEVICE-A'});await settle();
- assert.equal(field.get_query().filters.company,'A');
- e.form.set_value('company','B');const query=field.get_query();
- assert.equal(query.filters.company,'B');assert.equal(query.filters.active,1);
- assert(query.filters.view_type[1].includes('Service Task Floor'));
- assert(!query.filters.view_type[1].includes('Management Overview'));
- assert.equal(e.calls.length,0,'Selecting a profile must not configure or re-pair a TV');
+ assert.equal(field.get_query().filters.primary_company,'A');
+ assert.deepEqual(Array.from(e.form.get_value('approved_companies')),['A']);
+ e.fill({approved_companies:['A','B']});await e.click('Refresh Displays');
+ assert.deepEqual(field.get_query().filters.approved_companies,['A','B']);
+ e.fill({reason:'Approve both companies'});await e.click('Configure');
+ assert.deepEqual(e.calls.at(-1).args.settings.approved_companies,['A','B']);
+});
+
+test('clearing a selected display explicitly clears the native multi-select array',async()=>{
+ const e=await setup();e.fill({selected_device:'DEVICE-A'});await settle();e.fill({approved_companies:['A','B']});
+ e.readReply={enabled:true,devices:[],summary:{registered:0},selected_accessible:false};await e.click('Refresh Displays');
+ assert.deepEqual(Array.from(e.form.get_value('approved_companies')),[]);
 });

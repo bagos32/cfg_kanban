@@ -2,6 +2,7 @@
 (function (root) {
     'use strict';
     var API = '/api/method/cfg_kanban.services.network_display.';
+    function guarded(data) { return data && (data.sequence || data.mode==='stock_balance' || data.mode==='process_synchronization'); }
     function clock() { return root.performance ? root.performance.now() : Date.now(); }
     function node(tag, text, cls) {
         var el = document.createElement(tag);
@@ -60,6 +61,11 @@
         this.epoch = 0;
         this.failures = 0;
         this.page = 0;
+        this.pages = 1;
+        this.sequencePosition = 0;
+        this.sequenceVersion = null;
+        this.renderedEntry = null;
+        this.switching = false;
         this.pairing = false;
         this.reloadRevision = null;
         this.pendingAck = null;
@@ -104,7 +110,7 @@
                 this.main.firstChild.appendChild(reloadButton);
                 return;
             }
-            if(this.data && this.data.mode==='process_synchronization')this.clear('Resource readiness unavailable · reconnecting');
+            if(guarded(this.data))this.clear('Dashboard data unavailable · reconnecting');
             this.failures += 1;
             if (error.denied) {
                 this.clear('Authorization Required'); this.label('Authorization Required', true);
@@ -115,10 +121,18 @@
         this.failures = 0;
         if (data.state === 'Active' && data.stations) {
             this.pairing = false;
+            if (!this.data) { this.turned=this.now(); }
+            var entry = data.sequence ? [data.sequence.name,data.sequence.version,data.sequence.index].join(':') : null;
+            if (this.switching || entry !== this.renderedEntry) {
+                this.page=0;this.turned=this.now();this.reportedLive=false;
+            }
+            this.renderedEntry=entry;this.switching=false;
+            this.sequencePosition=data.sequence ? data.sequence.index : 0;
+            this.sequenceVersion=data.sequence ? data.sequence.version : null;
             this.data = data;
-            this.received = this.now() - (Number(data.data_age_seconds || 0) + (data.mode==='process_synchronization'?Number(roundTripSeconds||0):0)) * 1000;
-            if(data.mode==='process_synchronization' && this.now()-this.received>=Number(data.device.stale_seconds)*1000){
-                this.clear('Data Stale · resource readiness cleared');this.label('Data Stale',true);this.schedule(5);return;
+            this.received = this.now() - (Number(data.data_age_seconds || 0) + (guarded(data)?Number(roundTripSeconds||0):0)) * 1000;
+            if(guarded(data) && this.now()-this.received>=Number(data.device.stale_seconds)*1000){
+                this.clear('Data Stale · dashboard information cleared');this.label('Data Stale',true);this.schedule(5);return;
             }
             if (this.turned === undefined) { this.turned = this.now(); }
             if (this.reloadRevision !== null && this.reloadRevision !== data.device.reload_revision) {
@@ -131,7 +145,7 @@
             } catch (_) {
                 this.renderFailure();
             }
-            this.schedule(data.profile.refresh_seconds || 30);
+            this.schedule(data.profile.refresh_seconds || data.profile.refresh_interval_seconds || 30);
         } else if (data.state === 'Active') {
             this.pairing = false; this.schedule(0.1);
         } else if (data.state === 'Pending') {
@@ -189,6 +203,9 @@
                 if ((error && (error.csrf || error.denied)) || (!error && result.state !== 'Active')) {
                     ++self.epoch; self.busy = false;
                     self.receive(error, result);
+                } else if (!error && result.refresh_required) {
+                    ++self.epoch;self.busy=false;clearTimeout(self.timer);
+                    self.clear('Dashboard scope changed · refreshing');self.label('Refreshing',true);self.poll();
                 } else if (!error && result.acknowledged) {
                     self.reportedLive = true;
                     if (self.pendingAck === payload.render_receipt) { self.pendingAck = null; }
@@ -217,7 +234,8 @@
             if (!e && d.acknowledged && self.pendingAck === sent) { self.pendingAck = null; }
             if (!e && sent && !d.acknowledged) { self.reportedLive = false; }
             self.receive(e, d, Math.max(0,self.now()-started)/1000);
-        }, this.pairing || !sent ? {} : {render_receipt: sent});
+        }, this.pairing ? {} : {render_receipt:sent || null,
+            sequence_position:this.sequencePosition, sequence_version:this.sequenceVersion});
     };
     Display.prototype.tick = function () {
         if (this.pairing && this.countdown) {
@@ -231,7 +249,14 @@
             this.clear('Data Stale · reconnecting. Production information has been cleared.');
             this.label('Data Stale', true); return;
         }
-        if (this.now() - this.turned >= Number(this.data.device.page_seconds) * 1000) {
+        var seconds = this.data.sequence ? this.data.sequence.page_seconds : this.data.device.page_seconds;
+        if (this.now() - this.turned >= Number(seconds) * 1000) {
+            if (this.data.sequence && this.page + 1 >= this.pages) {
+                if (this.busy) { return; }
+                this.sequencePosition=(this.data.sequence.index+1)%this.data.sequence.entries.length;
+                this.sequenceVersion=this.data.sequence.version;this.switching=true;
+                clearTimeout(this.timer);this.clear('Loading next dashboard');this.label('Loading');this.poll();return;
+            }
             this.page += 1; this.turned = this.now();
             try { this.render(); } catch (_) { this.renderFailure(); }
         }
@@ -239,18 +264,18 @@
     Display.prototype.render = function () {
         var data = this.data;
         if (!data) { return; }
-        if (data.mode === 'sales_order_delivery' || data.mode === 'service_task_floor' || data.mode === 'process_synchronization') {
+        if (data.mode === 'sales_order_delivery' || data.mode === 'service_task_floor' || data.mode === 'process_synchronization' || data.mode === 'stock_balance') {
             var queue = root.CFGDashboardList.render(data, {network:true, page:this.page, scale:data.device.display_scale});
-            this.page = queue.page;
+            this.page = queue.page;this.pages=queue.pages;
             while (this.main.firstChild) { this.main.removeChild(this.main.firstChild); }
             document.body.classList.toggle('light', data.device.display_theme === 'Light');
             document.documentElement.style.setProperty('--scale', Number(data.device.display_scale || 100) / 100);
             this.main.appendChild(queue.element);this.label('Live');
-            this.footer.textContent = data.updated_at+' · '+data.device.name+' · '+data.device.location+' · Page '+(queue.page+1)+'/'+queue.pages;
+            this.footer.textContent = this.caption(data,queue.page,queue.pages);
             return;
         }
         var layout = chunks(data, root.innerWidth, root.innerHeight);
-        this.page = this.page % layout.pages.length;
+        this.pages=layout.pages.length;this.page = this.page % this.pages;
         while (this.main.firstChild) { this.main.removeChild(this.main.firstChild); }
         document.body.classList.toggle('light', data.device.display_theme === 'Light');
         document.documentElement.style.setProperty('--scale', Number(data.device.display_scale || 100) / 100);
@@ -286,8 +311,12 @@
             grid.appendChild(panel);
         });
         this.main.appendChild(grid);
-        this.footer.textContent = data.updated_at + ' · ' + (data.device.name || 'Display') + ' · ' + data.device.location + ' · Page ' + (this.page + 1) + '/' + layout.pages.length;
+        this.footer.textContent = this.caption(data,this.page,layout.pages.length);
         this.label(this.failures ? 'Reconnecting · Data Stale' : 'Live', !!this.failures);
+    };
+    Display.prototype.caption = function (data,page,pages) {
+        var sequence=data.sequence ? ' · '+data.sequence.title+' · Profile '+(data.sequence.index+1)+'/'+data.sequence.entries.length : '';
+        return data.updated_at+' · '+(data.device.name || 'Display')+' · '+data.device.location+sequence+' · Page '+(page+1)+'/'+pages;
     };
     Display.prototype.start = function () {
         var self = this;

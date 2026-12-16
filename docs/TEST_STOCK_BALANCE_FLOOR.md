@@ -143,3 +143,11 @@ offline adapters. No native site migration or hardware acceptance is implied.
 
 The original native Profile Table correction also covers the new Table MultiSelect
 container. It is never mistaken for a database value field.
+
+## Paired TV extension — 16 December 2026
+
+Version 2.72 adds read-only Stock Balance under explicit Device Approved Companies,
+including complete Profile Sequence playback. Desk warehouse breakdown and native
+permissions remain unchanged. Record paired-TV/live-site results in
+[Network Display Company-scope acceptance](TEST_NETWORK_DISPLAY_COMPANIES.md).
+The initial Desk-first results above remain historical, not TV acceptance.

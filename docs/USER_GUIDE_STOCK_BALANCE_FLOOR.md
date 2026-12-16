@@ -173,9 +173,12 @@ measured from the data age and request start. The same rule clears an open detai
 dialog. Close it and select **Refresh** after resolving the cause. Late responses
 from a different/older profile request cannot replace the current board.
 
-Stock Balance is not accepted by `/kanban-display` in this increment. The existing
-device/profile model authorizes an exact Company; explicit multi-company device
-authorization and revocation checks must be added before pairing this view.
+Version 2.72 supports Stock Balance on `/kanban-display` after explicit Device
+**Approved Companies** authorization. Select every saved Stock Company before
+choosing this source, directly or in a Profile Sequence. TVs render quantities as
+plain text; warehouse breakdown remains signed-in Desk only. Existing paired
+TVs stay primary-only until configured. See [TV setup](USER_GUIDE_NETWORK_DISPLAY_COMPANIES.md)
+and [TV acceptance](TEST_NETWORK_DISPLAY_COMPANIES.md).
 
 Record native results using [the acceptance guide](TEST_STOCK_BALANCE_FLOOR.md).
 
