@@ -1,10 +1,12 @@
 """Actual Stock Balance provider/API over native-read and cache doubles; no ERP writes."""
 import copy
+import ast
 import datetime as dt
 from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import sys
 import types
@@ -15,6 +17,9 @@ from cfg_kanban.tests.test_network_display import Row, Cache, load
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE = 'CFG Kanban Dashboard Profile'
+FRAPPE_SOURCE = Path(os.environ.get('CFG_FRAPPE_SOURCE', ROOT.parent.parent / 'frappe' / 'frappe'))
+MODEL_SOURCE = FRAPPE_SOURCE / 'model/__init__.py' if (FRAPPE_SOURCE / 'model/__init__.py').is_file() else FRAPPE_SOURCE / 'model_init.py'
+META_SOURCE = FRAPPE_SOURCE / 'model/meta.py' if (FRAPPE_SOURCE / 'model/meta.py').is_file() else FRAPPE_SOURCE / 'meta.py'
 
 
 class StockEnv:
@@ -22,6 +27,7 @@ class StockEnv:
         self.seconds = 1000
         self.calls, self.raw_calls, self.writes = [], [], []
         self.hidden, self.denied_types, self.denied_fields = set(), set(), set()
+        self.table_levels, self.meta_fields = [0], {}
         self.companies = {'OFFICE': {'A', 'B'}, 'LIMITED': {'A'}}
         self.data = {}
         self.f = Row(session=Row(user='OFFICE'), local=Row(site='test.local'), PermissionError=PermissionError,
@@ -29,7 +35,7 @@ class StockEnv:
             get_roles=lambda: ['Stock User'], only_for=lambda roles: None,
             has_permission=self.has_permission, cache=Cache(lambda: self.seconds),
             db=Row(get_single_value=lambda *a: '6'),
-            get_meta=lambda doctype: Row(get_field=lambda name: Row(precision=None)))
+            get_meta=self.meta)
         self.profile = self.add(PROFILE, 'STOCK', profile_name='Stock floor', active=1,
             view_type='Stock Balance', access_mode='Read Only', stock_item=None, item_group='Food',
             stock_companies=[Row(company='A', warehouse_scope='Selected Warehouses'), Row(company='B', warehouse_scope='Selected Warehouses')],
@@ -94,6 +100,14 @@ class StockEnv:
                     raise PermissionError('Native document permission')
         return Doc(copy.deepcopy(self.data[doctype][name]))
 
+    def meta(self, doctype):
+        if doctype not in self.meta_fields:
+            slug='_'.join(doctype.lower().split())
+            path=ROOT/'cfg_kanban/doctype'/slug/(slug+'.json')
+            self.meta_fields[doctype]={f['fieldname']:Row(f) for f in json.loads(path.read_text())['fields']} if path.is_file() else {}
+        return Row(get_field=lambda name:self.meta_fields[doctype].get(name,Row(precision=None)),
+                   get_permlevel_access=lambda **kwargs:self.table_levels)
+
     def fields(self, doctype, **kwargs):
         self.has_permission(doctype, throw=True)
         fields = {'name'}
@@ -103,6 +117,10 @@ class StockEnv:
                   'CFG Kanban Stock Warehouse': ['company','warehouse'],
                   'CFG Kanban Dashboard Column': ['column','enabled','width_weight','alignment','display_format']}
         fields.update(extras.get(doctype, []))
+        # Like native Frappe, this database-field catalogue excludes the parent
+        # Table containers. Their child values have a separate catalogue.
+        if doctype == PROFILE:
+            fields -= {'stock_companies','stock_warehouses','stock_columns','workstations'}
         return [field for field in fields if (doctype, field) not in self.denied_fields]
 
     def fits(self, row, filters):
@@ -215,7 +233,7 @@ class StockBalanceTests(unittest.TestCase):
 
     def test_permission_and_field_revocation_reject_cached_quantity_and_drilldown(self):
         data = self.e.snapshot()
-        for target in [('Bin','actual_qty'),('Warehouse','warehouse_type'),(PROFILE,'stock_companies')]:
+        for target in [('Bin','actual_qty'),('Warehouse','warehouse_type'),(PROFILE,'stock_item')]:
             with self.subTest(target=target):
                 self.e.denied_fields.add(target)
                 with self.assertRaises(PermissionError): self.e.detail(token=data['snapshot_token'])
@@ -435,7 +453,8 @@ class StockBalanceTests(unittest.TestCase):
         self.assertFalse(any(c[0]=='Bin' for c in self.e.calls+self.e.raw_calls))
 
     def test_native_zero_quantity_precision_is_preserved(self):
-        self.e.f.get_meta=lambda doctype:Row(get_field=lambda name:Row(precision='0'))
+        original=self.e.f.get_meta
+        self.e.f.get_meta=lambda doctype:Row(get_field=lambda name:Row(precision='0')) if doctype=='Bin' else original(doctype)
         self.assertEqual(next(c for c in self.e.snapshot()['columns'] if c.get('company'))['precision'],0)
         self.assertEqual(self.e.detail()['quantity_precision'],0)
 
@@ -457,6 +476,110 @@ class StockBalanceTests(unittest.TestCase):
         e=Env();self.addCleanup(e.close)
         e.profile.view_type='Stock Balance'
         with self.assertRaises(PermissionError):e.net['profile_scope'](e.profile.name,'A','OFFICE')
+
+    def test_table_container_permlevel_revocation_blocks_cached_snapshot_and_details(self):
+        for name in ('stock_companies','stock_warehouses','stock_columns'):
+            with self.subTest(field=name):
+                old=self.e.snapshot()
+                field=self.e.meta(PROFILE).get_field(name)
+                field.permlevel=1
+                with self.assertRaises(PermissionError):self.e.snapshot()
+                with self.assertRaises(PermissionError):self.e.detail(token=old['snapshot_token'])
+                self.e.table_levels=[0,1]
+                self.assertEqual(self.row()['combined_on_hand'],2400)
+                field.permlevel=0;self.e.table_levels=[0]
+
+    def test_missing_or_changed_profile_table_metadata_is_refused(self):
+        for name in ('stock_companies','stock_warehouses','stock_columns'):
+            for field,value in [('fieldtype','Data'),('options','Other Table')]:
+                with self.subTest(table=name,field=field):
+                    metadata=self.e.meta(PROFILE).get_field(name)
+                    old=metadata[field];metadata[field]=value
+                    with self.assertRaises(PermissionError):self.e.snapshot()
+                    metadata[field]=old
+
+
+@unittest.skipUnless(MODEL_SOURCE.is_file() and META_SOURCE.is_file(), 'Provide CFG_FRAPPE_SOURCE for native v15 field-permission regression')
+class NativeStockFieldPermissionTests(unittest.TestCase):
+    """Execute the actual v15 field catalogue and Meta permission methods.
+
+    SQL/metadata storage are adapters; native Table exclusion and role-level
+    calculation are not replaced. No ERP database or permission bypass is used.
+    """
+    def setUp(self):
+        self.e=StockEnv();self.addCleanup(self.e.close)
+        source=ast.parse(MODEL_SOURCE.read_text())
+        constants={'data_fieldtypes','no_value_fields','NO_VALUE_FIELDS','default_fields','DEFAULT_FIELDS',
+                   'optional_fields','child_table_fields','core_doctypes_list','CORE_DOCTYPES'}
+        nodes=[node for node in source.body if (isinstance(node,ast.Assign) and any(isinstance(t,ast.Name) and t.id in constants for t in node.targets))
+               or (isinstance(node,ast.FunctionDef) and node.name=='get_permitted_fields')]
+        namespace={'frappe':self.e.f}
+        exec(compile(ast.Module(body=nodes,type_ignores=[]),str(MODEL_SOURCE),'exec'),namespace)
+        meta_source=ast.parse(META_SOURCE.read_text())
+        native=next(node for node in meta_source.body if isinstance(node,ast.ClassDef) and node.name=='Meta')
+        methods={'get_valid_columns','get_permitted_fieldnames','get_fieldnames_with_value','get_permlevel_access','get_permissions'}
+        native.bases=[];native.decorator_list=[]
+        native.body=[node for node in native.body if isinstance(node,ast.FunctionDef) and node.name in methods]
+        exec(compile(ast.Module(body=[native],type_ignores=[]),str(META_SOURCE),'exec'),namespace)
+        NativeMeta=namespace['Meta'];self.metas={}
+        def meta(doctype):
+            if doctype not in self.metas:
+                obj=NativeMeta();obj.name=doctype
+                slug='_'.join(doctype.lower().split());path=ROOT/'cfg_kanban/doctype'/slug/(slug+'.json')
+                if path.is_file():
+                    record=json.loads(path.read_text())
+                    obj.fields=[Row(permlevel=field.get('permlevel') or 0,is_virtual=field.get('is_virtual') or 0,
+                                    **{k:v for k,v in field.items() if k not in ('permlevel','is_virtual')}) for field in record['fields']]
+                    obj.permissions=[Row(permlevel=row.get('permlevel') or 0,**{k:v for k,v in row.items() if k!='permlevel'}) for row in record.get('permissions',[])]
+                    obj.istable=record.get('istable',0)
+                else:
+                    names=set().union(*(set(row) for row in self.e.data.get(doctype,{}).values()))-set(namespace['default_fields'])
+                    obj.fields=[Row(fieldname=name,fieldtype='Data',permlevel=0,is_virtual=0,precision=None) for name in names]
+                    obj.permissions=[Row(role='Stock User',read=1,permlevel=0)];obj.istable=0
+                obj.special_doctypes=[];obj.default_fields=list(namespace['default_fields'])
+                obj.get=lambda key,default=None:getattr(obj,key,default)
+                obj.get_field=lambda name:next((f for f in obj.fields if f.fieldname==name),None)
+                self.metas[doctype]=obj
+            return self.metas[doctype]
+        self.e.f.db.table_exists=lambda name:False
+        self.e.f.get_meta=meta
+        self.e.f.get_roles=lambda user=None:['Stock User','System Manager'] if user=='Administrator' else ['Stock User']
+        self.e.f.share=Row(get_shared=lambda *args,**kwargs:[])
+        self.native_fields=namespace['get_permitted_fields']
+        self.e.service['get_permitted_fields']=self.native_fields
+
+    def test_administrator_can_read_stock_profile_when_native_catalogue_excludes_table_containers(self):
+        self.e.f.session.user='Administrator';self.e.companies['Administrator']={'A','B'}
+        allowed=set(self.native_fields(PROFILE,user='Administrator',permission_type='read',ignore_virtual=True))
+        self.assertTrue({'stock_companies','stock_warehouses','stock_columns'}.isdisjoint(allowed))
+        data=self.e.api['get_dashboard']('STOCK')
+        self.assertEqual(data['rows'][0]['combined_on_hand'],2400)
+        self.assertEqual(self.e.detail(token=data['snapshot_token'])['qty'],1800)
+
+    def test_nonadmin_reader_keeps_native_scalar_child_and_table_permission_levels(self):
+        data=self.e.snapshot()
+        self.assertEqual(data['rows'][0]['combined_on_hand'],2400)
+        meta=self.e.f.get_meta(PROFILE)
+        for name in ('stock_companies','stock_warehouses','stock_columns','stock_item'):
+            with self.subTest(field=name):
+                field=meta.get_field(name);field.permlevel=1
+                with self.assertRaises(PermissionError):self.e.detail(token=data['snapshot_token'])
+                field.permlevel=0
+        child=self.e.f.get_meta('CFG Kanban Stock Warehouse').get_field('warehouse')
+        child.permlevel=1
+        with self.assertRaises(PermissionError):self.e.snapshot()
+        child.permlevel=0
+        self.assertEqual(self.e.snapshot()['rows'][0]['combined_on_hand'],2400)
+
+    def test_native_explicit_higher_level_grant_allows_parent_table_and_child_fields(self):
+        meta=self.e.f.get_meta(PROFILE)
+        meta.permissions.append(Row(role='Stock User',read=1,permlevel=1))
+        for name in ('stock_companies','stock_warehouses','stock_columns'):
+            meta.get_field(name).permlevel=1
+        self.e.f.get_meta('CFG Kanban Stock Warehouse').get_field('warehouse').permlevel=1
+        data=self.e.snapshot()
+        self.assertEqual(data['rows'][0]['combined_on_hand'],2400)
+        self.assertEqual(self.e.detail(token=data['snapshot_token'])['qty'],1800)
 
 
 if __name__ == '__main__':

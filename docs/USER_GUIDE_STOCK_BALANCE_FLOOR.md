@@ -167,3 +167,19 @@ device/profile model authorizes an exact Company; explicit multi-company device
 authorization and revocation checks must be added before pairing this view.
 
 Record native results using [the acceptance guide](TEST_STOCK_BALANCE_FLOOR.md).
+
+## Administrator complete-scope denial — 16 December 2026 correction
+
+If the original Stock Balance release reports **Stock Balance cannot read its
+complete saved scope** even for Administrator, deploy the Profile Table Read
+correction (base revision `1644b26`) and refresh the saved screen. No additional
+role, User Permission or Company grant is needed to fix this code error.
+
+The original check incorrectly required `stock_companies`, `stock_warehouses` and
+`stock_columns` to appear in Frappe's permitted database-field catalogue. These are
+Table containers, which that catalogue intentionally excludes. The correction
+checks the containers' exact Table metadata and any higher Read permission level
+separately. The child value fields still use Frappe's native parent-aware field
+permissions. No Administrator bypass or unrestricted quantity query was added.
+Genuine Company, Warehouse, Item, Bin, Profile and field restrictions continue to
+reject incomplete scope. See the [regression and live retest](TEST_STOCK_BALANCE_FLOOR.md#profile-table-read-correction--16-december-2026).

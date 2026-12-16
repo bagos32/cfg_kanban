@@ -1,13 +1,23 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.68
+**Guide version:** 2.69
 
 **Updated:** 16 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.69 Stock Balance Profile Read correction:** Fixed the false complete-scope
+permission denial, including for Administrator. Frappe's permitted database-field
+catalogue excludes parent Table containers. Stock Balance now validates the
+`stock_companies`, `stock_warehouses` and `stock_columns` containers using their
+actual metadata and Read permission levels, while checking child value fields
+through the native parent-aware catalogue. Native Profile, Company, Warehouse,
+Item, Bin and field permissions remain required. Deploy the correction and Refresh
+the saved screen; no role grant or stock change is needed. See
+[the correction and checks](TEST_STOCK_BALANCE_FLOOR.md#profile-table-read-correction--16-december-2026).
 
 **2.68 Stock Balance Floor:** A new read-only **Stock Balance** Dashboard Profile
 shows current posted ERP quantities across explicitly selected Companies and
@@ -5466,6 +5476,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.69 | 16 December 2026 | Corrected Stock Balance parent Table permission checks that falsely denied Administrator and ordinary readers. Added native Frappe field-catalogue regression coverage and retained custom table/child field Read levels, full scope checks and cache revocation. |
 | 2.68 | 16 December 2026 | Added the read-only Stock Balance Floor provider, explicit ordered Company/Warehouse scope, same-snapshot Warehouse drill-down, native Item Safety Stock comparison and selectable list columns. Added permission-aware caching, stale-data clearing and the Desk-first acceptance guide; multi-company TV remains deferred. |
 | 2.67 | 14 December 2026 | Corrected unbatched Stock Tag Reconciliation ERP balances using the current ledger closing quantity; retained exact Batch/bundle/certificate scopes, negative-stock blocks and existing transaction controls. Documented reloading saved comparisons and verified-zero recovery. |
 | 2.66 | 14 December 2026 | Fixed Stock Tag Reconciliation browser-save datetime comparison; retained exact protected facts, review invalidation, native permissions and Applied audit immutability. |

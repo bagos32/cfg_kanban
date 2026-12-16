@@ -84,3 +84,38 @@ runner uses a temporary isolated Chrome profile and loopback fixture server;
 `CFG_CHROME` can specify the executable. Do not use an authenticated browser
 profile for fixture testing. Native site acceptance and deployed revision remain
 to be recorded by the owner.
+
+## Profile Table Read correction — 16 December 2026
+
+Fix base: **1644b26**. Owner fix commit/deployed revision: **Pending**.
+
+The original native-field test adapter incorrectly included parent Table
+containers in its permitted-field list. Actual Frappe v15 excludes them, causing
+Stock Balance to deny complete scope before reading the stock—even for
+Administrator. The adapter now excludes them. Additional regressions execute
+the actual Frappe `get_permitted_fields` and five Meta methods from **v15.69.2**,
+using this app's real Profile/child metadata with offline SQL/storage adapters.
+The new Administrator and ordinary-reader tests reproduced the original denial
+before the code correction and passed after it.
+
+The provider checks the three containers' type, child DocType and higher Read
+permission levels separately, then retains native parent-aware child value-field
+checks. No shared permission helper, role matrix, operator bridge or ERP stock
+code was changed. Existing complete Company/Warehouse/Bin checks, Item filtering,
+field revocation and cache checks remain active.
+
+**204 Python tests passed**, including **43 Stock tests**. Coverage includes
+Administrator summary/drill-down, ordinary reader access, cached-result rejection
+after scalar/table/child-field Read revocation, and invalid Table metadata. Supply
+`CFG_FRAPPE_SOURCE` for source-based checks: use an actual Frappe package with
+`model/__init__.py`, `model/meta.py` and `model/db_query.py`, or pinned flat files
+`model_init.py`, `meta.py` and `db_query.py`. The three new native field tests skip
+when model/Meta source is unavailable. Explicit native higher-level grants are
+also tested. No running ERP database was used.
+
+| Live retest | Expected | Result |
+| --- | --- | --- |
+| Built-in Administrator | Reopen the same saved Stock Balance screen and a Company Warehouse breakdown; the false Table-field denial is gone. | Pending |
+| Native stock reader | Full saved scope opens without any additional role grant. | Pending |
+| Restricted reader | A denied Company/Warehouse/Bin or higher-permission Table/child value still refuses the scope, including after caching. | Pending |
+| Operational integrity | No stock/tag changes occur when reading or refreshing the board. | Pending |

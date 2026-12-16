@@ -38,6 +38,22 @@ def _fields(doctype, fields, user, parent=None):
         _deny()
 
 
+def _profile_tables(user):
+    # Native get_permitted_fields lists database value fields, never Table
+    # containers. Check each container's actual metadata/Read level separately;
+    # its child value fields still use the native parent-aware catalogue below.
+    meta = frappe.get_meta(PROFILE)
+    for name, child in (('stock_companies', 'CFG Kanban Stock Company'),
+                        ('stock_warehouses', 'CFG Kanban Stock Warehouse'),
+                        ('stock_columns', 'CFG Kanban Dashboard Column')):
+        field = meta.get_field(name)
+        if not field or field.fieldtype != 'Table' or field.options != child:
+            _deny()
+        level = int(field.permlevel or 0)
+        if level and level not in meta.get_permlevel_access(permission_type='read', user=user):
+            _deny()
+
+
 def _read(doctype, fields, filters, user, limit):
     _fields(doctype, fields, user)
     rows = readable_rows(doctype, user=user, fields=fields, filters=filters, limit_page_length=limit+1)
@@ -130,8 +146,8 @@ def _scope(profile, user):
     if not profile.active or user in (None, '', 'Guest') or user != frappe.session.user:
         _deny()
     config = configuration(profile)
-    _fields(PROFILE, ['name', 'stock_companies', 'stock_warehouses', 'stock_item', 'item_group',
-                     'stock_columns', 'stock_highlight_safety'], user)
+    _fields(PROFILE, ['name', 'stock_item', 'item_group', 'stock_highlight_safety'], user)
+    _profile_tables(user)
     _fields('CFG Kanban Stock Company', ['company', 'warehouse_scope'], user, PROFILE)
     _fields('CFG Kanban Stock Warehouse', ['company', 'warehouse'], user, PROFILE)
     _fields('CFG Kanban Dashboard Column', ['column', 'enabled', 'width_weight', 'alignment', 'display_format'], user, PROFILE)
