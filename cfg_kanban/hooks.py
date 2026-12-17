@@ -144,7 +144,8 @@ doc_events = {
         "on_cancel": "cfg_kanban.integrations.erp_feedback.on_job_card_cancel",
     },
     "Stock Entry": {
-        "before_cancel": ["cfg_kanban.services.certificate_inputs.protect_source_cancellation",
+        "before_cancel": ["cfg_kanban.services.production_output_topups.protect_receipt_cancellation",
+                          "cfg_kanban.services.certificate_inputs.protect_source_cancellation",
                           "cfg_kanban.services.certificate_inputs.protect_repack_cancellation",
                           "cfg_kanban.services.stock_tag_reconciliation.protect_transfer_cancellation",
                           "cfg_kanban.services.hopper_carry_in.protect_source_cancellation",

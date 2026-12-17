@@ -87,6 +87,9 @@ def assert_scope(run, profile):
 def _pending_source(run, scan, lock=False):
     from cfg_kanban.services.output_declarations import canonical_output_code, identity_key
     code = canonical_output_code(scan)
+    if frappe.db.table_exists('CFG Kanban Production Output Claim'):
+        from cfg_kanban.services.production_output_topups import assert_identity_available
+        assert_identity_available(code)
     names = frappe.get_all(DECLARATION, filters={'status': ['in', ['Declared', 'Bound to Draft']]},
         or_filters={'active_tag_key': identity_key(code), 'active_container_key': identity_key(code)}, pluck='name', limit_page_length=2)
     if len(names) > 1:
@@ -159,6 +162,9 @@ def resolve_source(run, scan, lock=False):
             frappe.throw('The locked source is no longer Active and Released')
     _validate_source_unit(run, unit)
     declaration=frappe.db.get_value(DECLARATION,{'handling_unit':unit.name,'status':'Posted'},'name')
+    if frappe.db.table_exists('CFG Kanban Production Output Claim'):
+        from cfg_kanban.services.production_output_topups import has_history
+        if has_history(unit.name):declaration=None
     source_identity=canonical_key('certificate-physical-source',DECLARATION,declaration) if declaration else canonical_key('certificate-physical-source',HU,unit.name)
     return dict(kind='ERP Stock', declaration=None, source_identity=source_identity, code=unit.handling_unit_id,
                 available=_operationally_available_source_qty(unit), unit=unit,

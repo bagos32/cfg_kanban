@@ -155,13 +155,16 @@ def lock_identity(code):
     return identity
 
 
-def reservation(code,stock_entry=None,declaration=None,activation=False):
+def reservation(code,stock_entry=None,declaration=None,activation=False,production_topup=None):
     if not installed() or not code:return None
     code=canonical_output_code(code)
     identity=lock_identity(code)
     if frappe.db.table_exists("CFG Certificate Output"):
         from cfg_kanban.services.certificate_inputs import assert_output_available
         assert_output_available(code)
+    if frappe.db.table_exists('CFG Kanban Production Output Claim'):
+        from cfg_kanban.services.production_output_topups import assert_identity_available
+        assert_identity_available(code, stock_entry=stock_entry, claim_name=production_topup)
     container=identity['name'] if identity and identity.get('identity_type')=='Handling Unit' else None
     native=frappe.db.sql("""select trace.stock_entry from `tabCFG Kanban Material Trace Line` line
         join `tabCFG Kanban Material Trace` trace on trace.name=line.parent
@@ -215,22 +218,30 @@ def declare_output(station_scan,work_order,qty,event_token,tag_code=None,contain
     info=availability(order,master,card.current_station,current=True)
     require_operator(operator_session_token,'report_progress',operation=info['operation'],workstation=card.current_station)
     if qty>info['available_qty']+EPS:frappe.throw('Bundle quantity exceeds reported good output still available at this station: '+str(info['available_qty']))
-    _validate_handoff_declaration(order,master,info,qty,source_progress,planned_batch)
+    # An active tag can hold several immutable declarations under one physical claim.
+    identity=resolve_logistics_scan(tag_code) if tag_code else None
+    topup=None
+    existing_tag=bool(identity and identity.get('identity_type')=='Handling Unit' and frappe.db.get_value('CFG Kanban Handling Unit',identity['name'],'tag_kind')!='Reusable Container')
+    _validate_handoff_declaration(order,master,info,qty,source_progress,planned_batch,allow_topup_batch=existing_tag)
     if frappe.db.get_value('UOM',master.stock_uom,'must_be_whole_number') and abs(qty-round(qty))>EPS:frappe.throw('This stock UOM requires whole quantities')
     if frappe.db.get_value('Item',order.production_item,'has_serial_no'):frappe.throw('ERP serial-controlled output requires exact native serial staging; use the Draft trace workflow')
     from cfg_kanban.services.trace_policy import effective_trace_policy,NO_TAG
     policy=effective_trace_policy(order.production_item,order.company)
     if policy.production_output_tag_policy==NO_TAG or not policy.allow_partial_tag_quantity:
         frappe.throw('Enable production-output tags and Allow ERP Quantity Across Multiple Tags for station bundling')
+    if existing_tag:
+        if container_code:frappe.throw('Top up the existing main tag in place; do not select a new output bin')
+        from cfg_kanban.services.production_output_topups import claim_output
+        topup=claim_output(order,master,tag_code,planned_batch)
     warehouse=master.destination_warehouse or order.fg_warehouse
-    container=_identity(tag_code,container_code,order.company,warehouse)
+    container=_identity(tag_code,container_code,order.company,warehouse) if not topup else None
     declaration=frappe.get_doc({'doctype':DT,'status':'Declared','work_order':order.name,'kanban_cycle':cycle.name,'kanban_master':master.name,
         'station_card':card.name,'workstation':card.current_station,'company':order.company,'item_code':order.production_item,'stock_uom':master.stock_uom,
         'source_progress':source_progress,'planned_batch':planned_batch,
         'warehouse':warehouse,'qty':qty,'tag_code':tag_code,'container_code':container_code,'physical_container':container.name if container else None,
         'handling_unit_type':'Container','declared_on':now_datetime(),'operator':profile.employee,'operator_session':session.name,'terminal_user':session.terminal_user,
         'notes':str(notes or '').strip(),'source_snapshot':frappe.as_json(dict({key:info[key] for key in ('operation','reported_good_qty','station_good_qty','available_qty','already_received_qty','job_cards')},master_revision=master.get('revision'))),'previous_container_state':container.movement_state if container else None,
-        'idempotency_key':key,'request_fingerprint':fingerprint,'active_tag_key':identity_key(tag_code),'active_container_key':identity_key(container_code)})
+        'idempotency_key':key,'request_fingerprint':fingerprint,'active_tag_key':identity_key(tag_code) if not topup else None,'active_container_key':identity_key(container_code),'production_output_claim':topup.name if topup else None})
     declaration.flags.controlled_output_declaration=True
     declaration.insert(ignore_permissions=True)
     if container:container.db_set('movement_state','Reserved',update_modified=False)
@@ -263,9 +274,13 @@ def adopt(entry_name,declarations,token,card):
     for row in declarations:
         if row.warehouse!=output.t_warehouse or row.stock_uom!=output.stock_uom:frappe.throw('Declared warehouse/UOM differs from the Manufacture output')
         frappe.db.set_value(DT,row.name,{'status':'Bound to Draft','stock_entry':entry.name})
-        stage_output_tag(entry.name,output.name,row.tag_code or row.container_code,row.qty,operator_session_token=token,kanban_card=card)
+        if row.get('production_output_claim'):
+            from cfg_kanban.services.production_output_topups import bind_declaration
+            bind_declaration(row,entry)
+        extra={'output_declaration':row.name} if row.get('production_output_claim') else {}
+        stage_output_tag(entry.name,output.name,row.tag_code or row.container_code,row.qty,operator_session_token=token,kanban_card=card,**extra)
         trace=_get_trace(entry.name)
-        line=next(line for line in trace.lines if line.status=='Pending' and line.pending_tag_code==(row.tag_code or row.container_code))
+        line=next(line for line in trace.lines if line.status=='Pending' and (line.get('output_declaration')==row.name if row.get('production_output_claim') else line.pending_tag_code==(row.tag_code or row.container_code)))
         if row.tag_code and row.physical_container:
             _identity(None,row.container_code,row.company,row.warehouse,stock_entry=entry.name)
             line.physical_container=row.physical_container;trace.save(ignore_permissions=True)
@@ -371,8 +386,11 @@ def cancel_declaration(declaration_name,reason,event_token,operator_session_toke
         finally:
             frappe.local.cancelling_output_declaration=None
     elif row.status!='Declared':frappe.throw('Posted output must use controlled ERP receipt cancellation')
-    for code in sorted(filter(None,[row.tag_code,row.container_code])):reservation(code,row.stock_entry,row.name)
+    for code in sorted(filter(None,[row.tag_code,row.container_code])):reservation(code,row.stock_entry,row.name,production_topup=row.get('production_output_claim'))
     frappe.db.set_value(DT,row.name,{'status':'Cancelled','active_tag_key':None,'active_container_key':None,'cancelled_on':now_datetime(),'cancelled_by':profile.employee,'cancel_action_key':cancel_key,'cancel_request_fingerprint':cancel_request})
+    if row.get('production_output_claim'):
+        from cfg_kanban.services.production_output_topups import cancel_declaration as cancel_topup
+        cancel_topup(row)
     if row.physical_container:
         if frappe.db.get_value('CFG Kanban Handling Unit',row.physical_container,'movement_state')!='Reserved':
             frappe.throw('The reserved bin state changed; reconcile it before cancelling this declaration')
@@ -394,7 +412,9 @@ def classify_output_identity(station_scan,work_order,scan_value,operator_session
     if identity and identity.get('identity_type')=='Handling Unit':
         from cfg_kanban.services.production_trace import _production_output_container
         unit=frappe.get_doc('CFG Kanban Handling Unit',identity['name'])
-        if unit.tag_kind!='Reusable Container':frappe.throw('Use an unused preprinted main tag for new finished output')
+        if unit.tag_kind!='Reusable Container':
+            from cfg_kanban.services.production_output_topups import preview
+            return preview(order,master,code)
         _production_output_container(unit.handling_unit_id,order.company,master.destination_warehouse or order.fg_warehouse)
         return {'kind':'bin','code':unit.handling_unit_id}
     from cfg_kanban.services.production_trace import _validate_unused_main_tag
@@ -440,9 +460,9 @@ def _handoff_choices(order,master,jobs,declarations):
     return result
 
 
-def _validate_handoff_declaration(order,master,info,qty,source_progress,planned_batch):
+def _validate_handoff_declaration(order,master,info,qty,source_progress,planned_batch,allow_topup_batch=False):
     if not cint(master.get('enable_certification_output_handoff')):
-        if source_progress or planned_batch:frappe.throw('Enable optional certification output handoff on this Production Master first')
+        if source_progress or (planned_batch and not allow_topup_batch):frappe.throw('Enable optional certification output handoff on this Production Master first')
         return
     if not source_progress:frappe.throw('Select the exact final Production Progress for this physical bundle')
     selected=next((row for row in info['progress_choices'] if row['name']==source_progress),None)

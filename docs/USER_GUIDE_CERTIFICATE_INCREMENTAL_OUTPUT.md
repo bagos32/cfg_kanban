@@ -130,9 +130,10 @@ mode. Scanner focus must recover, and no mouse/touch workaround may be required.
 
 Stock-only Certificate Runs, separate new-tag groups, source ERP settlement,
 container occupancy, native Repack validation and controlled recovery retain
-regression coverage. The ordinary production station Declaration and Manufacture
-output-staging paths still require their existing separate/unused identities;
-this correction does not merge those pending source declarations.
+regression coverage. The separate production extension now supports active-tag
+top-ups through station declarations; see [Production Output Top-ups](USER_GUIDE_PRODUCTION_OUTPUT_TOPUPS.md).
+Those topped-up active tags wait for Manufacture before certification. Separate
+new output tags retain the early-certification workflow described here.
 
 ## Acceptance record
 

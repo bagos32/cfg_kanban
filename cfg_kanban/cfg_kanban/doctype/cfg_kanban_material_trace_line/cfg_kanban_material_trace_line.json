@@ -1,6 +1,6 @@
 {
  "doctype":"DocType","name":"CFG Kanban Material Trace Line","module":"CFG Kanban","istable":1,
- "field_order":["direction","status","stock_entry_detail","item_code","batch_no","warehouse","qty","stock_uom","trace_policy","handling_unit","physical_container","pending_tag_code","handling_unit_type","serial_count","serial_numbers_json","reservation_ledger","confirmation_ledger","reversal_ledger"],
+ "field_order":["direction","status","stock_entry_detail","item_code","batch_no","warehouse","qty","stock_uom","trace_policy","handling_unit","physical_container","pending_tag_code","handling_unit_type","serial_count","serial_numbers_json","reservation_ledger","confirmation_ledger","reversal_ledger","production_output_claim","output_declaration"],
  "fields":[
   {"fieldname":"direction","label":"Direction","fieldtype":"Select","options":"Input\nOutput","reqd":1,"read_only":1,"in_list_view":1},
   {"fieldname":"status","label":"Status","fieldtype":"Select","options":"Reserved\nPending\nConfirmed\nCancelled\nReversed","reqd":1,"read_only":1,"in_list_view":1},
@@ -19,6 +19,8 @@
   {"fieldname":"serial_numbers_json","label":"Exact Serial Numbers Snapshot","fieldtype":"Long Text","read_only":1,"hidden":1},
   {"fieldname":"reservation_ledger","label":"Reservation Ledger","fieldtype":"Link","options":"CFG Kanban Handling Unit Quantity Ledger","read_only":1},
   {"fieldname":"confirmation_ledger","label":"Confirmation Ledger","fieldtype":"Link","options":"CFG Kanban Handling Unit Quantity Ledger","read_only":1},
-  {"fieldname":"reversal_ledger","label":"Reversal Ledger","fieldtype":"Link","options":"CFG Kanban Handling Unit Quantity Ledger","read_only":1}
+  {"fieldname":"reversal_ledger","label":"Reversal Ledger","fieldtype":"Link","options":"CFG Kanban Handling Unit Quantity Ledger","read_only":1},
+  {"fieldname":"production_output_claim","label":"Existing Tag Top-up Claim","fieldtype":"Link","options":"CFG Kanban Production Output Claim","read_only":1},
+  {"fieldname":"output_declaration","label":"Exact Output Declaration","fieldtype":"Link","options":"CFG Kanban Output Declaration","read_only":1,"search_index":1}
  ]
 }

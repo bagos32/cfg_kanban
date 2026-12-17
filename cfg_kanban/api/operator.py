@@ -34,7 +34,7 @@ from cfg_kanban.services.crew_authorization import (
     evaluate_execution_crew,
     evaluate_operation_crew,
 )
-from cfg_kanban.services.automation_policy import get_automation_policy_snapshot
+from cfg_kanban.services.card_signal_approval import get_card_automation_policy_snapshot
 
 
 @frappe.whitelist()
@@ -216,7 +216,7 @@ def _scanner_command_catalog(quantity_steps=None, number_steps=None):
             ("Resource: Open Occupancy QC", "CFG:CMD:RESOURCE_QC", ""),
             ("Bundle / Tag Finished Output", "CFG:CMD:PACK_FINISHED_OUTPUT", ""),
             ("Output: Scan Station Next", "CFG:CMD:OUTPUT_STATION", ""),
-            ("Output: Scan Main Tag Next", "CFG:CMD:OUTPUT_TAG", ""),
+            ("Output: Scan Main Tag Next (Unused / Compatible Active)", "CFG:CMD:OUTPUT_TAG", ""),
             ("Output: Scan Bin Next", "CFG:CMD:OUTPUT_BIN", ""),
             ("Output: Scan Reason Next", "CFG:CMD:OUTPUT_REASON", ""),
             ("Output: Choose Exact Production Progress", "CFG:CMD:OUTPUT_PROGRESS", ""),
@@ -858,8 +858,8 @@ def get_card_context(token, operator_session_token=None):
             "service_tasks": service_tasks, "service_identity_card": True,
         }
     master = frappe.get_doc("CFG Kanban Master", card.kanban_master)
-    automation_policy = get_automation_policy_snapshot(master)
     cycle = frappe.get_doc("CFG Kanban Cycle", card.active_cycle) if card.active_cycle else None
+    automation_policy = get_card_automation_policy_snapshot(master, card, cycle)
     if master.control_type == "Certificate Process":
         from cfg_kanban.services.certificate_process import get_certificate_process_context
         certificate_process = (

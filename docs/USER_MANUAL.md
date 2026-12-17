@@ -1,13 +1,30 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.78
+**Guide version:** 2.80
 
 **Updated:** 17 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.80 Initial Card activation approval:** Physical Unit and Batch Cards now have
+**Initial Signal Approval** (`signal_approval_policy`): **Inherit Master / Settings**
+(default), **Require Supervisor Approval**, or **Automatic Activation**. A setup
+manager can configure each idle Card independently. The existing Activate / Consume
+scanner and touch actions use the effective policy and record it on the Signal.
+Mandatory gates, ERP permissions, purchase limits, QC and later approvals still apply.
+See [configuration and acceptance](USER_GUIDE_CARD_ACTIVATION_APPROVAL.md).
+
+**2.79 Incremental production output:** **Bundle / Tag Finished Output** now accepts
+compatible Active/Released main tags. Several immutable declarations under one
+Work Order share a system-maintained `CFG Kanban Production Output Claim`.
+Their quantities are added only by submitted Manufacture feedback, preserving
+the existing tag's origin and earlier stock/certificates. The topped-up tag stays
+held until ERP settlement; certification of those additions waits for Manufacture.
+Separate new tags retain early handoff. Existing receipt/Job Card/QC gates remain.
+See [setup and acceptance](USER_GUIDE_PRODUCTION_OUTPUT_TOPUPS.md).
 
 **2.78 Incremental Certificate output top-ups:** the shared **Stock and Declared
 Output** Card now supports repeated micro-lots onto one pending tag and compatible
@@ -1535,12 +1552,28 @@ have passed live-site acceptance. The repeatable procedure remains in
 **DocType Action Card** can be configured, validated, replaced, printed, scanned and used to Resume
 or Start separate Action Runs without entering any production lifecycle.
 
-The runtime trigger resolves its automation policy from the Kanban Master:
+For a physical Unit or Batch Card, first check **CFG Kanban Card → Initial Signal
+Approval** (`signal_approval_policy`). **Inherit Master / Settings** is the default
+and keeps the existing Master resolution below. **Require Supervisor Approval**
+overrides an Automatic Master with Approval; **Automatic Activation** overrides
+Approval or Signal Only with Automatic. Only setup managers may change this field,
+and only between active Cycles. Card Changes are tracked; the new Signal stores
+`activation_policy_snapshot` and its effective `automation_level`.
+
+For inherited physical Cards and non-physical inventory thresholds, resolve the
+policy from the Kanban Master:
 
 - **Master Override** (`automation_policy_source`) uses that Master's **Master Automation
   Override** (`automation_level`). This is the compatibility default for existing Masters.
 - **Use Global Default** reads **Default Automation Level** from CFG Kanban Settings when the new
   Signal is created.
+
+The physical Card setting applies only to the initial Signal; it does not control
+Process/Station work, Service Task verification, QC, dispatch approval or ERP access.
+The same **Activate / Consume Card** (`CFG:CMD:ACTIVATE`) scanner route and touch
+button remain in use. Automatic still waits behind a closed **Before Cycle Start**
+gate using the current Waiting Approval flow; resolve that gate and use the existing
+approval action. It does not retroactively release an old Waiting Approval Signal.
 
 The resolved value is copied into the Signal as an audit snapshot. A later global-setting change
 therefore controls future Signals only and does not rewrite an existing Signal. `Automatic`
@@ -5489,6 +5522,58 @@ Start, Complete and Cancel Certificate Process dialogs show **Scanner Ready** an
 scanner field armed. Quantity, field-arm, physical identity, Confirm and Cancel scans restore focus
 after success, validation error and message dismissal.
 
+### Incremental production output onto an existing tag
+
+Use the existing **Bundle / Tag Finished Output** station action and printed
+`CFG:CMD:PACK_FINISHED_OUTPUT`, Good Quantity, `CFG:CMD:OUTPUT_TAG`,
+`CFG:CMD:OUTPUT_BATCH`, Confirm and Cancel labels. Touch uses the same action.
+Select the exact Work Order and reported-good quantity, then scan a compatible
+**Active / Released main Stock Tag**. For a Batch-controlled Item the Batch is
+prefilled from that tag, remains visible/editable, and must match at confirmation.
+A top-up cannot select a new output bin. Virtual fills, detachable children,
+serial-controlled, isolated, held, empty or reserved tags require separate output
+identities. Item, Stock UOM, Company, output Warehouse, Batch, expiry and actual
+production result Certificate Set must match. Known Customer Make-to-Order stock
+must also retain its original Work Order; do not pool different customer orders. Certificate Block Merge and prior
+coverage/validity rules still apply; uncertified output cannot enter a certified tag.
+
+Each report remains a separate `CFG Kanban Output Declaration` with its own
+quantity, employee, source Progress/Material Run where configured and retry key.
+`production_output_claim` links reports to one
+`CFG Kanban Production Output Claim`. Its `stock_tag`, `qty_before`,
+`identity_snapshot`, `posted_qty`, `stock_entry` and unique `active_tag_key` are
+system-maintained. One tag may have only one pending Work Order claim. Several
+reports for that Work Order may share it before receipt preparation. Competing
+Work Orders, certificate output claims and other stock allocations cannot take it.
+
+Supervisor receipt preparation adopts each increment as its own Material Trace
+Line using `production_output_claim` and `output_declaration`. A repeated adoption
+returns that exact pending line. Manual active-tag staging without a bound station
+declaration is refused. Native ERP submission revalidates every declaration,
+quantity and destination snapshot. Only submitted Manufacture creates `Refill`
+quantity-ledger entries for the increments; the tag is never activated again.
+Original Work Order/receipt/packed-on attribution stays on the tag, while each
+addition has its own Work Order, receipt row, declaration and ledger provenance.
+
+The tag is held against Kanban quantity-ledger reservation/movement and cannot be
+used as Certificate input/output while additions are pending. **Certification of
+an active-tag top-up waits for its exact Manufacture receipt.** Separate unused
+output tags retain their approved early-certification handoff. Existing partial
+receipt, Job Card completion, QC, yield and Work Order closure gates are unchanged;
+this feature adds no early Manufacture bypass or automatic Work Order closure.
+
+Cancel one pending declaration with the existing reason-bound action after
+physically removing that increment. Other declarations keep the hold. Cancelling
+the last releases the claim without changing the tag's earlier stock. A bound
+Draft must still match its remaining declarations after correction. Native
+receipt cancellation can reverse untouched increments only; it does not void the
+existing tag. Later use/reservations require downstream reconciliation first, and
+later top-ups must be reversed before their original receipt. New production
+certificate records retain `posting_stock_entry` and `production_trace_line` so
+reversing a top-up revokes only its own issuance, including retained proofs.
+
+Follow [the full acceptance guide](USER_GUIDE_PRODUCTION_OUTPUT_TOPUPS.md).
+
 ### Optional certification from declared output or existing stock
 
 On a Certificate Master, **Certificate Material Inputs**
@@ -5657,6 +5742,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.79 | 17 December 2026 | Added active-tag production output claims with separate incremental declarations, exact Manufacture trace adoption, movement/certification holds until ERP posting, increment-only receipt reversal and exact certificate posting attribution. Existing separate-tag and QC/WO gates retained; live acceptance pending. |
 | 2.78 | 17 December 2026 | Added compatible active-tag top-ups to the shared Certification Card, canonical/repeated group claims, saved destination snapshots, pending movement holds, source-settlement and native-Repack rechecks, and increment-only recovery. Ordinary production declarations unchanged; offline checks do not replace live acceptance. |
 | 2.77 | 17 December 2026 | Preserved native ERP authority for Dispatch stock reads/preflight/posting when no mirror matches; retained matching-mirror and saved-command ceilings, and used authenticated Session identity for operator browser binding. No direct ERP grants or live stock/session changes; live acceptance pending. |
 | 2.76 | 17 December 2026 | Allowed tag loading and verified same-warehouse decreases under explicit unresolved ERP certificate-allocation warnings; separated Item totals from unknown certificate stock, retained strict increase/relocation gates and fingerprinted the allocation history. Live acceptance pending. |

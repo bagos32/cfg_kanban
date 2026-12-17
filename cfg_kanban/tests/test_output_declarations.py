@@ -15,7 +15,7 @@ class TestOutputDeclarations(RepackHarness):
         self.jobs=[Row(name='JC',operation='Pack',operation_id='OP2',workstation='WS',total_completed_qty=5,docstatus=0,status='Work In Progress')]
         self.open_draft=False;self.serial_item=False
         self.frappe.as_json=lambda value:json.dumps(value,default=str);self.frappe.local=Row();self.frappe.session=Row(user='terminal');self.frappe.get_roles=lambda:['Stock User'];self.frappe.get_meta=lambda dt:Row(has_field=lambda field:True)
-        self.frappe.db.table_exists=lambda dt:dt not in ("CFG Certificate Input","CFG Certificate Output")
+        self.frappe.db.table_exists=lambda dt:dt not in ("CFG Certificate Input","CFG Certificate Output","CFG Kanban Production Output Claim")
         self.frappe.db.exists=lambda dt,filters:any(all(row.get(k)==v for k,v in filters.items()) for row in self.data.get(dt,{}).values()) if isinstance(filters,dict) else filters in self.data.get(dt,{})
         self.profile=Row(employee='EMP',kanban_role='Operator',allowed_operations=[],allowed_workstations=[])
         self.session=Row(name='SESSION',terminal_user='terminal')

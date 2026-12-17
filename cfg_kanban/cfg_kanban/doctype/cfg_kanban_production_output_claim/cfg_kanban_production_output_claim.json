@@ -1,0 +1,200 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Production Output Claim",
+ "module": "CFG Kanban",
+ "autoname": "POC-.YYYY.-.#####",
+ "track_changes": 1,
+ "field_order": [
+  "status",
+  "work_order",
+  "kanban_cycle",
+  "kanban_master",
+  "company",
+  "item_code",
+  "stock_uom",
+  "warehouse",
+  "batch_no",
+  "certificate_set",
+  "stock_tag",
+  "stock_entry",
+  "tag_code",
+  "qty_before",
+  "posted_qty",
+  "expiry_date",
+  "identity_snapshot",
+  "active_tag_key",
+  "posted_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "status",
+   "label": "Status",
+   "fieldtype": "Select",
+   "options": "Pending\nERP Posted\nCancelled\nReversed",
+   "default": "Pending",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "work_order",
+   "label": "Work Order",
+   "fieldtype": "Link",
+   "options": "Work Order",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "kanban_cycle",
+   "label": "Production Cycle",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Cycle",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "kanban_master",
+   "label": "Production Master",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Master",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "item_code",
+   "label": "Item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "stock_uom",
+   "label": "Stock UOM",
+   "fieldtype": "Link",
+   "options": "UOM",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "warehouse",
+   "label": "Receipt Warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "batch_no",
+   "label": "Batch",
+   "fieldtype": "Link",
+   "options": "Batch",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "certificate_set",
+   "label": "Resulting Certificate Set",
+   "fieldtype": "Link",
+   "options": "CFG Process Certificate Set",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "stock_tag",
+   "label": "Existing Stock Tag",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Handling Unit",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "stock_entry",
+   "label": "Manufacture Receipt",
+   "fieldtype": "Link",
+   "options": "Stock Entry",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "tag_code",
+   "label": "Tag Code",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "qty_before",
+   "label": "Existing Quantity Before Top-up",
+   "fieldtype": "Float",
+   "read_only": 1
+  },
+  {
+   "fieldname": "posted_qty",
+   "label": "Quantity Added by Manufacture",
+   "fieldtype": "Float",
+   "read_only": 1
+  },
+  {
+   "fieldname": "expiry_date",
+   "label": "Expiry Date",
+   "fieldtype": "Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "identity_snapshot",
+   "label": "Original Stock Identity Snapshot",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "active_tag_key",
+   "label": "Active Output Claim Key",
+   "fieldtype": "Data",
+   "unique": 1,
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "posted_on",
+   "label": "Posted On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Stock User",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "Stock Manager",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "Manufacturing User",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "Manufacturing Manager",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1
+  }
+ ]
+}

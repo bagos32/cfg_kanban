@@ -26,13 +26,13 @@ class TestMasterAutomationPolicy(TestCase):
         self.assertIn('or MASTER_OVERRIDE', policy)
         self.assertIn('get_single_value(', policy)
         self.assertIn('"CFG Kanban Settings", "default_automation_level"', policy)
-        self.assertIn("get_effective_automation_level(master)", trigger)
+        self.assertIn("get_card_automation_policy_snapshot(master, card)", trigger)
         self.assertIn('"automation_level": effective_automation_level', trigger)
         self.assertIn("get_effective_automation_level(master)", threshold)
         self.assertIn('"automation_level": effective_automation_level', threshold)
 
     def test_operator_context_reports_effective_and_configured_policy(self):
         operator = (ROOT / "api" / "operator.py").read_text()
-        self.assertIn("get_automation_policy_snapshot(master)", operator)
+        self.assertIn("get_card_automation_policy_snapshot(master, card, cycle)", operator)
         self.assertIn('"automation_level": automation_policy["effective_level"]', operator)
         self.assertIn('"automation_policy_source": automation_policy["source"]', operator)

@@ -6,7 +6,7 @@
  "title_field":"certificate_code_snapshot",
  "track_changes":1,
  "search_fields":"certificate_code_snapshot,handling_unit,item_code,batch_no,work_order,job_card",
- "field_order":["status","identity_section","certificate_type","certificate_set","certificate_code_snapshot","certificate_name_snapshot","revision_snapshot","physical_section","handling_unit","item_code","certified_qty","stock_uom","inventory_company","warehouse","batch_no","process_section","kanban_cycle","kanban_master","kanban_card","process_execution","work_order","job_card","operation","workstation","validity_section","issued_on","issued_by_operator","operator_session","terminal_user","valid_from","valid_until","source_reference_doctype","source_reference_name","evidence_references","revocation_section","revoked_on","revoked_by","revocation_reason","superseded_by","idempotency_key"],
+ "field_order":["status","identity_section","certificate_type","certificate_set","certificate_code_snapshot","certificate_name_snapshot","revision_snapshot","physical_section","handling_unit","item_code","certified_qty","stock_uom","inventory_company","warehouse","batch_no","process_section","kanban_cycle","kanban_master","kanban_card","process_execution","work_order","job_card","operation","workstation","validity_section","issued_on","issued_by_operator","operator_session","terminal_user","valid_from","valid_until","source_reference_doctype","source_reference_name","evidence_references","revocation_section","revoked_on","revoked_by","revocation_reason","superseded_by","idempotency_key","posting_stock_entry","production_trace_line"],
  "fields":[
   {"fieldname":"status","label":"Certificate Status","fieldtype":"Select","options":"Active\nExpired\nRevoked\nSuperseded","default":"Active","reqd":1,"read_only":1,"in_list_view":1,"in_standard_filter":1},
   {"fieldname":"identity_section","label":"Issued Certificate Revision","fieldtype":"Section Break"},
@@ -47,7 +47,9 @@
   {"fieldname":"revoked_by","label":"Revoked By","fieldtype":"Link","options":"User","read_only":1},
   {"fieldname":"revocation_reason","label":"Revocation Reason","fieldtype":"Small Text","read_only":1},
   {"fieldname":"superseded_by","label":"Superseded By","fieldtype":"Link","options":"CFG Process Certificate","read_only":1},
-  {"fieldname":"idempotency_key","label":"Idempotency Key","fieldtype":"Data","unique":1,"read_only":1,"hidden":1}
+  {"fieldname":"idempotency_key","label":"Idempotency Key","fieldtype":"Data","unique":1,"read_only":1,"hidden":1},
+  {"fieldname":"posting_stock_entry","label":"Authoritative Production Stock Entry","fieldtype":"Link","options":"Stock Entry","read_only":1,"search_index":1},
+  {"fieldname":"production_trace_line","label":"Production Trace Line","fieldtype":"Data","read_only":1}
  ],
  "permissions":[
   {"role":"Manufacturing User","read":1},

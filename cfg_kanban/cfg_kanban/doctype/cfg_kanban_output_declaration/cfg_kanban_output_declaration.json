@@ -39,7 +39,8 @@
   "cancel_action_key",
   "cancel_request_fingerprint",
   "source_progress",
-  "planned_batch"
+  "planned_batch",
+  "production_output_claim"
  ],
  "fields": [
   {
@@ -299,6 +300,14 @@
    "fieldtype": "Link",
    "read_only": 1,
    "options": "Batch"
+  },
+  {
+   "fieldname": "production_output_claim",
+   "label": "Existing Tag Top-up Claim",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Production Output Claim",
+   "search_index": 1,
+   "read_only": 1
   }
  ],
  "permissions": [

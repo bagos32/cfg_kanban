@@ -10,7 +10,7 @@ from cfg_kanban.services.purchase_replenishment import (
     continue_purchase_execution,
     create_material_request_command,
 )
-from cfg_kanban.services.automation_policy import get_effective_automation_level
+from cfg_kanban.services.card_signal_approval import get_card_automation_policy_snapshot
 from cfg_kanban.services.replenishment_permissions import assert_release_permissions
 
 
@@ -46,7 +46,8 @@ def consume_card(card_name, *, device_id=None, event_token=None, trusted_operato
     card.db_set("active_cycle", cycle.name)
     ensure_tasks(cycle.name)
     cycle_start_gate = evaluate_gate(cycle.name, "Before Cycle Start")
-    effective_automation_level = get_effective_automation_level(master)
+    automation_policy = get_card_automation_policy_snapshot(master, card)
+    effective_automation_level = automation_policy["effective_level"]
     automatic_release = effective_automation_level == "Automatic" and cycle_start_gate["open"]
     signal_type = {
         "Purchase Replenishment": "Purchase Replenishment",
@@ -61,6 +62,7 @@ def consume_card(card_name, *, device_id=None, event_token=None, trusted_operato
         "item_code": master.item_code, "requested_qty": cycle.planned_qty, "stock_uom": master.stock_uom,
         "status": "Validated" if automatic_release else "Waiting Approval",
         "priority": master.default_priority, "automation_level": effective_automation_level,
+        "activation_policy_snapshot": frappe.as_json(automation_policy),
         "requested_on": now_datetime(), "validated_on": now_datetime(),
     }), event_key, ignore_permissions=trusted_operator)
     cycle.db_set({"signal": signal.name, "status": "Signalled"})

@@ -318,6 +318,9 @@ def post_quantity_event(*, event_type, qty, stock_uom, idempotency_key,
     if frappe.db.table_exists("CFG Certificate Output"):
         from cfg_kanban.services.certificate_inputs import assert_no_pending_output_movement
         assert_no_pending_output_movement(handling_units)
+    if frappe.db.table_exists("CFG Kanban Production Output Claim"):
+        from cfg_kanban.services.production_output_topups import assert_no_pending_movement
+        assert_no_pending_movement(handling_units)
     updates = _calculate_updates(handling_units, source_handling_unit,
                                  destination_handling_unit, deltas)
 

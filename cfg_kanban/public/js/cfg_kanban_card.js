@@ -92,6 +92,7 @@ frappe.ui.form.on("CFG Kanban Card", {
 			frm.set_value("queue_company", null);
 		}
 		refresh_owner_policy_visibility(frm);
+		refresh_signal_approval_policy(frm);
 	},
 	refresh(frm) {
 		frm.trigger("card_type");
@@ -201,4 +202,14 @@ function cfg_replace_card(frm) {
 		}, freeze: true });
 		frappe.set_route("Form", "CFG Kanban Card", response.message.new_card);
 	}, __("Replace Reusable Kanban Card"), __("Create Replacement"));
+}
+
+function refresh_signal_approval_policy(frm) {
+    const physical = ["Physical Unit Card", "Physical Batch Card"].includes(frm.doc.card_type);
+    if (!physical && frm.doc.signal_approval_policy && frm.doc.signal_approval_policy !== "Inherit Master / Settings") {
+        frm.set_value("signal_approval_policy", "Inherit Master / Settings");
+    }
+    const roles = ["CFG Kanban System Maintenance", "System Manager", "Manufacturing Manager", "Purchase Manager", "Stock Manager"];
+    const manager = frappe.session.user === "Administrator" || roles.some(role => (frappe.user_roles || []).includes(role));
+    frm.set_df_property("signal_approval_policy", "read_only", !manager || Boolean(frm.doc.active_cycle));
 }

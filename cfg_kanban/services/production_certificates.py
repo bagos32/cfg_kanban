@@ -290,6 +290,18 @@ def revoke_cancelled_stock_entry_certificates(doc):
     trace = frappe.db.get_value(
         "CFG Kanban Material Trace", {"stock_entry": doc.name}, "name"
     )
+    topup_receipt = frappe.db.table_exists('CFG Kanban Production Output Claim') and frappe.db.exists(
+        'CFG Kanban Production Output Claim', {'stock_entry': doc.name})
+    if topup_receipt:
+        # A tag/cycle can include earlier Manufacture receipts. Retained proofs
+        # also need their exact posting origin, rather than the parent proof ID.
+        names = frappe.get_all('CFG Process Certificate',
+            filters={'posting_stock_entry': doc.name, 'status': 'Active'}, pluck='name', limit_page_length=0)
+        for name in names:
+            frappe.db.set_value('CFG Process Certificate', name,
+                dict(status='Revoked', revoked_on=now_datetime(), revoked_by=frappe.session.user,
+                     revocation_reason=f'Authoritative Stock Entry {doc.name} was cancelled'), update_modified=True)
+        return
     output_units = []
     if trace:
         output_units = frappe.get_all(
@@ -749,6 +761,8 @@ def _issue_finished_output_certificates(master, cycle, doc, row, line, result_se
             "evidence_references": (
                 source_certificate.evidence_references if source_certificate else None
             ),
+            "posting_stock_entry": doc.name,
+            "production_trace_line": line.name,
             "idempotency_key": key,
         }).insert(ignore_permissions=True)
 

@@ -38,6 +38,8 @@ class CFGKanbanCard(Document):
         if self.card_type in production_types and not self.kanban_master:
             frappe.throw("Kanban Master is required for a production card")
         self._copy_master_context()
+        from cfg_kanban.services.card_signal_approval import validate_card_policy
+        validate_card_policy(self)
         self._validate_crew_requirement()
         self._validate_job_owner_policy(production_types)
         self._validate_job_role_requirements(production_types)
