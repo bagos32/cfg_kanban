@@ -43,24 +43,38 @@
     function readReview(frm) {
         try { return JSON.parse(frm.doc.review_json || 'null'); } catch (_) { return null; }
     }
-    const tagExcess = row => row.tag_excess_after ?? Math.max(0, Number(row.tagged_after || 0) - Number(row.erp_qty || 0));
+    const tagExcess = row => row.allocation_unresolved && !row.is_scope_total ? null
+        : row.tag_excess_after ?? Math.max(0, Number(row.tagged_after || 0) - Number(row.erp_qty || 0));
     const remainingExcess = data => (data?.balances || []).filter(row => tagExcess(row) > 0.000001);
+    const unresolvedScopes = rows => (rows || []).filter(row => row.is_scope_total && row.allocation_unresolved);
+    const quantity = value => e(value == null ? __('Unresolved') : value);
+    const certificateLabel = row => e(row.is_scope_total ? __('Overall Item stock (all certificates)') : row.certificate_set);
+    function allocationWarning(rows, stage, applied = false) {
+        const scopes = unresolvedScopes(rows);
+        if (!scopes.length) return '';
+        const title = stage === 'loaded' ? __('Certificate allocation unresolved when tags were loaded')
+            : __('Certificate allocation unresolved in this review');
+        const message = applied
+            ? __('The selected tag decreases were applied. This review did not resolve ERP certificate allocation. ERP stock and certificate identities were unchanged; follow up the allocation history separately.')
+            : __('The ERP Item total is shown separately. Stock for each certificate is Unresolved. Only verified same-warehouse quantity decreases can be applied; increases and warehouse moves remain blocked. No certificate allocation will be guessed or changed.');
+        return `<div class="alert alert-warning" role="status"><strong>${e(title)}</strong><p>${e(message)}</p><ul>${scopes.map(row => `<li>${e(row.warehouse)} / ${e(row.item_code)} / ${e(row.batch_no || __('No Batch'))}</li>`).join('')}</ul></div>`;
+    }
     function display(frm) {
         const data = readReview(frm);
         let loaded = [];
         try { loaded = JSON.parse(frm.doc.balance_json || '[]'); } catch (_) { /* No saved comparison. */ }
-        const initial = loaded.length ? `<h4>${__('ERP comparison when tags were loaded')}</h4><div class="table-responsive"><table class="table table-bordered"><thead><tr><th>${__('Item / Batch / Certificate')}</th><th>${__('ERP')}</th><th>${__('Tagged')}</th><th>${__('Tag Excess')}</th><th>${__('Untagged ERP')}</th></tr></thead><tbody>${loaded.map(r => `<tr class="${r.tagged_excess > 0 ? 'table-danger' : ''}"><td>${e(r.item_code)} / ${e(r.batch_no || __('No Batch'))}<br>${e(r.certificate_set)}</td><td>${e(r.erp_qty)}</td><td>${e(r.tagged_qty)}</td><td>${e(r.tagged_excess)}</td><td>${e(r.untagged_qty)}</td></tr>`).join('')}</tbody></table></div><p class="text-muted">${__('Review checks current ERP stock and all affected tag balances again.')}</p>` : '';
+        const initial = loaded.length ? `<h4>${__('ERP comparison when tags were loaded')}</h4>${allocationWarning(loaded,'loaded')}<div class="table-responsive"><table class="table table-bordered"><thead><tr><th>${__('Item / Batch / Certificate')}</th><th>${__('ERP')}</th><th>${__('Tagged')}</th><th>${__('Tag Excess')}</th><th>${__('Untagged ERP')}</th></tr></thead><tbody>${loaded.map(r => `<tr class="${r.allocation_unresolved ? 'table-warning' : r.tagged_excess > 0 ? 'table-danger' : ''}"><td>${e(r.item_code)} / ${e(r.batch_no || __('No Batch'))}<br>${certificateLabel(r)}</td><td>${quantity(r.erp_qty)}</td><td>${quantity(r.tagged_qty)}</td><td>${quantity(r.tagged_excess)}</td><td>${quantity(r.untagged_qty)}</td></tr>`).join('')}</tbody></table></div><p class="text-muted">${__('Review checks current ERP stock and all affected tag balances again. Overall Item stock is a separate total; do not add it to certificate rows.')}</p>` : '';
         if (!data) {
-            frm.fields_dict.review_display.$wrapper.html(initial + `<div class="alert alert-info">${__('Load Kanban Tags reads the recorded warehouse; no physical scan is required. Add individual tags with Select Existing Stock Tag. Delete rows to exclude them from this draft only. For goods no longer present, select the affected tag and enter the verified quantity (zero if none remain), or record its posted transfer. Removing a row does not correct or delete the Stock Tag. Verified decreases, including zero, can be applied one tag at a time while an existing excess remains. Quantity increases and warehouse moves require full ERP coverage. Save and Review before applying.')}</div>`);
+            frm.fields_dict.review_display.$wrapper.html(initial + `<div class="alert alert-info">${__('Load Kanban Tags reads the recorded warehouse; no physical scan is required. Add individual tags with Select Existing Stock Tag. Delete rows to exclude them from this draft only. For goods no longer present, select the affected tag and enter the verified quantity (zero if none remain), or record its posted transfer. Removing a row does not correct or delete the Stock Tag. Verified decreases, including zero, can be applied one tag at a time while an existing excess remains. Quantity increases and warehouse moves require full ERP coverage and resolved certificate allocation. Save and Review before applying.')}</div>`);
             return;
         }
         const counts = (data.adjustments || []).map(r => `<tr><td>${e(r.tag_code)}</td><td>${e(r.item)}</td><td>${e(r.before)}</td><td>${e(r.after)} ${e(r.uom)}</td><td>${e(r.source)} → ${e(r.destination)}</td></tr>`).join('');
-        const balances = (data.balances || []).map(r => `<tr class="${tagExcess(r) > 0.000001 ? 'table-warning' : ''}"><td>${e(r.warehouse)}</td><td>${e(r.item_code)} / ${e(r.batch_no || __('No Batch'))}<br>${e(r.certificate_set)}</td><td>${e(r.erp_qty)}</td><td>${e(r.tagged_before ?? __('Not recorded'))}</td><td>${e(r.tagged_after)}</td><td>${e(tagExcess(r))} ${e(r.stock_uom)}</td><td>${e(r.untagged_after)} ${e(r.stock_uom)}</td></tr>`).join('');
+        const balances = (data.balances || []).map(r => `<tr class="${r.allocation_unresolved || tagExcess(r) > 0.000001 ? 'table-warning' : ''}"><td>${e(r.warehouse)}</td><td>${e(r.item_code)} / ${e(r.batch_no || __('No Batch'))}<br>${certificateLabel(r)}</td><td>${quantity(r.erp_qty)}</td><td>${e(r.tagged_before ?? __('Not recorded'))}</td><td>${quantity(r.tagged_after)}</td><td>${quantity(tagExcess(r))} ${e(r.stock_uom)}</td><td>${quantity(r.untagged_after)} ${e(r.stock_uom)}</td></tr>`).join('');
         const warningMessage = frm.doc.state === 'Applied'
             ? __('The selected tag corrections were applied. This review recorded a remaining excess; continue verifying the affected tags. Other tags and ERP stock were unchanged. Applied does not mean all warehouse tags matched ERP.')
             : __('Only the selected quantity reductions will be applied. The remaining excess is recorded below; continue verifying the affected tags. Unselected tags and ERP stock will be unchanged.');
         const warning = remainingExcess(data).length ? `<div class="alert alert-warning" role="status"><strong>${__('Tag excess remains in this review')}</strong><br>${e(warningMessage)}</div>` : '';
-        frm.fields_dict.review_display.$wrapper.html(initial + warning + `<h4>${__('Reviewed corrections')}</h4><div class="table-responsive"><table class="table table-bordered"><thead><tr><th>${__('Tag')}</th><th>${__('Item')}</th><th>${__('Before')}</th><th>${__('Verified')}</th><th>${__('Warehouse')}</th></tr></thead><tbody>${counts}</tbody></table></div><h4>${__('ERP and reviewed tag balances')}</h4><div class="table-responsive"><table class="table table-bordered"><thead><tr><th>${__('Warehouse')}</th><th>${__('Item / Batch / Certificate')}</th><th>${__('ERP')}</th><th>${__('Tagged before')}</th><th>${__('Tagged after')}</th><th>${__('Remaining Tag Excess')}</th><th>${__('Untagged after')}</th></tr></thead><tbody>${balances}</tbody></table></div>`);
+        frm.fields_dict.review_display.$wrapper.html(initial + allocationWarning(data.balances,'review',frm.doc.state === 'Applied') + warning + `<h4>${__('Reviewed corrections')}</h4><div class="table-responsive"><table class="table table-bordered"><thead><tr><th>${__('Tag')}</th><th>${__('Item')}</th><th>${__('Before')}</th><th>${__('Verified')}</th><th>${__('Warehouse')}</th></tr></thead><tbody>${counts}</tbody></table></div><h4>${__('ERP and reviewed tag balances')}</h4><div class="table-responsive"><table class="table table-bordered"><thead><tr><th>${__('Warehouse')}</th><th>${__('Item / Batch / Certificate')}</th><th>${__('ERP')}</th><th>${__('Tagged before')}</th><th>${__('Tagged after')}</th><th>${__('Remaining Tag Excess')}</th><th>${__('Untagged after')}</th></tr></thead><tbody>${balances}</tbody></table></div><p class="text-muted">${__('Overall Item stock is a separate total; do not add it to certificate rows. Unresolved certificate quantities do not mean zero.')}</p>`);
     }
     async function choices(frm, row) {
         if (!row.transfer_stock_entry || !row.destination_warehouse) return;
@@ -113,7 +127,9 @@
                 if (frm.doc.state === 'Reviewed') frm.add_custom_button(__('Apply Tag Reconciliation'), () => {
                     if (frm.is_dirty()) return frappe.msgprint(__('Save and review your changes before applying.'));
                     const expected_review_hash = frm.doc.review_hash;
-                    const confirmation = remainingExcess(readReview(frm)).length
+                    const confirmation = unresolvedScopes(readReview(frm)?.balances).length
+                        ? __('Apply only the selected verified quantity decreases? ERP certificate allocation will remain unresolved. ERP stock and certificate identities will be unchanged; increases and warehouse moves remain blocked.')
+                        : remainingExcess(readReview(frm)).length
                         ? __('Apply only the selected tag corrections? Other tagged quantities will still exceed ERP stock. The remaining excess stays visible in the review. No ERP stock movement will be created.')
                         : __('Apply these verified tag corrections? No ERP stock movement will be created.');
                     return frappe.confirm(confirmation, () => run(frm,'apply',{expected_review_hash}));

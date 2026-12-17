@@ -146,6 +146,92 @@ class TestStockTagReconciliation(unittest.TestCase):
         self.data['Stock Entry']['SE1']=Row(doctype='Stock Entry',name='SE1',docstatus=1,purpose='Material Transfer',company='TEST',modified='2026-12-01 10:00:00',items=[Row(name='SED1',idx=1,item_code='PRODUCT',stock_uom='Kg',s_warehouse='STORE',t_warehouse='DEST',process_certificate_set='CERTSET',transfer_qty=qty,batch_no='BATCH')])
         self.erp[('TEST','STORE','PRODUCT','BATCH')]={'CERTSET':0};self.erp[('TEST','DEST','PRODUCT','BATCH')]={'CERTSET':qty}
         self.choose(qty if tag_qty is None else tag_qty,destination='DEST',entry='SE1',detail='SED1')
+    def unresolved_fixture(self):
+        self.excess_fixture()
+        self.data[HU]['S'].process_certificate_set='CERTSET'
+        self.erp={('TEST','STORE','PRODUCT',''):{'CERTSET':2000}}
+        self.closing={('TEST','STORE','PRODUCT',''):2121}
+    def test_unresolved_certificate_allocation_loads_tags_without_guessing_bucket_stock(self):
+        self.unresolved_fixture();stock=self.stock_snapshot();self.load()
+        doc=self.data[DT]['REC1'];rows=json.loads(doc.balance_json)
+        total=next(row for row in rows if row.get('is_scope_total'))
+        buckets=[row for row in rows if not row.get('is_scope_total')]
+        self.assertEqual(doc.state,'Draft');self.assertEqual(len(doc.lines),2)
+        self.assertEqual((total['erp_qty'],total['tagged_qty'],total['tagged_excess']),(2121,2474,353))
+        self.assertIn('certificate movement totals differ',total['allocation_warning'])
+        self.assertEqual(total['certificate_movement_quantities'],{'CERTSET':2000})
+        self.assertEqual({row['certificate_set'] for row in buckets},{'','CERTSET'})
+        for row in buckets:
+            self.assertTrue(row['allocation_unresolved']);self.assertIsNone(row['erp_qty'])
+            self.assertIsNone(row['tagged_excess']);self.assertIsNone(row['untagged_qty'])
+        self.assertEqual(self.stock_snapshot(),stock);self.assertFalse(self.data[base.LEDGER])
+    def test_zero_tag_can_apply_while_allocation_and_53_total_excess_remain_visible(self):
+        self.unresolved_fixture();self.load();self.choose(0)
+        other=copy.deepcopy(self.data[HU]['T']);stock=self.stock_snapshot()
+        result=json.loads(self.review().review_json)
+        total=next(row for row in result['balances'] if row.get('is_scope_total'))
+        self.assertTrue(result['has_unresolved_allocations']);self.assertTrue(result['has_remaining_excess'])
+        self.assertEqual((total['tagged_before'],total['tagged_after'],total['erp_qty'],total['tag_excess_after']),(2474,2174,2121,53))
+        self.apply();self.assertTrue(self.apply()['already_applied'])
+        self.assertEqual((self.data[HU]['S'].current_qty,self.data[HU]['S'].identity_state),(0,'Empty'))
+        self.assertEqual(self.data[HU]['S'].process_certificate_set,'CERTSET')
+        self.assertEqual(self.data[HU]['T'],other);self.assertEqual(self.stock_snapshot(),stock)
+        self.assertEqual(len(self.data[base.LEDGER]),1)
+        self.assertTrue(json.loads(self.data[DT]['REC1'].review_json)['has_unresolved_allocations'])
+    def test_all_tags_zero_does_not_claim_the_certificate_allocation_is_resolved(self):
+        self.unresolved_fixture();self.load();self.choose(0);self.choose(0,tag='T')
+        result=json.loads(self.review().review_json)
+        self.assertTrue(result['has_unresolved_allocations']);self.assertFalse(result['has_remaining_excess'])
+        total=next(row for row in result['balances'] if row.get('is_scope_total'))
+        self.assertEqual((total['tagged_after'],total['untagged_after']),(0,2121))
+        self.apply();self.assertEqual(self.data[HU]['T'].current_qty,0)
+    def test_unknown_allocation_cannot_fund_an_increase_even_with_total_erp_headroom(self):
+        self.unresolved_fixture();self.closing[('TEST','STORE','PRODUCT','')]=3000
+        self.data[HU]['S'].update(current_qty=250,available_qty=250)
+        self.certificates._certificate_sources.return_value=[Row(certificate_type='Expiry',certified_qty=300)]
+        self.load();self.choose(260)
+        with self.assertRaisesRegex(ValueError,'only verified same-warehouse quantity decreases'):self.review()
+        self.assertFalse(self.data[base.LEDGER])
+    def test_unknown_allocation_cannot_fund_a_relocation_with_valid_transfer_evidence(self):
+        self.unresolved_fixture();self.load();self.transfer(qty=300)
+        self.data['Stock Entry']['SE1']['items'][0].update(batch_no=None,stock_uom='Nos')
+        self.erp[('TEST','DEST','PRODUCT','')]={'CERTSET':300}
+        self.closing[('TEST','DEST','PRODUCT','')]=300
+        with self.assertRaisesRegex(ValueError,'only verified same-warehouse quantity decreases'):self.review()
+        self.assertFalse(self.data[base.LEDGER]);self.assertEqual(self.data[HU]['S'].current_warehouse,'STORE')
+    def test_unknown_allocation_noop_and_genuine_negative_total_remain_blocked(self):
+        self.unresolved_fixture();self.load();self.choose(300)
+        with self.assertRaisesRegex(ValueError,'only verified same-warehouse quantity decreases'):self.review()
+        self.closing[('TEST','STORE','PRODUCT','')]=-1;self.choose(0)
+        with self.assertRaisesRegex(ValueError,'negative ERP closing'):self.review()
+        self.assertFalse(self.data[base.LEDGER])
+    def test_changed_unresolved_certificate_history_invalidates_the_saved_review(self):
+        self.unresolved_fixture();self.load();self.choose(0);self.review()
+        self.erp[('TEST','STORE','PRODUCT','')]={'CERTSET':2001}
+        with self.assertRaisesRegex(ValueError,'changed'):self.apply()
+        self.assertEqual(self.data[HU]['S'].current_qty,300);self.assertFalse(self.data[base.LEDGER])
+    def test_repaired_certificate_history_requires_new_review_and_removes_warning(self):
+        self.unresolved_fixture();self.load();self.choose(0);self.review()
+        self.erp[('TEST','STORE','PRODUCT','')]={'CERTSET':2000,'':121}
+        with self.assertRaisesRegex(ValueError,'changed'):self.apply()
+        result=json.loads(self.review().review_json)
+        self.assertFalse(result['has_unresolved_allocations'])
+        self.assertFalse(any(row.get('is_scope_total') for row in result['balances']))
+        self.apply();self.assertEqual(self.data[HU]['S'].current_qty,0)
+    def test_unresolved_allocation_preserves_link_scan_counts_and_native_permissions(self):
+        self.unresolved_fixture();self.load();self.choose(0)
+        self.data[DT]['REC1'].lines=[row for row in self.data[DT]['REC1'].lines if row.handling_unit=='S']
+        self.load(tag_name='T');self.load(scan_value='T')
+        self.assertEqual(len(self.data[DT]['REC1'].lines),2)
+        self.assertEqual(next(row for row in self.data[DT]['REC1'].lines if row.handling_unit=='S').verified_qty,0)
+        self.denied.add(('Warehouse','STORE','read'))
+        with self.assertRaises(PermissionError):self.load()
+        self.assertFalse(self.data[base.LEDGER])
+    def test_invalid_closing_quantity_is_not_downgraded_to_allocation_warning(self):
+        self.unresolved_fixture();self.closing[('TEST','STORE','PRODUCT','')]=None
+        with self.assertRaisesRegex(ValueError,'closing quantity is missing'):self.load()
+        self.assertFalse(self.data[base.LEDGER])
+
     def excess_fixture(self):
         self.data[HU]['S'].update(current_qty=300,available_qty=300,original_qty=300,
             stock_uom='Nos',batch_no=None,process_certificate_set=None)
@@ -734,6 +820,28 @@ class TestERPClosingBalances(unittest.TestCase):
         self.assertEqual(self.balances(),{'CERT-A':3,'CERT-B':7,'':2})
         self.add(-10,2,'2026-12-14 14:00:00',cfg_process_certificate_set='CERT-B')
         self.assertEqual(self.balances(),{'CERT-A':3,'CERT-B':-3,'':2})
+
+    def test_unresolved_snapshot_keeps_real_closing_and_raw_certificate_history_separate(self):
+        self.add(5,5,cfg_process_certificate_set='CERT-A')
+        self.add(0,2,'2026-12-14 13:00:00',voucher_type='Stock Reconciliation')
+        before=list(self.db.execute('select * from `tabStock Ledger Entry`'))
+        comparison=self.service._erp_comparison(self.scope,'cfg_process_certificate_set')
+        self.assertEqual(comparison['closing_qty'],2)
+        self.assertEqual(comparison['quantities'],{'CERT-A':5,'':0})
+        self.assertIn('certificate movement totals differ',comparison['allocation_warning'])
+        with patch.dict(self.service._loaded_balances.__globals__,{
+                '_dimension':lambda:'cfg_process_certificate_set',
+                '_scope_units':lambda scope:[Row(process_certificate_set='CERT-A',current_qty=5)]}):
+            rows=self.service._loaded_balances(Row(company=self.scope[0],warehouse=self.scope[1],
+                lines=[Row(item_code=self.scope[2],batch_no=None)]))
+        total=next(row for row in rows if row.get('is_scope_total'))
+        self.assertEqual((total['erp_qty'],total['tagged_qty'],total['tagged_excess']),(2,5,3))
+        self.assertTrue(all(row['erp_qty'] is None for row in rows if not row.get('is_scope_total')))
+        self.assertEqual(list(self.db.execute('select * from `tabStock Ledger Entry`')),before)
+    def test_nonfinite_certificate_movement_is_still_an_error_not_an_allocation_warning(self):
+        self.add(float('inf'),1,cfg_process_certificate_set='CERT-A')
+        with self.assertRaisesRegex(ValueError,'movement quantity is invalid'):
+            self.service._erp_comparison(self.scope,'cfg_process_certificate_set')
 
     def test_global_reset_cannot_guess_which_live_certificate_lost_quantity(self):
         self.add(5,5,cfg_process_certificate_set='CERT-A')

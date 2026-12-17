@@ -1,13 +1,23 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.75
+**Guide version:** 2.76
 
 **Updated:** 17 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.76 Certificate-allocation warnings during tag reconciliation:** Loading tags
+now continues when certificate movement totals disagree with the unbatched Item
+closing balance. The comparison shows each unknown certificate quantity as
+**Unresolved** and the actual **Overall Item stock (all certificates)** separately.
+Verified same-warehouse decreases remain possible, with the warning retained in
+Review, confirmation and audit. Increases/relocations require resolved allocation;
+ERP stock, certificate identities, permissions and active-movement controls remain
+protected. See the [procedure](USER_GUIDE_STOCK_TAG_RECONCILIATION.md) and
+[acceptance](TEST_STOCK_TAG_RECONCILIATION.md).
 
 **2.75 Individual Stock Tag corrections:** Same-warehouse verified decreases,
 including zero, can be applied one tag at a time while an existing warehouse tag
@@ -5606,6 +5616,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.76 | 17 December 2026 | Allowed tag loading and verified same-warehouse decreases under explicit unresolved ERP certificate-allocation warnings; separated Item totals from unknown certificate stock, retained strict increase/relocation gates and fingerprinted the allocation history. Live acceptance pending. |
 | 2.75 | 17 December 2026 | Allowed individual same-warehouse tag reductions while retaining an explicit residual excess; preserved full ERP coverage for increases/relocations, current review locks, authorization, idempotency and immutable audit. Live acceptance pending. |
 | 2.74 | 16 December 2026 | Added opt-in shared pending/ERP certification inputs, exact declaration/cohort claims, immutable micro-lot allocations and pending output groups, source receipt binding, native Repack settlement guards, scanner selection and controlled multi-source recovery. Existing production receipt gates remain unchanged; live acceptance pending. |
 | 2.73 | 16 December 2026 | Added printable raw number/+number QR choices, exact output-boundary arithmetic, explicit scanner routing/source-identity priority and reusable opt-in numeric helper. Existing material/run confirmation and permissions remain unchanged. |
@@ -7860,6 +7871,16 @@ remain untouched. **Applied** confirms the selected corrections, not full wareho
 agreement. Increases/moves still require every affected total to fit ERP; genuine
 negative stock remains blocked. Deleting a draft row merely excludes it and never
 zeros its Stock Tag. Re-review saved drafts after updating this correction.
+
+If the certificate movement history disagrees with the unbatched ERP closing
+quantity, tags still load. Per-certificate ERP/excess/untagged quantities display
+**Unresolved**; a distinct **Overall Item stock (all certificates)** row shows the
+known total. Never sum that total with certificate rows. Only verified same-warehouse
+decreases can be applied while allocation is unresolved; increases and relocations
+remain blocked. Review/confirmation/event audit preserve the warning and exact
+certificate movement facts. An Applied correction does not repair or certify that
+ERP allocation. Do not disable the dimension or edit certificate history to bypass
+the warning; follow up the actual ERP allocation separately.
 
 The Desk user retains native Company/Warehouse/Item/Handling Unit/source-document permissions.
 Load/Review/Apply also require an unrestricted active Supervisor, Override and Logistics

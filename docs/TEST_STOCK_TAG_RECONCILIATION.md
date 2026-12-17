@@ -2,9 +2,63 @@
 
 Prepared 1 December 2026 above `e102bd5`. Test data only. Native ERP site and physical scanning were not accessed. No real stock/document or ERP version was changed.
 
+## Certificate-allocation Load correction — 17 December 2026
+
+Working base **`630dd08`**. Correction pending owner commit/deployment. Reported
+scope: **F02 - FZD / WR1,5KG**. Load formerly called the strict certificate quantity
+resolver and rolled back the tag list when named certificate movements did not
+sum to the authoritative unbatched ERP closing balance.
+
+`_erp_comparison` now returns the distinct stock facts and a specific allocation
+warning; `_erp_quantities` retains its strict contract and still rejects unknown
+certificate quantities. No broad exception handler converts permissions, invalid
+ledger data or configuration errors into warnings.
+
+Loaded/reviewed per-certificate rows have `allocation_unresolved = true` and null
+ERP/excess/untagged quantities when allocations are unknown. One distinct
+`is_scope_total` row records the actual Item closing quantity, aggregate tag
+quantities, `allocation_warning` and `certificate_movement_quantities`. This row
+is an overall total, not an extra certificate bucket. Review additionally records
+`has_unresolved_allocations`. Stock and certificate history are not rewritten.
+
+Only gross same-warehouse decreases may use an unresolved comparison; any selected
+increase or relocation blocks the request even when another decrease or total
+ERP headroom could mask it. A known negative closing total still blocks; known
+certificate balances keep the existing negative-stock and capacity gates. The
+warning remains in an Applied audit even when all selected tags become empty.
+Raw certificate movement quantities participate in the review fingerprint, so a
+history change with unchanged closing stock still requires another Review.
+
+Prepared offline validation: **96 Python reconciliation tests** and **30 form/UI
+checks passed**. New coverage includes the reported Load failure; exact unbatched
+Item total versus unknown certificate quantities; 300-piece zero correction with
+53 remaining total excess; idempotent Apply; all tags zero with allocation still
+unresolved; rejection of increases, valid-evidence relocation, no-op and negative
+total; changed/repaired allocation history; Link/scan and native permissions;
+invalid/missing closing facts; actual SQLite query predicates and non-finite
+certificate movements. UI checks cover explicit Unresolved values, separate total
+labelling, warning/confirmation persistence, old audits and HTML escaping.
+
+| Live check after owner update | Expected | Result |
+| --- | --- | --- |
+| Load WR1,5KG in F02 - FZD with the reported mismatch | Tags load; orange warning; real overall ERP total shown separately | Not run |
+| Inspect each certificate row | ERP/excess/untagged values are Unresolved, never guessed or replaced with zero | Not run |
+| Verify an absent selected tag at zero; Save, Review, Apply and retry | One audited decrease; other tags, certificates and ERP stock unchanged | Not run |
+| Zero all selected tags | Applied history still states certificate allocation was unresolved | Not run |
+| Increase or relocate with unresolved allocation | Rejected before tag ledger updates | Not run |
+| Change raw certificate quantities without changing ERP closing total | Earlier review invalidated; no partial correction | Not run |
+| Repair certificate history through authorized ERP procedures, then review again | Current known buckets shown; old warning remains historical only | Not run |
+| Wrong permissions, active movement/reservation, genuine negative or invalid closing facts | Existing blockers remain enforced | Not run |
+
+Related runnable regression: **181 Python tests passed** across reconciliation,
+container repacking/release and stock identity; all **30 form/UI checks passed**
+against the applied working files. Python/JavaScript syntax and changed-line
+whitespace checks passed. Native ERPNext, MariaDB concurrency and physical-device
+acceptance remain **Not run**.
+
 ## Individual-decrease regression — 17 December 2026
 
-Working base **`77fb03d`**; this correction awaits owner commit/deployment.
+Individual-decrease implementation: **`630dd08`**. The separate allocation-warning correction above is pending owner deployment.
 Reported scope: **F02 - IJV / LS1,5KG / No Batch / blank certificate dimension**.
 After a selected 300-piece tag was verified at zero, the review still found
 2,174 tagged against ERP 2,121 and blocked the reduction. The new policy allows
@@ -69,9 +123,10 @@ The corrected reader uses the latest active `qty_after_transaction` only for
 unbatched, non-serial Items without legacy Batch/bundle history. It respects one
 as-of site datetime per scope, exact Company/Warehouse/Item, posting/creation
 ordering and cancelled/future exclusions. Named certificate quantities remain
-separate; an unexplained mismatch against the overall closing balance stops
-reconciliation rather than redistributing stock across certificates. Batch and
-bundle scopes keep their exact movement reader. All reads keep `FOR UPDATE` and
+separate; an unexplained mismatch is never repaired by redistributing stock
+across certificates. The allocation-warning correction above permits loading and
+verified same-warehouse decreases, while increases/relocations remain blocked.
+Batch and bundle scopes keep their exact movement reader. All reads keep `FOR UPDATE` and
 the existing Bin/tag lock order; no permissions or posting guards changed.
 
 Local results: **169 Python tests passed**, including **73 reconciliation
@@ -103,7 +158,7 @@ checked before handover.
 | Leave a positive tagged quantity against ERP zero | Reduction-only corrections retain a visible residual; increases, moves and no-op-only corrections still blocked | Pending |
 | Use a genuinely negative ERP balance | Review blocked without a stock change | Pending |
 | Isolated Batch/bundle and certificate stock | Exact quantities stay separate; no whole-Item quantity borrowed or duplicate counting | Pending |
-| Live named certificate totals disagree with an overall reset | Explicit certificate-history blocker; no automatic allocation or tag change | Pending |
+| Live named certificate totals disagree with an overall reset | Load warning and explicit unknown buckets; verified same-warehouse decreases allowed; increases/moves blocked; no automatic allocation | Pending |
 | ERP posting races with Review/Apply | Native stock locks and fresh review reject stale results; no partial correction | Pending |
 | Native permissions, transfer evidence and previous datetime-save checks | Existing restrictions and immutable Applied audit remain effective | Pending |
 

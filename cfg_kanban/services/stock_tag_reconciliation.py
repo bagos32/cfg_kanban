@@ -313,14 +313,14 @@ def _unbatched_closing_balance(scope, meta, moment):
     return balance
 
 
-def _erp_quantities(scope, dimension):
-    """Current locking reads using one as-of time and exact Batch/certificate scopes."""
+def _erp_comparison(scope, dimension):
+    """Read stock facts without inventing certificate allocations after a reset."""
     company, warehouse, item, batch = scope
     meta = frappe.get_meta('Stock Ledger Entry')
     moment = get_datetime(now_datetime())
     closing = _unbatched_closing_balance(scope, meta, moment)
     if closing is not None and not dimension:
-        return {'': closing}
+        return dict(quantities={'': closing},closing_qty=closing,allocation_warning=None)
     cert = 'ifnull(sle.' + dimension + ", '')" if dimension else "''"
     batch_field = "ifnull(sle.batch_no, '')" if meta.has_field('batch_no') else "''"
     cancelled = ' and ifnull(sle.is_cancelled, 0)=0' if meta.has_field('is_cancelled') else ''
@@ -341,16 +341,26 @@ def _erp_quantities(scope, dimension):
     for row in rows:
         key = row.certificate or ''
         result[key] = result.get(key, 0) + flt(row.qty)
+    if not all(math.isfinite(qty) for qty in result.values()):
+        frappe.throw('ERP certificate movement quantity is invalid; review the Stock Ledger before reconciling tags')
+    warning = None
     if closing is not None:
         if any(key and abs(qty) > EPS for key, qty in result.items()):
             # Keep explicit certificate quantities separate. A global reset
             # cannot tell us which certificate's contents were changed.
             if abs(sum(result.values()) - closing) > EPS:
-                frappe.throw(f'{warehouse} / {item}: ERP certificate movement totals differ from the '
+                warning = (f'{warehouse} / {item}: ERP certificate movement totals differ from the '
                     'ERP closing balance; review the certificate allocation history before reconciling tags')
         else:
             result[''] = closing
-    return result
+    return dict(quantities=result,closing_qty=closing,allocation_warning=warning)
+
+def _erp_quantities(scope, dimension):
+    """Strict quantity lookup; unknown certificate stock is never a posting source."""
+    comparison = _erp_comparison(scope, dimension)
+    if comparison['allocation_warning']:
+        frappe.throw(comparison['allocation_warning'])
+    return comparison['quantities']
 
 
 def _loaded_balances(doc):
@@ -359,15 +369,25 @@ def _loaded_balances(doc):
     dimension = _dimension()
     for scope in scopes:
         frappe.db.sql('select name from `tabBin` where item_code=%s and warehouse=%s for update', (scope[2],scope[1]))
-        erp = _erp_quantities(scope, dimension)
+        comparison = _erp_comparison(scope, dimension)
+        erp = comparison['quantities']; unresolved = bool(comparison['allocation_warning'])
         tags = {}
         for unit in _scope_units(scope):
             key = (unit.process_certificate_set or '') if dimension else ''
             tags[key] = tags.get(key, 0) + flt(unit.current_qty)
         for key in sorted(set(erp) | set(tags)):
-            balance, tagged = erp.get(key, 0), tags.get(key, 0)
+            balance, tagged = (None if unresolved else erp.get(key, 0)), tags.get(key, 0)
             result.append(dict(warehouse=scope[1],item_code=scope[2],batch_no=scope[3],certificate_set=key,
-                erp_qty=balance,tagged_qty=tagged,tagged_excess=max(tagged-balance,0),untagged_qty=max(balance-tagged,0)))
+                allocation_unresolved=unresolved,erp_qty=balance,tagged_qty=tagged,
+                tagged_excess=None if unresolved else max(tagged-balance,0),
+                untagged_qty=None if unresolved else max(balance-tagged,0)))
+        if unresolved:
+            # This is an Item total, never a certificate bucket or an allocation.
+            balance, tagged = comparison['closing_qty'], sum(tags.values())
+            result.append(dict(warehouse=scope[1],item_code=scope[2],batch_no=scope[3],certificate_set='',
+                is_scope_total=True,allocation_unresolved=True,allocation_warning=comparison['allocation_warning'],
+                certificate_movement_quantities=erp,erp_qty=balance,tagged_qty=tagged,
+                tagged_excess=max(tagged-balance,0),untagged_qty=max(balance-tagged,0)))
     return result
 
 
@@ -493,23 +513,47 @@ def _plan(doc):
                        and any(change['after'] < change['before'] - EPS for change in adjustments))
     summary = []
     for scope in sorted(scopes):
-        erp = _erp_quantities(scope, dimension)
+        comparison = _erp_comparison(scope, dimension)
+        erp = comparison['quantities']; unresolved = bool(comparison['allocation_warning'])
+        uom = next(r['uom'] for r in adjustments if r['item']==scope[2])
+        if unresolved:
+            if not reductions_only:
+                frappe.throw(comparison['allocation_warning'] +
+                    '; only verified same-warehouse quantity decreases are allowed until certificate allocation is resolved')
+            if comparison['closing_qty'] < -EPS:
+                frappe.throw(f'{scope[1]} / {scope[2]}: negative ERP closing balance blocks tag reconciliation')
         for certificate in sorted(set(totals[scope]) | set(erp)):
-            tagged = totals[scope].get(certificate, 0); balance = erp.get(certificate, 0)
+            tagged = totals[scope].get(certificate, 0)
             before = before_totals[scope].get(certificate, 0)
-            existing_excess_not_increased = (reductions_only and before > balance + EPS
-                                            and tagged <= before + EPS)
-            if balance < -EPS or (tagged > balance + EPS and not existing_excess_not_increased):
-                frappe.throw(f'{scope[1]} / {scope[2]} / {scope[3] or "No Batch"} / {certificate or "No certificate dimension"}: '
-                    f'proposed tagged {tagged:g} exceeds ERP {balance:g}; quantity increases and warehouse moves require full ERP coverage; verify all affected tag counts or correct ERP first')
+            balance = None if unresolved else erp.get(certificate, 0)
+            if unresolved:
+                if tagged > before + EPS:
+                    frappe.throw('An unresolved certificate allocation cannot fund any increased tag quantity')
+            else:
+                existing_excess_not_increased = (reductions_only and before > balance + EPS
+                                                and tagged <= before + EPS)
+                if balance < -EPS or (tagged > balance + EPS and not existing_excess_not_increased):
+                    frappe.throw(f'{scope[1]} / {scope[2]} / {scope[3] or "No Batch"} / {certificate or "No certificate dimension"}: '
+                        f'proposed tagged {tagged:g} exceeds ERP {balance:g}; quantity increases and warehouse moves require full ERP coverage; verify all affected tag counts or correct ERP first')
             summary.append(dict(warehouse=scope[1], item_code=scope[2], batch_no=scope[3],
-                certificate_set=certificate, stock_uom=next(r['uom'] for r in adjustments if r['item']==scope[2]),
+                certificate_set=certificate, stock_uom=uom,allocation_unresolved=unresolved,
                 erp_qty=balance, tagged_before=before, tagged_after=tagged,
-                tag_excess_before=max(0,before-balance), tag_excess_after=max(0,tagged-balance),
+                tag_excess_before=None if unresolved else max(0,before-balance),
+                tag_excess_after=None if unresolved else max(0,tagged-balance),
+                untagged_after=None if unresolved else max(0,balance-tagged)))
+        if unresolved:
+            before, tagged = sum(before_totals[scope].values()), sum(totals[scope].values())
+            balance = comparison['closing_qty']
+            summary.append(dict(warehouse=scope[1],item_code=scope[2],batch_no=scope[3],stock_uom=uom,
+                certificate_set='',is_scope_total=True,allocation_unresolved=True,
+                allocation_warning=comparison['allocation_warning'],certificate_movement_quantities=erp,
+                erp_qty=balance,tagged_before=before,tagged_after=tagged,
+                tag_excess_before=max(0,before-balance),tag_excess_after=max(0,tagged-balance),
                 untagged_after=max(0,balance-tagged)))
     snapshots = [(scope, [(u.name,_stamp(u)) for u in members[scope]]) for scope in sorted(scopes)]
     result = dict(adjustments=adjustments, balances=summary, reductions_only=reductions_only,
-                  has_remaining_excess=any(row['tag_excess_after'] > EPS for row in summary))
+                  has_remaining_excess=any(row['tag_excess_after'] is not None and row['tag_excess_after'] > EPS for row in summary),
+                  has_unresolved_allocations=any(row.get('allocation_unresolved') for row in summary))
     return result, _hash(dict(inputs=_inputs(doc), result=result, scopes=snapshots))
 
 

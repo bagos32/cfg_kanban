@@ -2,6 +2,44 @@
 
 1 December 2026. This is an implemented correction workflow with offline tests. Native ERPNext acceptance is still required.
 
+## Loading with unresolved ERP certificate allocation — 17 December 2026
+
+The message **“ERP certificate movement totals differ from the ERP closing
+balance”** means the current unbatched Item closing quantity and the historical
+certificate movement totals disagree. A Stock Reconciliation reset can leave
+that distinction; the message alone does not identify which certificate changed.
+It is separate from mirrored-role permissions and tag-count validation.
+
+**Load Kanban Tags (No Scan)**, Link selection and scanning now load the recorded
+tags with an orange warning. The comparison shows:
+
+- Each certificate's tagged quantity, with ERP quantity, excess and untagged
+  stock shown as **Unresolved**. Unresolved does not mean zero.
+- A separate **Overall Item stock (all certificates)** row showing the actual
+  ERP closing total and total tagged quantity. Do not add this total to the
+  individual certificate rows or treat it as stock assigned to a certificate.
+
+You may still select physically verified **same-warehouse quantity decreases**,
+including zero. Every selected correction must be a decrease or unchanged count
+alongside a decrease; there must be an actual decrease. Other tags, their
+certificate identities, ERP stock and certificate history remain unchanged.
+Increases, relocations and no-op-only requests stay blocked until certificate
+allocation can be verified. Known negative ERP totals/certificate quantities,
+invalid stock facts, native permissions, Supervisor checks, reservations and
+active-movement safeguards retain their existing protection.
+
+Review and the Apply confirmation explicitly retain the allocation warning.
+**Applied** means the selected decreases were recorded, not that ERP certificate
+allocation was repaired. The review/event audit stores the warning, separate
+Item total and exact certificate movement quantities used in the check. A change
+to those facts invalidates an earlier Review, even when the Item total is unchanged.
+
+After updating, choose Load again (bulk reload resets entered counts/selections),
+enter verified counts, Save and Review before applying. Follow up the ERP
+certificate allocation history separately before any increase or warehouse move.
+Do not clear the Inventory Dimension or edit ledger/certificate facts to bypass
+the warning.
+
 ## Correct individual tags while a warehouse excess remains — 17 December 2026
 
 You can correct selected tags individually. When **every selected correction is a
@@ -52,9 +90,10 @@ correction, independent of mirrored roles; it requires no ERP stock adjustment.
 
 Batch, serial and legacy Batch/bundle scopes never borrow the whole Item's
 closing balance. Live Process Certificate Set quantities remain separate. If
-their summed movements disagree with the Item closing balance, the action stops
-and asks for certificate-allocation history review; it cannot guess which
-certificate an absolute stock reset changed. If every named certificate bucket
+their summed movements disagree with the Item closing balance, loading now
+shows an unresolved-allocation warning and permits only the verified same-warehouse
+decreases described above. Increases and relocations stop for certificate-history
+review; the system cannot guess which certificate an absolute stock reset changed. If every named certificate bucket
 is zero, the unassigned bucket can use the closing balance. Genuine negative
 balances remain blockers and are never clamped to zero.
 

@@ -186,3 +186,56 @@ test('draft guidance explains individual reductions and the limits on increases 
  assert(f.wrapper.value.includes('one tag at a time'));
  assert(f.wrapper.value.includes('Quantity increases and warehouse moves'));
 });
+
+test('load with unresolved certificates shows the real Item total and explicit unknown buckets',()=>{
+ const f=fixture();
+ f.frm.doc.balance_json=JSON.stringify([
+  {warehouse:'STORE',item_code:'I',certificate_set:'CERT',allocation_unresolved:true,
+   erp_qty:null,tagged_qty:300,tagged_excess:null,untagged_qty:null},
+  {warehouse:'STORE',item_code:'I',certificate_set:'',is_scope_total:true,allocation_unresolved:true,
+   erp_qty:2121,tagged_qty:2474,tagged_excess:353,untagged_qty:0}]);
+ f.hooks[DT].refresh(f.frm);
+ assert(f.wrapper.value.includes('Certificate allocation unresolved when tags were loaded'));
+ assert(f.wrapper.value.includes('Overall Item stock (all certificates)'));
+ assert(f.wrapper.value.includes('<td>Unresolved</td><td>300</td><td>Unresolved</td>'));
+ assert(f.wrapper.value.includes('2121'));assert(f.wrapper.value.includes('do not add it to certificate rows'));
+ assert(f.buttons.has('Review Corrections'));
+});
+test('unresolved allocation review warns before Apply and remains explicit after Apply',async()=>{
+ const f=fixture({state:'Reviewed'});
+ f.frm.doc.review_json=JSON.stringify({has_unresolved_allocations:true,has_remaining_excess:false,
+  balances:[{warehouse:'STORE',item_code:'I',is_scope_total:true,allocation_unresolved:true,
+   erp_qty:2121,tagged_before:300,tagged_after:0,tag_excess_after:0,untagged_after:2121,stock_uom:'Nos'},
+  {warehouse:'STORE',item_code:'I',certificate_set:'CERT',allocation_unresolved:true,
+   erp_qty:null,tagged_before:300,tagged_after:0,tag_excess_after:null,untagged_after:null,stock_uom:'Nos'}]});
+ f.hooks[DT].refresh(f.frm);
+ assert(f.wrapper.value.includes('Certificate allocation unresolved in this review'));
+ assert(!f.wrapper.value.includes('Tag excess remains in this review'));
+ await f.buttons.get('Apply Tag Reconciliation')();
+ assert.match(f.confirmations.at(-1),/certificate allocation will remain unresolved/);
+ f.buttons.clear();f.hooks[DT].refresh(f.frm);
+ assert(f.wrapper.value.includes('The selected tag decreases were applied.'));
+ assert(f.wrapper.value.includes('did not resolve ERP certificate allocation'));
+ assert(!f.buttons.has('Apply Tag Reconciliation'));
+});
+test('unknown certificate quantities never fall back to a fabricated zero excess',()=>{
+ const f=fixture({state:'Reviewed'});
+ f.frm.doc.review_json=JSON.stringify({balances:[
+  {warehouse:'STORE',item_code:'I',certificate_set:'CERT',allocation_unresolved:true,
+   erp_qty:null,tagged_before:10,tagged_after:8,tag_excess_after:null,untagged_after:null,stock_uom:'Nos'},
+  {warehouse:'STORE',item_code:'I',is_scope_total:true,allocation_unresolved:true,
+   erp_qty:20,tagged_before:10,tagged_after:8,tag_excess_after:0,untagged_after:12,stock_uom:'Nos'}]});
+ f.hooks[DT].refresh(f.frm);
+ assert(f.wrapper.value.includes('<td>Unresolved</td><td>10</td><td>8</td><td>Unresolved Nos</td>'));
+ assert(!f.wrapper.value.includes('Tag excess remains in this review'));
+});
+test('allocation warning escapes warehouse item and certificate labels',()=>{
+ const f=fixture();f.frm.doc.balance_json=JSON.stringify([
+  {warehouse:'<img>',item_code:'<script>',certificate_set:'<iframe>',allocation_unresolved:true,
+   erp_qty:null,tagged_qty:1,tagged_excess:null,untagged_qty:null},
+  {warehouse:'<img>',item_code:'<script>',is_scope_total:true,allocation_unresolved:true,
+   erp_qty:1,tagged_qty:1,tagged_excess:0,untagged_qty:0}]);
+ f.hooks[DT].refresh(f.frm);
+ assert(!f.wrapper.value.includes('<img>'));assert(!f.wrapper.value.includes('<script>'));
+ assert(f.wrapper.value.includes('&lt;iframe&gt;'));
+});
