@@ -1,13 +1,22 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.77
+**Guide version:** 2.78
 
 **Updated:** 17 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.78 Incremental Certificate output top-ups:** the shared **Stock and Declared
+Output** Card now supports repeated micro-lots onto one pending tag and compatible
+Active/Released main output tags, including a prior Run's output. Each group saves
+its original quantity and identity, remains movement-held while pending, and adds
+only this Run's quantity after exact source stock and submitted Repack settlement.
+Controlled reversal preserves the existing tag's earlier stock and evidence.
+Ordinary production declaration/staging rules remain unchanged. See the
+[setup and acceptance guide](USER_GUIDE_CERTIFICATE_INCREMENTAL_OUTPUT.md).
 
 **2.77 Native Dispatch and stable operator browser binding:** An enabled
 Dispatch bridge now retains native source/field and Stock Entry permissions when
@@ -5485,7 +5494,8 @@ after success, validation error and message dismissal.
 On a Certificate Master, **Certificate Material Inputs**
 (`certificate_process_input_mode`) defaults to **Stock Tags Only**. Choose
 **Stock and Declared Output** for one shared Card/workflow. Disable **Reuse Source
-Tag** (`certificate_process_reuse_source_tag`) and use new main output tags. For
+Tag** (`certificate_process_reuse_source_tag`). Use an unused main output tag or an
+Active/Released compatible main output tag distinct from every selected source. For
 micro-lots choose **Consolidated Partial Progress**. Source Item/Stock UOM and
 Batch/result-Set compatibility remain enforced; source certificate prerequisites
 and Retain evidence require eligible posted stock.
@@ -5505,9 +5515,28 @@ source snapshot, `released_qty` and later `bound_handling_unit`/`bound_stock_ent
 serializes claims and rejects stale container contents or duplicate source identities.
 
 Progress stores immutable `input_allocations_json` and `output_group` on
-`CFG Certificate Process Progress`. Several unused output tags may form separate
-`CFG Certificate Output` groups within one Run. Pending groups cannot activate stock.
-Close returns unused quantities and shows **Awaiting Source ERP Stock** where needed.
+`CFG Certificate Process Progress`. Several output tags may form separate
+`CFG Certificate Output` groups within one Run. Repeated scans of the same pending
+or existing output tag add new immutable micro-lots to that group. UUID and visible
+code scans resolve to one canonical tag claim. Existing output must match Item,
+Stock UOM, Company, Output Warehouse, Batch and result Certificate Set. It must
+have no reservations and valid certificate coverage for its earlier quantity;
+serial-controlled, isolated and virtual/container identities are not eligible for
+this top-up path. Different printed expiry requires a separate tag.
+
+Each group saves `output_tag_mode` (New Tag / Merge Existing),
+`output_tag_qty_before`, and `output_identity_snapshot`. These are system-maintained.
+The same destination cannot be claimed by another shared or stock-only Certificate
+Run. It is held against quantity-ledger reservation/movement until settlement or
+controlled cancellation. Its previously posted quantity is preserved; provisional
+additions never become saleable through reporting alone. Reports, Close and native
+Repack submission revalidate the exact existing destination. Changed quantity,
+identity, reservation or certificate evidence requires reconciliation, not an
+automatic rebase to the new balance. Only submitted Repack feedback adds the
+increment and issues this Run's certificate evidence. Recovery returns that increment
+only, retaining the tag's original stock, identity and earlier certificates.
+
+Pending groups cannot activate stock. Close returns unused quantities and shows **Awaiting Source ERP Stock** where needed.
 After exact Manufacture feedback binds/reserves the claimed HUT, use **Check Stock /
 Prepare Repack**. Native Repack submission revalidates its approved rows and exact
 sources. Only submitted feedback issues certificates, activates output tags and completes
@@ -5628,6 +5657,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.78 | 17 December 2026 | Added compatible active-tag top-ups to the shared Certification Card, canonical/repeated group claims, saved destination snapshots, pending movement holds, source-settlement and native-Repack rechecks, and increment-only recovery. Ordinary production declarations unchanged; offline checks do not replace live acceptance. |
 | 2.77 | 17 December 2026 | Preserved native ERP authority for Dispatch stock reads/preflight/posting when no mirror matches; retained matching-mirror and saved-command ceilings, and used authenticated Session identity for operator browser binding. No direct ERP grants or live stock/session changes; live acceptance pending. |
 | 2.76 | 17 December 2026 | Allowed tag loading and verified same-warehouse decreases under explicit unresolved ERP certificate-allocation warnings; separated Item totals from unknown certificate stock, retained strict increase/relocation gates and fingerprinted the allocation history. Live acceptance pending. |
 | 2.75 | 17 December 2026 | Allowed individual same-warehouse tag reductions while retaining an explicit residual excess; preserved full ERP coverage for increases/relocations, current review locks, authorization, idempotency and immutable audit. Live acceptance pending. |

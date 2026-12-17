@@ -914,11 +914,13 @@ def _validate_progress_output_details(run, output_batch, printed_expiry, identit
 
 
 def _claim_output_identity(run, identity):
-    if identity.get("pending_code") and frappe.db.table_exists("CFG Certificate Output"):
+    if frappe.db.table_exists("CFG Certificate Output"):
         from cfg_kanban.services.output_declarations import lock_identity
-        lock_identity(identity["pending_code"])
+        code = identity.get("pending_code") or frappe.db.get_value(
+            "CFG Kanban Handling Unit", identity.get("handling_unit"), "handling_unit_id")
+        lock_identity(code)
         from cfg_kanban.services.certificate_inputs import assert_output_available
-        assert_output_available(identity["pending_code"])
+        assert_output_available(code)
     visible_identity = identity.get("pending_code") or identity.get("handling_unit")
     claim_key = (
         f"NEW:{visible_identity}"

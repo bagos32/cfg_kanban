@@ -315,6 +315,9 @@ def post_quantity_event(*, event_type, qty, stock_uom, idempotency_key,
     existing = _existing_ledger(idempotency_key)
     if existing:
         return frappe.get_doc("CFG Kanban Handling Unit Quantity Ledger", existing)
+    if frappe.db.table_exists("CFG Certificate Output"):
+        from cfg_kanban.services.certificate_inputs import assert_no_pending_output_movement
+        assert_no_pending_output_movement(handling_units)
     updates = _calculate_updates(handling_units, source_handling_unit,
                                  destination_handling_unit, deltas)
 

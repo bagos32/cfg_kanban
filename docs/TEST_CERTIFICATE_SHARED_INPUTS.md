@@ -48,7 +48,7 @@ On the existing Certificate Master:
 | Certificate Material Inputs | `certificate_process_input_mode` | Stock and Declared Output |
 | Progress and ERP Consolidation | `certificate_process_progress_mode` | Consolidated Partial Progress for repeated micro-lots |
 | Allow Partial Quantity | `certificate_process_allow_partial_qty` | Enable if selected/processed quantity may be below Card quantity |
-| Reuse Source Tag | `certificate_process_reuse_source_tag` | Disabled; this path uses new output tags |
+| Reuse Source Tag | `certificate_process_reuse_source_tag` | Disabled; use a separate unused or compatible active main output tag |
 | Controlled Operation | `certificate_process_operation` | Existing authorized certification operation |
 | Source / Destination Warehouse | `source_warehouse` / `destination_warehouse` | Appropriate warehouses of the same Company |
 | Posting Mode | `certificate_process_posting_mode` | Existing reviewed Draft or operator-confirmed submission policy |
@@ -73,7 +73,7 @@ A source preview identifies the exact container occupancy. If it is replaced/ref
 
 ## 4. Report early physical work and retag
 
-Use **Report Certificate Progress** for each five-piece group, with Good/Reject quantity and an unused preprinted main output tag. Reuse that output tag for more micro-lots in the same output group, or scan another unused tag to create another traceable group in the same Run. Batch/expiry/certificate identity cannot change within a group.
+Use **Report Certificate Progress** for each five-piece group, with Good/Reject quantity and an unused preprinted main output tag or an Active/Released compatible main tag. Reuse that output tag for more micro-lots in the same output group, or scan another eligible tag to create another traceable group in the same Run. Batch/expiry/certificate identity cannot change within a group. Existing stock stays unchanged until submitted Repack; the tag is movement-held meanwhile. Follow [Incremental Certificate Output](USER_GUIDE_CERTIFICATE_INCREMENTAL_OUTPUT.md) for active-tag top-up, concurrency and reversal acceptance.
 
 Progress is immutable. `input_allocations_json` records the exact source quantities; `output_group` identifies the pending `CFG Certificate Output`. Pending tags are not Active stock HUTs and cannot be used for normal stock activation or dispatch.
 

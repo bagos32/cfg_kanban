@@ -31,7 +31,8 @@ class TestCertificatePrintIdentity(unittest.TestCase):
         self.ns.update({'cint':lambda x:int(x or 0),'flt':lambda x:float(x or 0),
             'getdate':lambda value:value if isinstance(value,date) else date.fromisoformat(str(value)[:10]),
             'today':lambda:'2026-11-12','_':lambda value:value,'TOLERANCE':0.000001,
-            'assert_process_cycle_printed_expiry':lambda *args,**kwargs:{}})
+            'assert_process_cycle_printed_expiry':lambda *args,**kwargs:{},
+            'tag_rotation_exclusions':lambda names,**kwargs:{}})
 
     def get_all(self,doctype,*,filters,fields=None,pluck=None,**kwargs):
         if doctype=='CFG Process Certificate':rows=self.proofs

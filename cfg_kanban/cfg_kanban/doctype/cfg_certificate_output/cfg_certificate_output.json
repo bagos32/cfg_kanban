@@ -10,6 +10,9 @@
   "company",
   "tag_code",
   "active_tag_key",
+  "output_tag_mode",
+  "output_tag_qty_before",
+  "output_identity_snapshot",
   "result_certificate_set",
   "output_batch",
   "printed_expiry",
@@ -64,6 +67,27 @@
    "hidden": 1
   },
   {
+   "fieldname": "output_tag_mode",
+   "label": "Output Tag Mode",
+   "fieldtype": "Select",
+   "options": "New Tag\nMerge Existing",
+   "default": "New Tag",
+   "read_only": 1
+  },
+  {
+   "fieldname": "output_tag_qty_before",
+   "label": "Existing Output Quantity Before Top-up",
+   "fieldtype": "Float",
+   "read_only": 1
+  },
+  {
+   "fieldname": "output_identity_snapshot",
+   "label": "Existing Output Identity Snapshot",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
    "fieldname": "result_certificate_set",
    "label": "Result Set",
    "fieldtype": "Link",
@@ -92,10 +116,11 @@
   },
   {
    "fieldname": "handling_unit",
-   "label": "Released Output HUT",
+   "label": "Existing or Released Output HUT",
    "fieldtype": "Link",
    "read_only": 1,
-   "options": "CFG Kanban Handling Unit"
+   "options": "CFG Kanban Handling Unit",
+   "search_index": 1
   },
   {
    "fieldname": "repack_detail",

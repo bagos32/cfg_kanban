@@ -46,7 +46,7 @@ class RepackHarness(unittest.TestCase):
                           get_doc=self.doc, copy_doc=lambda doc:self.doc(dict(doc)), parse_json=json.loads,
                           get_all=self.get_all)
         self.frappe.db = Row(sql=self.sql, set_value=self.set_value, get_value=self.get_value,
-                             exists=lambda doctype, filters:False, table_exists=lambda doctype:True)
+                             exists=lambda doctype, filters:False, table_exists=lambda doctype:doctype!='CFG Certificate Output')
         self.retag_auth = Mock(); self.container_auth = Mock(return_value={'operator':'EMP','operator_session':'OS','terminal_user':'terminal'})
         ns = {'frappe':self.frappe, 'math':math, 'flt':lambda value:float(value or 0),
               'now_datetime':lambda:datetime.datetime(2026,11,17,10),

@@ -358,33 +358,116 @@ def allocate_progress(run, good, reject):
     return _checked(model.plan_progress, inputs(run), progress_allocations(run), good, reject)
 
 
+def _merge_output(run, group, *, check_snapshot=True):
+    """Lock the exact existing destination; a top-up never replaces its stock history."""
+    from cfg_kanban.services.logistics_stock_identity import (
+        identity_snapshot, _expiry, certificate_requirement_covered,
+    )
+    unit = _lock(HU, group.handling_unit)
+    expected = (run.item_code, run.stock_uom, run.company, run.output_warehouse,
+                group.output_batch or '', group.result_certificate_set)
+    actual = (unit.item_code, unit.stock_uom, unit.inventory_company, unit.current_warehouse,
+              unit.batch_no or '', unit.process_certificate_set or '')
+    if actual != expected:
+        frappe.throw('Existing output tag must match Item, UOM, Company, Output Warehouse, Batch and resulting Certificate Set')
+    if (unit.get('tag_kind') != 'Main Stock Tag' or cint(unit.get('virtual_content'))
+            or cint(unit.get('rotation_excluded')) or unit.identity_state != 'Active'
+            or unit.quality_state != 'Released' or flt(unit.current_qty) <= model.EPS):
+        frappe.throw('Existing output must be an Active, Released main Stock Tag with eligible stock')
+    if flt(unit.reserved_qty) > model.EPS:
+        frappe.throw('Existing output tag is reserved; finish or cancel its other allocation first')
+    if frappe.db.get_value('Item', run.item_code, 'has_serial_no'):
+        frappe.throw('Serial-controlled output requires exact serial staging; use a separate output tag')
+    if unit.name in {row.bound_handling_unit for row in inputs(run)}:
+        frappe.throw('A selected certification source cannot also be its output tag')
+    certificate_set = frappe.get_doc('CFG Process Certificate Set', group.result_certificate_set)
+    for member in certificate_set.members:
+        if frappe.db.get_value('CFG Process Certificate Type', member.certificate_type, 'merge_policy') == 'Block Merge':
+            frappe.throw('Certificate policy blocks this top-up; use a separate output tag')
+        if not certificate_requirement_covered(unit, member.certificate_type, cint(member.revision_snapshot)):
+            frappe.throw('Existing output tag certificate evidence is expired, revoked or does not cover its existing quantity')
+    origin_type, origin_name = unit.get('origin_reference_doctype'), unit.get('origin_reference_name')
+    if origin_type in ('Stock Entry', 'Purchase Receipt', 'Delivery Note') and origin_name:
+        if frappe.db.get_value(origin_type, origin_name, 'docstatus') != 1:
+            frappe.throw('Existing output stock document is not submitted; reconcile before topping up')
+    snapshot = identity_snapshot(unit)
+    # A shared Run can have several output groups. Preserve each tag's own
+    # printed expiry even when it was not the Run's first output HUT.
+    prior = frappe.get_all(OUTPUT, filters={'handling_unit': unit.name, 'status': 'ERP Posted',
+        'result_certificate_set': group.result_certificate_set},
+        fields=['name', 'certificate_process_run', 'printed_expiry', 'good_qty'], order_by='name asc', limit_page_length=0)
+    snapshot['certificate_output_groups'] = sorted([dict(row) for row in prior], key=lambda row: row['name'])
+    expiry = str(group.printed_expiry or '')[:10]
+    known_dates = {str(row.printed_expiry)[:10] for row in prior if row.printed_expiry}
+    effective_expiry = _expiry(snapshot)
+    if effective_expiry:
+        known_dates.add(effective_expiry)
+    if expiry and known_dates != {expiry}:
+        frappe.throw('Printed Expiry must match the existing output tag; use a separate tag for different expiry')
+    if check_snapshot and (abs(flt(unit.current_qty)-flt(group.output_tag_qty_before)) > model.EPS
+            or _json(snapshot) != group.output_identity_snapshot):
+        frappe.throw('Existing output tag changed after progress was recorded; reconcile its stock before closing')
+    return unit, snapshot
+
+
+def _validate_outputs(run):
+    from cfg_kanban.services import certificate_process as process
+    from cfg_kanban.services.output_declarations import lock_identity
+    for original in outputs(run):
+        lock_identity(original.tag_code)
+        group = _lock(OUTPUT, original.name)
+        if group.status != 'Pending' or group.active_tag_key != canonical_key('certificate-output-tag', group.tag_code):
+            frappe.throw('Certificate output claim changed; reconcile before posting')
+        if group.get('output_tag_mode') == 'Merge Existing':
+            _merge_output(run, group)
+        else:
+            process._validate_pending_unused_output_tag(group.tag_code)
+
+
 def output_identity(run, scan, result_set, batch, expiry):
     from cfg_kanban.services import certificate_process as process
     from cfg_kanban.services.output_declarations import canonical_output_code, reservation, lock_identity
     code = canonical_output_code(scan)
     lock_identity(code)
     key = canonical_key('certificate-output-tag', code)
-    existing = frappe.db.get_value(OUTPUT, {'active_tag_key': key}, 'name')
+    # Current locking read: a repeat scan can follow another transaction's commit.
+    rows = frappe.db.sql('select name from `tabCFG Certificate Output` where active_tag_key=%s for update', key, as_dict=True)
+    existing = rows[0].name if rows else None
     if existing:
         group = _lock(OUTPUT, existing)
         if group.certificate_process_run != run.name or group.status != 'Pending':
             frappe.throw('This output tag is claimed by another certification work')
         if (group.result_certificate_set, group.output_batch or '', str(group.printed_expiry or '')) != (result_set, batch or '', str(expiry or '')):
             frappe.throw('Output tag certificate/Batch/expiry must remain unchanged across its micro-lots')
+        if group.get('output_tag_mode') == 'Merge Existing':
+            _merge_output(run, group)
+        else:
+            process._validate_pending_unused_output_tag(code)
     else:
         reservation(code)
-        if frappe.db.sql('select name from `tabCFG Process Certificate Run` where output_claim_key=%s for update','NEW:'+code):
+        identity = process.resolve_logistics_scan(code)
+        destination = identity.get('name') if identity and identity.get('identity_type') == 'Handling Unit' else None
+        claim_key = 'HU:'+destination if destination else 'NEW:'+code
+        if frappe.db.sql('select name from `tabCFG Process Certificate Run` where output_claim_key=%s for update', claim_key):
             frappe.throw('Output tag is already claimed by an open Certificate Process')
-        process._validate_pending_unused_output_tag(code)
-        identity=process.resolve_logistics_scan(code)
-        if identity.get('issued_company') and identity['issued_company']!=run.company:
-            frappe.throw('Output tag was issued to another Company')
         group = frappe.get_doc(dict(doctype=OUTPUT, status='Pending', certificate_process_run=run.name,
             company=run.company, tag_code=code, active_tag_key=key, result_certificate_set=result_set,
-            output_batch=batch, printed_expiry=expiry, claimed_on=now_datetime()))
+            output_batch=batch, printed_expiry=expiry, claimed_on=now_datetime(),
+            output_tag_mode='Merge Existing' if destination else 'New Tag', handling_unit=destination))
+        if destination:
+            unit, snapshot = _merge_output(run, group, check_snapshot=False)
+            group.output_tag_qty_before = flt(unit.current_qty)
+            group.output_identity_snapshot = _json(snapshot)
+        else:
+            process._validate_pending_unused_output_tag(code)
+            if identity.get('issued_company') and identity['issued_company']!=run.company:
+                frappe.throw('Output tag was issued to another Company')
         with writing():
             group.insert(ignore_permissions=True)
-    return dict(mode='New Tag', pending_code=code, handling_unit=None, qty_before=0, visible_code=code, group=group.name)
+    merging = group.get('output_tag_mode') == 'Merge Existing'
+    return dict(mode='Merge Existing' if merging else 'New Tag', pending_code=None if merging else code,
+        handling_unit=group.handling_unit if merging else None, qty_before=flt(group.get('output_tag_qty_before')),
+        visible_code=code, group=group.name)
 
 
 def assert_output_available(code):
@@ -396,7 +479,22 @@ def assert_output_available(code):
         frappe.throw('This tag is pending Certificate Process settlement; it cannot be activated or used as other stock')
 
 
+def assert_no_pending_output_movement(handling_units):
+    """Hold mixed physical contents until settlement; never expose provisional top-ups."""
+    if not handling_units or not frappe.db.table_exists(OUTPUT):
+        return
+    # One indexed current read after the ledger's sorted HU locks, including
+    # when this transaction established its repeatable-read snapshot earlier.
+    placeholders = ', '.join(['%s'] * len(handling_units))
+    rows = frappe.db.sql("select name from `tabCFG Certificate Output` where handling_unit in (" + placeholders +
+        ") and status='Pending' and output_tag_mode='Merge Existing' and active_tag_key is not null for update",
+        tuple(handling_units), as_dict=True)
+    if any(row.name != ACTIVATING.get() for row in rows):
+        frappe.throw('This tag is pending Certificate Process settlement; it cannot be reserved or moved until settlement or controlled cancellation')
+
+
 def ready(run, check_stock=True):
+    _validate_outputs(run)
     rows = [row for row in inputs(run) if flt(row.qty)-flt(row.released_qty)>model.EPS]
     if not rows or any(row.status not in ('Reserved', 'Consumed') for row in rows):
         return False
@@ -526,28 +624,32 @@ def release_outputs(run, entry):
                           result_certificate_set=group.result_certificate_set)
         mark = ACTIVATING.set(group.name)
         try:
-            output = process._activate_output_unit(projection, None)
+            merging = group.get('output_tag_mode') == 'Merge Existing'
+            if merging:
+                output, _snapshot = _merge_output(run, group)
+            else:
+                output = process._activate_output_unit(projection, None)
+            per_source = {}
+            for allocation in allocations:
+                if allocation['output_group'] == group.name:
+                    per_source[allocation['input']] = per_source.get(allocation['input'], 0) + flt(allocation['good_qty'])
+            for input_name, qty in per_source.items():
+                if qty <= model.EPS:
+                    continue
+                claim = claims[input_name]
+                post_quantity_event(event_type='Merge' if merging else 'Split', qty=qty, stock_uom=run.stock_uom,
+                    idempotency_key=canonical_key('certificate-input-output', claim.name, group.name),
+                    source_handling_unit=claim.bound_handling_unit, destination_handling_unit=output.name,
+                    item_code=run.item_code, batch_no=group.output_batch, source_company=run.company,
+                    destination_company=run.company, source_warehouse=run.source_warehouse,
+                    destination_warehouse=run.output_warehouse, reference_doctype=RUN, reference_name=run.name,
+                    reason='Exact source allocation after submitted Certificate Repack')
+            process._issue_output_certificates(projection, output)
+            frappe.db.set_value(OUTPUT, group.name, dict(status='ERP Posted', handling_unit=output.name,
+                good_qty=quantity, active_tag_key=None, posted_on=now_datetime()))
+            first_output = first_output or output.name
         finally:
             ACTIVATING.reset(mark)
-        per_source = {}
-        for allocation in allocations:
-            if allocation['output_group'] == group.name:
-                per_source[allocation['input']] = per_source.get(allocation['input'], 0) + flt(allocation['good_qty'])
-        for input_name, qty in per_source.items():
-            if qty <= model.EPS:
-                continue
-            claim = claims[input_name]
-            post_quantity_event(event_type='Split', qty=qty, stock_uom=run.stock_uom,
-                idempotency_key=canonical_key('certificate-input-output', claim.name, group.name),
-                source_handling_unit=claim.bound_handling_unit, destination_handling_unit=output.name,
-                item_code=run.item_code, batch_no=group.output_batch, source_company=run.company,
-                destination_company=run.company, source_warehouse=run.source_warehouse,
-                destination_warehouse=run.output_warehouse, reference_doctype=RUN, reference_name=run.name,
-                reason='Exact source allocation after submitted Certificate Repack')
-        process._issue_output_certificates(projection, output)
-        frappe.db.set_value(OUTPUT, group.name, dict(status='ERP Posted', handling_unit=output.name,
-            good_qty=quantity, active_tag_key=None, posted_on=now_datetime()))
-        first_output = first_output or output.name
     for claim in claims.values():
         if claim.status != 'Cancelled':
             frappe.db.set_value(INPUT, claim.name, 'status', 'Consumed')
@@ -591,7 +693,7 @@ def protect_declaration(declaration):
 def context(run):
     return dict(input_rows=[{key: row.get(key) for key in ('name', 'status', 'source_kind', 'source_code', 'source_declaration',
         'source_handling_unit', 'bound_handling_unit', 'source_batch', 'qty', 'released_qty', 'sequence')} for row in inputs(run)],
-        output_rows=[{key: row.get(key) for key in ('name', 'status', 'tag_code', 'handling_unit', 'output_batch')} for row in outputs(run)])
+        output_rows=[{key: row.get(key) for key in ('name', 'status', 'tag_code', 'handling_unit', 'output_batch', 'output_tag_mode', 'output_tag_qty_before')} for row in outputs(run)])
 
 
 def finalize_input_usage(run):
@@ -626,7 +728,7 @@ def recovery_blocker(run):
         if not group.handling_unit:return 'A certified output identity is missing; reconcile before reversal'
         unit=frappe.get_doc(HU,group.handling_unit)
         if (unit.identity_state!='Active' or flt(unit.reserved_qty)>model.EPS or
-                abs(flt(unit.current_qty)-flt(group.good_qty))>model.EPS or
+                abs(flt(unit.current_qty)-(flt(group.good_qty)+flt(group.get('output_tag_qty_before'))))>model.EPS or
                 unit.current_warehouse!=run.output_warehouse or (unit.batch_no or '')!=(group.output_batch or '') or
                 unit.process_certificate_set!=group.result_certificate_set):
             return 'A certified output moved, changed or was reserved; reconcile downstream activity first'
@@ -667,7 +769,8 @@ def recover_projection(recovery,run):
                 source_warehouse=run.output_warehouse,destination_warehouse=run.source_warehouse,
                 reference_doctype='CFG Process Certificate Recovery',reference_name=recovery.name,
                 reason='Controlled native ERP reversal and exact physical source reconciliation')
-        frappe.db.set_value(HU,group.handling_unit,dict(identity_state='Void',movement_state='Empty'))
+        if group.get('output_tag_mode') != 'Merge Existing':
+            frappe.db.set_value(HU,group.handling_unit,dict(identity_state='Void',movement_state='Empty'))
         frappe.db.set_value(OUTPUT,group.name,dict(status='Cancelled',active_tag_key=None))
     for claim in claims.values():
         if claim.status=='Cancelled':continue

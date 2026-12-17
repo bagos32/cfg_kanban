@@ -187,6 +187,30 @@ async function runTests(root = path.resolve(__dirname, '../..'), panelOverride) 
         const h = harness(); h.navigator.locks = null;
         await h.open(); assert.equal(h.dialogs.length, 0); assert.equal(h.calls.length, 0);
     });
+    test('shared Card scans the same active output for two separate micro-lots', async () => {
+        const h = harness(); h.state.context.certificate_process.run.unified_inputs = 1;
+        for (let i = 0; i < 2; i++) {
+            const d = await h.open();
+            assert(d.options.fields.find(f => f.fieldname === 'instruction').options.includes('Active compatible'));
+            await h.scan(d, 'CFG:QTY:GOOD:5');
+            await h.scan(d, 'ACTIVE-TAG');
+            await h.scan(d, 'CFG:CMD:CONFIRM'); await h.lastSubmit;
+        }
+        assert.equal(h.calls.length, 2);
+        assert(h.calls.every(call => call.good_qty === 5 && call.output_tag_scan === 'ACTIVE-TAG'));
+        assert.notEqual(h.calls[0].event_token, h.calls[1].event_token);
+        assert(h.focus > 0);
+    });
+    test('shared active-tag top-up retains one immutable request after lost acknowledgement', async () => {
+        const h = harness(); h.state.context.certificate_process.run.unified_inputs = 1;
+        const d = await h.open();
+        h.respond = async () => { throw Error('lost'); };
+        await h.submit(d, { ...values, good_qty: 5, output_tag: 'ACTIVE-TAG' });
+        await h.scan(d, 'OTHER-TAG'); await h.scan(d, 'CFG:QTY:GOOD:10');
+        await h.scan(d, 'CFG:CMD:CONFIRM'); await h.lastSubmit;
+        assert.deepEqual(h.calls[0], h.calls[1]);
+        assert.equal(h.calls[1].good_qty, 5); assert.equal(h.calls[1].output_tag_scan, 'ACTIVE-TAG');
+    });
     const passed = [];
     for (const [name, fn] of cases) { await fn(); passed.push(name); }
     return passed;

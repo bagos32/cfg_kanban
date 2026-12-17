@@ -4077,7 +4077,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		const dialog = new frappe.ui.Dialog({
 			title: __("Report Certificate Progress"), size: "large",
 			fields: [
-				{ fieldname: "instruction", fieldtype: "HTML", options: `<div class="alert alert-info">${__(run.unified_inputs ? "Record physical work against the confirmed input order. New tags remain pending until exact source ERP settlement and submitted Repack. A new unused tag starts another traceable output group." : "Record this physical micro-lot. It becomes visible as Pending ERP Consolidation; ERPNext stock is posted only when the Card is closed.")}</div>` },
+				{ fieldname: "instruction", fieldtype: "HTML", options: `<div class="alert alert-info">${__(run.unified_inputs ? "Record physical work against the confirmed input order. Scan the same output tag again to add another micro-lot, or use another unused or Active compatible main Stock Tag. Added quantity remains pending until exact source ERP settlement and submitted Repack. An existing tag must stay unchanged until settlement." : "Record this physical micro-lot. It becomes visible as Pending ERP Consolidation; ERPNext stock is posted only when the Card is closed.")}</div>` },
 				{ fieldname: "scanner_status", fieldtype: "HTML" },
 				{ fieldname: "good_qty", label: __("Partial Good Quantity"), fieldtype: "Float", reqd: 1, default: remaining },
 				{ fieldname: "reject_qty", label: __("Partial Reject Quantity"), fieldtype: "Float", default: 0 },
