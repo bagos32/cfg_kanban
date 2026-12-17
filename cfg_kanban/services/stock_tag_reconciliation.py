@@ -456,6 +456,7 @@ def _plan(doc):
         for unit in rows:
             certificate = (unit.process_certificate_set or '') if dimension else ''
             totals[scope][certificate] = totals[scope].get(certificate, 0) + flt(unit.current_qty)
+    before_totals = {scope: dict(values) for scope, values in totals.items()}
     for name in sorted(units):
         units[name] = _read(HU, name, 'write', current=True)
     adjustments = []; claims = {}
@@ -485,19 +486,30 @@ def _plan(doc):
             before=flt(unit.current_qty), after=qty, source=unit.current_warehouse,
             destination=row.destination_warehouse, item=unit.item_code, batch=unit.batch_no,
             uom=unit.stock_uom, stamp=_stamp(unit), transfer=proof))
+    # Repair existing excess one tag at a time, without funding another tag or
+    # moving unsupported quantities. Increases and relocations keep the full cap.
+    reductions_only = (all(change['source'] == change['destination']
+                           and change['after'] <= change['before'] + EPS for change in adjustments)
+                       and any(change['after'] < change['before'] - EPS for change in adjustments))
     summary = []
     for scope in sorted(scopes):
         erp = _erp_quantities(scope, dimension)
         for certificate in sorted(set(totals[scope]) | set(erp)):
             tagged = totals[scope].get(certificate, 0); balance = erp.get(certificate, 0)
-            if balance < -EPS or tagged > balance + EPS:
+            before = before_totals[scope].get(certificate, 0)
+            existing_excess_not_increased = (reductions_only and before > balance + EPS
+                                            and tagged <= before + EPS)
+            if balance < -EPS or (tagged > balance + EPS and not existing_excess_not_increased):
                 frappe.throw(f'{scope[1]} / {scope[2]} / {scope[3] or "No Batch"} / {certificate or "No certificate dimension"}: '
-                    f'proposed tagged {tagged:g} exceeds ERP {balance:g}; verify all affected tag counts or correct ERP first')
+                    f'proposed tagged {tagged:g} exceeds ERP {balance:g}; quantity increases and warehouse moves require full ERP coverage; verify all affected tag counts or correct ERP first')
             summary.append(dict(warehouse=scope[1], item_code=scope[2], batch_no=scope[3],
                 certificate_set=certificate, stock_uom=next(r['uom'] for r in adjustments if r['item']==scope[2]),
-                erp_qty=balance, tagged_after=tagged, untagged_after=max(0,balance-tagged)))
+                erp_qty=balance, tagged_before=before, tagged_after=tagged,
+                tag_excess_before=max(0,before-balance), tag_excess_after=max(0,tagged-balance),
+                untagged_after=max(0,balance-tagged)))
     snapshots = [(scope, [(u.name,_stamp(u)) for u in members[scope]]) for scope in sorted(scopes)]
-    result = dict(adjustments=adjustments, balances=summary)
+    result = dict(adjustments=adjustments, balances=summary, reductions_only=reductions_only,
+                  has_remaining_excess=any(row['tag_excess_after'] > EPS for row in summary))
     return result, _hash(dict(inputs=_inputs(doc), result=result, scopes=snapshots))
 
 

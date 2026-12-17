@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const DT='CFG Kanban Stock Tag Reconciliation',LINE=DT+' Line';
 const source=fs.readFileSync(path.join(__dirname,'../public/js/stock_tag_reconciliation.js'),'utf8');
 function fixture({state='Draft',error=false,dirty=false,key='review-original',camera=true}={}) {
- const hooks={},buttons=new Map(),calls=[],properties=[],saved=[],choices=[],messages=[],cameras=[],queries=[];let focused=0;
+ const hooks={},buttons=new Map(),calls=[],properties=[],saved=[],choices=[],messages=[],cameras=[],queries=[],confirmations=[];let focused=0;
  const wrapper={html(value){this.value=value;}};
  const grid={df:{},update_docfield_property(...a){choices.push(a);}};
  const input={trigger(name){if(name==='focus')focused++;}};
@@ -18,11 +18,11 @@ function fixture({state='Draft',error=false,dirty=false,key='review-original',ca
  const f={utils:{escape_html:value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')},
   ui:{form:{on(name,handlers){hooks[name]=handlers;}},...(camera?{Scanner:class {constructor(options){this.options=options;cameras.push(this);}stop_scan(){}hide_dialog(){}}}:{})},
   model:{async set_value(cdt,cdn,field,value){Object.assign(frm.doc.lines.find(r=>r.name===cdn),typeof field==='object'?field:{[field]:value});}},
-  confirm:(_msg,fn)=>fn(),msgprint:msg=>messages.push(msg),throw(msg){throw Error(msg);},
+  confirm:(msg,fn)=>{confirmations.push(msg);return fn();},msgprint:msg=>messages.push(msg),throw(msg){throw Error(msg);},
   async call(request){calls.push(structuredClone(request));if(error)throw Error('Response lost');return {message:request.method.endsWith('transfer_rows')?[{value:'SED1',label:'1. Item 6 Kg'}]:{}};}};
  let token='SESSION';vm.runInNewContext(source,{frappe:f,__:s=>s,localStorage:{getItem:()=>token},locals:{[LINE]:new Proxy({},{get:(_,name)=>frm.doc.lines.find(r=>r.name===name)})}});
  hooks[DT].setup(frm);hooks[DT].refresh(frm);
- return {frm,hooks,buttons,calls,properties,saved,choices,messages,cameras,wrapper,queries,token:v=>token=v,focus:()=>focused};
+ return {frm,hooks,buttons,calls,properties,saved,choices,messages,cameras,wrapper,queries,confirmations,token:v=>token=v,focus:()=>focused};
 }
 test('normal form loads only after saving and sends current Supervisor session',async()=>{
  const f=fixture({dirty:true});await f.buttons.get('Load Kanban Tags (No Scan)')();
@@ -137,4 +137,52 @@ test('busy form cannot clear a list or select another tag during an unresolved a
 test('no-scan list instructions distinguish exclusion from a verified zero count',()=>{
  const f=fixture();assert(f.wrapper.value.includes('no physical scan is required'));
  assert(f.wrapper.value.includes('zero if none remain'));assert(f.wrapper.value.includes('Removing a row does not correct or delete'));
+});
+
+test('partial reduction shows a visible reviewed excess and both tagged totals',()=>{
+ const f=fixture({state:'Reviewed'});
+ f.frm.doc.review_json=JSON.stringify({reductions_only:true,has_remaining_excess:true,
+  adjustments:[{tag_code:'S',item:'I',before:300,after:0,uom:'Nos',source:'STORE',destination:'STORE'}],
+  balances:[{warehouse:'STORE',item_code:'I',batch_no:'',erp_qty:2121,tagged_before:2474,
+   tagged_after:2174,tag_excess_before:353,tag_excess_after:53,untagged_after:0,stock_uom:'Nos'}]});
+ f.hooks[DT].refresh(f.frm);
+ assert(f.wrapper.value.includes('alert-warning'));
+ assert(f.wrapper.value.includes('Tag excess remains in this review'));
+ for(const value of ['2474','2174','2121','53','Tagged before','Remaining Tag Excess'])assert(f.wrapper.value.includes(value));
+ assert(f.buttons.has('Apply Tag Reconciliation'));
+});
+test('partial apply confirmation explicitly warns about the remaining excess',async()=>{
+ const f=fixture({state:'Reviewed'});
+ f.frm.doc.review_json=JSON.stringify({has_remaining_excess:true,balances:[{
+  tagged_before:2474,tagged_after:2174,erp_qty:2121,tag_excess_after:53}]});
+ f.hooks[DT].refresh(f.frm);await f.buttons.get('Apply Tag Reconciliation')();
+ assert.match(f.confirmations.at(-1),/still exceed ERP stock/);
+ assert.equal(f.calls.length,1);assert(f.focus()>0);
+ f.buttons.clear();f.hooks[DT].refresh(f.frm);
+ assert(f.wrapper.value.includes('Tag excess remains in this review'));
+ assert(f.wrapper.value.includes('The selected tag corrections were applied.'));
+ assert(!f.buttons.has('Apply Tag Reconciliation'));
+});
+test('fully balanced review has no partial warning and older audits remain readable',()=>{
+ const f=fixture({state:'Reviewed'});
+ f.frm.doc.review_json=JSON.stringify({adjustments:[],balances:[{
+  warehouse:'STORE',item_code:'I',erp_qty:10,tagged_after:8,untagged_after:2,stock_uom:'Kg'}]});
+ f.hooks[DT].refresh(f.frm);
+ assert(!f.wrapper.value.includes('Tag excess remains in this review'));
+ assert(f.wrapper.value.includes('Not recorded'));
+ assert(f.buttons.has('Apply Tag Reconciliation'));
+});
+test('partial excess summary escapes source labels',()=>{
+ const f=fixture({state:'Reviewed'});
+ f.frm.doc.review_json=JSON.stringify({has_remaining_excess:true,balances:[{
+  warehouse:'<img onerror=bad>',item_code:'<script>',certificate_set:'<iframe>',
+  erp_qty:1,tagged_before:3,tagged_after:2,tag_excess_after:1,stock_uom:'Nos'}]});
+ f.hooks[DT].refresh(f.frm);
+ assert(!f.wrapper.value.includes('<img'));assert(!f.wrapper.value.includes('<script>'));
+ assert(f.wrapper.value.includes('&lt;iframe&gt;'));
+});
+test('draft guidance explains individual reductions and the limits on increases or moves',()=>{
+ const f=fixture();
+ assert(f.wrapper.value.includes('one tag at a time'));
+ assert(f.wrapper.value.includes('Quantity increases and warehouse moves'));
 });

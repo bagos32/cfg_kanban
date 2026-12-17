@@ -146,6 +146,100 @@ class TestStockTagReconciliation(unittest.TestCase):
         self.data['Stock Entry']['SE1']=Row(doctype='Stock Entry',name='SE1',docstatus=1,purpose='Material Transfer',company='TEST',modified='2026-12-01 10:00:00',items=[Row(name='SED1',idx=1,item_code='PRODUCT',stock_uom='Kg',s_warehouse='STORE',t_warehouse='DEST',process_certificate_set='CERTSET',transfer_qty=qty,batch_no='BATCH')])
         self.erp[('TEST','STORE','PRODUCT','BATCH')]={'CERTSET':0};self.erp[('TEST','DEST','PRODUCT','BATCH')]={'CERTSET':qty}
         self.choose(qty if tag_qty is None else tag_qty,destination='DEST',entry='SE1',detail='SED1')
+    def excess_fixture(self):
+        self.data[HU]['S'].update(current_qty=300,available_qty=300,original_qty=300,
+            stock_uom='Nos',batch_no=None,process_certificate_set=None)
+        self.h.stock('T',2174,original_qty=2174)
+        self.data[HU]['T'].update(stock_uom='Nos',batch_no=None,process_certificate_set=None)
+        self.data['Item']['PRODUCT'].stock_uom='Nos'
+        self.erp={('TEST','STORE','PRODUCT',''):{'':2121}}
+        self.load();self.choose(0)
+    def new_reconciliation(self,name,tag,quantity):
+        self.data[DT][name]=Row(doctype=DT,name=name,state='Draft',company='TEST',warehouse='STORE',
+            item_code='PRODUCT',reason='Verified remaining tag count',lines=[],scan_value=None)
+        self.call('load_tags',name,'TOKEN',tag_name=tag)
+        row=next(r for r in self.data[DT][name].lines if r.handling_unit==tag)
+        row.update(selected=1,verified_qty=quantity)
+        return row
+    def test_zero_one_300_piece_tag_leaves_53_excess_on_other_tags_and_retries_once(self):
+        self.excess_fixture();untouched=copy.deepcopy(self.data[HU]['T']);erp=self.stock_snapshot()
+        result=json.loads(self.review().review_json)
+        self.assertTrue(result['reductions_only']);self.assertTrue(result['has_remaining_excess'])
+        balance=result['balances'][0]
+        self.assertEqual((balance['tagged_before'],balance['tagged_after'],balance['erp_qty'],
+                          balance['tag_excess_before'],balance['tag_excess_after']),(2474,2174,2121,353,53))
+        self.assertEqual(balance['untagged_after'],0)
+        self.apply();self.assertTrue(self.apply()['already_applied'])
+        self.assertEqual((self.data[HU]['S'].current_qty,self.data[HU]['S'].identity_state),(0,'Empty'))
+        self.assertEqual(self.data[HU]['T'],untouched);self.assertEqual(self.stock_snapshot(),erp)
+        self.assertEqual(len(self.data[base.LEDGER]),1)
+        self.assertEqual(self.data[DT]['REC1'].state,'Applied')
+        self.assertEqual(json.loads(self.data[DT]['REC1'].review_json)['balances'][0]['tag_excess_after'],53)
+    def test_later_separate_tag_correction_can_clear_the_remaining_excess(self):
+        self.excess_fixture();self.review();self.apply()
+        self.new_reconciliation('REC2','T',2121)
+        reviewed=self.call('review','REC2','TOKEN')
+        result=json.loads(reviewed.review_json)
+        self.assertFalse(result['has_remaining_excess'])
+        self.assertEqual((result['balances'][0]['tagged_before'],result['balances'][0]['tagged_after']),(2174,2121))
+        self.call('apply','REC2',reviewed.review_hash,'TOKEN')
+        self.assertEqual(self.data[HU]['T'].current_qty,2121)
+        self.assertEqual(self.data[HU]['S'].current_qty,0)
+        self.assertEqual(len(self.data[base.LEDGER]),2)
+    def test_positive_decrease_and_zero_erp_can_be_corrected_one_tag_at_a_time(self):
+        self.h.stock('T',10,original_qty=10);self.erp[('TEST','STORE','PRODUCT','BATCH')]={'CERTSET':0}
+        self.load();self.choose(8)
+        balance=json.loads(self.review().review_json)['balances'][0]
+        self.assertEqual((balance['tagged_before'],balance['tagged_after'],balance['tag_excess_after']),(20,18,18))
+        self.apply();self.assertEqual(self.data[HU]['S'].current_qty,8)
+        self.assertEqual(self.data[HU]['T'].current_qty,10)
+    def test_increase_cannot_be_masked_by_a_larger_selected_decrease(self):
+        self.h.stock('T',10,original_qty=20)
+        self.certificates._certificate_sources.return_value=[Row(certificate_type='Expiry',certified_qty=20)]
+        self.erp[('TEST','STORE','PRODUCT','BATCH')]={'CERTSET':5}
+        self.load();self.choose(0);self.choose(11,tag='T')
+        with self.assertRaisesRegex(ValueError,'exceeds ERP'):self.review()
+        self.assertFalse(self.data[base.LEDGER])
+    def test_mixed_decrease_and_increase_can_apply_when_every_scope_fits_erp(self):
+        self.h.stock('T',5,original_qty=10);self.load();self.choose(0);self.choose(8,tag='T')
+        result=json.loads(self.review().review_json)
+        self.assertFalse(result['reductions_only']);self.assertFalse(result['has_remaining_excess'])
+        self.apply()
+        self.assertEqual((self.data[HU]['S'].current_qty,self.data[HU]['T'].current_qty),(0,8))
+    def test_relocation_still_requires_complete_source_and_destination_erp_coverage(self):
+        self.h.stock('T',10,original_qty=10);self.load();self.transfer(qty=6)
+        with self.assertRaisesRegex(ValueError,'exceeds ERP'):self.review()
+        self.assertFalse(self.data[base.LEDGER]);self.assertEqual(self.data[HU]['S'].current_warehouse,'STORE')
+    def test_negative_erp_still_blocks_zero_count_correction(self):
+        self.erp[('TEST','STORE','PRODUCT','BATCH')]={'CERTSET':-1};self.choose(0)
+        with self.assertRaisesRegex(ValueError,'exceeds ERP'):self.review()
+        self.assertFalse(self.data[base.LEDGER])
+    def test_erp_change_requires_new_review_even_for_partial_decrease(self):
+        self.excess_fixture();self.review();self.erp[('TEST','STORE','PRODUCT','')]={'':2120}
+        with self.assertRaisesRegex(ValueError,'changed'):self.apply()
+        self.assertEqual(self.data[HU]['S'].current_qty,300);self.assertFalse(self.data[base.LEDGER])
+    def test_unselected_tag_change_requires_new_review_before_partial_apply(self):
+        self.excess_fixture();self.review()
+        self.data[HU]['T'].update(current_qty=2173,available_qty=2173)
+        with self.assertRaisesRegex(ValueError,'changed'):self.apply()
+        self.assertEqual(self.data[HU]['S'].current_qty,300);self.assertFalse(self.data[base.LEDGER])
+    def test_two_reviewed_partial_corrections_must_refresh_after_first_apply(self):
+        self.excess_fixture();self.review();self.new_reconciliation('REC2','T',2150)
+        reviewed=self.call('review','REC2','TOKEN');self.apply()
+        with self.assertRaisesRegex(ValueError,'changed'):
+            self.call('apply','REC2',reviewed.review_hash,'TOKEN')
+        self.assertEqual(self.data[HU]['T'].current_qty,2174)
+        reviewed=self.call('review','REC2','TOKEN')
+        self.call('apply','REC2',reviewed.review_hash,'TOKEN')
+        self.assertEqual(self.data[HU]['T'].current_qty,2150)
+        self.assertEqual(json.loads(self.data[DT]['REC2'].review_json)['balances'][0]['tag_excess_after'],29)
+    def test_excluded_tag_remains_in_partial_excess_audit_and_is_not_changed(self):
+        self.excess_fixture();doc=self.doc(DT,'REC1')
+        doc.lines=[row for row in doc.lines if row.handling_unit=='S'];doc.save()
+        balance=json.loads(self.review().review_json)['balances'][0]
+        self.assertEqual((balance['tagged_after'],balance['tag_excess_after']),(2174,53))
+        self.apply();self.assertEqual(self.data[HU]['T'].current_qty,2174)
+
     def test_decrease_one_of_two_tags_preserves_other_tag_metadata_and_erp(self):
         self.h.stock('T',10,original_qty=10);self.erp[('TEST','STORE','PRODUCT','BATCH')]={'CERTSET':15};self.load();self.choose(5)
         stock=self.stock_snapshot();unchanged=copy.deepcopy(self.data[HU]['T']);meta={k:self.data[HU]['S'].get(k) for k in ('expiry_date','process_certificate_set','batch_no','quality_state')}
@@ -177,9 +271,14 @@ class TestStockTagReconciliation(unittest.TestCase):
         self.choose(8);self.review();self.data[HU]['S'].current_qty=9;self.data[HU]['S'].available_qty=9
         with self.assertRaisesRegex(ValueError,'tag changed'):self.apply()
         self.assertFalse(self.data[base.LEDGER])
-    def test_excess_cannot_be_hidden_in_another_batch_or_certificate_group(self):
+    def test_partial_decrease_keeps_certificate_excess_separate_from_other_erp_stock(self):
         self.choose(8);self.erp[('TEST','STORE','PRODUCT','BATCH')]={'OTHER-CERT':10}
-        with self.assertRaisesRegex(ValueError,'exceeds ERP'):self.review()
+        result=json.loads(self.review().review_json)
+        balances={row['certificate_set']:row for row in result['balances']}
+        self.assertTrue(result['has_remaining_excess'])
+        self.assertEqual((balances['CERTSET']['erp_qty'],balances['CERTSET']['tag_excess_after']),(0,8))
+        self.assertEqual((balances['OTHER-CERT']['erp_qty'],balances['OTHER-CERT']['untagged_after']),(10,10))
+        self.apply();self.assertEqual(self.data[HU]['S'].process_certificate_set,'CERTSET')
     def test_missing_transfer_wrong_row_wrong_warehouse_and_unsubmitted_evidence_block(self):
         for field,value in [('docstatus',0),('company','OTHER'),('purpose','Material Issue')]:
             self.transfer();self.data['Stock Entry']['SE1'][field]=value
@@ -387,13 +486,18 @@ class TestStockTagReconciliation(unittest.TestCase):
         self.load();self.choose(0)
         with self.assertRaisesRegex(ValueError,'ERP -3'):self.review()
         self.assertFalse(self.data[base.LEDGER])
-    def test_unbatched_positive_tag_count_cannot_exceed_authoritative_zero_balance(self):
+    def test_unbatched_zero_erp_accepts_only_decrease_with_visible_remaining_excess(self):
         self.data[HU]['S'].update(batch_no=None,process_certificate_set=None)
         self.erp={('TEST','STORE','PRODUCT',''):{'':20}}
         self.closing={('TEST','STORE','PRODUCT',''):0}
-        self.load();self.choose(1)
+        self.load();self.choose(10)
         with self.assertRaisesRegex(ValueError,'ERP 0'):self.review()
         self.assertFalse(self.data[base.LEDGER])
+        self.choose(1);result=json.loads(self.review().review_json)
+        balance=result['balances'][0]
+        self.assertEqual((balance['erp_qty'],balance['tagged_after'],balance['tag_excess_after']),(0,1,1))
+        self.assertTrue(result['has_remaining_excess'])
+        self.apply();self.assertEqual(self.data[HU]['S'].current_qty,1)
     def test_reason_and_explicit_tag_selection_are_required(self):
         with self.assertRaisesRegex(ValueError,'Select affected'):self.review()
         self.choose(8);self.data[DT]['REC1'].reason=' '

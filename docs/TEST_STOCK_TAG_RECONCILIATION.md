@@ -2,6 +2,48 @@
 
 Prepared 1 December 2026 above `e102bd5`. Test data only. Native ERP site and physical scanning were not accessed. No real stock/document or ERP version was changed.
 
+## Individual-decrease regression — 17 December 2026
+
+Working base **`77fb03d`**; this correction awaits owner commit/deployment.
+Reported scope: **F02 - IJV / LS1,5KG / No Batch / blank certificate dimension**.
+After a selected 300-piece tag was verified at zero, the review still found
+2,174 tagged against ERP 2,121 and blocked the reduction. The new policy allows
+same-warehouse decreases to reduce an existing discrepancy incrementally; it
+never changes unselected tags or posts ERP stock.
+
+Each review retains `tagged_before`, `tagged_after`, `tag_excess_before` and
+`tag_excess_after` per exact Company/Warehouse/Item/Batch/certificate bucket.
+`reductions_only` records the exception's eligibility and `has_remaining_excess`
+records the outstanding gap. A request containing an increase or relocation
+still has to fit ERP in every affected scope. No-op-only requests cannot use the
+exception. Genuine negative ERP, transfer proof, original trace, issued coverage,
+Company/native permissions, Supervisor and active-reference checks remain enforced.
+Review/Apply stock locks, fingerprints, rollback and retry keys are unchanged.
+
+Focused offline validation: **84 Python reconciliation tests** and **26 form/UI
+checks** passed against the prepared correction. These include the exact
+300 / 2,474 / 2,174 / 2,121 / 53 unbatched Nos arithmetic, a later separate
+correction clearing the gap, excluded/unselected tags, exact certificate buckets,
+masked increases, covered increases, relocation/negative-stock rejection, stale
+ERP/tag facts, two reviewed corrections and idempotent Apply. The form covers the
+visible excess, confirmation warning, older audits, escaping and scan focus.
+Related runnable regression: **169 Python tests passed** across reconciliation,
+container repacking/release and stock identity. An additional
+`test_logistics_foundation` suite could not import because this checkout has no
+Frappe installation (`ModuleNotFoundError: frappe`); it was not counted as passed.
+Native ERP, MariaDB concurrency and physical device acceptance remain **Not run**.
+
+| Live check after owner deployment | Expected | Result |
+| --- | --- | --- |
+| One absent 300-piece tag; total before 2,474, ERP 2,121; verify 0 at same warehouse | Review accepts; after 2,174, residual 53 is highlighted | Not run |
+| Apply and retry the same record | One 300-piece decrease; selected tag Empty; all other tags and ERP unchanged | Not run |
+| Correct the independently verified remaining 53 in a new record | Residual becomes zero; first applied record stays unchanged | Not run |
+| Same-warehouse partial decrease against ERP zero | Allowed with residual explicitly shown; no claim of full warehouse reconciliation | Not run |
+| Increase hidden behind a larger decrease, or relocate while any scope still exceeds ERP | Rejected before any tag ledger update | Not run |
+| Genuine negative ERP; active movement/reservation; unauthorized user | Existing blockers remain enforced | Not run |
+| ERP or another tag changes after review; two different reviewed corrections | Apply requires a fresh review; no partial writes | Not run |
+| Delete an unselected draft row | Its actual quantity remains in the review's residual and is never changed | Not run |
+
 ## ERP closing balance regression — 14 December 2026
 
 Working base **`57fe370`**; correction pending owner commit and deployment. The
@@ -56,9 +98,10 @@ checked before handover.
 | --- | --- | --- |
 | Reopen unapplied KSR-2026-00001 without loading | Original load-time comparison stays visible; opening is not a recalculation | Pending |
 | Record entered counts, then Load Kanban Tags (No Scan) again | Fresh comparison is 0 / 600 / 600 / 0 if ERP and tags remain as reported; counts/selections reset | Pending |
-| Select all physically absent affected tags, enter verified zero, Save and Review | Zero accepted if other tags in the scope also fit ERP zero; no tag or ERP change before Apply | Pending |
+| Select physically absent affected tags, enter verified zero, Save and Review | Same-warehouse decreases accepted individually with any residual explicitly shown; no tag or ERP change before Apply | Pending |
 | Apply and retry on the same reconciliation/review | Selected tags Empty; one audited Kanban correction; ERP/Bin/SLE unchanged | Pending |
-| Leave a positive tagged quantity against ERP zero, or use a genuinely negative ERP balance | Review blocked without a stock change | Pending |
+| Leave a positive tagged quantity against ERP zero | Reduction-only corrections retain a visible residual; increases, moves and no-op-only corrections still blocked | Pending |
+| Use a genuinely negative ERP balance | Review blocked without a stock change | Pending |
 | Isolated Batch/bundle and certificate stock | Exact quantities stay separate; no whole-Item quantity borrowed or duplicate counting | Pending |
 | Live named certificate totals disagree with an overall reset | Explicit certificate-history blocker; no automatic allocation or tag change | Pending |
 | ERP posting races with Review/Apply | Native stock locks and fresh review reject stale results; no partial correction | Pending |

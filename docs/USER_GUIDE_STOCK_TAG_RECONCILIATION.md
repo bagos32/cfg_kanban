@@ -2,6 +2,35 @@
 
 1 December 2026. This is an implemented correction workflow with offline tests. Native ERPNext acceptance is still required.
 
+## Correct individual tags while a warehouse excess remains — 17 December 2026
+
+You can correct selected tags individually. When **every selected correction is a
+same-warehouse quantity decrease** (or an unchanged count alongside a decrease),
+the existing tag excess may remain while you work through the remaining tags.
+No Item/Batch/certificate bucket may become more over-tagged. At least one selected
+quantity must decrease. Increases and warehouse relocations still require all
+affected scope totals to fit current ERP stock. Genuine negative ERP balances,
+active reservations/movements, permissions, trace and certificate gates still block.
+
+Example: active tags total **2,474 Nos** and ERP holds **2,121 Nos**. One physically
+absent tag still records **300 Nos**. Select **Correct This Tag**, enter **Verified
+Quantity = 0**, and leave **Verified Warehouse** at the source. Save and Review.
+The review shows **Tagged before 2,474**, **Tagged after 2,174**, and **Remaining
+Tag Excess 53**. Apply corrects only that 300-piece tag to Empty; other tags and
+ERP stock remain unchanged. Continue verifying the remaining 53-piece difference
+in a separate reconciliation when the affected physical counts are known.
+
+Review and Apply show an orange warning when excess remains; the Apply confirmation
+also warns about it. **Applied** means the selected corrections were recorded,
+not that every warehouse tag now matches ERP. The reviewed residual is kept in
+`review_json` and the reconciliation event audit. Old applied records remain
+historical; they are not a live warehouse balance.
+
+Deleting a row only excludes it from the draft; it does not remove its stock.
+Use a verified zero to empty a tag and retain its identity/history. No other tag
+is automatically reduced and no ERP Stock Entry is created. After this update,
+choose **Review Corrections** again before applying any previously reviewed draft.
+
 ## ERP closing balance correction — 14 December 2026
 
 **ERP comparison when tags were loaded** (`balance_json`) is a saved snapshot.
@@ -41,9 +70,11 @@ After the owner deploys this correction:
    Keep **Verified Warehouse** at the source for a count/consumption correction.
    Positive stock moved elsewhere still needs the submitted transfer evidence.
 4. **Save → Review Corrections → Apply Tag Reconciliation**. All other tags in
-   the same scope still count: any remaining positive tagged quantity cannot fit
-   ERP zero. A successful zero correction empties only the selected tags and
-   retains their identities/history; it posts no ERP movement.
+   the same scope still count in the comparison. With the individual-decrease
+   correction above, physically verified reductions may be applied one tag at a
+   time even if other positive tags still exceed ERP zero; the residual remains
+   visible. A zero correction empties only the selected tags and retains their
+   identities/history; it posts no ERP movement.
 
 Keep the existing reconciliation audit and never edit `balance_json` directly.
 Applied records remain immutable. See the [balance acceptance
@@ -93,7 +124,7 @@ ERP serial-controlled tags, internal virtual fills, Loose Tag packs and intermed
 2. Choose **Load Kanban Tags (No Scan)** to read the tags recorded in Kanban for this Warehouse, even when the goods/tags have physically left it. No Stock Tag scan is required. To add an individual recorded tag, choose it in **Select Existing Stock Tag**. Scanning in **Scan Stock Tag**, keyboard-wedge Tab/Enter and **Scan With Camera** remain optional alternatives. Loads are limited to 500 tags per document; use an Item filter or scan selected tags for a larger warehouse.
 3. Inspect **ERP comparison when tags were loaded**: ERP quantity, total active tagged quantity, tagged excess and untagged quantity by Item/Batch/certificate dimension. Excess is highlighted. The total includes all tags in the scope, including tags not selected for correction.
 4. Tick **Correct This Tag** only for affected tags and enter the physically verified quantity. Zero explicitly means no material remains under that tag. Leave its **Verified Warehouse** at the source for a consumption/count correction. Do not enter a transfer reference for a same-warehouse correction.
-5. Save, then choose **Review Corrections**. Review shows old/new tag quantities, warehouse changes, and the proposed tag/ERP/untagged totals. All affected scope totals must fit current ERP stock. It is acceptable to leave ERP stock untagged.
+5. Save, then choose **Review Corrections**. Review shows old/new tag quantities, warehouse changes, tagged totals before/after, remaining tag excess and untagged ERP stock. Same-warehouse decreases can reduce an existing excess incrementally; increases or moves require complete ERP coverage. It is acceptable to leave ERP stock untagged.
 6. Choose **Apply Tag Reconciliation** and confirm. The tag ledger receives Reconcile Increase/Decrease entries as needed. Zeroed tags become Empty; their printed identities and history are retained and are not made reusable. Expiry, certificates, Batch, quality and lineage are preserved.
 
 Example: ERP has 15 Kg, while Tag A and Tag B each show 10 Kg. Physical verification finds 5 Kg on A and 10 Kg on B. Select A and enter 5; B remains unchanged. There is one 5 Kg Kanban decrease and no new ERP issue.

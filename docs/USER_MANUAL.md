@@ -1,13 +1,22 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.74
+**Guide version:** 2.75
 
-**Updated:** 16 December 2026
+**Updated:** 17 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.75 Individual Stock Tag corrections:** Same-warehouse verified decreases,
+including zero, can be applied one tag at a time while an existing warehouse tag
+excess remains. Review shows tagged totals before/after and **Remaining Tag Excess**;
+an orange warning and confirmation keep the unresolved gap explicit. Increases and
+warehouse moves still require full ERP coverage. Only selected tags change; ERP
+stock, native permissions, Supervisor checks and audit remain protected. See the
+[procedure](USER_GUIDE_STOCK_TAG_RECONCILIATION.md) and
+[acceptance](TEST_STOCK_TAG_RECONCILIATION.md).
 
 **2.74 Shared Certification Inputs:** one opt-in Certificate Card accepts identified
 pending output and existing ERP stock, including mixed inputs. Physical inspection and
@@ -5597,6 +5606,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.75 | 17 December 2026 | Allowed individual same-warehouse tag reductions while retaining an explicit residual excess; preserved full ERP coverage for increases/relocations, current review locks, authorization, idempotency and immutable audit. Live acceptance pending. |
 | 2.74 | 16 December 2026 | Added opt-in shared pending/ERP certification inputs, exact declaration/cohort claims, immutable micro-lot allocations and pending output groups, source receipt binding, native Repack settlement guards, scanner selection and controlled multi-source recovery. Existing production receipt gates remain unchanged; live acceptance pending. |
 | 2.73 | 16 December 2026 | Added printable raw number/+number QR choices, exact output-boundary arithmetic, explicit scanner routing/source-identity priority and reusable opt-in numeric helper. Existing material/run confirmation and permissions remain unchanged. |
 | 2.72 | 16 December 2026 | Added explicit Approved Companies to browser-paired TVs, delegated read-only Stock Balance and complete Profile Sequence playback, source-bound receipts, controlled manager setup and fail-closed freshness/access checks. |
@@ -7839,6 +7849,17 @@ inspect the initial ERP/tag comparison, then select affected tags and enter each
 Leave its verified Warehouse unchanged for a count correction; for relocation select the actual
 same-company Warehouse and the already-submitted Material Transfer's exact item row. Save,
 Review Corrections, inspect before/after and untagged totals, then Apply Tag Reconciliation.
+
+For an absent 300-piece tag, tick **Correct This Tag**, enter **Verified Quantity = 0**
+and keep **Verified Warehouse** at its source. If all selected corrections are
+same-warehouse decreases, an existing excess may remain while tags are corrected
+individually. Review records **Tagged before**, **Tagged after** and **Remaining
+Tag Excess** and warns before Apply. For example, 2,474 tagged against ERP 2,121,
+less the selected 300, leaves 2,174 tagged and 53 still to investigate. Other tags
+remain untouched. **Applied** confirms the selected corrections, not full warehouse
+agreement. Increases/moves still require every affected total to fit ERP; genuine
+negative stock remains blocked. Deleting a draft row merely excludes it and never
+zeros its Stock Tag. Re-review saved drafts after updating this correction.
 
 The Desk user retains native Company/Warehouse/Item/Handling Unit/source-document permissions.
 Load/Review/Apply also require an unrestricted active Supervisor, Override and Logistics
