@@ -224,6 +224,145 @@ class Harness(unittest.TestCase):
         self.subject.bind_declared_inputs(self.frappe.get_doc('Stock Entry','MAN'))
 
 
+class ContainerInputTests(Harness):
+    """Use the real container resolver and execute its locking membership SQL."""
+    CONTENT = 'CFG Kanban Container Content'
+    SCAN = 'MESH_CONTAINER_1'
+
+    def setUp(self):
+        super().setUp()
+        import ast
+        import sqlite3
+        self.stock('CONTAINER',0,tag_kind='Reusable Container',
+                   reusable_container_role='Production Output Container')
+        self.data[DECL]['DECL'].update(physical_container='CONTAINER',
+            container_code=self.SCAN,active_container_key=key('declaration',self.SCAN))
+        metadata=json.loads((ROOT/'cfg_kanban/doctype/cfg_kanban_container_content/cfg_kanban_container_content.json').read_text())
+        self.loaded_state=next(field['default'] for field in metadata['fields'] if field['fieldname']=='state')
+        self.assertEqual(self.loaded_state,'Loaded')
+        namespace=dict(frappe=self.frappe,_=lambda value:value,cint=lambda value:int(value or 0),
+                       flt=lambda value:float(value or 0),TOLERANCE=model.EPS)
+        def load_functions(filename,names):
+            tree=ast.parse((ROOT/'services'/filename).read_text())
+            nodes=[node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name in names]
+            self.assertEqual(len(nodes),len(names))
+            exec(compile(ast.Module(body=nodes,type_ignores=[]),filename,'exec'),namespace)
+        load_functions('container_contents.py',{'active_container_contents','production_output_content',
+                                              'validate_production_container_location'})
+        container_module=self.modules['cfg_kanban.services.container_contents']
+        for name in ('production_output_content','validate_production_container_location'):
+            setattr(container_module,name,namespace[name])
+        load_functions('operation_material_runs.py',{'_resolve_material_source'})
+        self.modules['cfg_kanban.services.operation_material_runs']._resolve_material_source=namespace['_resolve_material_source']
+        self.modules['cfg_kanban.services.logistics_foundation'].resolve_logistics_scan=lambda scan:dict(
+            identity_type='Handling Unit',name='CONTAINER' if scan==self.SCAN else scan)
+        db=sqlite3.connect(':memory:');self.addCleanup(db.close)
+        db.row_factory=sqlite3.Row
+        db.execute('create table `tabCFG Kanban Container Content` '
+                   '(name text, container_handling_unit text, content_handling_unit text, state text)')
+        original_sql=self.frappe.db.sql
+        self.membership_queries=[]
+        def sql(query,args=None,as_dict=False):
+            if 'from `tabCFG Kanban Container Content`' not in query:
+                return original_sql(query,args,as_dict=as_dict)
+            self.assertTrue(query.rstrip().endswith(' for update'))
+            self.membership_queries.append(query)
+            db.execute('delete from `tabCFG Kanban Container Content`')
+            db.executemany('insert into `tabCFG Kanban Container Content` values (?,?,?,?)',[
+                (row.name,row.container_handling_unit,row.content_handling_unit,row.state)
+                for row in self.data.get(self.CONTENT,{}).values()])
+            # SQLite exercises the real predicate; MariaDB locking remains a live-site check.
+            statement=query.rstrip().removesuffix(' for update').replace('%s','?')
+            return [Row(dict(row)) for row in db.execute(statement,args if isinstance(args,tuple) else (args,))]
+        self.frappe.db.sql=sql
+
+    def post_container(self,virtual=True):
+        self.post_source()
+        self.data[HU]['MADE'].update(tag_kind='Main Stock Tag',virtual_content=int(virtual),
+            physical_container='CONTAINER' if virtual else None)
+        self.add(self.CONTENT,'LOAD',state=self.loaded_state,container_handling_unit='CONTAINER',
+                 content_handling_unit='MADE',loaded_on='2026-12-17 10:00:00')
+
+    def replacement(self):
+        self.stock('REPLACEMENT',100,tag_kind='Main Stock Tag',virtual_content=1,
+                   physical_container='CONTAINER',origin_reference_name='MAN')
+
+    def test_digital_preview_can_start_exact_loaded_erp_fill_after_settlement(self):
+        preview=self.subject.resolve_source(self.run,self.SCAN)
+        self.assertEqual(preview['kind'],'Declared Output')
+        self.post_container()
+        self.add(self.CONTENT,'HISTORY',state='Unloaded',container_handling_unit='CONTAINER',
+                 content_handling_unit='PREVIOUS-FILL',loaded_on='2026-12-16 10:00:00')
+        rows=[dict(scan_value=self.SCAN,qty=2,source_identity=preview['source_identity'])]
+        self.start(rows);self.start(rows)
+        self.assertEqual(len(self.data[INPUT]),1)
+        claim=next(iter(self.data[INPUT].values()))
+        self.assertEqual((claim.source_kind,claim.source_handling_unit,claim.physical_container,claim.status),
+                         ('ERP Stock','MADE','CONTAINER','Reserved'))
+        self.assertEqual(self.data[HU]['MADE'].reserved_qty,2)
+        self.assertEqual(self.data[RUN]['RUN'].status,'In Progress')
+        self.assertTrue(self.membership_queries)
+
+    def test_loaded_physical_stock_tag_is_also_accepted(self):
+        self.post_container(virtual=False)
+        self.start([dict(scan_value=self.SCAN,qty=2)])
+        self.assertEqual(self.data[HU]['MADE'].reserved_qty,2)
+
+    def test_replacement_during_confirmation_is_rejected(self):
+        self.post_container();self.replacement()
+        original=self.subject._lock
+        def lock(doctype,name):
+            if doctype==HU and name=='CONTAINER':
+                self.data[self.CONTENT]['LOAD'].content_handling_unit='REPLACEMENT'
+            return original(doctype,name)
+        with patch.object(self.subject,'_lock',side_effect=lock):
+            with self.assertRaisesRegex(ValueError,'occupancy changed'):
+                self.start([dict(scan_value=self.SCAN,qty=2)])
+        self.assertFalse(self.data[INPUT]);self.assertFalse(self.ledger)
+
+    def test_current_membership_rejects_changed_empty_or_ambiguous_stale_reads(self):
+        self.post_container();self.replacement()
+        stale=copy.deepcopy(self.data[self.CONTENT]['LOAD'])
+        get_doc=self.frappe.get_doc;get_all=self.frappe.get_all
+        def stale_doc(doctype,name=None):
+            return self.Doc(stale) if doctype==self.CONTENT else get_doc(doctype,name)
+        def stale_rows(doctype,*args,**kwargs):
+            return [Row(copy.deepcopy(stale))] if doctype==self.CONTENT else get_all(doctype,*args,**kwargs)
+        for scenario in ('changed','empty','ambiguous'):
+            with self.subTest(scenario=scenario):
+                self.data[self.CONTENT]={'LOAD':Row(copy.deepcopy(stale))}
+                if scenario=='changed':self.data[self.CONTENT]['LOAD'].content_handling_unit='REPLACEMENT'
+                elif scenario=='empty':self.data[self.CONTENT]['LOAD'].state='Unloaded'
+                else:self.add(self.CONTENT,'OTHER',state=self.loaded_state,container_handling_unit='CONTAINER',content_handling_unit='REPLACEMENT')
+                with patch.object(self.frappe,'get_doc',side_effect=stale_doc),patch.object(self.frappe,'get_all',side_effect=stale_rows):
+                    with self.assertRaisesRegex(ValueError,'physical container now has different contents'):
+                        self.start([dict(scan_value=self.SCAN,qty=2)])
+                self.assertFalse(self.data[INPUT]);self.assertFalse(self.ledger)
+
+    def test_same_work_order_does_not_allow_substitution_after_refill(self):
+        self.post_container()
+        preview=self.subject.resolve_source(self.run,self.SCAN)
+        self.replacement()
+        self.data[self.CONTENT]['LOAD'].content_handling_unit='REPLACEMENT'
+        self.add(DECL,'DECL-2',**{field:value for field,value in self.data[DECL]['DECL'].items()
+                               if field not in ('doctype','name','handling_unit','active_tag_key','active_container_key')},handling_unit='REPLACEMENT')
+        with self.assertRaisesRegex(ValueError,'different contents now'):
+            self.start([dict(scan_value=self.SCAN,qty=2,source_identity=preview['source_identity'])])
+        self.assertFalse(self.data[INPUT]);self.assertFalse(self.ledger)
+
+    def test_container_company_warehouse_and_release_gates_remain_required(self):
+        self.post_container()
+        for field,value,message in (('inventory_company','OTHER','different Companies'),
+                                    ('current_warehouse','OTHER','output Warehouse'),
+                                    ('quality_state','Hold','Hold')):
+            original=self.data[HU]['CONTAINER'][field]
+            with self.subTest(field=field),self.assertRaisesRegex(ValueError,message):
+                self.data[HU]['CONTAINER'][field]=value
+                self.start([dict(scan_value=self.SCAN,qty=2)])
+            self.data[HU]['CONTAINER'][field]=original
+        self.assertFalse(self.data[INPUT]);self.assertFalse(self.ledger)
+
+
 class WorkflowTests(Harness):
     def test_pending_work_retags_without_stock_and_closes_only_after_exact_manufacture(self):
         self.start([dict(scan_value='MESH',qty=100)])

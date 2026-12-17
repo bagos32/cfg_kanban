@@ -145,7 +145,12 @@ def resolve_source(run, scan, lock=False):
         unit=locked[original]
         if container:
             container=locked[container.name]
-            memberships=frappe.db.sql("select content_handling_unit from `tabCFG Kanban Container Content` where container_handling_unit=%s and state='Active' for update",container.name,as_dict=True)
+            # Membership uses Loaded/Unloaded; Active belongs to the stock identity.
+            # Keep a current locking read so a stale preview cannot substitute a fill.
+            memberships=frappe.db.sql(
+                "select content_handling_unit from `tabCFG Kanban Container Content` "
+                "where container_handling_unit=%s and state='Loaded' for update",
+                container.name,as_dict=True)
             if len(memberships)!=1 or memberships[0].content_handling_unit!=unit.name:
                 frappe.throw('The physical container now has different contents; rescan')
             from cfg_kanban.services.container_contents import validate_production_container_location

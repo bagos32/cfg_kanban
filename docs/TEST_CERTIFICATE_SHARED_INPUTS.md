@@ -1,6 +1,6 @@
 # Shared Certification Inputs — Setup and Acceptance
 
-Implementation base: `c8a307e`; working changes are uncommitted. This guide describes the new optional Certificate Process path. Record the deployed commit and live results below; offline tests do not establish production acceptance.
+Shared-input implementation: `fa34543`; the container-membership correction is an uncommitted working change. This guide describes the new optional Certificate Process path. Record the deployed commit and live results below; offline tests do not establish production acceptance.
 
 ## Scope and stock rule
 
@@ -142,6 +142,7 @@ Record deployed revision: ______  Site/version: ______  Tester/date: ______
 | 60 pending + 40 posted in one job | One Card; twenty five-piece reports allocate 60/40 exactly | Pending |
 | Two concurrent operators claim 60 from the same 100 | One succeeds; the other is rejected | Pending |
 | Duplicate Start / lost progress acknowledgement | Same claims/progress, no duplicate stock or tag activation | Pending |
+| Same container QR: pending declaration becomes posted ERP stock, with older Unloaded fill history | Exact posted fill starts once; old membership history does not reject it | Pending |
 | Refill mesh between preview and Start | Stale occupancy rejected; no silent source replacement | Pending |
 | Wrong Company, operation, Batch, source certificate or quantities | Server rejects preview/action/native posting | Pending |
 | Reduce source to 95 or cancel/reverse its Manufacture | No automatic 100-piece completion or substitution; controlled reconciliation | Pending |
@@ -152,7 +153,31 @@ Record deployed revision: ______  Site/version: ______  Tester/date: ______
 | Ordinary stock-only Certificate Card, production QC and full receipt | Existing behavior preserved | Pending |
 | Scanner-only kiosk, error/cancel focus, camera/touch, refresh and operator switch | All actions operable, stable retries, no silent change | Pending |
 
-## Offline validation for this working change
+## Loaded-container confirmation regression
+
+The first shared-input implementation used `state = Active` in the final locking
+container-membership check. `CFG Kanban Container Content.state` actually uses
+`Loaded` and `Unloaded`; `Active` is the separate Handling Unit identity state.
+A valid ERP-stock preview could therefore fail at Start with “The physical
+container now has different contents; rescan”. The correction uses the actual
+`Loaded` membership state and keeps the exact-HUT comparison and `FOR UPDATE` read.
+Matching the Work Order alone never permits replacing the selected fill.
+
+After installing this correction, reopen Start, scan the current container QR,
+add its quantity and confirm. Existing declarations, stock balances and container
+history do not need manual editing. Record a live test above, including an older
+Unloaded fill and a real refill between selection and confirmation.
+
+Six focused offline regressions execute the membership SQL predicate against
+SQLite and reuse the actual production-container scan, location and membership
+resolver functions. They cover pending-to-posted continuity, virtual and physical
+stock fills, retries, replacement at confirmation, stale membership reads,
+Company/warehouse/release rejection, and same-WO refill identity rejection.
+Validation for this correction: 143 Python tests and 21 JavaScript checks passed;
+`git diff --check` passed. SQLite checks the query result, not MariaDB isolation
+or physical scanner behavior.
+
+## Earlier shared-input implementation validation
 
 - 300 Python tests passed across shared inputs, existing certification/retry/recovery,
   output declarations, Material Runs/receipts, containers, operation closure, WIP,
