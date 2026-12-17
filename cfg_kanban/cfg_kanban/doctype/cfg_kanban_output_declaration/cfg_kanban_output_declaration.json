@@ -37,7 +37,9 @@
   "cancelled_on",
   "cancelled_by",
   "cancel_action_key",
-  "cancel_request_fingerprint"
+  "cancel_request_fingerprint",
+  "source_progress",
+  "planned_batch"
  ],
  "fields": [
   {
@@ -283,6 +285,20 @@
    "fieldtype": "Data",
    "read_only": 1,
    "hidden": 1
+  },
+  {
+   "fieldname": "source_progress",
+   "label": "Exact Final Production Progress",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Kanban Operation Progress"
+  },
+  {
+   "fieldname": "planned_batch",
+   "label": "Planned Receipt Batch",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Batch"
   }
  ],
  "permissions": [

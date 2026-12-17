@@ -1,13 +1,21 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.73
+**Guide version:** 2.74
 
 **Updated:** 16 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.74 Shared Certification Inputs:** one opt-in Certificate Card accepts identified
+pending output and existing ERP stock, including mixed inputs. Physical inspection and
+new pending tags may be recorded before source receipt; final Repack, certificate issuance
+and tag release require exact ERP settlement. Optional certification remains independent
+of source WO completion. See [setup and acceptance](TEST_CERTIFICATE_SHARED_INPUTS.md).
+The existing production receipt/Job Card gates remain in force; this is not a new
+partial-Manufacture receipt feature.
 
 **2.73 Plain-number QR entry:** Scanner Help → **Print Command Labels** now
 has separate **Number Input Values** and selectable **Plain Numbers** / **Add
@@ -5441,7 +5449,55 @@ Start, Complete and Cancel Certificate Process dialogs show **Scanner Ready** an
 scanner field armed. Quantity, field-arm, physical identity, Confirm and Cancel scans restore focus
 after success, validation error and message dismissal.
 
-Production sequence:
+### Optional certification from declared output or existing stock
+
+On a Certificate Master, **Certificate Material Inputs**
+(`certificate_process_input_mode`) defaults to **Stock Tags Only**. Choose
+**Stock and Declared Output** for one shared Card/workflow. Disable **Reuse Source
+Tag** (`certificate_process_reuse_source_tag`) and use new main output tags. For
+micro-lots choose **Consolidated Partial Progress**. Source Item/Stock UOM and
+Batch/result-Set compatibility remain enforced; source certificate prerequisites
+and Retain evidence require eligible posted stock.
+
+On the producing Master enable **Allow Declared Output for Optional Certification**
+(`enable_certification_output_handoff`) alongside station declarations. The washing/output
+operator chooses the exact Production Progress and planned Batch when required.
+`CFG Kanban Output Declaration.source_progress` and `planned_batch` preserve those
+facts. Several candidate progress records require numbered choice; never infer
+physical origin from the most recent timestamp.
+
+In Start Certificate Process, scan material quantity then the actual mesh or Stock Tag.
+The server identifies its pending/posted state and exact occupancy. Add inputs in their
+physical use order and Confirm once. `CFG Certificate Input` holds each claim, original
+source snapshot, `released_qty` and later `bound_handling_unit`/`bound_stock_entry`.
+`CFG Process Certificate Run.unified_inputs` snapshots the selected mode. The server
+serializes claims and rejects stale container contents or duplicate source identities.
+
+Progress stores immutable `input_allocations_json` and `output_group` on
+`CFG Certificate Process Progress`. Several unused output tags may form separate
+`CFG Certificate Output` groups within one Run. Pending groups cannot activate stock.
+Close returns unused quantities and shows **Awaiting Source ERP Stock** where needed.
+After exact Manufacture feedback binds/reserves the claimed HUT, use **Check Stock /
+Prepare Repack**. Native Repack submission revalidates its approved rows and exact
+sources. Only submitted feedback issues certificates, activates output tags and completes
+the Run. Ordinary unselected FG and the production WO keep their existing lifecycle.
+Later certification from remaining ERP stock uses a new Run on the same reusable Card;
+it does not reopen that WO or manufacture the stock again.
+
+Use `CFG:CMD:ADD_CERTIFICATE_INPUT`, `CFG:CMD:REMOVE_CERTIFICATE_INPUT`,
+`CFG:CMD:OUTPUT_PROGRESS`, `CFG:CMD:OUTPUT_BATCH`, existing quantity/field-arm commands,
+numbered choices and Confirm/Cancel. New labels are in Scanner Help's command catalogue.
+Stock Tags Only retains the previous single-source/reuse/merge path. Controlled recovery
+handles the shared path's exact multiple source/output allocations; direct source reversal
+and pending output activation are blocked.
+
+The normal all-Job-Cards receipt controls remain unchanged. Early physical work can wait
+for the full receipt; final certified release during an unfinished WO needs the separately
+audited controlled partial-Manufacture extension. The general independent-WO adapter and
+serial-controlled shared inputs are outside this increment. See
+[exact setup, restrictions and acceptance record](TEST_CERTIFICATE_SHARED_INPUTS.md).
+
+### Production sequence
 
 1. Keep **Control Type = Production**, select the normal BOM, and configure Operations normally.
 2. Add certificate requirements to the exact Operation and gate stage. **Before Operation Start**
@@ -5541,6 +5597,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.74 | 16 December 2026 | Added opt-in shared pending/ERP certification inputs, exact declaration/cohort claims, immutable micro-lot allocations and pending output groups, source receipt binding, native Repack settlement guards, scanner selection and controlled multi-source recovery. Existing production receipt gates remain unchanged; live acceptance pending. |
 | 2.73 | 16 December 2026 | Added printable raw number/+number QR choices, exact output-boundary arithmetic, explicit scanner routing/source-identity priority and reusable opt-in numeric helper. Existing material/run confirmation and permissions remain unchanged. |
 | 2.72 | 16 December 2026 | Added explicit Approved Companies to browser-paired TVs, delegated read-only Stock Balance and complete Profile Sequence playback, source-bound receipts, controlled manager setup and fail-closed freshness/access checks. |
 | 2.71 | 16 December 2026 | Added independent read-only Profile Sequence combinations with ordered source profiles, complete page rotation, per-source page duration, pause/dialog/lifecycle safeguards, native permission checks and existing provider/cache reuse. |

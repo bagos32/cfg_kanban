@@ -1,0 +1,146 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Certificate Output",
+ "module": "CFG Kanban",
+ "autoname": "COUT-.YYYY.-.#####",
+ "track_changes": 1,
+ "field_order": [
+  "status",
+  "certificate_process_run",
+  "company",
+  "tag_code",
+  "active_tag_key",
+  "result_certificate_set",
+  "output_batch",
+  "printed_expiry",
+  "good_qty",
+  "handling_unit",
+  "repack_detail",
+  "claimed_on",
+  "posted_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "status",
+   "label": "Status",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Pending\nERP Posted\nCancelled",
+   "default": "Pending",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "certificate_process_run",
+   "label": "Certificate Run",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Process Certificate Run",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "tag_code",
+   "label": "Output Tag Code",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "active_tag_key",
+   "label": "Active Output Tag Claim",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "result_certificate_set",
+   "label": "Result Set",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Process Certificate Set",
+   "reqd": 1
+  },
+  {
+   "fieldname": "output_batch",
+   "label": "Output Batch",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Batch"
+  },
+  {
+   "fieldname": "printed_expiry",
+   "label": "Printed Expiry",
+   "fieldtype": "Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "good_qty",
+   "label": "Reported Good Quantity",
+   "fieldtype": "Float",
+   "read_only": 1
+  },
+  {
+   "fieldname": "handling_unit",
+   "label": "Released Output HUT",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Kanban Handling Unit"
+  },
+  {
+   "fieldname": "repack_detail",
+   "label": "Repack Output Detail",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "claimed_on",
+   "label": "Claimed On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "posted_on",
+   "label": "Posted On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Manufacturing User",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "Manufacturing Manager",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "Stock User",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "Stock Manager",
+   "read": 1,
+   "report": 1
+  }
+ ]
+}

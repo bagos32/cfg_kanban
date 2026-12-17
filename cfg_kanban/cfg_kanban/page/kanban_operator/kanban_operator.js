@@ -472,6 +472,10 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			SCAN_MATERIALS: open_scanner_material_trace,
 			SUBMIT_MATERIALS: submit_scanner_material_entry,
 			START_CERTIFICATE_PROCESS: open_certificate_process_start,
+            ADD_CERTIFICATE_INPUT: open_certificate_process_start,
+            OUTPUT_PROGRESS: () => open_output_declaration("CFG:CMD:OUTPUT_PROGRESS"),
+            OUTPUT_BATCH: () => open_output_declaration("CFG:CMD:OUTPUT_BATCH"),
+            REMOVE_CERTIFICATE_INPUT: () => remove_certificate_input(state.active_certificate_dialog?.dialog),
 			COMPLETE_CERTIFICATE_PROCESS: open_certificate_process_completion,
 			REPORT_CERTIFICATE_PROGRESS: open_certificate_process_progress,
 			CLOSE_CERTIFICATE_PROCESS: close_consolidated_certificate_process,
@@ -1129,10 +1133,10 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
             <p>${__("Number Input labels: Scanner Help → Print Command Labels → Number Input Values creates Plain Numbers and Add Numbers QR codes. In Start Material Run, 100 sets New Output Boundary; +5 changes 100 to 105 (blank starts at zero). These raw numbers do not change Material Quantity; use CFG:QTY:MATERIAL:n for that. Numeric physical source IDs keep their server lookup priority. Scan CFG:CMD:MATERIAL_RUN_BOUNDARY first to explicitly use a conflicting number as the boundary. Addition to text is refused; existing numbered selection and other pages retain their own rules.")}</p>
 			<p>${__("Start Material Run shows an ordered Ready to confirm checklist: new output boundary when required, destination Hopper if configured, previous-operation Hopper input, then each configured material quantity and physical source. Red rows show missing/invalid evidence; green rows show checked quantities and sources. Recognized physical sources may be scanned out of order and map by Item. A source-first scan waits for quantity. CFG:SELECT:n selects a material; NEXT_MATERIALS/PREVIOUS_MATERIALS page choices. CFG:CMD:MATERIAL_RUN_BOUNDARY explicitly captures the new output boundary next; incoming source boundaries never replace it. Touch uses Apply Quantity and Read Scan. Confirm rechecks stock, FEFO and input certificates; Cancel returns scanner focus.")}</p>
 			<p>${__("Work Order yield/quantity exceptions: scan CFG:CMD:APPROVE_WO_YIELD or CFG:CMD:REVOKE_WO_YIELD, choose context, scan reason and Confirm. Corrections: CFG:CMD:CORRECT_MATERIAL_USE, choose operation then allocation with CFG:SELECT:n, scan CFG:QTY:MATERIAL:n and a reason, then Confirm. Cancel is safe. Submitted ERP records require controlled recovery. For certificate-controlled material, prepare Start Material Run with Quantity, source tag and Confirm while Ready, then Start Operation. Both input gate stages are checked before each run and again at progress. Progress actual material quantities use each component stock UOM. Lists use ten numbered choices per page; CFG:CMD:NEXT_MATERIALS and CFG:CMD:PREVIOUS_MATERIALS change pages.")}</p>
-			<p><strong>${__("Certificate Process commands")}</strong>: <code>CFG:CMD:START_CERTIFICATE_PROCESS</code>, <code>CFG:CMD:COMPLETE_CERTIFICATE_PROCESS</code>, <code>CFG:CMD:REPORT_CERTIFICATE_PROGRESS</code>, <code>CFG:CMD:CLOSE_CERTIFICATE_PROCESS</code>, <code>CFG:CMD:SUBMIT_CERTIFICATE_PROCESS</code>, <code>CFG:CMD:CANCEL_CERTIFICATE_PROCESS</code>. Field-arm commands are <code>CFG:CMD:CERTIFICATE_OUTPUT_TAG</code>, <code>CFG:CMD:CERTIFICATE_BATCH</code>, <code>CFG:CMD:CERTIFICATE_EXPIRY</code>, <code>CFG:CMD:CERTIFICATE_SERIAL_START</code>, and <code>CFG:CMD:CERTIFICATE_SERIAL_END</code>. Scan the field command and then its physical/value barcode.</p>
+			<p><strong>${__("Certificate Process commands")}</strong>: <code>CFG:CMD:START_CERTIFICATE_PROCESS</code>, <code>CFG:CMD:COMPLETE_CERTIFICATE_PROCESS</code>, <code>CFG:CMD:REPORT_CERTIFICATE_PROGRESS</code>, <code>CFG:CMD:CLOSE_CERTIFICATE_PROCESS</code>, <code>CFG:CMD:SUBMIT_CERTIFICATE_PROCESS</code>, <code>CFG:CMD:CANCEL_CERTIFICATE_PROCESS</code>. Unified Material Inputs also use <code>CFG:CMD:ADD_CERTIFICATE_INPUT</code>, <code>CFG:CMD:REMOVE_CERTIFICATE_INPUT</code>, numbered <code>CFG:SELECT:1</code>–<code>CFG:SELECT:10</code> and Next/Previous Material Choices. Field-arm commands are <code>CFG:CMD:CERTIFICATE_OUTPUT_TAG</code>, <code>CFG:CMD:CERTIFICATE_BATCH</code>, <code>CFG:CMD:CERTIFICATE_EXPIRY</code>, <code>CFG:CMD:CERTIFICATE_SERIAL_START</code>, and <code>CFG:CMD:CERTIFICATE_SERIAL_END</code>. Scan the field command and then its physical/value barcode.</p>
 			<p><strong>${__("Work Order Process Certificates")}</strong>: ${__("Use the normal Start Operation, Start Material Run, Material Quantity, physical source-tag, Report Progress, Scan Material Tags, Submit Material Entry, Confirm, Cancel, and numbered Select labels. Certificate gates run automatically for the configured Operation; do not scan the same material again from the main Production Card after a Process/Station Card recorded it against the shared Job Card.")}</p>
 			<p><small>${__("Material Run Control is optional per operation. When enabled, scan Start Material Run, select the operation if requested, scan the first output serial/boundary when required, then scan Material Quantity and the physical source Stock Tag for each tracked component. Confirm opens the run. Prepare Receipt uses finalized Material Run actuals; unused BOM balances stay in stock. Printed expiry stays consistent within each Process Card cycle. At receipt, scan CFG:CMD:RECEIPT_USE_PRINTED_EXPIRY or CFG:CMD:RECEIPT_STANDARD_EXPIRY; CFG:CMD:RECEIPT_BATCH arms the next Finished Batch ID scan. Automatic expiry copying requires one matching consumed printed date. Save an older Manufacture Draft and reopen Scan Material Tags to refresh its inputs. Ordinary operations and No Run Tracking components retain normal material confirmation.")}</small></p>
-			<p><small>${__("Bundle / Tag Finished Output: scan PACK_FINISHED_OUTPUT, the Workstation Queue Card, select the exact Work Order with CFG:SELECT:1–10, set CFG:QTY:GOOD:n, scan a new main tag and/or an empty Production Output Container, then Confirm. OUTPUT_TAG / OUTPUT_BIN / OUTPUT_STATION re-arm identities; OUTPUT_REASON arms notes. NEXT_MATERIALS / PREVIOUS_MATERIALS page choices. CANCEL_OUTPUT_DECLARATION selects a declaration for reason-bound cancellation; PACK_FINISHED_OUTPUT returns to bundling. Cancel exits. Pending confirmations retain their original payload across reopen/refresh. These are reported-good reservations; supervisor receipt submission activates stock.")}</small></p>
+			<p><small>${__("Bundle / Tag Finished Output: scan PACK_FINISHED_OUTPUT, the Workstation Queue Card, select the exact Work Order with CFG:SELECT:1–10, set CFG:QTY:GOOD:n, scan a new main tag and/or an empty Production Output Container, then Confirm. OUTPUT_TAG / OUTPUT_BIN / OUTPUT_STATION re-arm identities; OUTPUT_REASON arms notes. Handoff-enabled Masters require an exact numbered Production Progress selection via OUTPUT_PROGRESS and the planned Batch via OUTPUT_BATCH. NEXT_MATERIALS / PREVIOUS_MATERIALS page choices. CANCEL_OUTPUT_DECLARATION selects a declaration for reason-bound cancellation; PACK_FINISHED_OUTPUT returns to bundling. Cancel exits. Pending confirmations retain their original payload across reopen/refresh. These are reported-good reservations; supervisor receipt submission activates stock.")}</small></p>
 			<p><small>${__("FEFO / FIFO Isolation: STOCK_ISOLATION opens Logistics; scan tag/bin, select the exact numbered target, ISOLATE_STOCK or RELEASE_STOCK, reason and Confirm. ISOLATION_SOURCE arms a new source; Next/Previous Material Choices page targets; Cancel exits. Bin rules cover current/future loads until released; tag rules follow stock splits/replacements. Batch rules remain independent. An unrestricted Supervisor with Override permission is required. Explicit scans still enforce normal validity.")}</small></p>
 			<p><small>${__("Open Route: CFG:CMD:START_ROUTE_DELIVERY opens Plan/Site visit selection. PLAN_ROUTE_STOP, APPROVE_ROUTE_ORDER and SKIP_ROUTE_STOP are Supervisor actions. In the active route Session use ALLOCATE_ROUTE_STOCK, scan source or ERP Item/Batch, select prepared/unassigned stock, Material Qty and Confirm. ROUTE_CAMERA, numbered choices, paging and Cancel are supported. Trip Handover: CFG:CMD:TRIP_HANDOVER opens the full-page trip/Plan summary and per-item decisions. HANDOVER_NEXT_STEP follows the closure guide: open all Reviews, complete all movements, count the lorry once, then reuse that current count for each Plan. Its Scanner Help covers items, destinations, quantities, reasons, approval, unused cancellation and all destination movements. Old collected returns retain their QC receipt workflow. Guided leftovers: CFG:CMD:RECOVER_DISPATCH opens the active Review recovery. Select a route, RECOVERY_REASON, reason and Confirm. Scan sources; numbered loose row, Material Qty and Confirm. RECOVERY_PREPARE / POST each use Confirm. RECOVERY_CANCEL needs a new reason; Refresh/Camera/Source commands and paging are supported. Post, close a fresh D3 count and Finish Review. Close Route checks submitted delivery/proof and Plan stock without a whole-lorry count. CFG:CMD:CLOSE_DISPATCH_PLAN opens standalone Open Route Stock closure; choose the completed return Manifest, or CLOSE_PLAN_RETURN then scan it, DISPATCH_REVIEW_REASON and reason, Confirm. Use E5 for unresolved evidence. Dispatch reconciliation: CFG:CMD:REVIEW_DISPATCH opens the Plan review. FINISH_DISPATCH_REVIEW selects the closing choice; HOLD_DISPATCH_REVIEW and RESUME_DISPATCH_REVIEW need a reason. Scan a closed D3 KREC count, numbered choice and Confirm. DISPATCH_REVIEW_MOVEMENT arms submitted transfer evidence; CAMERA/COUNT/REASON/REFRESH commands are available. Close-trip stock-stays releases commitments; Continue Same Plan Overnight retains them until Resume. Panel navigation: CFG:CMD:DRIVER_ROUTE / LOGISTICS_PANEL switches the field panel, retaining the current Trip per operator. Customer product checks: VERIFY_DELIVERY_GOODS opens the current Session checklist; scan allocated Stock Tags / box or loaded bin QRs. Untagged stock: numbered Item/Batch, CFG:QTY:MATERIAL:&lt;count&gt;, CONFIRM. Green means the exact check was saved; DN submission and proof remain mandatory. Warehouse delivery/pickup: CFG:CMD:START_WAREHOUSE_DELIVERY opens prepared Plan/Site selection without a lorry. CONFIRM_CUSTOMER_ALLOCATION, CREATE_CUSTOMER_DELIVERY_NOTE and ACKNOWLEDGE_PICKUP operate on the current Customer Session. DELIVERY_RECIPIENT arms a recipient name. Numbered fields, Confirm/Cancel and DELIVERY_CAMERA are supported. Signature/photo tools use the existing private proof controls. Prepared Customer Delivery: CFG:CMD:START_PREPARED_DELIVERY opens Logistics. Scan the loaded Plan and exact Customer Site; use numbered choices and Confirm. Camera is available with PREPARED_DELIVERY_CAMERA; CANCEL exits. Continue with the existing Delivery Note/proof workflow. Release Stock Tag: CFG:CMD:RELEASE_CONTAINER_STOCK opens Logistics. Scan the source container or contained tag, select the exact numbered fill, Material Qty, an unused Main tag for internal/partial stock, reason and Confirm. A full physical-tag release can keep its existing tag. No destination bin, ERP consumption or warehouse movement is created. Intermediate Hopper WIP remains in Recover Hopper. Move / Repack received stock: CFG:CMD:MOVE_CONTAINER_STOCK opens Logistics. Tablets have Scan with Camera and source/destination/new-tag camera buttons; CFG:CMD:REPACK_CAMERA opens the general camera. Destination means an existing reusable container; unused range tags belong in Optional New Preprinted Main Tag after an empty bin is selected. Scan source, Material Qty, destination, reason and Confirm. Existing compatible destination stock keeps its tag and combines quantities. REPACK_SOURCE / REPACK_DESTINATION / REPACK_NEW_TAG / REPACK_REASON arm fields; numbered choices and Next/Previous Material Choices select fills. Cancel preserves any unacknowledged move for its original operator to retry. Operation Hopper WIP uses Recover Hopper.")}</small></p>
 			<p><small>${__("Operation Hoppers: configure Fill Hopper on Rinse and Consume Hopper on Packing with the same Hopper Warehouse. In Start Material Run, scan the boundary, the physical Hopper, then each Material Quantity/source tag and Confirm. Rinse progress loads good output; Packing progress consumes the selected fill. Loaded and available quantities use the finished Item stock UOM. A Hopper may still contain WIP after this Operation Card allocation is complete: Cancel, Close Operation Cycle, then allocate the next cycle against remaining Job Card demand. The main Production Card shows the larger Work Order scope. Close Operation Cycle releases unused raw-material reservations; used quantities remain pending ERP settlement. PPHU Hopper Change records trace context only and does not load stock.")}</small></p>
@@ -1642,7 +1646,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			<small>${__("Priority")}: ${e(task.priority)} · ${__("Due")}: ${e(task.due_on || "-")}</small></div>`));
 	}
 
-	async function open_output_declaration() {
+	async function open_output_declaration(initialCommand) {
 		if (state.active_output_declaration || state.opening_output_declaration) return state.active_output_declaration?.focus();
 		if (!state.operator || !state.session_token) return scanner_command_message(__("Identify the operator first."));
 		state.opening_output_declaration=true;
@@ -1655,6 +1659,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 				onClose:()=>{state.active_output_declaration=null;restore_scanner_focus();},
 				success:async()=>{frappe.show_alert({message:__("Output declaration recorded. Stock remains pending ERP submission."),indicator:"green"});if(state.context?.card)await load_card(state.context.card.qr_code || state.context.card.card_number);}
 			});
+            if (typeof initialCommand === "string" && state.active_output_declaration) await state.active_output_declaration.scan(initialCommand);
 		} catch(error){scanner_command_message(error.message || __("Output declaration could not open."));}
 		finally{state.opening_output_declaration=false;}
 	}
@@ -3817,6 +3822,12 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			return;
 		}
 		const run = context.run;
+        if (run.unified_inputs) {
+            const sources = (context.input_rows || []).map(row => `<tr><td>${e(row.source_code)}</td><td>${e(row.source_kind)}</td><td>${e(Number(row.qty)-Number(row.released_qty||0))} ${e(run.stock_uom)}${Number(row.released_qty||0)>0?` (${e(row.released_qty)} returned)`:""}</td><td>${e(row.status)}</td></tr>`).join("");
+            const tags = (context.output_rows || []).map(row => `<div>${e(row.tag_code)} · ${e(row.status === "Pending" ? __("Pending ERP Settlement — unavailable for dispatch") : row.status)}</div>`).join("");
+            $root.append(`<div class="frappe-card p-3 mb-3"><h5>${__("Material Inputs — same Card for declared output and ERP stock")}</h5><p>${__("Quantities follow the confirmed input order. Each micro-lot retains its exact source allocations.")}</p><table class="table table-sm"><thead><tr><th>${__("Physical Source")}</th><th>${__("Source Type")}</th><th>${__("Selected")}</th><th>${__("ERP Readiness")}</th></tr></thead><tbody>${sources}</tbody></table>${tags}</div>`);
+            if (run.status === "Awaiting Source ERP Stock") $root.append(`<div class="alert alert-warning"><strong>${__("Physical work recorded — Awaiting Source ERP Stock")}</strong><br>${__("The exact source Manufacture must post before Repack and certified tag release. Use Check Stock / Prepare Repack after posting. Do not report the physical work again.")}</div>`);
+        }
 		const batch_line = context.batch_controlled
 			? `${__("ERPNext Batch control")}: <strong>${e(run.source_batch || __("captured when source tag is scanned"))}</strong>`
 			: `${__("ERPNext Batch control")}: <strong>${__("Not enabled for this Item")}</strong>`;
@@ -3857,7 +3868,10 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		if (run.status === "Awaiting ERP Submission" && state.operator.permissions.complete) {
 			add_action($actions, __("Submit ERPNext Repack"), "btn-primary", submit_certificate_process);
 		}
-		if (["Ready", "In Progress"].includes(run.status) && state.operator.permissions.start) {
+        if (run.unified_inputs && run.status === "Awaiting Source ERP Stock" && state.operator.permissions.complete) {
+            add_action($actions, __("Check Stock / Prepare Repack"), "btn-primary", close_consolidated_certificate_process);
+        }
+		if (["Ready", "In Progress", ...(run.unified_inputs ? ["Awaiting Source ERP Stock"] : [])].includes(run.status) && state.operator.permissions.start) {
 			add_action($actions, __("Cancel Certificate Process"), "btn-danger", cancel_certificate_process);
 		}
 	}
@@ -3867,6 +3881,8 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		if (!context || context.run.status !== "Ready") {
 			return scanner_command_message(__("No released Certificate Process is ready to start."));
 		}
+        const shared = Boolean(context.run.unified_inputs), startToken = frappe.utils.get_random(24);
+        let starting = false;
 		const dialog = new frappe.ui.Dialog({
 			title: __("Start Certificate Process"),
 			fields: [
@@ -3874,27 +3890,82 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 				{ fieldname: "scanner_status", fieldtype: "HTML" },
 				{ fieldname: "selected_qty", label: __("Selected Quantity"), fieldtype: "Float", reqd: 1, default: context.run.planned_qty },
 				{ fieldname: "source_tag", label: __("Source Stock Tag"), fieldtype: "Data", reqd: 1, read_only: 1 },
-				{ fieldname: "source_camera", label: __("Camera Scan Source Tag"), fieldtype: "Button",
-					click: () => open_camera_scanner((value) => dialog.set_value("source_tag", value)) },
+                { fieldname: "source_camera", label: __("Camera Scan Source Tag"), fieldtype: "Button",
+                    click: () => open_camera_scanner(async (value) => { await dialog.set_value("source_tag", value); if (shared) await add_certificate_input(dialog); }) },
+                { fieldname: "selected_inputs", fieldtype: "HTML", hidden: !shared },
+                { fieldname: "add_input", label: __("Add Scanned Material Input"), fieldtype: "Button", hidden: !shared,
+                    click: () => add_certificate_input(dialog) },
+                { fieldname: "remove_input", label: __("Remove Selected Input"), fieldtype: "Button", hidden: !shared,
+                    click: () => remove_certificate_input(dialog) },
 				{ fieldname: "scanner_command", label: __("Scanner Input"), fieldtype: "Data" },
 			],
 			primary_action_label: __("Start"),
 			primary_action: async (values) => {
+                if (starting || dialog.cfg_input_busy) return scanner_command_message(__("Wait for the current source validation before confirming."));
+                if (shared && !dialog.cfg_certificate_sources?.length) await add_certificate_input(dialog);
+                if (shared && !dialog.cfg_certificate_sources?.length) return;
+                starting = true; dialog.cfg_starting = true;
 				try {
 					await frappe.call({ method: "cfg_kanban.services.certificate_process.start_certificate_process", args: {
 						cycle_name: context.run.kanban_cycle, source_scan: values.source_tag,
-						qty: values.selected_qty, event_token: frappe.utils.get_random(24),
+                        qty: shared ? dialog.cfg_certificate_sources.reduce((n,row) => n + Number(row.qty), 0) : values.selected_qty,
+                        sources: shared ? JSON.stringify(dialog.cfg_certificate_sources.map(row => ({scan_value:row.scan_value,qty:row.qty,source_identity:row.source_identity}))) : undefined,
+                        event_token: startToken,
 						operator_session_token: state.session_token,
 					}, freeze: true, freeze_message: __("Starting Certificate Process...") });
 					dialog.hide();
 					await load_card(state.context.card.qr_code || state.context.card.card_number);
 				} finally {
+                    starting = false; dialog.cfg_starting = false;
 					rearm_certificate_scanner(dialog);
 				}
 			},
 		});
+        dialog.cfg_certificate_sources = [];
+        dialog.cfg_certificate_source_page = 0;
+        dialog.cfg_unified_inputs = shared;
+        if (shared) dialog.fields_dict.instruction.$wrapper.html(`<div class="alert alert-info">${__("Scan Material Quantity then the actual mesh or Stock Tag. The server identifies pending output or ERP stock. Add all inputs in their physical use order, then Confirm to start this one Card.")}</div>`);
 		activate_certificate_dialog(dialog, "start");
 	}
+
+
+    function render_certificate_inputs(dialog) {
+        if (!dialog.cfg_unified_inputs) return;
+        const e = frappe.utils.escape_html, sources = dialog.cfg_certificate_sources || [];
+        const offset = Number(dialog.cfg_certificate_source_page || 0) * 10;
+        dialog.fields_dict.selected_inputs.$wrapper.html(`<p>${__("Selected inputs: {0} / {1} {2}", [sources.reduce((n,row) => n+Number(row.qty),0),state.context.certificate_process.run.planned_qty,state.context.certificate_process.run.stock_uom])}</p>` + sources.slice(offset,offset+10).map((row,index) => `<button class="btn btn-default cfg-cert-input-choice" data-index="${offset+index}" type="button">${index+1}. ${e(row.source_code)} · ${e(row.qty)} · ${e(row.source_kind)} ${dialog.cfg_certificate_selected === offset+index ? "✓" : ""}</button>`).join("<br>"));
+        dialog.fields_dict.selected_inputs.$wrapper.find(".cfg-cert-input-choice").on("click",function(){dialog.cfg_certificate_selected=Number(this.dataset.index);render_certificate_inputs(dialog);rearm_certificate_scanner(dialog);});
+    }
+
+    async function add_certificate_input(dialog) {
+        if (!dialog?.cfg_unified_inputs || dialog.cfg_input_busy || dialog.cfg_starting) return;
+        dialog.cfg_input_busy = true;
+        try {
+            const scan = dialog.get_value("source_tag"), qty = Number(dialog.get_value("selected_qty"));
+            if (!scan || !(qty > 0)) throw new Error(__("Scan a positive Material Quantity and the exact mesh or Stock Tag."));
+            const response = await frappe.call({method:"cfg_kanban.services.certificate_inputs.preview_certificate_input",args:{cycle_name:state.context.certificate_process.run.kanban_cycle,scan_value:scan,qty,operator_session_token:state.session_token}});
+            const row = response.message;
+            const sources = dialog.cfg_certificate_sources;
+            if (sources.some(value => value.source_kind === row.source_kind && value.source_code === row.source_code)) throw new Error(__("That physical source is already selected. Remove its row before changing its quantity."));
+            if (sources.reduce((n,value) => n+Number(value.qty),qty) > Number(state.context.certificate_process.run.planned_qty)) throw new Error(__("Combined inputs exceed this Card quantity."));
+            sources.push(row); dialog.cfg_certificate_selected=sources.length-1;
+            dialog.cfg_certificate_source_page=Math.floor((sources.length-1)/10);
+            render_certificate_inputs(dialog);
+        } catch (error) {
+            frappe.msgprint(error.message || __("Material input could not be added. Review the displayed server message."));
+            return false;
+        } finally { dialog.cfg_input_busy=false;rearm_certificate_scanner(dialog); }
+    }
+
+    function remove_certificate_input(dialog) {
+        if (!dialog?.cfg_unified_inputs || dialog.cfg_input_busy || dialog.cfg_starting) return;
+        const index=dialog.cfg_certificate_selected;
+        if (!Number.isInteger(index) || !dialog.cfg_certificate_sources[index]) return scanner_command_message(__("Choose the exact numbered input before removing it."));
+        dialog.cfg_certificate_sources.splice(index,1);
+        dialog.cfg_certificate_selected=null;
+        dialog.cfg_certificate_source_page=Math.max(0,Math.min(dialog.cfg_certificate_source_page,Math.ceil(dialog.cfg_certificate_sources.length/10)-1));
+        render_certificate_inputs(dialog);rearm_certificate_scanner(dialog);
+    }
 
 	function open_certificate_process_completion() {
 		const context = state.context?.certificate_process;
@@ -4006,11 +4077,11 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		const dialog = new frappe.ui.Dialog({
 			title: __("Report Certificate Progress"), size: "large",
 			fields: [
-				{ fieldname: "instruction", fieldtype: "HTML", options: `<div class="alert alert-info">${__("Record this physical micro-lot. It becomes visible as Pending ERP Consolidation; ERPNext stock is posted only when the Card is closed.")}</div>` },
+				{ fieldname: "instruction", fieldtype: "HTML", options: `<div class="alert alert-info">${__(run.unified_inputs ? "Record physical work against the confirmed input order. New tags remain pending until exact source ERP settlement and submitted Repack. A new unused tag starts another traceable output group." : "Record this physical micro-lot. It becomes visible as Pending ERP Consolidation; ERPNext stock is posted only when the Card is closed.")}</div>` },
 				{ fieldname: "scanner_status", fieldtype: "HTML" },
 				{ fieldname: "good_qty", label: __("Partial Good Quantity"), fieldtype: "Float", reqd: 1, default: remaining },
 				{ fieldname: "reject_qty", label: __("Partial Reject Quantity"), fieldtype: "Float", default: 0 },
-				{ fieldname: "output_tag", label: __("Same Consolidated Output Tag"), fieldtype: "Data", reqd: 1, read_only: 1 },
+				{ fieldname: "output_tag", label: __(run.unified_inputs ? "Output Tag for This Group" : "Same Consolidated Output Tag"), fieldtype: "Data", reqd: 1, read_only: 1 },
 				{ fieldname: "output_camera", label: __("Camera Scan Output Tag"), fieldtype: "Button",
 					click: () => open_camera_scanner((value) => dialog.set_value("output_tag", value)) },
 				{ fieldname: "output_batch", label: __("Output Batch"), fieldtype: "Data", depends_on: "eval:" + (context.batch_controlled ? "1" : "0") },
@@ -4105,14 +4176,14 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 
 	function close_consolidated_certificate_process() {
 		const run = state.context?.certificate_process?.run;
-		if (!run || run.status !== "In Progress" ||
-			run.progress_mode !== "Consolidated Partial Progress" || !(Number(run.good_qty || 0) > 0)) {
+		if (!run || !["In Progress", ...(run.unified_inputs ? ["Awaiting Source ERP Stock"] : [])].includes(run.status) ||
+            (!run.unified_inputs && run.progress_mode !== "Consolidated Partial Progress") || !(Number(run.good_qty || 0) > 0)) {
 			return scanner_command_message(__("Record positive Certificate Process progress before closing."));
 		}
 		const dialog = new frappe.ui.Dialog({
 			title: __("Close Certificate Process"),
 			fields: [
-				{ fieldname: "summary", fieldtype: "HTML", options: `<div class="alert alert-warning"><strong>${__("Create one consolidated ERPNext Repack?")}</strong><br>${__("Good: {0}; Reject: {1}; selected: {2} {3}", [run.good_qty, run.reject_qty, run.selected_qty, run.stock_uom])}</div>` },
+				{ fieldname: "summary", fieldtype: "HTML", options: `<div class="alert alert-warning"><strong>${__(run.unified_inputs ? "Finalize physical input usage and check exact ERP source settlement?" : "Create one consolidated ERPNext Repack?")}</strong><br>${__("Good: {0}; Reject: {1}; selected: {2} {3}", [run.good_qty, run.reject_qty, run.selected_qty, run.stock_uom])}</div>` },
 				{ fieldname: "scanner_status", fieldtype: "HTML" },
 				{ fieldname: "scanner_command", label: __("Scanner Input"), fieldtype: "Data" },
 			],
@@ -4151,7 +4222,10 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			.on("change.cfg-certificate-scan", async () => {
 				const value = scanner_field.get_value();
 				if (!value) return;
-				await handle_certificate_dialog_scan(dialog, value);
+                dialog.cfg_scan_queue = (dialog.cfg_scan_queue || Promise.resolve()).then(() => handle_certificate_dialog_scan(dialog,value)).catch(error => {
+                    scanner_command_message(error.message || __("The scan was not applied."));
+                }).finally(() => rearm_certificate_scanner(dialog));
+                await dialog.cfg_scan_queue;
 			})
 			.on("keydown.cfg-certificate-scan", (event) => {
 				if (event.key !== "Enter") return;
@@ -4188,6 +4262,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		const value = String(raw_value || "").trim();
 		await dialog.set_value("scanner_command", "");
 		const upper = value.toUpperCase();
+        if (dialog.cfg_starting) return rearm_certificate_scanner(dialog);
 		if (upper === "CFG:CMD:CANCEL") return dialog.hide();
 		if (upper === "CFG:CMD:CONFIRM") {
 			dialog.get_primary_btn().trigger("click");
@@ -4197,6 +4272,21 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			frappe.show_alert({ message: __("This micro-lot is awaiting acknowledgement. Scan Confirm to retry unchanged, or Cancel to keep it saved."), indicator: "orange" });
 			return rearm_certificate_scanner(dialog);
 		}
+        if (active.mode === "start" && dialog.cfg_unified_inputs) {
+            if (upper === "CFG:CMD:ADD_CERTIFICATE_INPUT") return add_certificate_input(dialog);
+            if (upper === "CFG:CMD:REMOVE_CERTIFICATE_INPUT") return remove_certificate_input(dialog);
+            if (["CFG:CMD:NEXT_MATERIALS","CFG:CMD:PREVIOUS_MATERIALS"].includes(upper)) {
+                const page=dialog.cfg_certificate_source_page+(upper.includes("NEXT_")?1:-1);
+                dialog.cfg_certificate_source_page=Math.max(0,Math.min(Math.ceil(dialog.cfg_certificate_sources.length/10)-1,page));
+                render_certificate_inputs(dialog);return rearm_certificate_scanner(dialog);
+            }
+            const selection=/^CFG:SELECT:(10|[1-9])$/.exec(upper);
+            if (selection) {
+                const index=dialog.cfg_certificate_source_page*10+Number(selection[1])-1;
+                if (!dialog.cfg_certificate_sources[index]) return scanner_command_message(__("Select a displayed input number."));
+                dialog.cfg_certificate_selected=index;render_certificate_inputs(dialog);return rearm_certificate_scanner(dialog);
+            }
+        }
 		const quantity = /^CFG:QTY:(MATERIAL|GOOD|REJECT):([+-]?\d+(?:\.\d+)?)$/i.exec(value);
 		if (quantity) {
 			const fieldname = active.mode === "start" ? "selected_qty" :
@@ -4224,6 +4314,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			return rearm_certificate_scanner(dialog);
 		}
 		await dialog.set_value(active.target, value);
+        if (active.mode === "start" && dialog.cfg_unified_inputs) await add_certificate_input(dialog);
 		if (active.mode === "start") active.target = "source_tag";
 		else if (active.mode === "cancel") active.target = "reason";
 		else active.target = "output_tag";
@@ -4245,7 +4336,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 
 	function cancel_certificate_process() {
 		const run = state.context?.certificate_process?.run;
-		if (!run || !["Ready", "In Progress"].includes(run.status)) {
+		if (!run || !["Ready", "In Progress", ...(run.unified_inputs ? ["Awaiting Source ERP Stock"] : [])].includes(run.status)) {
 			return scanner_command_message(__("This Certificate Process requires controlled supervisor recovery."));
 		}
 		const dialog = new frappe.ui.Dialog({

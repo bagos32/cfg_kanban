@@ -269,6 +269,9 @@ def sync_recovery_from_stock_entry(doc):
 
 
 def _reverse_physical_projection(recovery, run):
+    if getattr(run,"unified_inputs",0):
+        from cfg_kanban.services.certificate_inputs import recover_projection
+        return recover_projection(recovery,run)
     if recovery.previous_run_status == "Awaiting ERP Submission":
         _release_run_reservation(run, recovery)
         return
@@ -343,6 +346,9 @@ def _current_blocker(recovery, run):
 
 
 def _physical_reversal_blocker(run):
+    if getattr(run,"unified_inputs",0):
+        from cfg_kanban.services.certificate_inputs import recovery_blocker
+        return recovery_blocker(run)
     if not run.output_handling_unit:
         return "The completed Certificate Process has no output Stock Tag to reconcile"
     source = frappe.get_doc("CFG Kanban Handling Unit", run.source_handling_unit)

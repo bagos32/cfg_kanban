@@ -219,6 +219,8 @@ def _scanner_command_catalog(quantity_steps=None, number_steps=None):
             ("Output: Scan Main Tag Next", "CFG:CMD:OUTPUT_TAG", ""),
             ("Output: Scan Bin Next", "CFG:CMD:OUTPUT_BIN", ""),
             ("Output: Scan Reason Next", "CFG:CMD:OUTPUT_REASON", ""),
+            ("Output: Choose Exact Production Progress", "CFG:CMD:OUTPUT_PROGRESS", ""),
+            ("Output: Scan Planned Batch Next", "CFG:CMD:OUTPUT_BATCH", ""),
             ("Cancel Output Declaration", "CFG:CMD:CANCEL_OUTPUT_DECLARATION", ""),
             ("FEFO / FIFO: Tag or Bin Isolation", "CFG:CMD:STOCK_ISOLATION", ""),
             ("FEFO / FIFO: Isolate Stock", "CFG:CMD:ISOLATE_STOCK", ""),
@@ -365,6 +367,8 @@ def _scanner_command_catalog(quantity_steps=None, number_steps=None):
         ]),
         ("Certificate Process", [
             ("Start Certificate Process", "CFG:CMD:START_CERTIFICATE_PROCESS", ""),
+            ("Certificate: Add Scanned Input", "CFG:CMD:ADD_CERTIFICATE_INPUT", ""),
+            ("Certificate: Remove Selected Input", "CFG:CMD:REMOVE_CERTIFICATE_INPUT", ""),
             ("Complete Certificate Process", "CFG:CMD:COMPLETE_CERTIFICATE_PROCESS", ""),
             ("Report Certificate Progress", "CFG:CMD:REPORT_CERTIFICATE_PROGRESS", ""),
             ("Close Consolidated Certificate Process", "CFG:CMD:CLOSE_CERTIFICATE_PROCESS", ""),

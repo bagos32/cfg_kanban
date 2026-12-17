@@ -2,6 +2,10 @@ frappe.ui.form.on("CFG Process Certificate Run", {
 	refresh(frm) {
 		if (frm.is_new()) return;
 		frm.disable_save();
+        if (frm.doc.unified_inputs) {
+            frm.add_custom_button(__("Material Input Claims"), () => frappe.set_route("List", "CFG Certificate Input", {certificate_process_run: frm.doc.name}), __("View"));
+            frm.add_custom_button(__("Output Tag Groups"), () => frappe.set_route("List", "CFG Certificate Output", {certificate_process_run: frm.doc.name}), __("View"));
+        }
 		if (frm.doc.repack_stock_entry) {
 			frm.add_custom_button(__("Open ERPNext Repack"), () =>
 				frappe.set_route("Form", "Stock Entry", frm.doc.repack_stock_entry), __("View"));

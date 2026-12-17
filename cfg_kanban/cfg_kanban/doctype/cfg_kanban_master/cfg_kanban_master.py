@@ -292,6 +292,12 @@ class CFGKanbanMaster(Document):
         if self.certificate_process_progress_mode not in (
                 "Single Completion", "Consolidated Partial Progress"):
             frappe.throw("Unsupported Certificate Process progress and ERP consolidation mode")
+        if self.get("certificate_process_input_mode") not in (None, "", "Stock Tags Only", "Stock and Declared Output"):
+            frappe.throw("Unsupported Certificate Material Inputs mode")
+        if self.get("certificate_process_input_mode") == "Stock and Declared Output" and cint(frappe.db.get_value("Item",self.item_code,"has_serial_no")):
+            frappe.throw("Serial-controlled Items need a serial-specific certification mapping; shared pending inputs are not enabled for them")
+        if self.get("certificate_process_input_mode") == "Stock and Declared Output" and cint(self.certificate_process_reuse_source_tag):
+            frappe.throw("Unified Certificate Material Inputs use new output tags; disable Reuse Source Tag")
         for row in self.get("certificate_requirements") or []:
             row.operation = self.certificate_process_operation
         for row in self.get("certificate_output_rules") or []:

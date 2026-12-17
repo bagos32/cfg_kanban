@@ -50,8 +50,14 @@ def release_certificate_process(signal_name):
         "source_warehouse": master.source_warehouse,
         "output_warehouse": master.destination_warehouse or master.source_warehouse,
         "posting_mode": master.certificate_process_posting_mode,
+        "unified_inputs": int(master.get("certificate_process_input_mode") == "Stock and Declared Output"),
         "idempotency_key": canonical_key("certificate-process-run", signal.kanban_cycle),
-    }).insert(ignore_permissions=True)
+    })
+    if getattr(run,"unified_inputs",0):
+        from cfg_kanban.services.certificate_inputs import writing
+        with writing():run.insert(ignore_permissions=True)
+    else:
+        run.insert(ignore_permissions=True)
     cycle = frappe.get_doc("CFG Kanban Cycle", signal.kanban_cycle)
     set_cycle_state(cycle, "Released", event_type="Certificate Process Released",
                     reference_doctype=run.doctype, reference_name=run.name)
@@ -74,6 +80,8 @@ def get_certificate_process_context(cycle_name, operator_session_token=None):
     if not run_name:
         return None
     run = frappe.get_doc("CFG Process Certificate Run", run_name)
+    if getattr(run,"unified_inputs",0):
+        _require_run_operator(run,operator_session_token)
     if run.status == "Awaiting ERP Submission" and run.repack_stock_entry:
         reconcile_certificate_process(run.name)
         run.reload()
@@ -85,7 +93,14 @@ def get_certificate_process_context(cycle_name, operator_session_token=None):
         )
         if frappe.db.table_exists("CFG Process Certificate Recovery") else None
     )
+    extra = {}
+    if getattr(run, "unified_inputs", 0):
+        from cfg_kanban.services import certificate_inputs
+        profile, _ = _require_run_operator(run, operator_session_token)
+        certificate_inputs.assert_scope(run, profile)
+        extra = certificate_inputs.context(run)
     return {
+        **extra,
         "run": run.as_dict(),
         "progress_rows": frappe.get_all(
             "CFG Certificate Process Progress",
@@ -113,10 +128,16 @@ def get_certificate_process_context(cycle_name, operator_session_token=None):
 
 @frappe.whitelist()
 def start_certificate_process(cycle_name, source_scan, qty, event_token,
-                              operator_session_token=None):
+                              operator_session_token=None, sources=None):
     profile, session = require_operator(operator_session_token, "start")
     run = _locked_run(cycle_name)
     profile, session = _require_run_operator(run, operator_session_token, "start")
+    if getattr(run, "unified_inputs", 0):
+        from cfg_kanban.services import certificate_inputs
+        master = frappe.get_doc("CFG Kanban Master", run.kanban_master)
+        certificate_inputs.start_inputs(run, master, sources or [{"scan_value": source_scan, "qty": qty}],
+            event_token, profile, session)
+        return get_certificate_process_context(cycle_name, operator_session_token)
     if run.status == "In Progress":
         return get_certificate_process_context(cycle_name, operator_session_token)
     if run.status != "Ready":
@@ -171,6 +192,15 @@ def complete_certificate_process(cycle_name, good_qty, reject_qty=0,
     profile, session = require_operator(operator_session_token, "complete")
     run = _locked_run(cycle_name)
     profile, session = _require_run_operator(run, operator_session_token, "complete")
+    if getattr(run, "unified_inputs", 0):
+        from cfg_kanban.services import certificate_inputs
+        if run.status == "Completed":
+            return get_certificate_process_context(cycle_name,operator_session_token)
+        if run.status == "In Progress":
+            report_certificate_process_progress(cycle_name, good_qty, reject_qty, output_tag_scan,
+                output_batch, printed_expiry, first_output_serial, last_output_serial,
+                event_token, operator_session_token)
+        return close_consolidated_certificate_process(cycle_name, event_token, operator_session_token)
     if run.status not in ("In Progress", "Awaiting ERP Submission"):
         frappe.throw(f"Certificate Process cannot complete while it is {run.status}")
     if run.status == "Awaiting ERP Submission":
@@ -302,7 +332,10 @@ def report_certificate_process_progress(
         return get_certificate_process_context(cycle_name, operator_session_token)
     if run.status != "In Progress":
         frappe.throw(f"Certificate Process progress cannot be reported while it is {run.status}")
-    if run.progress_mode != "Consolidated Partial Progress":
+    unified = bool(getattr(run, "unified_inputs", 0))
+    if unified:
+        from cfg_kanban.services import certificate_inputs
+    if run.progress_mode != "Consolidated Partial Progress" and not unified:
         frappe.throw("This Certificate Process uses Single Completion")
     master = frappe.get_doc("CFG Kanban Master", run.kanban_master)
     good_qty, reject_qty = flt(good_qty), flt(reject_qty)
@@ -316,7 +349,8 @@ def report_certificate_process_progress(
         )
     if not cint(run.item_batch_controlled) and output_batch:
         frappe.throw("Output Batch is not accepted because this Item is not Batch controlled")
-    source = frappe.get_doc("CFG Kanban Handling Unit", run.source_handling_unit)
+    source = certificate_inputs.progress_source(run) if unified else frappe.get_doc("CFG Kanban Handling Unit", run.source_handling_unit)
+    allocation = certificate_inputs.allocate_progress(run, good_qty, reject_qty) if unified else []
     _validate_retain_evidence(master, source)
     resolved_batch = _resolve_output_batch(
         run.item_code, run.source_batch, output_batch, printed_expiry
@@ -324,13 +358,12 @@ def report_certificate_process_progress(
     result_set = _result_certificate_set(master, run.source_certificate_set)
     if run.result_certificate_set and run.result_certificate_set != result_set.name:
         frappe.throw("Certificate output rules changed after partial progress started")
-    output_identity = _progress_output_identity(
+    output_identity = certificate_inputs.output_identity(run, output_tag_scan, result_set.name, resolved_batch, printed_expiry) if unified else _progress_output_identity(
         run, source, output_tag_scan, result_set.name, resolved_batch
     )
-    _validate_progress_output_details(
-        run, resolved_batch, printed_expiry, output_identity
-    )
-    _claim_output_identity(run, output_identity)
+    if not unified:
+        _validate_progress_output_details(run, resolved_batch, printed_expiry, output_identity)
+        _claim_output_identity(run, output_identity)
     sequence = cint(frappe.db.get_value(
         "CFG Certificate Process Progress",
         {"certificate_process_run": run.name}, "max(sequence)",
@@ -344,6 +377,8 @@ def report_certificate_process_progress(
         "stock_uom": run.stock_uom, "operation": run.operation,
         "good_qty": good_qty, "reject_qty": reject_qty,
         "source_handling_unit": source.name,
+        "input_allocations_json": json.dumps(allocation, sort_keys=True) if unified else None,
+        "output_group": output_identity.get("group"),
         "output_tag_code": output_identity["visible_code"],
         "output_handling_unit": output_identity["handling_unit"],
         "output_tag_mode": output_identity["mode"],
@@ -396,7 +431,13 @@ def close_consolidated_certificate_process(
     profile, session = _require_run_operator(run, operator_session_token, "complete")
     if run.status == "Awaiting ERP Submission":
         return get_certificate_process_context(cycle_name, operator_session_token)
-    if run.status != "In Progress" or run.progress_mode != "Consolidated Partial Progress":
+    unified = bool(getattr(run, "unified_inputs", 0))
+    if unified:
+        from cfg_kanban.services import certificate_inputs
+    if unified and run.status == "Completed":
+        return get_certificate_process_context(cycle_name,operator_session_token)
+    if run.status not in (("In Progress", "Awaiting Source ERP Stock") if unified else ("In Progress",)) or (
+            run.progress_mode != "Consolidated Partial Progress" and not unified):
         frappe.throw("No consolidated Certificate Process is ready to close")
     master = frappe.get_doc("CFG Kanban Master", run.kanban_master)
     reported = flt(run.good_qty) + flt(run.reject_qty)
@@ -410,7 +451,13 @@ def close_consolidated_certificate_process(
     if not run.result_certificate_set or not (
             run.pending_output_tag_code or run.output_handling_unit):
         frappe.throw("Recorded partial progress has no controlled output identity")
-    _validate_consolidated_output_at_close(run)
+    if unified:
+        certificate_inputs.finalize_input_usage(run)
+        if not certificate_inputs.ready(run):
+            run.db_set("status", "Awaiting Source ERP Stock", update_modified=True)
+            return get_certificate_process_context(cycle_name, operator_session_token)
+    else:
+        _validate_consolidated_output_at_close(run)
     entry = _create_repack_entry(
         run, run.good_qty, run.result_certificate_set, run.output_batch
     )
@@ -443,6 +490,9 @@ def close_consolidated_certificate_process(
 def submit_certificate_process(run_name, event_token=None, operator_session_token=None):
     require_operator(operator_session_token, "complete")
     run = frappe.get_doc("CFG Process Certificate Run", run_name)
+    if getattr(run,"unified_inputs",0):
+        from cfg_kanban.services.certificate_inputs import _lock
+        run=_lock("CFG Process Certificate Run",run_name)
     _require_run_operator(run, operator_session_token, "complete")
     if run.status == "Completed":
         return get_certificate_process_context(run.kanban_cycle, operator_session_token)
@@ -488,15 +538,27 @@ def cancel_certificate_process(run_name, reason, event_token=None,
     if not (reason or "").strip():
         frappe.throw("Cancellation reason is required")
     run = frappe.get_doc("CFG Process Certificate Run", run_name)
+    if getattr(run,"unified_inputs",0):
+        from cfg_kanban.services.certificate_inputs import _lock
+        run=_lock("CFG Process Certificate Run",run_name)
     profile, session = _require_run_operator(run, operator_session_token, "start")
     if run.status == "Cancelled":
         return {"cancelled": True, "run": run.name}
-    if run.status not in ("Ready", "In Progress"):
+    unified = bool(getattr(run, "unified_inputs", 0))
+    if unified:
+        from cfg_kanban.services import certificate_inputs
+    if run.status not in (("Ready", "In Progress", "Awaiting Source ERP Stock") if unified else ("Ready", "In Progress")):
         frappe.throw(
             "A Certificate Process with an ERPNext Repack must be recovered through "
             "controlled supervisor cancellation"
         )
-    if run.status == "In Progress" and flt(run.selected_qty) > 0:
+    if unified:
+        certificate_inputs.assert_scope(run, profile)
+        has_progress = frappe.db.exists("CFG Certificate Process Progress", {"certificate_process_run": run.name, "status": "Recorded"})
+        if has_progress and profile.kanban_role not in ("Supervisor", "Development Proxy"):
+            frappe.throw("A Supervisor must reconcile physical progress and pending labels before cancellation")
+        certificate_inputs.cancel_inputs(run, reason.strip(), profile, session)
+    if not unified and run.status == "In Progress" and flt(run.selected_qty) > 0:
         post_quantity_event(
             event_type="Unreserve", qty=run.selected_qty, stock_uom=run.stock_uom,
             idempotency_key=canonical_key("certificate-process-cancel-unreserve", run.name),
@@ -537,11 +599,11 @@ def cancel_certificate_process(run_name, reason, event_token=None,
 
 
 def reconcile_certificate_process(run_name):
-    frappe.db.sql(
-        "select name from `tabCFG Process Certificate Run` where name=%s for update",
-        (run_name,),
+    rows=frappe.db.sql(
+        "select * from `tabCFG Process Certificate Run` where name=%s for update", (run_name,), as_dict=True,
     )
     run = frappe.get_doc("CFG Process Certificate Run", run_name)
+    if rows:run.update(rows[0])
     if run.status == "Completed":
         return run
     if run.status != "Awaiting ERP Submission" or not run.repack_stock_entry:
@@ -549,49 +611,54 @@ def reconcile_certificate_process(run_name):
     entry = frappe.get_doc("Stock Entry", run.repack_stock_entry)
     if entry.docstatus != 1:
         return run
-    source = frappe.get_doc("CFG Kanban Handling Unit", run.source_handling_unit)
-    post_quantity_event(
-        event_type="Unreserve", qty=run.selected_qty, stock_uom=run.stock_uom,
-        idempotency_key=canonical_key("certificate-process-unreserve", run.name),
-        source_handling_unit=source.name, item_code=run.item_code,
-        batch_no=run.source_batch, source_company=run.company,
-        source_warehouse=run.source_warehouse, reference_doctype=run.doctype,
-        reference_name=run.name, reason="ERPNext Repack submitted",
-    )
-    if run.output_handling_unit == source.name:
-        frappe.db.set_value("CFG Kanban Handling Unit", source.name, {
-            "process_certificate_set": run.result_certificate_set,
-            "batch_no": run.output_batch,
-            "current_warehouse": run.output_warehouse,
-        }, update_modified=True)
-        output = frappe.get_doc("CFG Kanban Handling Unit", source.name)
-    elif run.output_tag_mode == "Merge Existing":
-        output = frappe.get_doc("CFG Kanban Handling Unit", run.output_handling_unit)
-        post_quantity_event(
-            event_type="Merge", qty=run.good_qty, stock_uom=run.stock_uom,
-            idempotency_key=canonical_key("certificate-process-merge-existing", run.name),
-            source_handling_unit=source.name, destination_handling_unit=output.name,
-            item_code=run.item_code, batch_no=run.output_batch,
-            source_company=run.company, destination_company=run.company,
-            source_warehouse=run.source_warehouse,
-            destination_warehouse=run.output_warehouse,
-            reference_doctype=run.doctype, reference_name=run.name,
-            reason="ERPNext Repack submitted; certified output merged into compatible tag",
-        )
+    if getattr(run, "unified_inputs", 0):
+        from cfg_kanban.services import certificate_inputs
+        output_name = certificate_inputs.release_outputs(run, entry)
+        output = frappe.get_doc("CFG Kanban Handling Unit", output_name)
     else:
-        output = _activate_output_unit(run, source)
+        source = frappe.get_doc("CFG Kanban Handling Unit", run.source_handling_unit)
         post_quantity_event(
-            event_type="Split", qty=run.good_qty, stock_uom=run.stock_uom,
-            idempotency_key=canonical_key("certificate-process-split", run.name),
-            source_handling_unit=source.name, destination_handling_unit=output.name,
-            item_code=run.item_code, batch_no=run.output_batch,
-            source_company=run.company, destination_company=run.company,
-            source_warehouse=run.source_warehouse,
-            destination_warehouse=run.output_warehouse,
-            reference_doctype=run.doctype, reference_name=run.name,
-            reason="ERPNext Repack submitted; output certificate state activated",
+            event_type="Unreserve", qty=run.selected_qty, stock_uom=run.stock_uom,
+            idempotency_key=canonical_key("certificate-process-unreserve", run.name),
+            source_handling_unit=source.name, item_code=run.item_code,
+            batch_no=run.source_batch, source_company=run.company,
+            source_warehouse=run.source_warehouse, reference_doctype=run.doctype,
+            reference_name=run.name, reason="ERPNext Repack submitted",
         )
-    _issue_output_certificates(run, output)
+        if run.output_handling_unit == source.name:
+            frappe.db.set_value("CFG Kanban Handling Unit", source.name, {
+                "process_certificate_set": run.result_certificate_set,
+                "batch_no": run.output_batch,
+                "current_warehouse": run.output_warehouse,
+            }, update_modified=True)
+            output = frappe.get_doc("CFG Kanban Handling Unit", source.name)
+        elif run.output_tag_mode == "Merge Existing":
+            output = frappe.get_doc("CFG Kanban Handling Unit", run.output_handling_unit)
+            post_quantity_event(
+                event_type="Merge", qty=run.good_qty, stock_uom=run.stock_uom,
+                idempotency_key=canonical_key("certificate-process-merge-existing", run.name),
+                source_handling_unit=source.name, destination_handling_unit=output.name,
+                item_code=run.item_code, batch_no=run.output_batch,
+                source_company=run.company, destination_company=run.company,
+                source_warehouse=run.source_warehouse,
+                destination_warehouse=run.output_warehouse,
+                reference_doctype=run.doctype, reference_name=run.name,
+                reason="ERPNext Repack submitted; certified output merged into compatible tag",
+            )
+        else:
+            output = _activate_output_unit(run, source)
+            post_quantity_event(
+                event_type="Split", qty=run.good_qty, stock_uom=run.stock_uom,
+                idempotency_key=canonical_key("certificate-process-split", run.name),
+                source_handling_unit=source.name, destination_handling_unit=output.name,
+                item_code=run.item_code, batch_no=run.output_batch,
+                source_company=run.company, destination_company=run.company,
+                source_warehouse=run.source_warehouse,
+                destination_warehouse=run.output_warehouse,
+                reference_doctype=run.doctype, reference_name=run.name,
+                reason="ERPNext Repack submitted; output certificate state activated",
+            )
+        _issue_output_certificates(run, output)
     if frappe.db.table_exists("CFG Certificate Process Progress"):
         frappe.db.set_value(
             "CFG Certificate Process Progress",
@@ -619,19 +686,26 @@ def reconcile_certificate_process(run_name):
     return frappe.get_doc("CFG Process Certificate Run", run.name)
 
 
-def _require_run_operator(run, session_token, action):
-    return require_operator(
+def _require_run_operator(run, session_token, action=None):
+    result = require_operator(
         session_token, action, operation=run.operation,
         workstation=getattr(run, "workstation", None),
     )
+    if getattr(run, "unified_inputs", 0):
+        from cfg_kanban.services.certificate_inputs import assert_scope
+        assert_scope(run, result[0])
+    return result
 
 
 def _locked_run(cycle_name):
     name = frappe.db.get_value("CFG Process Certificate Run", {"kanban_cycle": cycle_name}, "name")
     if not name:
         frappe.throw("Certificate Process Run was not released")
-    frappe.db.sql("select name from `tabCFG Process Certificate Run` where name=%s for update", name)
-    return frappe.get_doc("CFG Process Certificate Run", name)
+    rows=frappe.db.sql("select * from `tabCFG Process Certificate Run` where name=%s for update",name,as_dict=True)
+    if not rows:frappe.throw("Certificate Process Run no longer exists")
+    run=frappe.get_doc("CFG Process Certificate Run",name)
+    run.update(rows[0])
+    return run
 
 
 def _resolve_active_unit(scan_value):
@@ -840,6 +914,11 @@ def _validate_progress_output_details(run, output_batch, printed_expiry, identit
 
 
 def _claim_output_identity(run, identity):
+    if identity.get("pending_code") and frappe.db.table_exists("CFG Certificate Output"):
+        from cfg_kanban.services.output_declarations import lock_identity
+        lock_identity(identity["pending_code"])
+        from cfg_kanban.services.certificate_inputs import assert_output_available
+        assert_output_available(identity["pending_code"])
     visible_identity = identity.get("pending_code") or identity.get("handling_unit")
     claim_key = (
         f"NEW:{visible_identity}"
@@ -916,6 +995,9 @@ def _resolve_output_batch(item_code, source_batch, requested_batch, printed_expi
 
 
 def _create_repack_entry(run, qty, result_set, output_batch):
+    if getattr(run, "unified_inputs", 0):
+        from cfg_kanban.services import certificate_inputs
+        return certificate_inputs.create_repack(run)
     entry = frappe.get_doc({
         "doctype": "Stock Entry", "stock_entry_type": "Repack", "purpose": "Repack",
         "company": run.company, "cfg_kanban_controlled": 1,
@@ -969,7 +1051,7 @@ def _issue_output_certificates(run, output):
             continue
         key = canonical_key(
             f"certificate-process-{rule.action.lower()}", run.name,
-            rule.certificate_type,
+            rule.certificate_type, *([output.name] if getattr(run, "unified_inputs", 0) else []),
         )
         if frappe.db.exists("CFG Process Certificate", {"idempotency_key": key}):
             continue

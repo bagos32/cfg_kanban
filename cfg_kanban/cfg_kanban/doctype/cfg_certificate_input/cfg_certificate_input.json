@@ -1,0 +1,302 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Certificate Input",
+ "module": "CFG Kanban",
+ "autoname": "CIN-.YYYY.-.#####",
+ "track_changes": 1,
+ "field_order": [
+  "status",
+  "certificate_process_run",
+  "company",
+  "item_code",
+  "stock_uom",
+  "source_kind",
+  "source_code",
+  "source_declaration",
+  "source_progress",
+  "source_material_run",
+  "source_handling_unit",
+  "physical_container",
+  "source_warehouse",
+  "source_batch",
+  "source_certificate_set",
+  "result_certificate_set",
+  "qty",
+  "sequence",
+  "bound_handling_unit",
+  "bound_stock_entry",
+  "bound_stock_entry_detail",
+  "bound_certificate_set",
+  "bound_on",
+  "binding_fingerprint",
+  "source_snapshot_json",
+  "operator",
+  "operator_session",
+  "terminal_user",
+  "picked_on",
+  "idempotency_key",
+  "cancellation_reason",
+  "released_qty"
+ ],
+ "fields": [
+  {
+   "fieldname": "status",
+   "label": "Status",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Pending ERP\nReserved\nConsumed\nCancelled\nException",
+   "default": "Pending ERP",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "certificate_process_run",
+   "label": "Certificate Run",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Process Certificate Run",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "item_code",
+   "label": "Item",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Item",
+   "reqd": 1
+  },
+  {
+   "fieldname": "stock_uom",
+   "label": "Stock UOM",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "UOM",
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_kind",
+   "label": "Source Kind",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Declared Output\nERP Stock",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "source_code",
+   "label": "Scanned Physical Identity",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_declaration",
+   "label": "Original Output Declaration",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Kanban Output Declaration",
+   "search_index": 1
+  },
+  {
+   "fieldname": "source_progress",
+   "label": "Original Production Progress",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Kanban Operation Progress"
+  },
+  {
+   "fieldname": "source_material_run",
+   "label": "Original Material Run",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Kanban Operation Material Run"
+  },
+  {
+   "fieldname": "source_handling_unit",
+   "label": "Original ERP Stock HUT",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Kanban Handling Unit"
+  },
+  {
+   "fieldname": "physical_container",
+   "label": "Original Physical Container",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Kanban Handling Unit"
+  },
+  {
+   "fieldname": "source_warehouse",
+   "label": "Source Warehouse",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Warehouse",
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_batch",
+   "label": "Source Batch Snapshot",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Batch"
+  },
+  {
+   "fieldname": "source_certificate_set",
+   "label": "Source Certificate Set Snapshot",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Process Certificate Set"
+  },
+  {
+   "fieldname": "result_certificate_set",
+   "label": "Approved Result Set",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Process Certificate Set",
+   "reqd": 1
+  },
+  {
+   "fieldname": "qty",
+   "label": "Claimed Quantity",
+   "fieldtype": "Float",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "sequence",
+   "label": "Input Sequence",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "bound_handling_unit",
+   "label": "ERP Settled HUT",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Kanban Handling Unit"
+  },
+  {
+   "fieldname": "bound_stock_entry",
+   "label": "Source Manufacture",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Stock Entry",
+   "search_index": 1
+  },
+  {
+   "fieldname": "bound_stock_entry_detail",
+   "label": "Source Manufacture Detail",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "bound_certificate_set",
+   "label": "Bound Source Certificate Set",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Process Certificate Set"
+  },
+  {
+   "fieldname": "bound_on",
+   "label": "Bound On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "binding_fingerprint",
+   "label": "Binding Fingerprint",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_snapshot_json",
+   "label": "Immutable Source Snapshot",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "operator",
+   "label": "Picked By",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Employee"
+  },
+  {
+   "fieldname": "operator_session",
+   "label": "Operator Session",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Kanban Operator Session"
+  },
+  {
+   "fieldname": "terminal_user",
+   "label": "Terminal User",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "picked_on",
+   "label": "Picked On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "idempotency_key",
+   "label": "Idempotency Key",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "cancellation_reason",
+   "label": "Cancellation Reason",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "released_qty",
+   "label": "Unused Quantity Released",
+   "fieldtype": "Float",
+   "read_only": 1,
+   "default": "0"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Manufacturing User",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "Manufacturing Manager",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "Stock User",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "Stock Manager",
+   "read": 1,
+   "report": 1
+  }
+ ]
+}

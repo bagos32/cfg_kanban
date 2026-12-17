@@ -425,6 +425,9 @@ def on_stock_entry_submit(doc, method=None):
         reconcile_production_output_certificates,
     )
     reconcile_production_output_certificates(doc)
+    if frappe.db.table_exists("CFG Certificate Input"):
+        from cfg_kanban.services.certificate_inputs import bind_declared_inputs
+        bind_declared_inputs(doc)
     from cfg_kanban.services.wip_bin_loads import confirm_wip_bin_stock_entry
     confirm_wip_bin_stock_entry(doc)
     if doc.get("cfg_return_case"):
