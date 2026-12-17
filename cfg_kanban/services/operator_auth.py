@@ -51,6 +51,8 @@ def open_session(qr_token, pin=None, station=None):
 
     terminal_user = frappe.session.user
     browser_hash = _terminal_browser_hash()
+    if not browser_hash and getattr(getattr(frappe, "local", None), "request", None) is not None:
+        frappe.throw("ERP browser session could not be verified; reload ERPNext and scan your operator QR again")
     _close_active_sessions(terminal_user, browser_hash, "Operator Switched")
     raw_token = new_credential()
     current = now_datetime()
@@ -87,6 +89,8 @@ def open_development_proxy_session(employee, station=None):
 
     terminal_user = frappe.session.user
     browser_hash = _terminal_browser_hash()
+    if not browser_hash and getattr(getattr(frappe, "local", None), "request", None) is not None:
+        frappe.throw("ERP browser session could not be verified; reload ERPNext and scan your operator QR again")
     _close_active_sessions(terminal_user, browser_hash, "Development Proxy Switched")
     raw_token = new_credential()
     current = now_datetime()
@@ -303,8 +307,17 @@ def _terminal_browser_hash():
     """
     if getattr(getattr(frappe, "local", None), "request", None) is None:
         return None
-    sid = getattr(frappe.session, "sid", None)
-    if not isinstance(sid, str) or not sid or sid == "Guest":
+    # set_user() rewrites the working session.sid to a username. The validated
+    # HTTP Session object's sid remains the original browser credential.
+    authenticated = getattr(frappe.local, "session_obj", None)
+    if authenticated is not None:
+        if getattr(authenticated, "user", None) != frappe.session.user:
+            return None
+        sid = getattr(authenticated, "sid", None)
+    else:
+        # Compatibility for trusted minimal/legacy contexts without Session.
+        sid = getattr(frappe.session, "sid", None)
+    if not isinstance(sid, str) or not sid or sid in ("Guest", frappe.session.user):
         return None
     return credential_hash("cfg-kanban-terminal-v1:" + sid)
 

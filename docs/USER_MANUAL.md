@@ -1,13 +1,25 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.76
+**Guide version:** 2.77
 
 **Updated:** 17 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.77 Native Dispatch and stable operator browser binding:** An enabled
+Dispatch bridge now retains native source/field and Stock Entry permissions when
+no current matching mirror is assigned. Matching mirrors and existing queued
+mirror commands keep their independent limits. Native Scan/Prepare/Confirm stay
+under the original ERP user; no roles are added. Operator browser binding now
+uses the authenticated ERP Session object's identity instead of mutable request
+context, while retaining cross-tablet rejection and action/Company checks.
+Reload and scan once after updating; live-site validation remains pending. See
+[stock access](TEST_DISPATCH_STOCK_BRIDGE.md),
+[posting](TEST_DISPATCH_POSTING_BRIDGE.md) and
+[session isolation](TEST_PARALLEL_OPERATOR_SESSIONS.md).
 
 **2.76 Certificate-allocation warnings during tag reconciliation:** Loading tags
 now continues when certificate movement totals disagree with the unbatched Item
@@ -5616,6 +5628,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.77 | 17 December 2026 | Preserved native ERP authority for Dispatch stock reads/preflight/posting when no mirror matches; retained matching-mirror and saved-command ceilings, and used authenticated Session identity for operator browser binding. No direct ERP grants or live stock/session changes; live acceptance pending. |
 | 2.76 | 17 December 2026 | Allowed tag loading and verified same-warehouse decreases under explicit unresolved ERP certificate-allocation warnings; separated Item totals from unknown certificate stock, retained strict increase/relocation gates and fingerprinted the allocation history. Live acceptance pending. |
 | 2.75 | 17 December 2026 | Allowed individual same-warehouse tag reductions while retaining an explicit residual excess; preserved full ERP coverage for increases/relocations, current review locks, authorization, idempotency and immutable audit. Live acceptance pending. |
 | 2.74 | 16 December 2026 | Added opt-in shared pending/ERP certification inputs, exact declaration/cohort claims, immutable micro-lot allocations and pending output groups, source receipt binding, native Repack settlement guards, scanner selection and controlled multi-source recovery. Existing production receipt gates remain unchanged; live acceptance pending. |

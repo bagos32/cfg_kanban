@@ -66,10 +66,11 @@ class TerminalFixture:
     def browser(self, browser, user=USER, http=True):
         self.f.session.user = user; self.f.session.sid = browser
         self.local.request = object() if http else None; self.local.held = []
+        self.local.session_obj = Row(sid=browser,user=user) if http else None
         try: yield
         finally:
             for lock in reversed(self.local.held): lock.release()
-            self.local.request = None
+            self.local.request = None; self.local.session_obj = None
 
     def single(self, doctype, field):
         return self.timeout if field == 'operator_session_timeout_minutes' else 1
@@ -195,6 +196,63 @@ class OperatorTerminalIsolationTests(unittest.TestCase):
             self.e.profiles['P0'].active = 0
             self.assertEqual(self.e.source['session_health'](result['session_token'])['code'], 'PROFILE_INACTIVE')
             with self.assertRaisesRegex(ValueError, 'inactive'): self.e.source['require_operator'](result['session_token'])
+
+    def test_same_account_context_change_before_scan_does_not_break_the_next_request(self):
+        with self.e.browser('AUTHENTICATED-A'):
+            self.e.f.session.sid=self.e.USER  # Frappe set_user(same_user) working context.
+            result=self.e.login()
+        with self.e.browser('AUTHENTICATED-A'):
+            self.assertTrue(self.e.source['session_health'](result['session_token'])['active'])
+            self.assertEqual(self.e.source['require_operator'](result['session_token'])[0].employee,'EMP-0')
+    def test_same_account_context_change_after_scan_keeps_the_original_browser_binding(self):
+        with self.e.browser('AUTHENTICATED-A'):result=self.e.login()
+        with self.e.browser('AUTHENTICATED-A'):
+            self.e.f.session.sid=self.e.USER
+            self.assertTrue(self.e.source['session_health'](result['session_token'])['active'])
+            self.e.source['require_operator'](result['session_token'],'start')
+    def test_mutable_username_context_does_not_merge_two_tablets(self):
+        with self.e.browser('AUTHENTICATED-A'):
+            self.e.f.session.sid=self.e.USER;first=self.e.login(0)
+        with self.e.browser('AUTHENTICATED-B'):
+            self.e.f.session.sid=self.e.USER;second=self.e.login(1)
+            self.assertEqual(self.e.source['session_health'](first['session_token'])['code'],'WRONG_BROWSER')
+            with self.assertRaisesRegex(ValueError,'different browser'):
+                self.e.source['require_operator'](first['session_token'])
+        self.assertTrue(self.e.token_row(first).active);self.assertTrue(self.e.token_row(second).active)
+        self.assertNotEqual(self.e.token_row(first).terminal_browser_hash,self.e.token_row(second).terminal_browser_hash)
+    def test_different_authenticated_user_cannot_create_a_browser_binding(self):
+        with self.e.browser('AUTHENTICATED-A'):
+            self.e.local.session_obj.user='OTHER-AUTHENTICATED-USER'
+            with self.assertRaisesRegex(ValueError,'ERP browser session could not be verified'):self.e.login()
+        self.assertFalse(self.e.sessions)
+    def test_missing_or_guest_authenticated_sid_cannot_fall_back_to_mutable_context(self):
+        for sid in (None,'','Guest',self.e.USER):
+            with self.subTest(sid=sid),self.e.browser('MUTABLE-FALLBACK'):
+                self.e.local.session_obj.sid=sid
+                with self.assertRaisesRegex(ValueError,'ERP browser session could not be verified'):self.e.login()
+        self.assertFalse(self.e.sessions)
+    def test_legacy_http_context_uses_only_an_opaque_sid_when_no_session_object_exists(self):
+        with self.e.browser('LEGACY-A'):
+            self.e.local.session_obj=None;result=self.e.login()
+            self.assertTrue(self.e.source['session_health'](result['session_token'])['active'])
+        with self.e.browser('LEGACY-B'):
+            self.e.local.session_obj=None;self.e.f.session.sid=self.e.USER
+            with self.assertRaisesRegex(ValueError,'ERP browser session could not be verified'):self.e.login(1)
+        self.assertTrue(self.e.token_row(result).active)
+    def test_invalid_new_browser_binding_never_closes_existing_tablet_sessions(self):
+        with self.e.browser('AUTHENTICATED-A'):first=self.e.login(0)
+        with self.e.browser('AUTHENTICATED-B'):
+            self.e.local.session_obj.sid=None
+            with self.assertRaisesRegex(ValueError,'ERP browser session could not be verified'):self.e.login(1)
+        self.assertTrue(self.e.token_row(first).active);self.assertEqual(len(self.e.sessions),1)
+    def test_actual_erp_session_rotation_still_requires_a_new_operator_scan(self):
+        with self.e.browser('AUTHENTICATED-A'):first=self.e.login()
+        with self.e.browser('AUTHENTICATED-REPLACEMENT'):
+            self.e.f.session.sid='AUTHENTICATED-A'  # A stale working value cannot authorize the old token.
+            self.assertEqual(self.e.source['session_health'](first['session_token'])['code'],'WRONG_BROWSER')
+            with self.assertRaisesRegex(ValueError,'different browser'):
+                self.e.source['close_session'](first['session_token'])
+        self.assertTrue(self.e.token_row(first).active)
 
     def test_legacy_and_server_created_sessions_do_not_trigger_a_user_wide_logout(self):
         with self.e.browser(None, http=False): legacy = self.e.login(0, station='Packing')

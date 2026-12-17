@@ -16,6 +16,52 @@ short-queue private worker invokes the same ERP gateway, native Stock Entry
 insert/submit and Kanban feedback. It does not create another stock transaction
 engine or grant direct ERPNext permissions to the terminal user.
 
+Final working-file verification: **300 Python tests and 44 JavaScript tests
+passed** across stock/loading/posting, operator/session health, native approval,
+Driver bridge and reservation/E3 regressions, including native/queued dispatch UI. The existing ten-context headless
+Chrome simulation passed **all 9 checks**, including parallel work, local switch/
+logout and rejection of another browser's token. It used synthetic sessions, not
+a live Frappe site or physical tablets. Native controllers, production proxy/cookies
+and actual device acceptance remain pending. Changed-line whitespace passed.
+
+## Native Confirm Dispatch routing — 17 December 2026
+
+With the Company bridge enabled, a current matching mirror still selects the
+reviewed private worker. Its role/field/executor checks cannot be bypassed by
+broader native rights.
+
+When no current mirror matches, the actual ERP HTTP user may use the normal
+native workflow after the same operator/Complete, terminal, Company, route and
+source checks. Native Read/Create/Write on **Stock Entry** is required; **Submit**
+is also required when **Auto Submit Internal Dispatch** is enabled. Native
+Company/Manifest/Warehouse/Item/Batch Read and required source fields are checked.
+The existing ERP gateway and native insert/submit/field checks still perform the
+work under that ERP user; the adapter returns to that workflow without enqueueing
+a private job or changing the HTTP identity.
+
+A Manifest already linked to a mirror-bound ERP Command cannot silently switch
+to native execution. Resolve that existing request/result through its reviewed
+workflow. Worker `_recheck` remains mirror-only after revocation; it never grants
+the queued job the terminal user's native authority. Retry identities and ERP
+feedback remain unchanged. The normal native completed-state guard still rejects
+a second Confirm; refresh/read the completed Manifest rather than creating a
+second stock transaction.
+
+Offline tests exercise actual API/gateway control flow with doubles: native
+preflight/submit without a mirror/private user, one Stock Entry on a repeated
+attempt, draft mode without Submit, each required native right, source field and
+Company/Complete checks, matched-mirror denial, saved-command binding and worker
+revocation. These form part of the **115 focused Python tests passed** for this
+combined correction. Native ERP/MariaDB acceptance remains **Not run**.
+
+| Live check after owner update | Expected | Result |
+| --- | --- | --- |
+| Native authorized user, no mirror, ordinary prepared Manifest | Preflight and Confirm use native ERP rights and retain the same terminal identity | Not run |
+| Native user lacks Create/Write/Submit for the configured mode | Rejected before a stock transaction is created/submitted | Not run |
+| Draft mode and no Submit right | Native draft can be prepared; existing review/submission rules remain | Not run |
+| Already mirror-bound command, then mirror removed and native rights added | Authority cannot switch; original request requires controlled resolution | Not run |
+| Mirror-only terminal and valid executor | Existing queued posting path unchanged | Not run |
+
 ## Configure as Administrator
 
 1. Open **CFG Kanban → Setup and Permissions → Permission Bridge**, or

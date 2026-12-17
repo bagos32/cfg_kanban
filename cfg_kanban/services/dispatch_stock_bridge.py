@@ -18,6 +18,43 @@ def _deny(message):
     raise frappe.PermissionError(message)
 
 
+def _native_request(session):
+    """Only the authenticated HTTP terminal may use its native ERP authority."""
+    from cfg_kanban.services.driver_bridge_policy import ACTOR as driver_actor
+    authenticated = getattr(frappe.local, 'session_obj', None)
+    return bool(roles.current_actor() is None and driver_actor.get() is None
+        and getattr(frappe.local, 'request', None) is not None
+        and getattr(frappe.local, 'cfg_mobile_actor', None) is None
+        and (authenticated is None or authenticated.user == session.terminal_user)
+        and frappe.session.user == session.terminal_user)
+
+
+def _require_native_read(doc, actor, fields, meta, permission_doc):
+    session = actor['session']
+    if (not _native_request(session) or not frappe.permissions.has_permission(meta.name, 'read',
+            doc=permission_doc, user=session.terminal_user, raise_exception=False)):
+        _deny('Native ERP Read is unavailable for ' + meta.name +
+            '; use an authorised ERP login or a current Company/responsibility mirror')
+    if not fields:
+        return
+    from frappe.model import get_permitted_fields
+    child = doc.doctype != meta.name
+    allowed = set(get_permitted_fields(doc.doctype, user=session.terminal_user,
+        parenttype=meta.name if child else None, permission_type='read', ignore_virtual=True))
+    field_meta = frappe.get_meta(doc.doctype)
+    for name in fields:
+        field = field_meta.get_field(name)
+        if not field:
+            _deny('Native ERP Read cannot resolve a required Dispatch stock field')
+        # Frappe's value-field catalogue deliberately excludes Table containers.
+        if field.fieldtype in ('Table', 'Table MultiSelect'):
+            level = int(field.permlevel or 0)
+            if level and level not in meta.get_permlevel_access(permission_type='read',user=session.terminal_user):
+                _deny('Native ERP roles cannot read the required Dispatch stock table')
+        elif name not in allowed:
+            _deny('Native ERP roles cannot read the required Dispatch stock fields')
+
+
 def _require_read(doc, actor, fields=(), permission_meta=None, permission_doc=None):
     meta = permission_meta or frappe.get_meta(doc.doctype)
     allowed = frappe.permissions.get_allowed_docs_for_doctype(
@@ -25,6 +62,9 @@ def _require_read(doc, actor, fields=(), permission_meta=None, permission_doc=No
     if allowed and actor['company'] not in allowed:
         _deny('Dispatch reservation Company is outside the terminal user permissions')
     permission_doc = permission_doc or doc
+    if actor.get('native'):
+        _require_native_read(doc, actor, fields, meta, permission_doc)
+        return
     owner = permission_doc.get('owner') == actor['session'].terminal_user
     if not roles.allowed(meta.permissions, actor['roles'], 'read', is_owner=owner):
         _deny('Mirrored ERP roles need Read on ' + meta.name + ' for Dispatch Stock Reservation')
@@ -66,7 +106,12 @@ def _actor(setup_name, company, responsibility, operator, session, action='start
               and not frappe.get_doc('Role', row.get('erp_role')).disabled}
     selected = roles.selected_roles(assignments, context, active, getdate())
     if not selected:
-        _deny('No current mirrored ERP Role covers this Dispatch Company/responsibility')
+        if not _native_request(session):
+            _deny('No current mirrored ERP Role covers this Dispatch Company/responsibility')
+        actor = dict(company=company,session=session,native=True)
+        _require_read(frappe.get_doc('Company',company),actor)
+        return actor
+    # A selected mirror retains its ceilings; a denial never retries as native.
     executor = frappe.get_doc('User', setup.execution_user)
     if (not executor.enabled or executor.user_type != 'System User'
             or executor.name in ('Administrator', 'Guest', session.terminal_user)):
@@ -151,8 +196,9 @@ def reader(setup_name, plan, line, unit, operator, session, batch_no=None,
             _deny('The loading Manifest is outside this Dispatch Plan')
         _require_read(manifest, actor, ('dispatch_plan', 'source_company', 'source_warehouse', 'lines', 'state'))
     _inputs(actor, plan.source_warehouse, line.item_code, line.stock_uom, batch, unit)
-    if unit is None and allocation is None:
-        # Original untagged reservation already uses a locking current reader.
+    if actor.get('native') or (unit is None and allocation is None):
+        # Native users retain the original ERP utility; untagged reservations
+        # already use the owning workflow's locking current reader.
         return None
     return _quantity_reader(plan.company, plan.source_warehouse, line.item_code, line.stock_uom, batch, unit)
 
@@ -173,5 +219,7 @@ def manifest_reader(setup_name, manifest, unit, operator, session, action='start
     _require_read(manifest, actor, ('source_company', 'source_warehouse', 'destination_company',
         'destination_warehouse', 'logistics_route', 'lines', 'state'))
     _inputs(actor, manifest.source_warehouse, unit.item_code, unit.stock_uom, unit.batch_no, unit)
+    if actor.get('native'):
+        return None  # Validated native sources keep their normal ERP stock utility.
     return _quantity_reader(manifest.source_company, manifest.source_warehouse,
                             unit.item_code, unit.stock_uom, unit.batch_no, unit)

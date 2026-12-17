@@ -82,6 +82,112 @@ class TestDispatchStockBridge(unittest.TestCase):
         self.foundation = load('services/logistics_foundation.py', dict(frappe=self.f,
             flt=lambda x: float(x or 0), today=lambda: NOW.date()), {'assert_erp_stock'})
 
+    def enable_native(self):
+        self.original_assignments=list(self.op.erp_bridge_roles)
+        self.op.erp_bridge_roles=[];self.b.native=True
+        self.native_denied=set();self.native_field_denied=set();self.native_levels=[0]
+        self.native_field_calls=[]
+        self.f.get_roles=lambda user=None:['Stock Manager','All','Desk User']
+        original=self.f.has_permission
+        def permission(doctype,ptype,doc=None,user=None):
+            if user==self.session.terminal_user and (doctype in self.native_denied
+                    or (doctype,doc.name if doc is not None else None) in self.native_denied):
+                return False
+            return original(doctype,ptype,doc=doc,user=user)
+        self.f.has_permission=permission
+        self.b.fields['lines'].fieldtype='Table'
+        for meta in self.b.meta.values():
+            meta.get_permlevel_access=lambda **kw:self.native_levels
+        native_model=types.ModuleType('frappe.model')
+        def permitted(doctype,**kwargs):
+            self.native_field_calls.append((doctype,dict(kwargs)))
+            return [name for name,field in self.b.fields.items()
+                if field.get('fieldtype') not in ('Table','Table MultiSelect')
+                and int(field.permlevel or 0) in self.native_levels
+                and (doctype,name) not in self.native_field_denied]
+        native_model.get_permitted_fields=permitted
+        patcher=patch.dict(sys.modules,{'frappe.model':native_model});patcher.start();self.addCleanup(patcher.stop)
+
+    def test_native_stock_reader_works_without_mirror_or_private_executor(self):
+        self.enable_native();self.setup.execution_user='NOT-CONFIGURED'
+        self.assertIsNone(self.reader())
+        self.assertEqual(self.assert_stock(),30)
+        self.assertEqual(self.native_calls,[(self.unit.item_code,self.plan.source_warehouse)])
+        self.assertFalse(self.ledger_reads);self.f.set_user.assert_not_called()
+    def test_native_read_checks_every_required_source_document(self):
+        self.enable_native()
+        for doctype in ('Company',PLAN,'Item','Warehouse',HU):
+            with self.subTest(doctype=doctype):
+                self.native_denied.add(doctype)
+                with self.assertRaisesRegex(PermissionError,'Native ERP Read'):self.reader()
+                self.native_denied.clear()
+        self.assertFalse(self.native_calls)
+    def test_native_value_fields_and_parent_table_levels_are_protected(self):
+        self.enable_native();self.assertIsNone(self.reader())
+        self.assertTrue(any(name=='CFG Kanban Dispatch Plan Line' and kw['parenttype']==PLAN
+            for name,kw in self.native_field_calls))
+        self.native_field_denied.add(('Item','stock_uom'))
+        with self.assertRaisesRegex(PermissionError,'required Dispatch stock fields'):self.reader()
+        self.native_field_denied.clear();self.b.fields['lines'].permlevel=1
+        with self.assertRaisesRegex(PermissionError,'required Dispatch stock table'):self.reader()
+    def test_native_company_and_document_user_restrictions_are_not_bypassed(self):
+        self.enable_native();self.b.allowed_companies=[{'doc':'Company B'}]
+        with self.assertRaises(PermissionError):self.reader()
+        self.b.allowed_companies=[]
+        self.native_denied.add(('Warehouse',self.plan.source_warehouse))
+        with self.assertRaises(PermissionError):self.reader()
+        self.assertFalse(self.native_calls)
+    def test_native_permission_revocation_applies_to_the_next_request(self):
+        self.enable_native();self.assert_stock();self.b.native=False
+        with self.assertRaises(PermissionError):self.assert_stock()
+        self.assertEqual(len(self.native_calls),1)
+    def test_native_path_keeps_operator_identity_action_and_expiry_checks(self):
+        self.enable_native()
+        for row,field,value in ((self.op,'can_start',0),(self.op,'active',0),
+                (self.session,'employee','OTHER'),(self.session,'active',0),
+                (self.session,'expires_on',NOW-dt.timedelta(seconds=1))):
+            old=row[field];row[field]=value
+            with self.subTest(field=field),self.assertRaises(PermissionError):self.reader()
+            row[field]=old
+        self.op.responsibilities=[Row(responsibility='OTHER')]
+        with self.assertRaises(PermissionError):self.reader()
+    def test_native_http_fallback_is_unavailable_to_workers_mobile_or_mirror_actors(self):
+        self.enable_native();self.f.local.request=None
+        with self.assertRaises(PermissionError):self.reader()
+        self.f.local.request=object();self.f.local.cfg_mobile_actor=object()
+        with self.assertRaises(PermissionError):self.reader()
+        self.f.local.cfg_mobile_actor=None
+        self.f.local.session_obj=Row(user='OTHER-AUTHENTICATED-USER')
+        with self.assertRaises(PermissionError):self.reader()
+        self.f.local.session_obj=None
+        token=roles.ACTOR.set(object())
+        try:
+            with self.assertRaises(PermissionError):self.reader()
+        finally:roles.ACTOR.reset(token)
+        from cfg_kanban.services.driver_bridge_policy import ACTOR
+        token=ACTOR.set(object())
+        try:
+            with self.assertRaises(PermissionError):self.reader()
+        finally:ACTOR.reset(token)
+    def test_matching_mirror_denial_cannot_escape_through_broader_native_rights(self):
+        self.enable_native();self.op.erp_bridge_roles=self.original_assignments
+        self.native_levels=[0,1];self.b.fields['current_qty'].permlevel=1
+        with self.assertRaisesRegex(PermissionError,'Mirrored ERP roles'):self.reader()
+        self.assertFalse(self.native_calls)
+    def test_native_batch_source_still_requires_item_and_batch_read(self):
+        self.enable_native();self.unit.batch_no='B1';self.line.batch_no='B1'
+        self.native_denied.add('Batch')
+        with self.assertRaises(PermissionError):self.reader()
+        self.native_denied.clear();self.assertEqual(self.assert_stock(),30)
+        self.assertEqual(self.batch_reads[0]['batch_no'],'B1')
+    def test_native_second_company_is_taken_from_the_plan_not_a_default_company(self):
+        self.enable_native();self.plan.company=self.setup.company='Company B'
+        self.unit.inventory_company='Company B';self.unit.current_warehouse=self.plan.source_warehouse='SECONDARY'
+        self.data['Warehouse']['SECONDARY']=Row(doctype='Warehouse',name='SECONDARY',company='Company B',disabled=0,is_group=0)
+        self.b.allowed_companies=[{'doc':'Company B'}]
+        self.assertEqual(self.assert_stock(),30)
+        self.assertEqual(self.native_calls,[(self.unit.item_code,'SECONDARY')])
+
     def read_ledger(self, args, kwargs):
         self.ledger_reads.append((dict(args), kwargs))
         return Row(qty_after_transaction=self.ledger_qty, valuation_rate=99999, stock_value=12345678)

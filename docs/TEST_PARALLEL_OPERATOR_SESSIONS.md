@@ -1,5 +1,59 @@
 # Shared-tablet Kanban operator sessions — isolation and acceptance
 
+## Authenticated Session object binding — 17 December 2026
+
+Working base `1791829`; correction pending owner deployment. A separate report
+showed `WRONG_BROWSER` after a fresh operator scan. The supplied read-only server
+snapshot showed two recent active operator records with 64-character bindings
+matching recorded ERP sessions, neither matching a username-derived hash. An older
+record no longer matched a recorded ERP session. This does not identify the current
+request's session, prove expiry status, or establish that a context rewrite was
+the production trigger. No production session was ended or rebound during analysis.
+
+The old binding used mutable `frappe.session.sid`. Native Frappe `set_user()` can
+replace that working value with the username, even when setting the same user.
+The correction takes the SID from the original authenticated
+`frappe.local.session_obj.sid`, requiring its authenticated user to match the
+current ERP user. It does not read an arbitrary SID from a scan/header/cookie.
+The one-way hash format is unchanged, so ordinary existing bindings remain valid.
+
+References checked for the framework behavior:
+[Frappe v15.120.1 set_user](https://github.com/frappe/frappe/blob/v15.120.1/frappe/__init__.py#L604-L615),
+[Frappe v15.69.2 set_user](https://github.com/frappe/frappe/blob/v15.69.2/frappe/__init__.py#L594-L605),
+[authenticated Session lifecycle](https://github.com/frappe/frappe/blob/version-15/frappe/sessions.py).
+
+Minimal legacy contexts without a Session object can use only an opaque working
+SID, never Guest or the username. New HTTP operator/proxy sign-ins without a
+verified binding are rejected before ending any prior operator or issuing an
+unbound token. Existing legacy unbound records and trusted server/private-worker
+validation retain their previous compatibility behavior.
+
+Same-account working-context changes no longer produce a false mismatch. A real
+ERP session replacement, another authenticated browser or a different user still
+requires a fresh operator scan. No token is automatically rebound, and switching
+operators still affects only the correctly authenticated browser.
+
+Prepared focused tests pass for context changes before/after scan, two tablets
+whose working SID is the same username, wrong-browser rejection/logout, mismatched
+authenticated user, missing/Guest SID, legacy/server paths and actual session
+rotation. The combined stock/loading/posting/session suite passed **115 Python
+tests**. Real ERP/proxy/device acceptance still needs recording below.
+
+After the owner update, reload ERPNext and scan the operator once in the affected
+browser. Keep other tablets signed in for the isolation test. Confirm that the
+read-only health check reports ACTIVE and that normal Logistics polling remains
+stable. If a fresh scan still yields WRONG_BROWSER, compare the actual authenticated
+request/session and proxy/cookie behavior; do not remove the browser check or end
+every operator sharing that ERP user.
+
+Final working-file verification: **300 Python tests and 44 JavaScript tests
+passed** across stock/loading/posting, operator/session health, native approval,
+Driver bridge and reservation/E3 regressions, including native/queued dispatch UI. The existing ten-context headless
+Chrome simulation passed **all 9 checks**, including parallel work, local switch/
+logout and rejection of another browser's token. It used synthetic sessions, not
+a live Frappe site or physical tablets. Native controllers, production proxy/cookies
+and actual device acceptance remain pending. Changed-line whitespace passed.
+
 ## Problem and correction
 
 Several physical tablets may log into ERPNext as the same restricted **Kanban

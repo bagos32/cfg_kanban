@@ -93,6 +93,46 @@ class TestManifestLoadingBridge(unittest.TestCase):
     def scan(self): return self.api['scan_dispatch_tag']('KMF-1', 'TAG1', 'SCAN-1', 'TOKEN')
     def prepare(self): return self.api['prepare_manifest']('KMF-1', 'PREPARE-1', 'TOKEN')
 
+    def test_native_goods_scan_and_prepare_need_no_mirror_or_private_user(self):
+        self.c.enable_native();self.c.setup.execution_user='NOT-CONFIGURED'
+        self.scan();self.scan();self.assertEqual(len(self.manifest.lines),1)
+        self.prepare();self.assertEqual(self.manifest.state,'Prepared')
+        self.assertEqual(len(self.ledger),1)
+        self.assertTrue(self.c.native_calls);self.assertFalse(self.c.ledger_reads)
+        self.f.set_user.assert_not_called()
+    def test_native_manifest_read_is_required_before_goods_are_added(self):
+        self.c.enable_native();self.c.native_denied.add(MANIFEST)
+        with self.assertRaisesRegex(PermissionError,'Native ERP Read'):self.scan()
+        self.assertFalse(self.manifest.lines);self.assertFalse(self.ledger)
+    def test_native_read_revocation_between_scan_and_prepare_blocks_the_prepare(self):
+        self.c.enable_native();self.scan();self.c.native_denied.add('Item')
+        with self.assertRaises(PermissionError):self.prepare()
+        self.assertEqual(self.manifest.state,'Draft');self.assertFalse(self.ledger)
+    def test_native_source_still_requires_complete_permission_and_sufficient_stock(self):
+        self.c.enable_native();self.c.ledger_qty=1
+        with self.assertRaisesRegex(ValueError,'below requested quantity'):self.scan()
+        self.c.ledger_qty=30;self.scan();self.op.can_complete=0
+        with self.assertRaises(PermissionError):self.prepare()
+        self.assertFalse(self.ledger)
+    def test_native_plain_manifest_still_requires_the_exact_active_route(self):
+        self.c.enable_native();self.route.source_warehouse='OTHER'
+        with self.assertRaises(PermissionError):self.scan()
+        self.assertFalse(self.manifest.lines);self.assertFalse(self.c.native_calls)
+    def test_native_plan_loading_keeps_exact_allocation_and_manifest_binding(self):
+        self.c.enable_native()
+        plan=self.c.plan;plan.movement_manifest='PLAN-MANIFEST'
+        allocation=Doc(doctype=ALLOC,name='ALLOC',dispatch_plan=plan.name,dispatch_plan_line=self.c.line.name,
+            handling_unit=self.unit.name,allocated_qty=24,item_code=self.unit.item_code,stock_uom=self.unit.stock_uom,
+            source_company=plan.company,source_warehouse=plan.source_warehouse,state='Reserved',movement_manifest='PLAN-MANIFEST')
+        manifest=Doc(doctype=MANIFEST,name='PLAN-MANIFEST',dispatch_plan=plan.name,source_company=plan.company,
+            source_warehouse=plan.source_warehouse,lines=[],state='Draft')
+        self.assertIsNone(self.reader_module.reader(self.c.setup.name,plan,self.c.line,self.unit,self.op,self.session,
+            allocation=allocation,manifest=manifest))
+        allocation.dispatch_plan='OTHER'
+        with self.assertRaises(PermissionError):
+            self.reader_module.reader(self.c.setup.name,plan,self.c.line,self.unit,self.op,self.session,
+                allocation=allocation,manifest=manifest)
+
     def test_real_goods_scan_and_prepare_work_without_native_item_or_driver_role(self):
         self.scan(); self.assertEqual(len(self.manifest.lines), 1)
         self.prepare(); self.assertEqual(self.manifest.state, 'Prepared')

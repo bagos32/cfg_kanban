@@ -32,6 +32,16 @@ def _check(actor, doctype, right, doc=None, fields=(), parent_meta=None):
         _deny('Dispatch Company is outside the terminal user permissions for ' + meta.name)
     if doc and doc.get('company') and doc.company != actor['manifest'].source_company:
         _deny('Dispatch source belongs to another Company')
+    if actor.get('native'):
+        from cfg_kanban.services.dispatch_stock_bridge import _native_request, _require_read
+        native_doc = actor['manifest'] if parent_meta else doc
+        if (not _native_request(actor['session']) or not frappe.permissions.has_permission(meta.name,right,
+                doc=native_doc,user=actor['session'].terminal_user,raise_exception=False)):
+            _deny('Native ERP '+right.title()+' is unavailable for '+meta.name+' during Confirm Dispatch')
+        if doc is not None and fields:
+            _require_read(doc,dict(native=True,company=actor['manifest'].source_company,session=actor['session']),
+                fields,permission_meta=parent_meta,permission_doc=native_doc)
+        return
     owner = bool(doc and doc.get('owner') == actor['session'].terminal_user)
     if not roles.allowed(meta.permissions, actor['roles'], right, is_owner=owner):
         _deny('Mirrored roles need ' + right.title() + ' on ' + meta.name + ' for Confirm Dispatch')
@@ -70,7 +80,7 @@ def _scope(manifest):
     return route
 
 
-def _authorize(manifest, profile, session, setup_name):
+def _authorize(manifest, profile, session, setup_name, *, allow_native=False):
     from cfg_kanban.services.operator_auth import terminal_user_allowed
     from cfg_kanban.api import logistics
     setup = frappe.get_doc(BRIDGE, setup_name)
@@ -87,20 +97,28 @@ def _authorize(manifest, profile, session, setup_name):
         _deny('Confirm Dispatch requires the current active operator and terminal identity with Complete permission')
     route = _scope(manifest)
     logistics._require_route_responsibility(profile, route.dispatch_responsibility, 'dispatch')
-    executor = frappe.get_doc('User', setup.execution_user)
-    if (not executor.enabled or executor.user_type != 'System User'
-            or executor.name in ('Administrator', 'Guest', session.terminal_user)):
-        _deny('Configure an enabled dedicated private ERP execution user for dispatch')
     context = dict(company=manifest.source_company, responsibility=route.dispatch_responsibility,
         operation=route.get('operation'), workstation=route.get('workstation'))
     assignments = profile.get('erp_bridge_roles') or []
     active = {r.get('erp_role') for r in assignments if r.get('erp_role')
         and not frappe.get_doc('Role', r.get('erp_role')).disabled}
     selected = roles.selected_roles(assignments, context, active, getdate())
-    if not selected:
+    native = not selected and allow_native
+    if not selected and not native:
         _deny('No current mirrored role covers the dispatch source Company and responsibility')
+    if native:
+        from cfg_kanban.services.dispatch_stock_bridge import _native_request
+        if not _native_request(session):
+            _deny('Native Confirm Dispatch is available only to the current ERP HTTP terminal')
+        executor_name = session.terminal_user
+    else:
+        executor = frappe.get_doc('User', setup.execution_user)
+        if (not executor.enabled or executor.user_type != 'System User'
+                or executor.name in ('Administrator', 'Guest', session.terminal_user)):
+            _deny('Configure an enabled dedicated private ERP execution user for dispatch')
+        executor_name = executor.name
     actor = dict(manifest=manifest, route=route, profile=profile, session=session,
-        setup=setup, executor=executor.name,
+        setup=setup, executor=executor_name,native=native,
         roles=sorted(set(selected) | (set(frappe.get_roles(session.terminal_user)) & {'All', 'Desk User'})))
     _check(actor, 'Company', 'read', frappe.get_doc('Company', manifest.source_company))
     _check(actor, MANIFEST, 'read', manifest,
@@ -127,6 +145,12 @@ def _authorize(manifest, profile, session, setup_name):
             _check(actor, 'Batch', 'read', batch, ('item',))
             if batch.item != line.item_code:
                 _deny('Dispatch Batch does not belong to this Item')
+    if native:
+        if manifest.get('dispatch_command'):
+            payload = frappe.parse_json(frappe.db.get_value(COMMAND,manifest.dispatch_command,'request_payload') or '{}')
+            if isinstance(payload,dict) and BINDING in payload:
+                _deny('Resolve the existing mirrored dispatch request before switching this Manifest to native execution')
+        return None  # Existing native gateway enforces actual insert/submit and fields.
     return actor
 
 
@@ -139,7 +163,7 @@ def select(manifest, profile, session):
         return None
     name = frappe.db.get_value(BRIDGE,
         dict(company=manifest.source_company, enabled=1, allow_dispatch_posting=1), 'name')
-    return _authorize(manifest, profile, session, name) if name else None
+    return _authorize(manifest, profile, session, name, allow_native=True) if name else None
 
 
 def _facts(manifest):

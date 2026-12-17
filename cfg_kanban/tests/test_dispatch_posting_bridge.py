@@ -91,6 +91,7 @@ class TestDispatchPostingBridge(unittest.TestCase):
         self.cache={};self.f.cache=Row(get_value=lambda key:self.cache.get(key),set_value=lambda key,value,**kw:self.cache.__setitem__(key,value))
         self.f.permissions=Row(get_user_permissions=lambda user:{'Company':self.company_limit},
             get_allowed_docs_for_doctype=lambda rows,name:[r['doc'] for r in rows if not r.get('applicable_for') or r['applicable_for']==name])
+        self.f.permissions.has_permission=lambda typ,right,doc=None,user=None,raise_exception=False:self.f.has_permission(typ,right,doc=doc,user=user)
         self.f.db=Row(get_value=self.get_value,commit=self.commit,rollback=self.rollback,
             savepoint=lambda name:self.snapshots.__setitem__(name,copy.deepcopy(self.data)),table_exists=lambda n:False,
             set_value=lambda typ,name,field,value,**kw:self.data[typ][name].db_set(field,value))
@@ -113,6 +114,11 @@ class TestDispatchPostingBridge(unittest.TestCase):
         self.gateway.HANDLERS['Create Internal Transfer Dispatch']=self.gateway.create_internal_transfer_dispatch
         mods={'frappe':self.f,'frappe.utils':util,auth.__name__:auth,self.log.__name__:self.log,
             ev.__name__:ev,feedback.__name__:feedback,self.gateway.__name__:self.gateway}
+        reads=types.ModuleType('cfg_kanban.services.dispatch_stock_bridge')
+        reads.__dict__.update(frappe=self.f,roles=roles)
+        functions('services/dispatch_stock_bridge.py',reads.__dict__,
+            {'_native_request','_require_native_read','_require_read','_deny'})
+        mods[reads.__name__]=reads
         patcher=patch.dict(sys.modules,mods);patcher.start();self.addCleanup(patcher.stop)
         name='cfg_kanban.services.dispatch_posting_bridge'
         spec=importlib.util.spec_from_file_location(name,ROOT/'services/dispatch_posting_bridge.py')
@@ -201,6 +207,79 @@ class TestDispatchPostingBridge(unittest.TestCase):
     def actor(self):return self.bridge.select(self.manifest,self.profile,self.session)
     def command(self):return self.data[C]['CMD1']
 
+    def enable_native(self):
+        self.native_terminal=True;self.profile.erp_bridge_roles=[]
+        self.f.get_roles=lambda user=None:['Native Dispatch','All','Desk User'] if user==self.session.terminal_user else ['Private Stock']
+        self.native_denials=set()
+        original=self.f.has_permission
+        self.f.has_permission=lambda typ,right,doc=None,user=None:(False if user==self.session.terminal_user and (typ,right) in self.native_denials else original(typ,right,doc=doc,user=user))
+        self.f.permissions.has_permission=lambda typ,right,doc=None,user=None,raise_exception=False:self.f.has_permission(typ,right,doc=doc,user=user)
+        original_meta=self.f.get_meta
+        def meta(typ):
+            value=original_meta(typ);old=value.get_field
+            def field(name):
+                result=old(name)
+                if name=='lines':result.fieldtype='Table'
+                return result
+            value.get_field=field;value.get_permlevel_access=lambda **kw:[0]
+            return value
+        self.f.get_meta=meta
+        model=types.ModuleType('frappe.model')
+        fields=('source_company','source_warehouse','destination_warehouse','logistics_route','state',
+            'company','item_code','batch_no','stock_uom','dispatch_qty','handling_unit','is_stock_item','item')
+        model.get_permitted_fields=lambda typ,**kw:[field for field in fields if not self.field_levels.get((typ,field),0)]
+        patcher=patch.dict(sys.modules,{'frappe.model':model});patcher.start();self.addCleanup(patcher.stop)
+
+    def test_native_confirm_uses_normal_gateway_without_a_mirror_or_private_user(self):
+        self.enable_native();self.setup.execution_user='NOT-CONFIGURED'
+        self.assertIsNone(self.actor())
+        self.confirm()
+        with self.assertRaisesRegex(ValueError,'Awaiting Receipt'):self.confirm()
+        self.assertEqual(len(self.data['Stock Entry']),1)
+        self.assertEqual(next(iter(self.data['Stock Entry'].values())).docstatus,1)
+        self.assertFalse(self.queue);self.assertFalse(self.identity_changes)
+        self.assertNotIn(self.bridge.BINDING,json.loads(self.command().request_payload))
+    def test_native_preflight_does_not_queue_or_change_erp_identity(self):
+        self.enable_native();self.requirements=[{'fieldname':'test_required','fieldtype':'Data','label':'Required'}]
+        result=self.log.get_dispatch_requirements('KMF1','TOKEN')
+        self.assertEqual(result['doctype'],'Stock Entry');self.assertEqual(result['fields'],self.requirements)
+        self.assertFalse(self.queue);self.assertFalse(self.data[C]);self.assertFalse(self.identity_changes)
+    def test_native_confirm_requires_each_stock_entry_right(self):
+        self.enable_native()
+        for right in ('read','create','write','submit'):
+            self.native_denials.add(('Stock Entry',right))
+            with self.subTest(right=right),self.assertRaises(PermissionError):self.actor()
+            self.native_denials.clear()
+        self.assertFalse(self.queue);self.assertFalse(self.data['Stock Entry'])
+    def test_native_draft_dispatch_does_not_require_submit_authority(self):
+        self.enable_native();self.manifest.auto_submit_internal_dispatch=0
+        self.native_denials.add(('Stock Entry','submit'))
+        self.confirm();self.assertEqual(next(iter(self.data['Stock Entry'].values())).docstatus,0)
+        self.assertFalse(self.identity_changes)
+    def test_native_confirm_keeps_company_complete_and_source_field_checks(self):
+        self.enable_native();self.company_limit=[{'doc':'OTHER'}]
+        with self.assertRaises(PermissionError):self.actor()
+        self.company_limit=[];self.profile.can_complete=0
+        with self.assertRaises(PermissionError):self.actor()
+        self.profile.can_complete=1;self.field_levels[('Item','stock_uom')]=1
+        with self.assertRaises(PermissionError):self.actor()
+    def test_matching_mirror_confirm_denial_cannot_use_broader_native_permissions(self):
+        original=list(self.profile.erp_bridge_roles);self.enable_native();self.profile.erp_bridge_roles=original
+        for row in self.permissions['Stock Entry']:
+            if row.role=='Dispatch Job':row.create=0
+        with self.assertRaisesRegex(PermissionError,'Mirrored roles'):self.actor()
+        self.assertFalse(self.identity_changes)
+    def test_existing_mirror_bound_command_cannot_be_switched_to_native(self):
+        self.confirm();original=self.command().request_payload;self.enable_native()
+        with self.assertRaisesRegex(PermissionError,'existing mirrored dispatch request'):self.actor()
+        self.assertEqual(self.command().request_payload,original)
+        self.assertEqual(len(self.queue),1);self.assertFalse(self.data['Stock Entry'])
+    def test_worker_recheck_cannot_fall_back_to_native_after_mirror_revocation(self):
+        self.confirm();self.enable_native();binding=json.loads(self.command().request_payload)[self.bridge.BINDING]
+        with self.assertRaisesRegex(PermissionError,'No current mirrored role'):
+            self.bridge._recheck(self.manifest,binding)
+        self.assertFalse(self.data['Stock Entry'])
+
     def test_terminal_without_native_stock_rights_posts_via_actual_command_gateway(self):
         self.assertFalse(self.native_permission('Stock Entry','create'))
         response=self.confirm();self.assertTrue(response['_cfg_dispatch_bridge']);self.assertEqual(response['state'],'Pending')
@@ -236,7 +315,7 @@ class TestDispatchPostingBridge(unittest.TestCase):
         self.profile.erp_bridge_roles.append(Row(erp_role='Dispatch Job',company='Company A'))
         self.assertEqual(self.actor()['setup'].company,'Company B')
         self.profile.erp_bridge_roles=self.profile.erp_bridge_roles[1:]
-        with self.assertRaisesRegex(PermissionError,'No current mirrored role'):self.confirm()
+        with self.assertRaisesRegex(PermissionError,'Native ERP Read'):self.confirm()
 
     def test_terminal_company_restriction_is_preserved(self):
         self.company_limit=[dict(doc='Company A',applicable_for='Stock Entry')]

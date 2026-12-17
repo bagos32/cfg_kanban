@@ -2,6 +2,59 @@
 
 Updated: 12 December 2026. Loading-extension working base: `57d42b0`.
 
+## Native ERP users with an enabled bridge — 17 December 2026
+
+Working base `1791829`; this correction awaits owner commit/deployment. The
+reported failure was `scan_dispatch_tag` → `_assert_erp_stock` →
+`manifest_reader` → `_actor`, which required a mirrored role even when the real
+ERP user already had the needed native source permissions. Enabling a Company
+bridge for restricted terminals must not force a separately authorized native
+ERP user to acquire a duplicate mirror assignment.
+
+The stock adapter now resolves authority as follows:
+
+1. A current matching Company/responsibility mirror keeps its existing role,
+   field and private-executor ceilings. Its denial is never retried as native.
+2. With no current matching mirror, the actual authenticated HTTP terminal may
+   use native Read on the exact Company, Plan/Manifest, Warehouse, Item,
+   Handling Unit and Batch where applicable. Parent/child input fields use the
+   native permitted-field catalogue; Table containers use their actual Read
+   permission level. Company User Permissions, operator identity, responsibility,
+   Start/Complete flags, source/batch binding and availability checks still apply.
+3. Once native sources are verified, the owning workflow uses its existing native
+   ERP quantity utility. No private identity is selected and no execution-user
+   configuration is needed for this native operation. Missing native Read or
+   field Read is still rejected; no role or User Permission is created.
+
+This covers plain/contained Manifest scans, Prepare and Plan reservation/loading
+stock checks, including a second Company. Private workers, personal mobile actors
+and existing matched-mirror workflows retain their reviewed authority paths.
+For Confirm Dispatch, use the separate native-routing section in
+[the posting guide](TEST_DISPATCH_POSTING_BRIDGE.md).
+
+Focused offline validation for stock, Manifest, posting and browser identity:
+**115 Python tests passed**. New coverage includes native source/field/table
+rights, revocation, Company restrictions, operator flags/expiry, secondary Company,
+no private user/elevation, native scan/prepare, allocation/Manifest binding,
+matched-mirror denial and inactive/worker/mobile contexts. Actual Frappe permission
+controllers, ERP posting and physical devices remain live-site checks.
+
+| Live check after owner update | Expected | Result |
+| --- | --- | --- |
+| Native ERP user with source rights, valid operator, no matching mirror | Eligible Manifest tag scans and Prepare succeed without mirror selection | Not run |
+| Revoke native Item, Warehouse or Manifest Read after Scan | Next check fails before Prepare; no reservation/stock change | Not run |
+| Wrong Company, responsibility, source, QC state or action flag | Existing denial remains | Not run |
+| Same source with a current restrictive mirror and broader native rights | Mirror denial remains; no fallback after rejection | Not run |
+| Mirror-only terminal with current permissions and executor | Existing quantity-only bridge continues | Not run |
+
+Final working-file verification: **300 Python tests and 44 JavaScript tests
+passed** across stock/loading/posting, operator/session health, native approval,
+Driver bridge and reservation/E3 regressions, including native/queued dispatch UI. The existing ten-context headless
+Chrome simulation passed **all 9 checks**, including parallel work, local switch/
+logout and rejection of another browser's token. It used synthetic sessions, not
+a live Frappe site or physical tablets. Native controllers, production proxy/cookies
+and actual device acceptance remain pending. Changed-line whitespace passed.
+
 ## Diagnosed failure
 
 The supplied traceback is `dispatch_planning.reserve_dispatch_tag` →
@@ -55,8 +108,11 @@ quantity only; valuation and stock value never enter the response.
    upper bound. Direct Item/Warehouse forms and public balance utilities must
    continue to apply native ERP permissions.
 
-If the bridge is enabled, a revoked/expired mirror grant is denied rather than
-falling back to a native role. With the switch off, existing native behavior
+Once a current mirror is selected, missing Read/field rights or an unavailable
+executor is denied without retrying through native rights. If no current mirror
+matches (including an expired or removed assignment), the explicitly checked
+native path above may apply; a terminal without those native rights is denied.
+With the switch off, existing native behavior
 continues. This adapter covers tagged/untagged **Dispatch Plan reservation** and
 the loading stock checks in the extension below. Other Logistics actions need
 their own implemented permission adapter.
@@ -94,10 +150,10 @@ Item/Stock UOM and any required Batch. Record Plan, line, tag and ERP quantity.
 | Wrong Company, source Warehouse, Item, Stock UOM or Batch | Refused |
 | Group/disabled source Warehouse or inactive Employee/session | Refused |
 | Missing Can Start or dispatch responsibility | Refused |
-| Mirror expired, removed, disabled or mismatched Company/responsibility | Refused on next request, including receipt replay |
+| Mirror expired, removed, disabled or mismatched Company/responsibility | Mirror-only terminal refused on next request/replay; a real native user must independently pass every native input check |
 | Item/Warehouse/Plan/tag/Company or applicable Batch Read missing | Refused, even if another DocType has Read |
 | Required parent/child/source field Read restricted | Refused; executor field restrictions also apply |
-| Executor unavailable or loses native Read | Refused |
+| Selected mirror executor unavailable or loses native Read | Refused; no fallback to native authority |
 | Batch-controlled tag | Exact Batch balance/expiry checks; another Batch cannot supply quantity |
 | Serial-controlled tag | Existing full-tag/whole-UOM controls remain enforced |
 | Expired, held or otherwise ineligible tag | Existing QC/expiry/prepared-stock gates remain enforced |
@@ -106,7 +162,7 @@ Item/Stock UOM and any required Batch. Record Plan, line, tag and ERP quantity.
 | Non-stock operational Item | Existing Handling Unit balance applies; no invented ERP stock |
 | Bridge disabled | Native permission path remains unchanged |
 | Public ERP stock utility and direct Item form as limited account | Native access remains denied |
-| Native authorised user with bridge disabled | Original picking/reservation behavior remains available |
+| Native authorised user, no matching mirror, bridge enabled or disabled | Native picking/reservation behavior remains available under the source and field checks |
 | Approval queue, Driver Route and unrelated stock APIs | Existing behavior and access unchanged |
 
 ## Automated and live evidence
