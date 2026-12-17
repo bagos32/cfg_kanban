@@ -6,7 +6,7 @@ from cfg_kanban.services.idempotency import canonical_key
 from cfg_kanban.services.logistics_foundation import post_quantity_event
 
 
-def cancel_and_rollback(signal_name, reason):
+def cancel_and_rollback(signal_name, reason, *, failed_transfer_manifest=None):
     """Cancel an accidental signal and reverse only activity-free ERP documents."""
     if not (reason or "").strip():
         frappe.throw("Cancellation reason is required")
@@ -32,7 +32,7 @@ def cancel_and_rollback(signal_name, reason):
             if doc.docstatus in (0, 1):
                 require(doctype, "delete" if doc.docstatus == 0 else "cancel", doc)
     _assert_no_purchase_activity(cycle)
-    _cancel_transfer_manifest(cycle, signal, reason)
+    _cancel_transfer_manifest(cycle, signal, reason, failed_transfer_manifest=failed_transfer_manifest)
     _cancel_withdrawal(cycle, signal, reason)
     _cancel_certificate_process(cycle, reason)
     _assert_no_production_activity(cycle, work_order_name)
@@ -128,14 +128,18 @@ def _assert_no_purchase_activity(cycle):
                      "protect purchasing history.")
 
 
-def _cancel_transfer_manifest(cycle, signal, reason):
+def _cancel_transfer_manifest(cycle, signal, reason, *, failed_transfer_manifest=None):
     manifest_name = cycle.get("movement_manifest")
+    if failed_transfer_manifest and failed_transfer_manifest != manifest_name:
+        frappe.throw("Transfer Manifest no longer matches this Signal's Cycle")
     if not manifest_name:
         return
     manifest = frappe.get_doc("CFG Kanban Movement Manifest", manifest_name)
     if manifest.state == "Cancelled":
         return
-    if manifest.state not in ("Draft", "Prepared"):
+    if manifest.state not in ("Draft", "Prepared") and not (
+        failed_transfer_manifest and manifest.state == "Exception"
+    ):
         frappe.throw(
             f"Transfer Manifest {manifest.name} is {manifest.state}. Use controlled logistics "
             "recovery; the Signal cannot be rolled back automatically."
@@ -146,16 +150,23 @@ def _cancel_transfer_manifest(cycle, signal, reason):
             f"Transfer Manifest {manifest.name} already has an ERP document and requires "
             "controlled logistics recovery."
         )
-    if manifest.state == "Prepared":
+    if manifest.state in ("Prepared", "Exception"):
         for line in manifest.lines:
             if not line.handling_unit:
                 continue
-            unit = frappe.get_doc("CFG Kanban Handling Unit", line.handling_unit)
-            if not flt(unit.reserved_qty):
-                continue
+            quantity = flt(line.dispatch_qty)
+            if failed_transfer_manifest:
+                from cfg_kanban.api.logistics import _assert_failed_dispatch_reservation
+
+                _assert_failed_dispatch_reservation(manifest, line)
+            else:
+                unit = frappe.get_doc("CFG Kanban Handling Unit", line.handling_unit)
+                if not flt(unit.reserved_qty):
+                    continue
+                quantity = min(quantity, flt(unit.reserved_qty))
             post_quantity_event(
                 event_type="Unreserve",
-                qty=min(flt(line.dispatch_qty), flt(unit.reserved_qty)),
+                qty=quantity,
                 stock_uom=line.stock_uom,
                 idempotency_key=canonical_key(
                     "signal-transfer-cancel-unreserve", signal.name, line.name

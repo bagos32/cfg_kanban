@@ -913,12 +913,14 @@ def mark_plan_dispatch_exception(manifest_name, reason):
     )
 
 
-def release_vehicle_claim(manifest, operator, session, reason, event_token=None):
+def release_vehicle_claim(manifest, operator, session, reason, event_token=None, *, failed_dispatch=False):
     """Cancel an unposted E3 Manifest while preserving the approved E2 reservations."""
     plan = _locked_authorized_plan(manifest.dispatch_plan, operator)
     if plan.movement_manifest != manifest.name:
         frappe.throw("Dispatch Plan no longer identifies this Movement Manifest")
-    if plan.state not in {"Vehicle Claimed", "Loading", "Ready to Dispatch"}:
+    if plan.state not in {"Vehicle Claimed", "Loading", "Ready to Dispatch"} and not (
+        failed_dispatch and manifest.state == plan.state == "Exception"
+    ):
         frappe.throw(f"Vehicle claim cannot be released while Plan is {plan.state}")
     if any((manifest.dispatch_stock_entry, manifest.dispatch_delivery_note,
             manifest.receipt_stock_entry, manifest.receipt_purchase_receipt)):

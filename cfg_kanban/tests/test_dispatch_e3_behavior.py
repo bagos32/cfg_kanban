@@ -229,6 +229,21 @@ class TestDispatchE3Behavior(unittest.TestCase):
             self.fn['release_vehicle_claim'](self.manifest(),self.operator,self.session,'Wrong vehicle','CANCEL')
         self.assertEqual(self.plan.state,'Vehicle Claimed')
 
+    def test_failed_unposted_claim_returns_allocations_to_plan(self):
+        self.claim()
+        self.load()
+        manifest = self.manifest()
+        manifest.state = self.plan.state = "Exception"
+        release = self.fn["release_vehicle_claim"]
+        with self.assertRaisesRegex(ValueError, "while Plan is Exception"):
+            release(manifest, self.operator, self.session, "Count corrected")
+        release(manifest, self.operator, self.session, "Count corrected", failed_dispatch=True)
+        self.assertEqual(manifest.state, "Cancelled")
+        self.assertEqual(self.plan.state, "Ready for Vehicle")
+        self.assertEqual(self.allocation.state, "Reserved")
+        self.assertIsNone(self.allocation.movement_manifest)
+        self.assertEqual(self.unit.reserved_qty, 5)
+
     def test_untagged_requires_separate_physical_pick(self):
         self.allocation.update(allocation_kind='ERP Stock without Physical Tag',handling_unit=None,visible_code='ERP STOCK')
         self.claim();self.assertFalse(self.allocation.load_confirmed)

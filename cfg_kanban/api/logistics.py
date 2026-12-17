@@ -589,6 +589,12 @@ def get_manifest(manifest_name, operator_session_token):
     )
     result["loading_required_count"] = len(manifest.lines)
     result["dispatch_retry_available"] = _dispatch_retry_available(manifest)
+    result["can_cancel_failed_dispatch"] = (
+        manifest.state == "Exception" and profile.kanban_role == "Supervisor"
+        and profile.can_override
+        and (_can_view_all(profile) or route.dispatch_responsibility in responsibilities)
+        and _unposted_failed_dispatch(manifest)
+    )
     result["receipt_retry_available"] = _receipt_retry_available(manifest)
     result["can_use_untagged_stock"] = _can_use_untagged_stock(manifest)
     result["can_dispatch"] = (
@@ -1571,34 +1577,55 @@ def confirm_receipt(manifest_name, event_token, operator_session_token):
     return get_manifest(manifest.name, operator_session_token)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def cancel_manifest(manifest_name, reason, operator_session_token, event_token=None):
     profile, session = require_operator(operator_session_token, "override")
-    manifest = frappe.get_doc("CFG Kanban Movement Manifest", manifest_name)
+    manifest = frappe.get_doc("CFG Kanban Movement Manifest", manifest_name, for_update=True)
     if manifest.get('dispatch_recovery_review'):
         from cfg_kanban.services.dispatch_recovery import cancel_dispatch_recovery
         cancel_dispatch_recovery(manifest.name, reason, event_token, operator_session_token)
         return get_manifest(manifest.name, operator_session_token)
-    if manifest.state not in ("Draft", "Prepared"):
-        frappe.throw("Only a Draft or Prepared Manifest without ERP documents can be cancelled")
+    if manifest.state == "Cancelled":
+        return get_manifest(manifest.name, operator_session_token)
+    failed_dispatch = manifest.state == "Exception"
+    if failed_dispatch:
+        if profile.kanban_role != "Supervisor":
+            frappe.throw("Supervisor Override is required to cancel a failed dispatch", frappe.PermissionError)
+        route = frappe.get_doc("CFG Kanban Logistics Route", manifest.logistics_route)
+        _require_route_responsibility(profile, route.dispatch_responsibility, "cancellation")
+        if not _unposted_failed_dispatch(manifest, for_update=True):
+            frappe.throw("Only a failed internal dispatch with no ERP document can be cancelled here")
+    elif manifest.state not in ("Draft", "Prepared"):
+        frappe.throw("Only an unused Manifest or a failed, unposted internal dispatch can be cancelled")
     if (manifest.dispatch_delivery_note or manifest.receipt_purchase_receipt
             or manifest.dispatch_stock_entry or manifest.receipt_stock_entry):
         frappe.throw("Manifest has an ERP document and requires controlled recovery")
+    reason = (reason or "").strip()
     if not reason:
         frappe.throw("Cancellation reason is required")
     if manifest.dispatch_plan:
         from cfg_kanban.services.dispatch_planning import release_vehicle_claim
-        release_vehicle_claim(manifest, profile, session, reason, event_token)
-        return get_manifest(manifest.name, operator_session_token)
-    if manifest.source_signal:
+        release_vehicle_claim(manifest, profile, session, reason, event_token,
+                              failed_dispatch=failed_dispatch)
+    elif manifest.source_signal:
         from cfg_kanban.services.signal_cancellation import cancel_and_rollback
-        cancel_and_rollback(manifest.source_signal, reason)
+        cancel_and_rollback(manifest.source_signal, reason,
+                            failed_transfer_manifest=manifest.name if failed_dispatch else None)
         manifest.db_set("cancelled_by", profile.employee, update_modified=False)
-        return get_manifest(manifest.name, operator_session_token)
-    if manifest.state == "Prepared":
+    else:
+        _cancel_standalone_manifest(manifest, reason, profile, session)
+    if failed_dispatch:
+        _resolve_failed_dispatch_exceptions(manifest, reason)
+    return get_manifest(manifest.name, operator_session_token)
+
+
+def _cancel_standalone_manifest(manifest, reason, profile, session):
+    if manifest.state in ("Prepared", "Exception"):
         for row in manifest.lines:
             if row.line_kind == "ERP Stock without Physical Tag":
                 continue
+            if manifest.state == "Exception":
+                _assert_failed_dispatch_reservation(manifest, row)
             post_quantity_event(
                 event_type="Unreserve", qty=row.dispatch_qty, stock_uom=row.stock_uom,
                 idempotency_key=canonical_key("manifest-cancel-unreserve", manifest.name, row.name),
@@ -1619,7 +1646,50 @@ def cancel_manifest(manifest_name, reason, operator_session_token, event_token=N
            reference_doctype=manifest.doctype, reference_name=manifest.name,
            notes=reason, operator=profile.employee, operator_session=session.name,
            terminal_user=session.terminal_user)
-    return get_manifest(manifest.name, operator_session_token)
+
+
+def _unposted_failed_dispatch(manifest, *, for_update=False):
+    if (manifest.manifest_type != "Internal Warehouse Transfer" or not manifest.prepared_on
+            or manifest.get("dispatch_recovery_review") or not manifest.dispatch_command
+            or manifest.receipt_command or manifest.dispatch_stock_entry
+            or manifest.dispatch_delivery_note or manifest.receipt_stock_entry
+            or manifest.receipt_purchase_receipt):
+        return False
+    command = frappe.db.get_value(
+        "CFG ERP Command", manifest.dispatch_command,
+        ["status", "command_type", "movement_manifest", "target_document"],
+        as_dict=True, for_update=for_update,
+    )
+    return bool(
+        command and command.status == "Failed"
+        and command.command_type == "Create Internal Transfer Dispatch"
+        and command.movement_manifest == manifest.name and not command.target_document
+        and not frappe.db.exists("Stock Entry", {"cfg_movement_manifest": manifest.name})
+    )
+
+
+def _assert_failed_dispatch_reservation(manifest, row):
+    reservation = frappe.db.get_value(
+        "CFG Kanban Handling Unit Quantity Ledger",
+        {"idempotency_key": canonical_key("manifest-reserve", manifest.name, row.name),
+         "event_type": "Reserve", "source_handling_unit": row.handling_unit},
+        "source_reserved_delta",
+    )
+    if not reservation or abs(flt(reservation) - flt(row.dispatch_qty)) > 0.000001:
+        frappe.throw(f"Manifest reservation for {row.visible_code or row.handling_unit} requires review")
+
+
+def _resolve_failed_dispatch_exceptions(manifest, reason):
+    frappe.db.set_value("CFG Kanban Exception", {
+        "movement_manifest": manifest.name,
+        "exception_type": "Dispatch ERP Command Failed",
+        "reference_doctype": "CFG ERP Command",
+        "reference_name": manifest.dispatch_command,
+        "status": ["in", ["Open", "Acknowledged"]],
+    }, {
+        "status": "Resolved", "resolved_on": now_datetime(), "resolved_by": frappe.session.user,
+        "resolution": f"Unposted dispatch cancelled by supervisor. {reason}",
+    }, update_modified=True)
 
 
 def _validate_dispatch_unit(unit, manifest, expected_container=None, allowed_reserved_qty=0):

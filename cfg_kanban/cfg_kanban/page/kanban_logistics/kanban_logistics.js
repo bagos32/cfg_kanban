@@ -560,9 +560,11 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 		}
 		else if (receipt_state && m.can_receive) buttons.push(`<button class="btn btn-default" disabled>${__("Scan all tags to confirm receipt")}</button>`);
 		else if (receipt_state) buttons.push(`<button class="btn btn-default" disabled>${__("Receipt responsibility required")}</button>`);
-		if (["Draft", "Prepared"].includes(m.state) && state.operator.can_override) {
+		if ((["Draft", "Prepared"].includes(m.state) && state.operator.can_override)
+			|| m.can_cancel_failed_dispatch) {
+			const cancel_label = m.can_cancel_failed_dispatch ? __("Cancel Failed Dispatch") : __("Cancel Manifest");
 			buttons.push(state.scan_mode === "lookup" ?
-				`<button class="btn btn-danger cancel-manifest">${__("Cancel Manifest")}</button>` :
+				`<button class="btn btn-danger cancel-manifest">${cancel_label}</button>` :
 				`<button class="btn btn-default" disabled>${__("Stop scanning before cancellation")}</button>`);
 		}
 		if (m.dispatch_delivery_note) buttons.push(`<button class="btn btn-default open-dn">${__("Open Delivery Note")}</button>`);
@@ -3533,9 +3535,11 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 
 	function cancel_manifest() {
 		if (state.scan_mode !== "lookup") return scanner_error(__("Stop transaction scanning before cancelling the Manifest."));
+		const failed_dispatch = state.manifest.can_cancel_failed_dispatch;
 		frappe.prompt([{ fieldname: "reason", label: __("Cancellation Reason"), fieldtype: "Small Text", reqd: 1 }],
 			async (values) => { await manifest_action("cancel_manifest", __("Cancelling Manifest..."), { reason: values.reason }); },
-			__("Cancel Movement Manifest"), __("Cancel Manifest"));
+			failed_dispatch ? __("Cancel Failed Dispatch") : __("Cancel Movement Manifest"),
+			failed_dispatch ? __("Cancel Failed Dispatch") : __("Cancel Manifest"));
 	}
 
 	async function manifest_action(method, message, extra) {
