@@ -8,6 +8,11 @@ from frappe.utils import cint
 
 
 def require(doctype, action, doc=None):
+    from cfg_kanban.services.permission_bridge_model import SUPERVISOR_ACTOR
+    actor = SUPERVISOR_ACTOR.get()
+    if actor is not None:
+        from cfg_kanban.services.supervisor_bridge import require as mirror_require
+        mirror_require(actor, doctype, action, doc)
     user = frappe.session.user
     if user == "Guest" or not frappe.has_permission(doctype, ptype=action, doc=doc, user=user):
         frappe.throw(

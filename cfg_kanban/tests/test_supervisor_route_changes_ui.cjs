@@ -13,7 +13,7 @@ function harness({token='TOKEN',identity=supervisor(),respond=null}={}){
   val(v){if(arguments.length){this.value=v;return this;}return this.value;}on(type,selector,fn){events.set(type+' '+selector,fn);return this;}trigger(){this.focused=true;return this;}one(){return this;}
  }
  global.__=v=>v;global.$=v=>v;global.cfg_driver_route_actions={open:opts=>{const p={opts,closed:0,focus(){},close(){this.closed++;opts.onClose();}};panels.push(p);return p;}};global.addEventListener=(event,fn)=>{if(event==='storage')storageChanged=fn;};
- const f={utils:{escape_html:v=>String(v||'').replaceAll('<','&lt;')},call:async({method,args})=>{calls.push({method,args});return {message:respond?await respond(method,args):method.endsWith('operator_session_status')?identity:method==='frappe.client.get'?row:{session_token:'NEW',operator:identity}};},ui:{Scanner:class{constructor(opts){this.opts=opts;this.dialog={$wrapper:new Node(),hide(){}};cameras.push(this);}stop_scan(){this.stopped=true;}}}};
+ const f={utils:{escape_html:v=>String(v||'').replaceAll('<','&lt;')},call:async({method,args})=>{calls.push({method,args});return {message:respond?await respond(method,args):method.endsWith('operator_session_status')?identity:method==='cfg_kanban.api.supervisor.get_route_change_request'?row:{session_token:'NEW',operator:identity}};},ui:{Scanner:class{constructor(opts){this.opts=opts;this.dialog={$wrapper:new Node(),hide(){}};cameras.push(this);}stop_scan(){this.stopped=true;}}}};
  const h=api.bind({frappe:f,host:new Node(),storage,locks:{},nonce:()=> 'ID',active:()=>active,error:e=>e.message,refresh:async()=>{refreshed++;},onBusy:()=>busy++,onIdle:()=>idle++});h.update([row]);
  return{h,nodes,events,calls,cameras,panels,data,storage,busy:()=>busy,idle:()=>idle,refreshed:()=>refreshed,active:v=>active=v,changeStorage:()=>storageChanged({key:'cfg_kanban_operator_session'})};
 }
@@ -42,19 +42,19 @@ test('late identity check after page hide cannot open an action',async()=>{
 test('operator replacement closes active review and invalidates its credentials',async()=>{
  const h=harness();await h.h.select(row);const panel=h.panels[0];h.data.set('cfg_kanban_operator_session','OTHER');assert.equal(panel.opts.token(),null);h.changeStorage();assert.equal(panel.closed,1);assert(!h.h.busy());
 });
-test('lookup of older decision uses native permission-aware document reader and can recover unknown action',async()=>{
- const h=harness();await h.h.openName('KRC-OLDER');assert.equal(h.calls[0].method,'frappe.client.get');assert.equal(h.calls[0].args.doctype,'CFG Kanban Route Change Request');assert.equal(h.panels[0].opts.outcome,'KRC-1');
+test('lookup of older decision uses the scoped Supervisor summary and can recover unknown action',async()=>{
+ const h=harness();await h.h.openName('KRC-OLDER');assert.equal(h.calls[0].method,'cfg_kanban.api.supervisor.get_route_change_request');assert.equal(h.calls[0].args.request_name,'KRC-OLDER');assert.equal(h.panels[0].opts.outcome,'KRC-1');
 });
 test('a camera result after safe Close is ignored',async()=>{
  const h=harness({token:null});await h.h.select(row);h.events.get('click.cfg_route_review .cfg-route-camera')();h.h.close();h.cameras[0].opts.on_scan({decodedText:'LATE'});await tick();assert.equal(h.calls.length,0);assert(h.cameras[0].stopped);
 });
 test('Supervisor Centre pauses its actual timer during review and restores it on close',async()=>{
  let panelOptions,panelBusy=false,loads=0,route=['kanban-supervisor'],timer=null,cleared=0;
- class Node{appendTo(){return this;}empty(){return this;}append(){return this;}html(){return this;}find(){return this;}on(){return this;}}
+ class Node{text(){return this;}toggle(){return this;}appendTo(){return this;}empty(){return this;}append(){return this;}html(){return this;}find(){return this;}on(){return this;}}
  const centre={busy:()=>panelBusy,update(){},show(){},hide(){panelBusy=false;panelOptions.onIdle();},openName(){}};
  const f={pages:{'kanban-supervisor':{}},ui:{make_app_page:()=>({main:{},add_field:()=>({get_value:()=>''}),set_primary_action(){},add_inner_button(){}})},
   require:async()=>{},get_route:()=>route,call:async()=>{loads++;return{message:{counts:{}}};},utils:{escape_html:v=>String(v||'')},router:{on(){}}};
- const context={frappe:f,$:()=>new Node(),__:v=>v,window:{cfg_supervisor_route_changes:{bind:o=>{panelOptions=o;return centre;}},cfg_supervisor_dispatch_approvals:{bind:()=>({busy:()=>false,refresh:async()=>{},show(){},hide(){},setFilters(){}})}},localStorage:{},navigator:{locks:{}},crypto:{randomUUID:()=> 'ID'},format_number:v=>v,
+ const context={frappe:f,$:()=>new Node(),__:v=>v,window:{cfg_supervisor_signal_client:require('../public/js/supervisor_signal_client.js'),cfg_supervisor_route_changes:{bind:o=>{panelOptions=o;return centre;}},cfg_supervisor_dispatch_approvals:{bind:()=>({busy:()=>false,refresh:async()=>{},show(){},hide(){},setFilters(){}})}},localStorage:{getItem:()=>null},navigator:{locks:{}},crypto:{randomUUID:()=> 'ID'},format_number:v=>v,
   setTimeout:fn=>{timer=fn;return 1;},clearTimeout:()=>{timer=null;cleared++;}};
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../cfg_kanban/page/kanban_supervisor/kanban_supervisor.js'),'utf8'),context);f.pages['kanban-supervisor'].on_page_load({});await tick();assert.equal(loads,1);assert(timer);
  panelBusy=true;panelOptions.onBusy();assert.equal(timer,null);await panelOptions.refresh();assert.equal(loads,2);assert.equal(timer,null);

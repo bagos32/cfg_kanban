@@ -171,7 +171,7 @@ test('actual Supervisor Centre wiring filters Dispatch Approval and pauses its t
   constructor(markup = '') { this.markup = markup; this.content = ''; this.visible = true; roots.push(this); }
   appendTo() { return this; } empty() { this.content = ''; return this; }
   append(value) { this.content += typeof value === 'string' ? value : value.markup; return this; }
-  find() { return this; } on() { return this; } html(value) { this.content = value; return this; }
+  find() { return this; } on() { return this; } text(value) {this.content = value; return this;} html(value) { this.content = value; return this; }
   toggle(value) { this.visible = value; return this; }
  }
  const page = {main: {}, add_field(spec) { const field = {value: spec.default || '', get_value() {return this.value;}};
@@ -180,9 +180,9 @@ test('actual Supervisor Centre wiring filters Dispatch Approval and pauses its t
   get_route: () => route, router: {on() {}}, utils: {escape_html: value => String(value || '')},
   call: async () => ({message: {counts: {signals: 4}, signals: []}})};
  const context = {frappe: f, $: value => new Node(value), __: value => value, format_number: value => value,
-  localStorage: {}, navigator: {locks: {}}, crypto: {randomUUID: () => 'ID'},
+  localStorage: {getItem: () => null}, navigator: {locks: {}}, crypto: {randomUUID: () => 'ID'},
   setTimeout: fn => {timer = fn; return 1;}, clearTimeout: () => {timer = null;},
-  window: {cfg_supervisor_route_changes: {bind: () => ({busy: () => false, update() {}, show() {}, hide() {}})},
+  window: {cfg_supervisor_signal_client: require('../public/js/supervisor_signal_client.js'), cfg_supervisor_route_changes: {bind: () => ({busy: () => false, update() {}, show() {}, hide() {}})},
    cfg_supervisor_dispatch_approvals: {bind: opts => {dispatchOptions = opts; return {busy: () => dispatchBusy,
     refresh: async () => {}, show() {}, hide() {}, setFilters: value => filters.push(value)};}}}};
  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../cfg_kanban/page/kanban_supervisor/kanban_supervisor.js'), 'utf8'), context);

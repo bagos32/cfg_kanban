@@ -1,0 +1,203 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Supervisor Bridge Job",
+ "module": "CFG Kanban",
+ "engine": "InnoDB",
+ "autoname": "format:KSB-{#####}",
+ "track_changes": 1,
+ "field_order": [
+  "state",
+  "action",
+  "source_signal",
+  "company",
+  "permission_bridge",
+  "operator_profile",
+  "employee",
+  "operator_session",
+  "terminal_user",
+  "execution_user",
+  "request_key",
+  "request_hash",
+  "authorization_hash",
+  "role_snapshot",
+  "context_json",
+  "payload_json",
+  "result_json",
+  "message",
+  "private_error",
+  "requested_on",
+  "started_on",
+  "finished_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "state",
+   "label": "State",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Queued\nRunning\nCompleted\nDenied\nFailed",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "Action",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Approve Signal\nCancel Signal",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "source_signal",
+   "label": "Source Signal",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Kanban Signal",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "permission_bridge",
+   "label": "Permission Bridge",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Kanban Permission Bridge",
+   "reqd": 1
+  },
+  {
+   "fieldname": "operator_profile",
+   "label": "Operator Profile",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Kanban Operator Profile",
+   "reqd": 1
+  },
+  {
+   "fieldname": "employee",
+   "label": "Employee",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Employee",
+   "reqd": 1
+  },
+  {
+   "fieldname": "operator_session",
+   "label": "Operator Session",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "CFG Kanban Operator Session",
+   "reqd": 1
+  },
+  {
+   "fieldname": "terminal_user",
+   "label": "Terminal User",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "execution_user",
+   "label": "Execution User",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "Request Key",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "request_hash",
+   "label": "Request Hash",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "authorization_hash",
+   "label": "Authorization Hash",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "payload_json",
+   "label": "Request Payload",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "result_json",
+   "label": "Result",
+   "fieldtype": "Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "message",
+   "label": "Operator Message",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "private_error",
+   "label": "Administrator Diagnostic",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "requested_on",
+   "label": "Requested On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "started_on",
+   "label": "Started On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "finished_on",
+   "label": "Finished On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "role_snapshot",
+   "label": "Mirrored Roles at Request",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "context_json",
+   "label": "Authorised Scope at Request",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1
+  }
+ ]
+}

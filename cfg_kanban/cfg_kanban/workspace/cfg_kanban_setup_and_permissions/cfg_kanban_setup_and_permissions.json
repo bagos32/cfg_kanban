@@ -14,7 +14,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Permissions and Operator Access",
-   "link_count": 5,
+   "link_count": 6,
    "onboard": 0,
    "type": "Card Break"
   },
@@ -23,6 +23,15 @@
    "is_query_report": 0,
    "label": "Kanban Permission Bridge",
    "link_to": "CFG Kanban Permission Bridge",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Supervisor Bridge Jobs (Administrator Diagnostics)",
+   "link_to": "CFG Kanban Supervisor Bridge Job",
    "link_type": "DocType",
    "onboard": 0,
    "type": "Link"

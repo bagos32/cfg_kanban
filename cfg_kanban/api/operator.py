@@ -2033,8 +2033,17 @@ def _execution_completion_rule(execution):
 
 
 @frappe.whitelist()
-def approve_signal(signal_name):
-    frappe.only_for(("Manufacturing Manager", "Purchase Manager", "Stock Manager", "System Manager"))
+def approve_signal(signal_name, operator_session_token=None, event_token=None):
+    private = False
+    if operator_session_token:
+        from cfg_kanban.services.supervisor_bridge import route_signal, private_authorized
+        private = private_authorized('Approve Signal', signal_name, operator_session_token)
+        if not private:
+            bridged = route_signal('Approve Signal', signal_name, operator_session_token, event_token)
+            if bridged is not None:
+                return bridged
+    if not private:
+        frappe.only_for(("Manufacturing Manager", "Purchase Manager", "Stock Manager", "System Manager"))
     signal = frappe.get_doc("CFG Kanban Signal", signal_name)
     signal.check_permission("read")
     master = frappe.get_doc("CFG Kanban Master", signal.kanban_master)
@@ -2077,9 +2086,17 @@ def approve_signal(signal_name):
 
 
 @frappe.whitelist()
-def cancel_signal(signal_name, reason):
-    frappe.only_for(("Manufacturing Manager", "Purchase Manager", "Stock Manager",
-                     "System Manager"))
+def cancel_signal(signal_name, reason, operator_session_token=None, event_token=None):
+    private = False
+    if operator_session_token:
+        from cfg_kanban.services.supervisor_bridge import route_signal, private_authorized
+        private = private_authorized('Cancel Signal', signal_name, operator_session_token)
+        if not private:
+            bridged = route_signal('Cancel Signal', signal_name, operator_session_token, event_token, reason)
+            if bridged is not None:
+                return bridged
+    if not private:
+        frappe.only_for(("Manufacturing Manager", "Purchase Manager", "Stock Manager", "System Manager"))
     signal = frappe.get_doc("CFG Kanban Signal", signal_name)
     if signal.status == "Cancelled":
         cycle = frappe.get_doc("CFG Kanban Cycle", signal.kanban_cycle)

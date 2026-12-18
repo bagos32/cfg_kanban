@@ -61,7 +61,7 @@
   function changed(event){if(event.key===SESSION&&selected)close();}
   root.addEventListener?.('storage',changed);
   return {update(values){rows=values||[];render();},busy:()=>Boolean(selected||working||action),select,
-   async openName(name){if(!onPage()||selected)return;try{const row=rows.find(r=>r.name===name)||await rpc('frappe.client.get',{doctype:'CFG Kanban Route Change Request',name});if(onPage())await select(row);}catch(error){notice(options.error(error));}},
+   async openName(name){if(!onPage()||selected)return;try{const row=rows.find(r=>r.name===name)||await rpc('cfg_kanban.api.supervisor.get_route_change_request',{request_name:name,operator_session_token:readToken()||undefined});if(onPage())await select(row);}catch(error){notice(options.error(error));}},
    show(){hidden=false;},hide(){hidden=true;close();},close,focus};
  }
  const api={bind,authorized};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.cfg_supervisor_route_changes=api;

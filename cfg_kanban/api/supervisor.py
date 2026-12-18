@@ -13,6 +13,7 @@ ACTIONABLE_SIGNAL_STATUSES = ("Waiting Approval", "Validated", "Failed", "Blocke
 
 
 def _require_supervisor():
+    """Native-only tools; mirrored panel operations use supervisor_bridge."""
     roles = set(frappe.get_roles())
     if not roles.intersection(SUPERVISOR_ROLES):
         frappe.throw(_("A Kanban supervisor or manager role is required"), frappe.PermissionError)
@@ -20,15 +21,20 @@ def _require_supervisor():
 
 
 @frappe.whitelist()
-def get_action_centre(limit=100):
+def get_action_centre(limit=100, operator_session_token=None):
     """Return read-only supervisor queues; mutations remain in their domain APIs."""
     roles = set(frappe.get_roles())
+    if not roles.intersection(SUPERVISOR_ROLES) and operator_session_token:
+        from cfg_kanban.services.supervisor_bridge_reads import action_centre
+        return action_centre(operator_session_token, limit)
     if not roles.intersection(SUPERVISOR_ROLES):
+        # A terminal without a scanned Supervisor retains the dispatch login UI.
         # The dispatch-only adapter validates its own server-side supervisor
-        # identity and native/mirrored scope. Legacy queues remain native-only.
+        # identity and native/mirrored scope. Other queues need a scanned Supervisor.
         from cfg_kanban.services.operator_auth import _require_terminal_user
         _require_terminal_user()
         return {
+            "message": "Scan a Supervisor credential to load Company-scoped mirrored supervisor work.",
             "permissions": {"can_approve_signals": False, "can_cancel_signals": False,
                             "can_manage_production_cancellation": False},
             "counts": {key: 0 for key in ("signals", "service_verifications", "process_verifications",
@@ -74,8 +80,9 @@ def get_action_centre(limit=100):
     }
 
 
-def _signal_actions(limit):
-    rows = frappe.get_list(
+def _signal_actions(limit, reader=None):
+    query = reader or frappe.get_list
+    rows = query(
         "CFG Kanban Signal",
         filters={"status": ["in", ACTIONABLE_SIGNAL_STATUSES]},
         fields=[
@@ -92,7 +99,7 @@ def _signal_actions(limit):
     if not rows:
         return []
     master_names = list({row.kanban_master for row in rows if row.kanban_master})
-    masters = {row.name: row for row in frappe.get_list(
+    masters = {row.name: row for row in query(
         "CFG Kanban Master", filters={"name": ["in", master_names or ["__none__"]]},
         fields=[
             "name", "kanban_name", "company", "control_type", "bom", "default_supplier",
@@ -106,12 +113,12 @@ def _signal_actions(limit):
     rows = [row for row in rows if row.kanban_master in masters]
     cycle_names = list({row.kanban_cycle for row in rows if row.kanban_cycle})
     item_codes = list({row.item_code for row in rows if row.item_code})
-    cycles = {row.name: row for row in frappe.get_list(
+    cycles = {row.name: row for row in query(
         "CFG Kanban Cycle", filters={"name": ["in", cycle_names or ["__none__"]]},
         fields=["name", "status", "blocked", "work_order", "material_request", "purchase_order"],
         limit_page_length=limit,
     )}
-    items = {row.name: row for row in frappe.get_list(
+    items = {row.name: row for row in query(
         "Item", filters={"name": ["in", item_codes or ["__none__"]]},
         fields=["name", "item_name", "item_group"], limit_page_length=limit,
     )}
@@ -158,10 +165,11 @@ def _signal_actions(limit):
     return output
 
 
-def _service_verifications(limit):
-    if not frappe.has_permission("CFG Kanban Task", "read"):
+def _service_verifications(limit, reader=None):
+    query = reader or frappe.get_list
+    if reader is None and not frappe.has_permission("CFG Kanban Task", "read"):
         return []
-    rows = frappe.get_list(
+    rows = query(
         "CFG Kanban Task",
         filters={"status": "Awaiting Verification"},
         fields=[
@@ -177,10 +185,11 @@ def _service_verifications(limit):
     return rows
 
 
-def _process_verifications(limit):
-    if not frappe.has_permission("CFG Kanban Process Task", "read"):
+def _process_verifications(limit, reader=None):
+    query = reader or frappe.get_list
+    if reader is None and not frappe.has_permission("CFG Kanban Process Task", "read"):
         return []
-    rows = frappe.get_list(
+    rows = query(
         "CFG Kanban Process Task",
         filters={"status": "Awaiting Verification"},
         fields=[
@@ -192,7 +201,7 @@ def _process_verifications(limit):
         limit_page_length=limit,
     )
     master_names = list({row.kanban_master for row in rows if row.kanban_master})
-    visible_masters = {row.name for row in frappe.get_list(
+    visible_masters = {row.name for row in query(
         "CFG Kanban Master",
         filters={"name": ["in", master_names or ["__none__"]]},
         fields=["name"], limit_page_length=limit,
@@ -200,10 +209,11 @@ def _process_verifications(limit):
     return [row for row in rows if row.kanban_master in visible_masters]
 
 
-def _doctype_action_recoveries(limit):
-    if not frappe.has_permission("CFG Kanban DocType Action Run", "read"):
+def _doctype_action_recoveries(limit, reader=None):
+    query = reader or frappe.get_list
+    if reader is None and not frappe.has_permission("CFG Kanban DocType Action Run", "read"):
         return []
-    rows = frappe.get_list(
+    rows = query(
         "CFG Kanban DocType Action Run",
         filters={"state": ["in", ["Posting", "Failed", "Needs Reconciliation"]]},
         fields=[
@@ -218,7 +228,7 @@ def _doctype_action_recoveries(limit):
     task_names = {
         row.source_name for row in rows if row.source_doctype == "CFG Kanban Task"
     }
-    tasks = {row.name: row for row in frappe.get_list(
+    tasks = {row.name: row for row in query(
         "CFG Kanban Task",
         filters={"name": ["in", list(task_names or {"__none__"})]},
         fields=["name", "task_name", "task_category", "company", "workstation",
@@ -239,12 +249,13 @@ def _doctype_action_recoveries(limit):
     return output
 
 
-def _production_cancellations(limit):
+def _production_cancellations(limit, reader=None):
+    query = reader or frappe.get_list
     if not frappe.db.table_exists("CFG Kanban Production Cancellation"):
         return []
-    if not frappe.has_permission("CFG Kanban Production Cancellation", "read"):
+    if reader is None and not frappe.has_permission("CFG Kanban Production Cancellation", "read"):
         return []
-    return frappe.get_list(
+    return query(
         "CFG Kanban Production Cancellation",
         filters={"status": ["!=", "Completed"]},
         fields=[
@@ -258,10 +269,11 @@ def _production_cancellations(limit):
     )
 
 
-def _open_exceptions(limit):
-    if not frappe.has_permission("CFG Kanban Exception", "read"):
+def _open_exceptions(limit, reader=None):
+    query = reader or frappe.get_list
+    if reader is None and not frappe.has_permission("CFG Kanban Exception", "read"):
         return []
-    rows = frappe.get_list(
+    rows = query(
         "CFG Kanban Exception",
         filters={"status": ["in", ["Open", "Acknowledged"]]},
         fields=[
@@ -276,3 +288,24 @@ def _open_exceptions(limit):
     severity_order = {"Critical": 0, "Error": 1, "Warning": 2, "Info": 3}
     rows.sort(key=lambda row: (severity_order.get(row.severity, 9), row.raised_on or ""))
     return rows
+
+
+@frappe.whitelist(methods=['POST'])
+def get_route_change_request(request_name, operator_session_token=None):
+    """Exact approved summary for a queued/older route decision, never raw REST."""
+    fields = ['name', 'state', 'request_type', 'delivery_trip', 'company', 'target_customer',
+        'target_customer_site', 'reason', 'requested_by', 'requested_on', 'approval_mode', 'decision_reason']
+    if set(frappe.get_roles()) & SUPERVISOR_ROLES:
+        doc = frappe.get_doc('CFG Kanban Route Change Request', request_name)
+        for record in (doc, frappe.get_doc('CFG Kanban Delivery Trip', doc.delivery_trip),
+                       frappe.get_doc('Company', doc.company)):
+            record.check_permission('read')
+        return {field: doc.get(field) for field in fields}
+    from cfg_kanban.services.supervisor_bridge import _operator, _deny
+    from cfg_kanban.services.supervisor_bridge_reads import Reader
+    profile, session = _operator(operator_session_token)
+    rows = Reader(profile, session)('CFG Kanban Route Change Request',
+        filters={'name': request_name}, fields=fields, limit_page_length=1)
+    if not rows:
+        _deny('This route decision is outside your authorised Supervisor scope')
+    return dict(rows[0])

@@ -259,3 +259,17 @@ for _dispatch_event in ('before_insert', 'validate', 'before_submit'):
     _dispatch_existing = doc_events.setdefault('Stock Entry', {}).get(_dispatch_event, [])
     doc_events['Stock Entry'][_dispatch_event] = ([_dispatch_existing] if isinstance(_dispatch_existing, str) else list(_dispatch_existing)) + [
         'cfg_kanban.services.dispatch_posting_bridge.protect_stock_entry']
+
+# Supervisor Panel masks only deny extra rights inside its fixed private worker.
+from cfg_kanban.services.supervisor_bridge_permissions import READ_TYPES as _supervisor_bridge_types
+for _supervisor_type in _supervisor_bridge_types:
+    _existing = has_permission.get(_supervisor_type, [])
+    has_permission[_supervisor_type] = ([*_existing] if isinstance(_existing, list) else [_existing]) + [
+        "cfg_kanban.services.supervisor_bridge_permissions.has_permission"]
+    _existing = permission_query_conditions.get(_supervisor_type, [])
+    permission_query_conditions[_supervisor_type] = ([*_existing] if isinstance(_existing, list) else [_existing]) + [
+        "cfg_kanban.services.supervisor_bridge_permissions.query_" + _supervisor_type.lower().replace(" ", "_")]
+for _supervisor_event in ('before_insert', 'validate', 'before_submit', 'before_cancel'):
+    _existing = doc_events.setdefault('*', {}).get(_supervisor_event, [])
+    doc_events['*'][_supervisor_event] = ([*_existing] if isinstance(_existing, list) else [_existing]) + [
+        'cfg_kanban.services.supervisor_bridge_permissions.validate_write']

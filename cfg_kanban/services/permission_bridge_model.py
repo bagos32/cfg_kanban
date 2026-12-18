@@ -5,6 +5,7 @@ from datetime import date
 from contextvars import ContextVar
 
 ACTOR = ContextVar("cfg_mirrored_role_actor", default=None)
+SUPERVISOR_ACTOR = ContextVar("cfg_supervisor_bridge_actor", default=None)
 
 def current_actor():return ACTOR.get()
 

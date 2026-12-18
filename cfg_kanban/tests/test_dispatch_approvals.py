@@ -471,7 +471,7 @@ class TestDispatchApprovals(unittest.TestCase):
         with patch.dict(sys.modules, {auth.__name__: auth}):
             result = centre.get_action_centre()
         self.assertTrue(checked)
-        self.assertTrue(all(value == [] for key, value in result.items() if key not in ('counts', 'permissions')))
+        self.assertTrue(all(value == [] for key, value in result.items() if key not in ('counts', 'permissions', 'message')))
         self.assertTrue(all(not value for value in result['permissions'].values()))
 
     def test_page_and_bridge_metadata_are_opt_in_without_native_role_grants(self):

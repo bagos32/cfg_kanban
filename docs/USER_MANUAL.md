@@ -1,13 +1,24 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.80
+**Guide version:** 2.81
 
 **Updated:** 17 December 2026
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.81 Supervisor Panel mirrored authority:** Enable **CFG Kanban Permission Bridge →
+Enable Supervisor Panel Bridge** (`allow_supervisor_panel`) per Company. A real
+Supervisor operator can load authorised Centre queues and approve/cancel initial
+Signals through the private execution user, using the current mirrored Role matrix.
+Custom manager-role names are supported; no direct manager role is granted to the
+terminal. The panel displays employee identity and **Mirror**, preserves pending
+requests across retries, and reports denied/failed Jobs visibly. Supervisor task,
+QC, Company and ERP settlement rules remain authoritative. Native ERP forms,
+configuration and controlled production-cancellation tools keep native permissions.
+See [setup, matrix and acceptance](USER_GUIDE_SUPERVISOR_PERMISSION_BRIDGE.md).
 
 **2.80 Initial Card activation approval:** Physical Unit and Batch Cards now have
 **Initial Signal Approval** (`signal_approval_policy`): **Inherit Master / Settings**

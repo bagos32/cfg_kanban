@@ -307,16 +307,19 @@ def native_order_permitted(plan,site_name,route_stop=None):
         and str(doc.route_order_source or '').startswith('Supervisor approved'))
 
 
-def supervisor_requests(limit=100):
-    if not frappe.has_permission(REQUEST,'read'):return []
+def supervisor_requests(limit=100,reader=None):
+    if reader is None and not frappe.has_permission(REQUEST,'read'):return []
+    query=reader or frappe.get_list
     fields=['name','state','request_type','delivery_trip','company','target_customer','target_customer_site',
         'reason','requested_by','requested_on','approval_mode','decision_reason']
-    rows=frappe.get_list(REQUEST,filters={'state':'Pending'},fields=fields,order_by='requested_on asc',limit_page_length=limit)
-    rows+=frappe.get_list(REQUEST,filters={'state':['not in',['Pending']]},fields=fields,order_by='modified desc',limit_page_length=20)
+    rows=query(REQUEST,filters={'state':'Pending'},fields=fields,order_by='requested_on asc',limit_page_length=limit)
+    rows+=query(REQUEST,filters={'state':['not in',['Pending']]},fields=fields,order_by='modified desc',limit_page_length=20)
     result=[]
     for row in rows:
-        try:_read(TRIP,row.delivery_trip);_read('Company',row.company)
-        except frappe.PermissionError:continue
+        if reader is None:
+            try:_read(TRIP,row.delivery_trip);_read('Company',row.company)
+            except frappe.PermissionError:continue
+        # The scoped reader already checked the exact Trip and Company.
         result.append(dict(row))
     return result
 

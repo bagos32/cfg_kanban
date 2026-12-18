@@ -16,9 +16,19 @@ def get_existing(doctype: str, key: str):
 
 def insert_once(doc, key: str, *, ignore_permissions=False):
     """Database unique fields are the final guard when concurrent workers race."""
+    from cfg_kanban.services.permission_bridge_model import SUPERVISOR_ACTOR
+    internal = False
+    if SUPERVISOR_ACTOR.get() is not None:
+        from cfg_kanban.services.supervisor_bridge import internal_command
+        internal = internal_command(doc)
     existing = get_existing(doc.doctype, key)
     if existing:
+        if internal:
+            internal_command(existing)
         return existing, False
+    # A controlled system Command is not a browser CRUD grant. Its exact Signal
+    # intent has already been checked; ERP target writes keep their own checks.
+    ignore_permissions = ignore_permissions or internal
     doc.idempotency_key = key
     try:
         doc.insert(ignore_permissions=ignore_permissions)

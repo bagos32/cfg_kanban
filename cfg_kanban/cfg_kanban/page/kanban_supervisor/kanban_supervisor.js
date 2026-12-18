@@ -4,7 +4,7 @@ frappe.pages["kanban-supervisor"].on_page_load = function (wrapper) {
 		title: __("Kanban Supervisor Action Centre"),
 		single_column: true,
 	});
-	const state = { active: true, routePanel: null, dispatchPanel: null, dispatchCount: 0, data: null, timer: null, type: "All", priority: "All", search: "" };
+	const state = { busy: false, active: true, routePanel: null, dispatchPanel: null, dispatchCount: 0, data: null, timer: null, type: "All", priority: "All", search: "" };
 	const type_field = page.add_field({
 		label: __("Signal Type"), fieldtype: "Select", fieldname: "signal_type",
 		options: ["All", "Production Replenishment", "Certificate Process", "Purchase Replenishment", "Transfer Replenishment", "Stock Withdrawal", "Dispatch Approval"],
@@ -21,14 +21,24 @@ frappe.pages["kanban-supervisor"].on_page_load = function (wrapper) {
 		change: () => { state.search = (search_field.get_value() || "").trim().toLowerCase(); filters_changed(); },
 	});
 	page.set_primary_action(__("Refresh"), () => load(true), "refresh");
-	page.add_inner_button(__("Open Signal List"), () => frappe.set_route("List", "CFG Kanban Signal"));
-	page.add_inner_button(__("Supervisor Live Map"), () => frappe.set_route("kanban-trip-monitor"));
-	page.add_inner_button(__("Production Floor"), () => frappe.set_route("kanban-floor"));
+    page.add_inner_button(__('Identify Supervisor'), identify_supervisor);
+	const native_signal_list = page.add_inner_button(__("Open Signal List"), () => frappe.set_route("List", "CFG Kanban Signal"));
+	const native_live_map = page.add_inner_button(__("Supervisor Live Map"), () => frappe.set_route("kanban-trip-monitor"));
+	const native_floor = page.add_inner_button(__("Production Floor"), () => frappe.set_route("kanban-floor"));
 	const $root = $("<div class='cfg-supervisor-centre mt-4'></div>").appendTo(page.main);
 
 	const $dispatch = $("<div class='cfg-supervisor-dispatch mt-4'></div>").appendTo(page.main);
 	const $routes = $("<div class='cfg-supervisor-routes mt-4'></div>").appendTo(page.main);
-	const routeReady=frappe.require(['/assets/cfg_kanban/js/driver_route_actions.js','/assets/cfg_kanban/js/delivery_action_scanner.js','/assets/cfg_kanban/js/dispatch_recovery.js','/assets/cfg_kanban/js/delivery_proof_tools.js','/assets/cfg_kanban/js/supervisor_route_changes.js','/assets/cfg_kanban/js/supervisor_dispatch_approvals.js']).then(()=>{
+	const routeReady=frappe.require(['/assets/cfg_kanban/js/supervisor_signal_client.js','/assets/cfg_kanban/js/driver_route_actions.js','/assets/cfg_kanban/js/delivery_action_scanner.js','/assets/cfg_kanban/js/dispatch_recovery.js','/assets/cfg_kanban/js/delivery_proof_tools.js','/assets/cfg_kanban/js/supervisor_route_changes.js','/assets/cfg_kanban/js/supervisor_dispatch_approvals.js']).then(()=>{
+        state.signalClient = window.cfg_supervisor_signal_client.create({
+            storage: localStorage, token: () => localStorage.getItem('cfg_kanban_operator_session'),
+            owner: () => state.data?.operator?.employee || 'native', nonce: () => frappe.utils.get_random(32),
+            active: () => state.active && frappe.get_route()?.[0] === 'kanban-supervisor',
+            rpc: async (method, args) => (await frappe.call({method, args})).message,
+            wait: ms => new Promise(resolve => setTimeout(resolve, ms)),
+            onBusy: busy => {state.busy = busy; if (state.timer) clearTimeout(state.timer); state.timer = null; if (!busy) schedule();},
+            message: message => $root.find('.cfg-supervisor-message').text(message).show(),
+        });
 		state.routePanel=window.cfg_supervisor_route_changes.bind({frappe,host:$routes,storage:localStorage,locks:navigator.locks,nonce:()=>crypto.randomUUID(),
 		 active:()=>state.active&&frappe.get_route()?.[0]==='kanban-supervisor',error:error=>error.message||__('Route review failed; refresh and retry.'),
 		 onBusy:()=>{if(state.timer)clearTimeout(state.timer);state.timer=null;},onIdle:()=>schedule(),refresh:()=>load(false)});
@@ -44,17 +54,23 @@ frappe.pages["kanban-supervisor"].on_page_load = function (wrapper) {
 	frappe.pages['kanban-supervisor'].on_page_hide=()=>{state.active=false;if(state.timer)clearTimeout(state.timer);state.timer=null;state.routePanel?.hide();state.dispatchPanel?.hide();};
 
 	async function load(freeze = false) {
+        if (state.busy || (!freeze && $('.modal:visible').length)) return schedule();
+        const operatorToken = localStorage.getItem('cfg_kanban_operator_session');
 		try {
 			const [main] = await Promise.allSettled([frappe.call({
 				method: "cfg_kanban.api.supervisor.get_action_centre",
-				args: { limit: 200 }, freeze,
+				args: { limit: 200, operator_session_token: operatorToken || undefined }, freeze,
 				freeze_message: __("Loading supervisor actions..."),
 			}), state.dispatchPanel?.refresh(freeze)]);
-			if(!state.active)return;
+			if(!state.active || operatorToken !== localStorage.getItem('cfg_kanban_operator_session'))return;
 			if(main.status==='rejected')throw main.reason;
 			state.data = main.value.message || {};
 			state.routePanel?.update(state.data.route_changes||[]);
 			render();
+        } catch (error) {
+            if (state.active && operatorToken === localStorage.getItem('cfg_kanban_operator_session')) {
+                $root.empty().append($('<div class="alert alert-warning"></div>').text(public_error(error)));
+            }
 		} finally {
 			schedule();
 		}
@@ -63,7 +79,7 @@ frappe.pages["kanban-supervisor"].on_page_load = function (wrapper) {
 	function schedule() {
 		if (state.timer) clearTimeout(state.timer);
 		state.timer = null;
-		if(state.active&&!state.routePanel?.busy()&&!state.dispatchPanel?.busy())state.timer = setTimeout(() => load(false), 30000);
+		if(state.active&&!state.busy&&!state.routePanel?.busy()&&!state.dispatchPanel?.busy())state.timer = setTimeout(() => load(false), 30000);
 	}
 
 	function filters_changed() {
@@ -75,7 +91,13 @@ frappe.pages["kanban-supervisor"].on_page_load = function (wrapper) {
 	function render() {
 		if (!state.data) return;
 		const counts = state.data.counts || {};
-		$root.empty().append(`<div class="cfg-supervisor-kpis">
+        const native = state.data.permission_mode !== 'Mirrored ERP Roles' && state.data.permissions?.can_approve_signals;
+        for (const button of [native_signal_list, native_live_map, native_floor]) button?.toggle?.(Boolean(native));
+        $root.empty();
+        const e = frappe.utils.escape_html;
+        $('<div class="alert alert-info cfg-supervisor-message"></div>').text(state.data.message || '').toggle(Boolean(state.data.message)).appendTo($root);
+        if (state.data.operator) $(`<div class="mb-3"><strong>${e(state.data.operator.employee_name || state.data.operator.employee)}</strong> · ${e(state.data.operator.employee)} · ${__('Mirror')}</div>`).appendTo($root);
+		$root.append(`<div class="cfg-supervisor-kpis">
 			${kpi(__("Dispatch approvals (page)"), state.dispatchCount, "orange")}
 			${kpi(__("Route requests"), counts.route_changes || 0, "blue")}
 			${kpi(__("Signal approvals"), counts.signals || 0, "orange")}
@@ -115,7 +137,7 @@ frappe.pages["kanban-supervisor"].on_page_load = function (wrapper) {
 		const error = row.error_message ? `<div class="alert alert-danger cfg-inline-alert">${e(row.error_message)}</div>` : "";
 		const blocked = row.cycle_blocked ? `<span class="indicator-pill red">${__("Cycle blocked")}</span>` : "";
 		const can_act = state.data.permissions?.can_approve_signals;
-		const can_approve_row = can_act && ["Waiting Approval", "Validated", "Failed"].includes(row.status);
+		const can_approve_row = can_act && row.can_approve !== false && ["Waiting Approval", "Validated", "Failed"].includes(row.status);
 		const action_label = row.status === "Failed" ? __("Retry {0}", [row.approval_action]) : __("Approve · {0}", [row.approval_action]);
 		const reference_label = purchase ? __("Supplier") : certificate_process ? __("Operation") : __("BOM");
 		const reference_value = purchase ? row.supplier : certificate_process ? row.certificate_process_operation : row.bom;
@@ -135,10 +157,15 @@ frappe.pages["kanban-supervisor"].on_page_load = function (wrapper) {
 			<div class="cfg-action-links">${doc_link("CFG Kanban Signal", row.name)} · ${doc_link("CFG Kanban Cycle", row.kanban_cycle)}
 			${row.erp_reference_name ? ` · ${doc_link(row.erp_reference_doctype, row.erp_reference_name)}` : ""}</div>
 			${error}<footer><button class="btn btn-sm btn-default cfg-review">${__("Review Details")}</button>
-			${can_act ? `<button class="btn btn-sm btn-danger cfg-cancel">${__("Cancel")}</button>
+			${can_act && row.can_cancel !== false ? `<button class="btn btn-sm btn-danger cfg-cancel">${__("Cancel")}</button>
 			${can_approve_row ? `<button class="btn btn-sm btn-primary cfg-approve">${e(action_label)}</button>` : `<span class="text-danger">${__("Resolve the block before approval")}</span>`}` : `<span class="text-muted">${__("Read-only role")}</span>`}</footer>
 		</article>`);
-		$card.find(".cfg-review").on("click", () => frappe.set_route("Form", "CFG Kanban Signal", row.name));
+        $card.find('.cfg-review').on('click', () => {
+            if (row.permission_mode === 'Mirrored ERP Roles') {
+                frappe.msgprint({title: __('Signal review'), message: [row.name, row.company, row.master_name,
+                    row.signal_type, row.status, row.approval_action, row.error_message].filter(Boolean).map(e).join('<br>')});
+            } else frappe.set_route('Form', 'CFG Kanban Signal', row.name);
+        });
 		$card.find(".cfg-approve").on("click", () => approve_signal(row));
 		$card.find(".cfg-cancel").on("click", () => cancel_signal(row));
 		return $card;
@@ -193,18 +220,62 @@ frappe.pages["kanban-supervisor"].on_page_load = function (wrapper) {
 				<small>${e(view.subtitle || "")}</small><span>${e(view.meta || "")}</span>
 				<div><button class="btn btn-xs btn-default cfg-record">${__("Review")}</button>
 				${view.route ? `<button class="btn btn-xs btn-primary cfg-panel">${e(view.route_label)}</button>` : ""}</div></div>`).appendTo($list);
+            if (row.permission_mode === 'Mirrored ERP Roles') $item.find('.cfg-record').remove();
 			$item.find(".cfg-record").on("click", () => frappe.set_route("Form", view.doctype, row.name));
 			$item.find(".cfg-panel").on("click", () => frappe.set_route(view.route));
 		});
 	}
 
+    function public_error(error) {
+        const body = error.responseJSON || error;
+        try {const entries = JSON.parse(body._server_messages || '[]'); if (entries.length) return JSON.parse(entries[0]).message;} catch (_) {}
+        return body.message || body.exception || __('Supervisor request failed. Your operator login is retained.');
+    }
+
+    function identify_supervisor() {
+        if (state.busy) return frappe.msgprint(__('Wait for the pending Supervisor request before changing identity.'));
+        const dialog = new frappe.ui.Dialog({title: __('Identify Supervisor'), fields: [
+            {fieldname: 'credential', label: __('Scan Supervisor QR'), fieldtype: 'Data', reqd: 1},
+            {fieldname: 'pin', label: __('PIN if required'), fieldtype: 'Password'},
+        ], primary_action_label: __('Sign in'), primary_action: async values => {
+            let credential = values.credential;
+            try {credential = new URLSearchParams(new URL(credential).hash.replace(/^#/, '')).get('operator') || credential;} catch (_) {}
+            try {
+                const response = await frappe.call({method: 'cfg_kanban.api.operator.login_operator', args: {
+                    token: credential, pin: values.pin || '', station: localStorage.getItem('cfg_kanban_station') || ''}});
+                localStorage.setItem('cfg_kanban_operator_session', response.message.session_token);
+                dialog.hide();
+                await load(true);
+            } catch (error) {frappe.msgprint({title: __('Supervisor identification'), message: public_error(error), indicator: 'red'});}
+        }});
+        dialog.show();
+        dialog.get_field('credential')?.set_focus();
+    }
+
+    async function signal_action(action, args) {
+        try {
+            await routeReady;
+            return await state.signalClient.perform(action, args);
+        } catch (error) {
+            const body = error.responseJSON || error;
+            let message = body.message || body.exception || __('Supervisor action failed; review and retry.');
+            try {const entries = JSON.parse(body._server_messages || '[]'); if (entries.length) message = JSON.parse(entries[0]).message;} catch (_) {}
+            frappe.msgprint({title: __('Supervisor action not completed'), message, indicator: 'red'});
+            return null;
+        }
+    }
+
 	async function approve_signal(row) {
 		frappe.confirm(__("Approve {0} for {1} and {2}?", [row.name, row.item_code, row.approval_action]), async () => {
-			const response = await frappe.call({ method: "cfg_kanban.api.operator.approve_signal", args: { signal_name: row.name },
-				freeze: true, freeze_message: __("Processing approved signal...") });
-			if (response.message?.purchase_execution) window.cfg_purchase_feedback.show(response.message);
+            const value = await signal_action('approve', {signal_name: row.name});
+            if (!value) return;
+			if (value.purchase_execution && state.data?.permission_mode === 'Mirrored ERP Roles') {
+                const info = value.purchase_execution;
+                frappe.msgprint({title: __('Purchase result'), indicator: info.attention_required ? 'orange' : 'green',
+                    message: [info.status, info.material_request, info.purchase_order, info.attention_required ? __('The existing Cycle needs office review; do not trigger another replenishment.') : ''].filter(Boolean).map(frappe.utils.escape_html).join('<br>')});
+            } else if (value.purchase_execution) window.cfg_purchase_feedback.show(value);
 			else frappe.show_alert({ message: __("Signal approved"), indicator: "green" });
-			await load(false);
+			await load(true);
 		});
 	}
 
@@ -214,12 +285,11 @@ frappe.pages["kanban-supervisor"].on_page_load = function (wrapper) {
 			fields: [{ fieldname: "reason", label: __("Supervisor reason"), fieldtype: "Small Text", reqd: 1 }],
 			primary_action_label: __("Cancel Signal"),
 			primary_action: async (values) => {
-				await frappe.call({ method: "cfg_kanban.api.operator.cancel_signal",
-					args: { signal_name: row.name, reason: values.reason }, freeze: true,
-					freeze_message: __("Checking safe rollback...") });
+                const value = await signal_action('cancel', {signal_name: row.name, reason: values.reason});
+                if (!value) return;
 				dialog.hide();
 				frappe.show_alert({ message: __("Signal cancelled"), indicator: "green" });
-				await load(false);
+				await load(true);
 			},
 		});
 		dialog.show();
@@ -249,6 +319,7 @@ frappe.pages["kanban-supervisor"].on_page_load = function (wrapper) {
 	function priority_indicator(value) { return value === "Urgent" ? "red" : value === "High" ? "orange" : value === "Low" ? "grey" : "blue"; }
 	function status_indicator(value) { return value === "Failed" || value === "Blocked" ? "red" : value === "Validated" ? "blue" : "orange"; }
 	function doc_link(doctype, name) {
+        if (state.data?.permission_mode === 'Mirrored ERP Roles') return frappe.utils.escape_html(name || '-');
 		if (!doctype || !name) return "-";
 		const route = String(doctype).trim().toLowerCase().replace(/\s+/g, "-");
 		return `<a href="/app/${route}/${encodeURIComponent(name)}">${frappe.utils.escape_html(name)}</a>`;
