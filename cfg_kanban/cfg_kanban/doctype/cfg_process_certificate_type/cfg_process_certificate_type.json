@@ -12,7 +12,9 @@
   "control_section", "evidence_required", "supervisor_verification_required",
   "split_inheritance", "merge_policy", "external_standard_identifier",
   "external_revision_snapshot", "description", "approval_section", "approved_by",
-  "approved_on", "active_change_reason", "active_changed_by", "active_changed_on"
+  "approved_on", "active_change_reason", "active_changed_by", "active_changed_on",
+  "capture_data_section",
+  "capture_fields"
  ],
  "fields": [
   {"fieldname":"identity_section","label":"Process Certificate Identity","fieldtype":"Section Break"},
@@ -38,7 +40,9 @@
   {"fieldname":"approved_on","label":"Approved On","fieldtype":"Datetime","read_only":1},
   {"fieldname":"active_change_reason","label":"Active Status Change Reason","fieldtype":"Small Text","allow_on_submit":1},
   {"fieldname":"active_changed_by","label":"Active Changed By","fieldtype":"Link","options":"User","read_only":1,"allow_on_submit":1},
-  {"fieldname":"active_changed_on","label":"Active Changed On","fieldtype":"Datetime","read_only":1,"allow_on_submit":1}
+  {"fieldname":"active_changed_on","label":"Active Changed On","fieldtype":"Datetime","read_only":1,"allow_on_submit":1},
+  {"fieldname":"capture_data_section","label":"Typed Certificate Capture","fieldtype":"Section Break"},
+  {"fieldname":"capture_fields","label":"Certificate Data Fields","fieldtype":"Table","options":"CFG Certificate Data Field","description":"Approved revision; captured per output report. Row order is display order. Serial boundaries are per report; other values must match within a tag."}
  ],
  "permissions": [
   {"role":"Manufacturing User","read":1},

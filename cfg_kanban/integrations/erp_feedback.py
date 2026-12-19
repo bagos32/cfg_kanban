@@ -834,6 +834,9 @@ def validate_stock_entry(doc, method=None):
     validate_production_certificate_stock_entry(doc)
     from cfg_kanban.services.manufacture_expiry import validate_manufacture_printed_expiry
     validate_manufacture_printed_expiry(doc)
+    if doc.get("cfg_kanban_cycle") and doc.get("purpose") == "Manufacture":
+        from cfg_kanban.services.certificate_bindings import validate_submission
+        validate_submission(doc)
     from cfg_kanban.services.output_declarations import validate_receipt
     validate_receipt(doc)
     from cfg_kanban.services.production_trace import validate_stock_entry_trace

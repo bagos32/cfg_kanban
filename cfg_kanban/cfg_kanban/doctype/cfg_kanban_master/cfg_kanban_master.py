@@ -39,6 +39,9 @@ class CFGKanbanMaster(Document):
             frappe.throw("Select a valid Master Automation Override")
         self._set_item_and_purchase_uom()
         self._prepare_certificate_process_configuration()
+        if self.get("certificate_data_bindings"):
+            from cfg_kanban.services.certificate_bindings import master_rules
+            master_rules(self)
         if flt(self.replenishment_qty) <= 0 or cint(self.number_of_cards) <= 0:
             frappe.throw("Replenishment quantity and number of cards must be positive")
         if self.control_type == "Purchase Replenishment":

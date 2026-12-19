@@ -1,0 +1,101 @@
+{
+  "doctype": "DocType",
+  "name": "CFG Certificate Data Binding",
+  "module": "CFG Kanban",
+  "istable": 1,
+  "editable_grid": 1,
+  "engine": "InnoDB",
+  "field_order": [
+    "enabled",
+    "input_item",
+    "operation",
+    "certificate_type",
+    "source_field",
+    "target_context",
+    "target_field",
+    "binding_mode",
+    "required",
+    "multiple_source_policy"
+  ],
+  "fields": [
+    {
+      "fieldname": "enabled",
+      "label": "Enabled",
+      "fieldtype": "Check",
+      "default": "1",
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "input_item",
+      "label": "Input Item",
+      "fieldtype": "Link",
+      "options": "Item",
+      "reqd": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "operation",
+      "label": "Operation",
+      "fieldtype": "Link",
+      "options": "Operation"
+    },
+    {
+      "fieldname": "certificate_type",
+      "label": "Certificate Type Revision",
+      "fieldtype": "Link",
+      "options": "CFG Process Certificate Type",
+      "reqd": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "source_field",
+      "label": "Certificate Field",
+      "fieldtype": "Select",
+      "reqd": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "target_context",
+      "label": "Target Context",
+      "fieldtype": "Select",
+      "options": "Finished Batch\nSource Trace",
+      "default": "Finished Batch",
+      "reqd": 1
+    },
+    {
+      "fieldname": "target_field",
+      "label": "Approved Target Field",
+      "fieldtype": "Select",
+      "options": "expiry_date",
+      "reqd": 1
+    },
+    {
+      "fieldname": "binding_mode",
+      "label": "Binding Mode",
+      "fieldtype": "Select",
+      "options": "Automatic\nOperator Verification",
+      "default": "Automatic",
+      "reqd": 1
+    },
+    {
+      "fieldname": "required",
+      "label": "Required Binding",
+      "fieldtype": "Check",
+      "default": "0"
+    },
+    {
+      "fieldname": "multiple_source_policy",
+      "label": "Multiple Sources",
+      "fieldtype": "Select",
+      "options": "Require Matching Values",
+      "default": "Require Matching Values",
+      "reqd": 1
+    }
+  ],
+  "permissions": [],
+  "sort_field": "idx",
+  "sort_order": "ASC",
+  "actions": [],
+  "links": [],
+  "states": []
+}

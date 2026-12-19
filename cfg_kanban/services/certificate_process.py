@@ -29,12 +29,15 @@ def release_certificate_process(signal_name):
     )
     if existing:
         return frappe.get_doc("CFG Process Certificate Run", existing)
+    from cfg_kanban.services.certificate_data import release_schema
+    capture_schema = release_schema(master)
     item = frappe.db.get_value(
         "Item", master.item_code, ["stock_uom", "has_batch_no"], as_dict=True
     )
     run = frappe.get_doc({
         "doctype": "CFG Process Certificate Run",
         "status": "Ready",
+        "certificate_data_schema_json": capture_schema,
         "kanban_cycle": signal.kanban_cycle,
         "kanban_master": master.name,
         "kanban_card": signal.kanban_card,
@@ -80,7 +83,7 @@ def get_certificate_process_context(cycle_name, operator_session_token=None):
     if not run_name:
         return None
     run = frappe.get_doc("CFG Process Certificate Run", run_name)
-    if getattr(run,"unified_inputs",0):
+    if getattr(run,"unified_inputs",0) or getattr(run, "certificate_data_schema_json", None):
         _require_run_operator(run,operator_session_token)
     if run.status == "Awaiting ERP Submission" and run.repack_stock_entry:
         reconcile_certificate_process(run.name)
@@ -93,12 +96,13 @@ def get_certificate_process_context(cycle_name, operator_session_token=None):
         )
         if frappe.db.table_exists("CFG Process Certificate Recovery") else None
     )
-    extra = {}
+    from cfg_kanban.services.certificate_data import schema_for
+    extra = {"capture_schema": schema_for(run, master)}
     if getattr(run, "unified_inputs", 0):
         from cfg_kanban.services import certificate_inputs
         profile, _ = _require_run_operator(run, operator_session_token)
         certificate_inputs.assert_scope(run, profile)
-        extra = certificate_inputs.context(run)
+        extra.update(certificate_inputs.context(run))
     return {
         **extra,
         "run": run.as_dict(),
@@ -110,7 +114,7 @@ def get_certificate_process_context(cycle_name, operator_session_token=None):
                 "output_tag_code", "output_handling_unit", "output_tag_mode",
                 "result_certificate_set", "output_batch", "printed_expiry",
                 "first_output_serial", "last_output_serial", "recorded_on",
-                "recorded_by_operator", "repack_stock_entry",
+                "recorded_by_operator", "repack_stock_entry", "output_group", "certificate_data_json",
             ],
             order_by="sequence asc",
             limit_page_length=0,
@@ -118,11 +122,11 @@ def get_certificate_process_context(cycle_name, operator_session_token=None):
         "recovery": recovery,
         "allow_partial_qty": bool(cint(master.certificate_process_allow_partial_qty)),
         "reuse_source_tag": bool(cint(master.certificate_process_reuse_source_tag)),
-        "capture_expiry": bool(cint(master.certificate_process_capture_expiry)),
-        "capture_serial_boundary": bool(cint(master.certificate_process_capture_serial_boundary)),
+        "capture_expiry": any(f["field_key"] == "printed_expiry" for f in extra["capture_schema"]["fields"]),
+        "capture_serial_boundary": any(f["field_key"] in ("first_output_serial","last_output_serial") for f in extra["capture_schema"]["fields"]),
         "batch_controlled": bool(cint(run.item_batch_controlled)),
         "required_certificates": _requirement_rows(master),
-        "output_rules": _output_rows(master),
+        "output_rules": _output_rows(_capture_master(run, master) if getattr(run, "certificate_data_schema_json", None) else master),
     }
 
 
@@ -188,7 +192,7 @@ def complete_certificate_process(cycle_name, good_qty, reject_qty=0,
                                  output_tag_scan=None, output_batch=None,
                                  printed_expiry=None, first_output_serial=None,
                                  last_output_serial=None, event_token=None,
-                                 operator_session_token=None):
+                                 operator_session_token=None, captured_data=None):
     profile, session = require_operator(operator_session_token, "complete")
     run = _locked_run(cycle_name)
     profile, session = _require_run_operator(run, operator_session_token, "complete")
@@ -199,12 +203,21 @@ def complete_certificate_process(cycle_name, good_qty, reject_qty=0,
         if run.status == "In Progress":
             report_certificate_process_progress(cycle_name, good_qty, reject_qty, output_tag_scan,
                 output_batch, printed_expiry, first_output_serial, last_output_serial,
-                event_token, operator_session_token)
+                event_token, operator_session_token, captured_data)
         return close_consolidated_certificate_process(cycle_name, event_token, operator_session_token)
     if run.status not in ("In Progress", "Awaiting ERP Submission"):
         frappe.throw(f"Certificate Process cannot complete while it is {run.status}")
     if run.status == "Awaiting ERP Submission":
         return get_certificate_process_context(cycle_name, operator_session_token)
+    if getattr(run, "certificate_data_schema_json", None) or captured_data:
+        from cfg_kanban.services import certificate_data
+        capture_values = certificate_data.values_for(run, captured_data, dict(
+            printed_expiry=printed_expiry, first_output_serial=first_output_serial,
+            last_output_serial=last_output_serial))
+        printed_expiry, first_output_serial, last_output_serial = [capture_values.get(k) for k in
+            ("printed_expiry", "first_output_serial", "last_output_serial")]
+    else:
+        capture_values = {}
     master = frappe.get_doc("CFG Kanban Master", run.kanban_master)
     if run.progress_mode == "Consolidated Partial Progress":
         frappe.throw(
@@ -224,32 +237,36 @@ def complete_certificate_process(cycle_name, good_qty, reject_qty=0,
     )
     if not cint(run.item_batch_controlled) and output_batch:
         frappe.throw("Output Batch is not accepted because this Item is not Batch controlled")
-    _validate_retain_evidence(master, source)
+    _validate_retain_evidence(_capture_master(run, master) if getattr(run, "certificate_data_schema_json", None) else master, source)
     resolved_batch = _resolve_output_batch(
         run.item_code, run.source_batch, output_batch, printed_expiry
     ) if cint(run.item_batch_controlled) else None
-    result_set = _result_certificate_set(master, run.source_certificate_set)
+    result_set = _result_certificate_set(_capture_master(run, master) if getattr(run, "certificate_data_schema_json", None) else master, run.source_certificate_set)
     output_identity = {
         "mode": "Reuse Source", "pending_code": None,
         "handling_unit": source.name, "qty_before": flt(source.current_qty),
     } if full_reuse else _resolve_output_tag(
         output_tag_scan, run, source, result_set.name, resolved_batch
     )
+    if getattr(run, "certificate_data_schema_json", None):
+        certificate_data.assert_output_values(run, output_identity, capture_values)
     _claim_output_identity(run, output_identity)
     entry = _create_repack_entry(run, good_qty, result_set.name, resolved_batch)
     run.db_set({
         "good_qty": good_qty, "reject_qty": reject_qty,
+        "certificate_data_json": (certificate_data.evidence(run, capture_values, profile, session, event_token)
+                                  if getattr(run, "certificate_data_schema_json", None) else getattr(run, "certificate_data_json", None)),
         "pending_output_tag_code": output_identity["pending_code"],
         "output_handling_unit": output_identity["handling_unit"],
         "output_tag_mode": output_identity["mode"],
         "output_tag_qty_before": output_identity["qty_before"],
         "result_certificate_set": result_set.name,
         "output_batch": resolved_batch,
-        "printed_expiry": printed_expiry if cint(master.certificate_process_capture_expiry) else None,
+        "printed_expiry": printed_expiry if (cint(master.certificate_process_capture_expiry) or getattr(run, "certificate_data_schema_json", None)) else None,
         "first_output_serial": (first_output_serial
-                                if cint(master.certificate_process_capture_serial_boundary) else None),
+                                if (cint(master.certificate_process_capture_serial_boundary) or getattr(run, "certificate_data_schema_json", None)) else None),
         "last_output_serial": (last_output_serial
-                               if cint(master.certificate_process_capture_serial_boundary) else None),
+                               if (cint(master.certificate_process_capture_serial_boundary) or getattr(run, "certificate_data_schema_json", None)) else None),
         "repack_stock_entry": entry.name,
         "status": "Awaiting ERP Submission",
     })
@@ -269,7 +286,7 @@ def complete_certificate_process(cycle_name, good_qty, reject_qty=0,
 def record_certificate_process_progress(
         cycle_name, good_qty, reject_qty=0, output_tag_scan=None,
         output_batch=None, printed_expiry=None, first_output_serial=None,
-        last_output_serial=None, event_token=None, operator_session_token=None):
+        last_output_serial=None, event_token=None, operator_session_token=None, captured_data=None):
     """UI outcome envelope: only rolled-back, absent events permit correction.
 
     Unexpected errors propagate and remain ambiguous to the client. Existing-token
@@ -288,7 +305,7 @@ def record_certificate_process_progress(
         context = report_certificate_process_progress(
             cycle_name, good_qty, reject_qty, output_tag_scan, output_batch,
             printed_expiry, first_output_serial, last_output_serial,
-            event_token, operator_session_token,
+            event_token, operator_session_token, captured_data,
         )
     except frappe.ValidationError:
         frappe.db.rollback(save_point=savepoint)
@@ -303,12 +320,21 @@ def record_certificate_process_progress(
 def report_certificate_process_progress(
         cycle_name, good_qty, reject_qty=0, output_tag_scan=None,
         output_batch=None, printed_expiry=None, first_output_serial=None,
-        last_output_serial=None, event_token=None, operator_session_token=None):
+        last_output_serial=None, event_token=None, operator_session_token=None, captured_data=None):
     profile, session = require_operator(operator_session_token, "complete")
     run = _locked_run(cycle_name)
     profile, session = _require_run_operator(run, operator_session_token, "complete")
     if not isinstance(event_token, str) or not event_token.strip():
         frappe.throw("Certificate partial progress requires a non-empty event token")
+    if getattr(run, "certificate_data_schema_json", None) or captured_data:
+        from cfg_kanban.services import certificate_data
+        capture_values = certificate_data.values_for(run, captured_data, dict(
+            printed_expiry=printed_expiry, first_output_serial=first_output_serial,
+            last_output_serial=last_output_serial))
+        printed_expiry, first_output_serial, last_output_serial = [capture_values.get(k) for k in
+            ("printed_expiry", "first_output_serial", "last_output_serial")]
+    else:
+        capture_values = {}
     good_qty, reject_qty = flt(good_qty), flt(reject_qty)
     request_fingerprint = canonical_key(
         "certificate-progress-request-v1", good_qty, reject_qty,
@@ -316,6 +342,8 @@ def report_certificate_process_progress(
         str(printed_expiry or "").strip(), str(first_output_serial or "").strip(),
         str(last_output_serial or "").strip(),
     )
+    if capture_values:
+        request_fingerprint = canonical_key(request_fingerprint, certificate_data.model.canonical(capture_values))
     key = canonical_key("certificate-process-progress", run.name, event_token)
     existing = frappe.db.get_value(
         "CFG Certificate Process Progress", {"idempotency_key": key},
@@ -351,16 +379,18 @@ def report_certificate_process_progress(
         frappe.throw("Output Batch is not accepted because this Item is not Batch controlled")
     source = certificate_inputs.progress_source(run) if unified else frappe.get_doc("CFG Kanban Handling Unit", run.source_handling_unit)
     allocation = certificate_inputs.allocate_progress(run, good_qty, reject_qty) if unified else []
-    _validate_retain_evidence(master, source)
+    _validate_retain_evidence(_capture_master(run, master) if getattr(run, "certificate_data_schema_json", None) else master, source)
     resolved_batch = _resolve_output_batch(
         run.item_code, run.source_batch, output_batch, printed_expiry
     ) if cint(run.item_batch_controlled) else None
-    result_set = _result_certificate_set(master, run.source_certificate_set)
+    result_set = _result_certificate_set(_capture_master(run, master) if getattr(run, "certificate_data_schema_json", None) else master, run.source_certificate_set)
     if run.result_certificate_set and run.result_certificate_set != result_set.name:
         frappe.throw("Certificate output rules changed after partial progress started")
     output_identity = certificate_inputs.output_identity(run, output_tag_scan, result_set.name, resolved_batch, printed_expiry) if unified else _progress_output_identity(
         run, source, output_tag_scan, result_set.name, resolved_batch
     )
+    if getattr(run, "certificate_data_schema_json", None):
+        certificate_data.assert_output_values(run, output_identity, capture_values)
     if not unified:
         _validate_progress_output_details(run, resolved_batch, printed_expiry, output_identity)
         _claim_output_identity(run, output_identity)
@@ -385,16 +415,18 @@ def report_certificate_process_progress(
         "result_certificate_set": result_set.name,
         "output_batch": resolved_batch,
         "printed_expiry": (
-            printed_expiry if cint(master.certificate_process_capture_expiry) else None
+            printed_expiry if (cint(master.certificate_process_capture_expiry) or getattr(run, "certificate_data_schema_json", None)) else None
         ),
         "first_output_serial": (
             first_output_serial
-            if cint(master.certificate_process_capture_serial_boundary) else None
+            if (cint(master.certificate_process_capture_serial_boundary) or getattr(run, "certificate_data_schema_json", None)) else None
         ),
         "last_output_serial": (
             last_output_serial
-            if cint(master.certificate_process_capture_serial_boundary) else None
+            if (cint(master.certificate_process_capture_serial_boundary) or getattr(run, "certificate_data_schema_json", None)) else None
         ),
+        "certificate_data_json": (certificate_data.evidence(run, capture_values, profile, session, event_token)
+                                  if getattr(run, "certificate_data_schema_json", None) else None),
         "recorded_on": now_datetime(), "recorded_by_operator": profile.employee,
         "operator_session": session.name, "terminal_user": frappe.session.user,
         "idempotency_key": key, "request_fingerprint": request_fingerprint,
@@ -402,6 +434,8 @@ def report_certificate_process_progress(
     run.db_set({
         "good_qty": flt(run.good_qty) + good_qty,
         "reject_qty": flt(run.reject_qty) + reject_qty,
+        "certificate_data_json": (certificate_data.evidence(run, capture_values, profile, session, event_token)
+                                  if getattr(run, "certificate_data_schema_json", None) else getattr(run, "certificate_data_json", None)),
         "pending_output_tag_code": output_identity["pending_code"],
         "output_handling_unit": output_identity["handling_unit"],
         "output_tag_mode": output_identity["mode"],
@@ -691,7 +725,7 @@ def _require_run_operator(run, session_token, action=None):
         session_token, action, operation=run.operation,
         workstation=getattr(run, "workstation", None),
     )
-    if getattr(run, "unified_inputs", 0):
+    if getattr(run, "unified_inputs", 0) or getattr(run, "certificate_data_schema_json", None):
         from cfg_kanban.services.certificate_inputs import assert_scope
         assert_scope(run, result[0])
     return result
@@ -769,6 +803,16 @@ def _validate_certificate_requirements(master, unit):
             failed.append(f"{group}: " + ", ".join(name for name, _value in checks))
     if failed:
         frappe.throw("Source tag does not satisfy Certificate gate: " + "; ".join(failed))
+
+
+def _capture_master(run, master):
+    if not getattr(run, "certificate_data_schema_json", None):
+        return master
+    from cfg_kanban.services.certificate_data import rules_for
+    frozen = frappe._dict(master.as_dict())
+    frozen.certificate_output_rules = rules_for(run, master)
+    frozen.certificate_process_operation = run.operation
+    return frozen
 
 
 def _result_certificate_set(master, source_set_name):
@@ -1047,6 +1091,8 @@ def _activate_output_unit(run, source):
 
 def _issue_output_certificates(run, output):
     master = frappe.get_doc("CFG Kanban Master", run.kanban_master)
+    if getattr(run, "certificate_data_schema_json", None):
+        master = _capture_master(run, master)
     for rule in master.certificate_output_rules:
         if (rule.operation != master.certificate_process_operation
                 or rule.action not in ("Issue", "Retain")):

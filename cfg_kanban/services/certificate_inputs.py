@@ -410,6 +410,9 @@ def _merge_output(run, group, *, check_snapshot=True):
         known_dates.add(effective_expiry)
     if expiry and known_dates != {expiry}:
         frappe.throw('Printed Expiry must match the existing output tag; use a separate tag for different expiry')
+    if run.get('certificate_data_schema_json') and group.get('certificate_data_json'):
+        from cfg_kanban.services.certificate_data import assert_existing_tag, unpack
+        assert_existing_tag(run, unit.name, unpack(group.certificate_data_json).get('values', {}))
     if check_snapshot and (abs(flt(unit.current_qty)-flt(group.output_tag_qty_before)) > model.EPS
             or _json(snapshot) != group.output_identity_snapshot):
         frappe.throw('Existing output tag changed after progress was recorded; reconcile its stock before closing')

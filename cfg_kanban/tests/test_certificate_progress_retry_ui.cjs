@@ -11,6 +11,7 @@ async function runTests(root = path.resolve(__dirname, '../..'), panelOverride) 
         'cfg_kanban/cfg_kanban/page/kanban_operator/kanban_operator.js'), 'utf8');
     const dialogCode = panel.slice(panel.indexOf('\t// Durable intent,'),
         panel.indexOf('\n\tfunction close_consolidated_certificate_process()'));
+    const captureCode = panel.slice(panel.indexOf('    function certificate_capture_fields('), panel.indexOf('\n\tfunction activate_certificate_dialog('));
     const scannerCode = panel.slice(panel.indexOf('\tasync function handle_certificate_dialog_scan('),
         panel.indexOf('\n\tasync function submit_certificate_process()'));
     assert(dialogCode && scannerCode);
@@ -69,7 +70,7 @@ async function runTests(root = path.resolve(__dirname, '../..'), panelOverride) 
         h.navigator = navigator;
         const factory = new Function('localStorage', 'navigator', 'frappe', 'state', '__',
             'activate_certificate_dialog', 'scanner_command_message', 'load_card',
-            'rearm_certificate_scanner', 'open_camera_scanner', dialogCode + scannerCode +
+            'rearm_certificate_scanner', 'open_camera_scanner', dialogCode + captureCode + scannerCode +
             '\nreturn {open: open_certificate_process_progress, scan: handle_certificate_dialog_scan};');
         const api = factory(store.storage, navigator, frappe, state, x => x,
             (dialog, mode) => { state.active_certificate_dialog = { dialog, mode, target: 'output_tag' }; },

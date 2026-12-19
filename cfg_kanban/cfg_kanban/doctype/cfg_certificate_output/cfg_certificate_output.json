@@ -20,7 +20,8 @@
   "handling_unit",
   "repack_detail",
   "claimed_on",
-  "posted_on"
+  "posted_on",
+  "certificate_data_json"
  ],
  "fields": [
   {
@@ -139,7 +140,8 @@
    "label": "Posted On",
    "fieldtype": "Datetime",
    "read_only": 1
-  }
+  },
+  {"fieldname":"certificate_data_json","label":"Output Group Certificate Data","fieldtype":"Long Text","read_only":1,"hidden":1,"no_copy":1}
  ],
  "permissions": [
   {

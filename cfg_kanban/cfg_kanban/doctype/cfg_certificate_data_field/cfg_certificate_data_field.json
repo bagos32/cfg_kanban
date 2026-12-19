@@ -1,0 +1,120 @@
+{
+  "doctype": "DocType",
+  "name": "CFG Certificate Data Field",
+  "module": "CFG Kanban",
+  "istable": 1,
+  "editable_grid": 1,
+  "engine": "InnoDB",
+  "field_order": [
+    "field_key",
+    "label",
+    "data_type",
+    "required",
+    "scan_identifier",
+    "input_format",
+    "max_length",
+    "decimal_places",
+    "minimum_value",
+    "maximum_value",
+    "default_value",
+    "capture_stage",
+    "value_scope"
+  ],
+  "fields": [
+    {
+      "fieldname": "field_key",
+      "label": "Field Key",
+      "fieldtype": "Data",
+      "reqd": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "label",
+      "label": "Label",
+      "fieldtype": "Data",
+      "reqd": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "data_type",
+      "label": "Data Type",
+      "fieldtype": "Select",
+      "options": "Date\nData\nInteger\nFloat",
+      "reqd": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "required",
+      "label": "Required",
+      "fieldtype": "Check",
+      "default": "0",
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "scan_identifier",
+      "label": "Scan Identifier",
+      "fieldtype": "Data",
+      "reqd": 1,
+      "in_list_view": 1,
+      "description": "Uppercase, e.g. DATE or BOUNDARY. QR data uses CMD:DATE:value."
+    },
+    {
+      "fieldname": "input_format",
+      "label": "Date Input Format",
+      "fieldtype": "Select",
+      "options": "ISO\nYYYYMMDD\nDDMMYYYY",
+      "default": "ISO"
+    },
+    {
+      "fieldname": "max_length",
+      "label": "Maximum Characters",
+      "fieldtype": "Int",
+      "default": "140"
+    },
+    {
+      "fieldname": "decimal_places",
+      "label": "Decimal Places",
+      "fieldtype": "Int",
+      "default": "3"
+    },
+    {
+      "fieldname": "minimum_value",
+      "label": "Minimum Number",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "maximum_value",
+      "label": "Maximum Number",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "default_value",
+      "label": "Optional Literal Default",
+      "fieldtype": "Data",
+      "description": "Validated literal only; no arbitrary field fetching. Serial defaults must preserve leading zeros."
+    },
+    {
+      "fieldname": "capture_stage",
+      "label": "Capture Stage",
+      "fieldtype": "Select",
+      "options": "Output Report",
+      "default": "Output Report",
+      "reqd": 1
+    },
+    {
+      "fieldname": "value_scope",
+      "label": "Value Scope",
+      "fieldtype": "Select",
+      "options": "Shared Value\nPer Report",
+      "default": "Shared Value",
+      "reqd": 1,
+      "description": "Shared values must match on a tag. Serial boundaries are always Per Report; printed expiry is always Shared Value."
+    }
+  ],
+  "permissions": [],
+  "sort_field": "idx",
+  "sort_order": "ASC",
+  "actions": [],
+  "links": [],
+  "states": []
+}

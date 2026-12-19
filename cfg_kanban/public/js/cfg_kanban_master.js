@@ -308,3 +308,24 @@ frappe.ui.form.on("CFG Kanban Field Definition", {
 		if (row.definition_scope === "Process Task") frappe.model.set_value(cdt, cdn, "operation", null);
 	},
 });
+
+// Binding choices are metadata-filtered; the server repeats every target/type check.
+async function cfg_certificate_binding_choices(frm, cdt, cdn) {
+    const row = locals[cdt][cdn];
+    if (frm.is_new()) return frappe.msgprint(__("Save the Master before configuring certificate data bindings."));
+    const response = await frappe.call({method:"cfg_kanban.services.certificate_bindings.configuration_options",args:{master_name:frm.doc.name,certificate_type:row.certificate_type}});
+    const fields=response.message.fields || [];
+    const source=fields.find(f=>f.field_key===row.source_field);
+    const targets=row.target_context === "Source Trace" ? ["source_evidence"] : Object.entries(response.message.targets || {}).filter(([,type])=>!source || type===source.data_type).map(([name])=>name);
+    const grid=frm.fields_dict.certificate_data_bindings.grid;
+    grid.update_docfield_property("source_field","options",["",...fields.map(f=>f.field_key)].join("\n"));
+    grid.update_docfield_property("target_field","options",["",...targets].join("\n"));
+    if(row.target_context === "Source Trace" && row.target_field !== "source_evidence") await frappe.model.set_value(cdt,cdn,"target_field","source_evidence");
+    grid.refresh();
+}
+frappe.ui.form.on("CFG Certificate Data Binding", {
+    certificate_type:cfg_certificate_binding_choices,
+    source_field:cfg_certificate_binding_choices,
+    target_context:cfg_certificate_binding_choices,
+    form_render:cfg_certificate_binding_choices,
+});

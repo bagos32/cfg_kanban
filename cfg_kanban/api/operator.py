@@ -376,6 +376,8 @@ def _scanner_command_catalog(quantity_steps=None, number_steps=None):
             ("Cancel Certificate Process", "CFG:CMD:CANCEL_CERTIFICATE_PROCESS", ""),
             ("Certificate: Scan Output Tag Next", "CFG:CMD:CERTIFICATE_OUTPUT_TAG", ""),
             ("Certificate: Scan Batch Next", "CFG:CMD:CERTIFICATE_BATCH", ""),
+            ("Certificate: Select Data Field", "CFG:CMD:CERTIFICATE_DATA", ""),
+            ("Receipt: Review and Verify Certified Inputs", "CFG:CMD:RECEIPT_VERIFY_BINDINGS", ""),
             ("Certificate: Scan Expiry Next", "CFG:CMD:CERTIFICATE_EXPIRY", ""),
             ("Certificate: Scan First Serial Next", "CFG:CMD:CERTIFICATE_SERIAL_START", ""),
             ("Certificate: Scan Last Serial Next", "CFG:CMD:CERTIFICATE_SERIAL_END", ""),

@@ -1505,7 +1505,26 @@ def create_production_manufacture_receipt(command, payload):
             server_managed_keys=managed_keys,
         )
     target = payload["target_warehouse"]
-    if cint(payload.get("use_printed_expiry")):
+    binding_result = payload.get("certificate_binding_result")
+    if binding_result:
+        from cfg_kanban.services.certificate_bindings import resolve, resolve_batch
+        binding_cycle = frappe.get_doc("CFG Kanban Cycle", command.kanban_cycle)
+        current_binding = resolve(binding_cycle, work_order.name, work_order.company,
+                                  verified=bool(payload.get("certificate_binding_verified")))
+        if current_binding != binding_result:
+            frappe.throw("Certificate binding evidence changed before Manufacture preparation")
+        batch_values = dict(binding_result["batch_values"])
+        if cint(payload.get("use_printed_expiry")):
+            from cfg_kanban.services.manufacture_expiry import selected_manufacture_printed_expiry
+            expiry, evidence = selected_manufacture_printed_expiry(work_order.name, work_order.company)
+            if expiry != payload.get("printed_expiry") or evidence != payload.get("printed_expiry_evidence"):
+                frappe.throw("Optional printed expiry evidence changed before preparation")
+            if batch_values.get("expiry_date") and batch_values["expiry_date"] != expiry:
+                frappe.throw("Optional printed expiry conflicts with the required certificate binding")
+            batch_values["expiry_date"] = expiry
+        batch_no = (resolve_batch(work_order.production_item, payload.get("batch_no"), batch_values)
+                    if batch_values else _resolve_manufacture_batch(work_order.production_item, payload.get("batch_no")))
+    elif cint(payload.get("use_printed_expiry")):
         from cfg_kanban.services.manufacture_expiry import selected_manufacture_printed_expiry
         expiry, evidence = selected_manufacture_printed_expiry(work_order.name,work_order.company)
         if expiry != payload.get("printed_expiry") or evidence != payload.get("printed_expiry_evidence"):

@@ -1121,6 +1121,13 @@ def _create_material_draws(execution, run, requests, *, profile, session, event_
             frappe.throw(_("The container source changed during confirmation; cancel and rescan its current fill"))
         rule = _match_source_rule(execution, unit)
         rotation = validate_material_rotation(execution, unit, current=True)
+        # Pin certification identity when this exact physical source is drawn.
+        # Later upgrades/re-tagging cannot qualify material that was used earlier.
+        rotation = dict(rotation, certificate_source={
+            "handling_unit":unit.name, "company":unit.inventory_company,
+            "item_code":unit.item_code, "stock_uom":unit.stock_uom,
+            "batch_no":unit.batch_no, "certificate_set":unit.process_certificate_set,
+        })
         available = _operationally_available_source_qty(unit)
         qty = flt(request["qty"])
         if available + TOLERANCE < qty:

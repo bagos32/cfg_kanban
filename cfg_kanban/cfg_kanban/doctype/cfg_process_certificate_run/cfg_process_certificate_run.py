@@ -6,6 +6,13 @@ from frappe.utils import flt
 class CFGProcessCertificateRun(Document):
     def validate(self):
         before = self.get_doc_before_save() if not self.is_new() else None
+        if before and self.get("certificate_data_schema_json") != before.get("certificate_data_schema_json"):
+            frappe.throw("Released certificate capture schema is immutable")
+        if before and self.get("certificate_data_json") != before.get("certificate_data_json"):
+            frappe.throw("Certificate capture is controlled; use Certificate Process actions")
+        if before and before.get("certificate_data_json") and any(
+                self.get(key) != before.get(key) for key in ("printed_expiry", "first_output_serial", "last_output_serial")):
+            frappe.throw("Printed fields are projections of immutable certificate capture")
         if self.is_new() and self.kanban_master and frappe.db.get_value("CFG Kanban Master",self.kanban_master,"certificate_process_input_mode")=="Stock and Declared Output":
             if not self.get("unified_inputs"):frappe.throw("This Master requires controlled unified material inputs")
         if self.get("unified_inputs") or (before and before.get("unified_inputs")):

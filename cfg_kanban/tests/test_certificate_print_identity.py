@@ -17,7 +17,7 @@ class TestCertificatePrintIdentity(unittest.TestCase):
         self.run=Row(name='RUN',kanban_cycle='CYCLE',item_code='BAG',stock_uom='Nos',output_handling_unit='RM00005',
             result_certificate_set='SET',printed_expiry='2027-06-01',first_output_serial='S001',last_output_serial='S010',
             repack_stock_entry='REPACK',status='Completed')
-        self.runs=[self.run];self.native=Row(docstatus=1,purpose='Repack');self.progress=[];self.serials=[]
+        self.runs=[self.run];self.native=Row(docstatus=1,purpose='Repack');self.progress=[];self.serials=[];self.groups=[]
         self.frappe.get_all.side_effect=self.get_all
         self.frappe.get_doc.side_effect=lambda doctype,name:self.unit if doctype=='CFG Kanban Handling Unit' else self.proof
         self.frappe.db.get_value.side_effect=self.get_value
@@ -38,6 +38,7 @@ class TestCertificatePrintIdentity(unittest.TestCase):
         if doctype=='CFG Process Certificate':rows=self.proofs
         elif doctype=='CFG Process Certificate Run':rows=self.runs
         elif doctype=='CFG Certificate Process Progress':rows=self.progress
+        elif doctype=='CFG Certificate Output':rows=self.groups
         else:raise AssertionError(doctype)
         selected=[row for row in rows if all(row.get(key)==value for key,value in filters.items())]
         return [row.get(pluck) for row in selected] if pluck else [Row({field:row.get(field) for field in fields}) for row in selected]
@@ -74,6 +75,20 @@ class TestCertificatePrintIdentity(unittest.TestCase):
         self.assertEqual(result[0]['first_output_serial'],'S001')
         self.assertEqual(result[0]['last_output_serial'],'S010')
         self.assertEqual(self.unit.expiry_date,None)
+
+    def test_shared_run_second_output_group_cannot_inherit_another_groups_data(self):
+        self.run.unified_inputs=1;self.run.output_handling_unit='FIRST-TAG'
+        self.groups=[Row(name='GROUP-2',certificate_process_run='RUN',status='ERP Posted',handling_unit='RM00005',
+                         result_certificate_set='SET',printed_expiry='2027-07-15',certificate_data_json='{"values":{"printing_lot":"B"}}')]
+        self.progress=[Row(name='P1',sequence=1,certificate_process_run='RUN',output_group='GROUP-1',status='ERP Posted',printed_expiry='2027-06-01',first_output_serial='0001'),
+                       Row(name='P2',sequence=2,certificate_process_run='RUN',output_group='GROUP-2',status='ERP Posted',printed_expiry='2027-07-15',first_output_serial='0020',last_output_serial='0025')]
+        result=self.evidence()[0]
+        self.assertEqual(result['output_group'],'GROUP-2')
+        self.assertEqual(result['printed_expiry'],'2027-07-15')
+        self.assertEqual([p['name'] for p in result['progress']],['P2'])
+        self.assertEqual(result['first_output_serial'],'0020')
+        self.groups[0].status='Pending'
+        self.assertEqual(self.evidence(),[])
 
     def test_draft_cancelled_or_incomplete_postings_never_supply_expiry(self):
         for state in (0,2):

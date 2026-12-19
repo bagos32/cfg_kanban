@@ -6,8 +6,17 @@ class CFGKanbanCycle(Document):
     def before_insert(self):
         self._snapshot_job_owner_policy()
         self._snapshot_job_role_requirements()
+        self.certificate_bindings_json = None
+        if self.kanban_master:
+            master = frappe.get_doc("CFG Kanban Master", self.kanban_master)
+            if master.get("certificate_data_bindings"):
+                from cfg_kanban.services.certificate_bindings import snapshot
+                self.certificate_bindings_json = snapshot(master)
 
     def validate(self):
+        before_data = None if self.is_new() else self.get_doc_before_save()
+        if before_data and self.get("certificate_bindings_json") != before_data.get("certificate_bindings_json"):
+            frappe.throw("Cycle certificate binding snapshot is immutable")
         self._validate_job_owner_snapshot()
         self._validate_job_role_snapshot()
         if not self.kanban_master:

@@ -930,6 +930,8 @@ class TestDocTypeSchema(TestCase):
             "cfg_kanban.services.logistics_stock_identity.validate_logistics_document",
             "cfg_kanban.services.material_quantity_control.validate_material_variance",
             "cfg_kanban.integrations.erp_feedback.validate_stock_entry",
+            "cfg_kanban.services.certificate_inputs.validate_repack",
+            "cfg_kanban.services.certificate_data.validate_repack_capture",
         ])
         self.assertIn("def prepare_stock_entry(", feedback)
         self.assertIn("def get_stock_entry_kanban_context(", feedback)

@@ -34,6 +34,9 @@ class CFGProcessCertificateType(Document):
             frappe.throw("Select either an exact Item or an Item Group, not both")
         if self.expiry_required and not self.validity_days:
             frappe.throw("Default Validity is required when Expiry Date Required is enabled")
+        if self.get("capture_fields"):
+            from cfg_kanban.services.certificate_data import validate_type
+            validate_type(self)
         self._audit_active_change()
 
     def before_submit(self):

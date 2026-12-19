@@ -8,7 +8,7 @@ function fixture(){
  const h={calls:[],messages:[],focus:0,reloads:0,dialogs:[],hold:null,failStart:false};
  const state={session_token:'OPERATOR',context:{card:{qr_code:'CARD'},certificate_process:{run:{status:'Ready',unified_inputs:1,kanban_cycle:'CYCLE',planned_qty:100,stock_uom:'Nos'}}}};
  class Dialog{
-  constructor(config){this.config=config;this.values={};this.fields_dict={};for(const field of config.fields){this.values[field.fieldname]=field.default;this.fields_dict[field.fieldname]={$wrapper:{html(){return this;},find(){return {on(){}};}},$input:{},get_value:()=>this.values[field.fieldname]};}h.dialogs.push(this);}
+  constructor(config){this.config=config;this.values={};this.fields_dict={};for(const field of config.fields){this.values[field.fieldname]=field.default;this.fields_dict[field.fieldname]={$wrapper:{html(){return this;},find(){return {on(){}};}},$input:{val:()=>{}},get_value:()=>this.values[field.fieldname]};}h.dialogs.push(this);}
   set_value(name,value){this.values[name]=value;return Promise.resolve();}get_value(name){return this.values[name];}get_field(name){return this.fields_dict[name];}
   hide(){this.hidden=true;}get_primary_btn(){return {trigger:()=>this.config.primary_action({...this.values})};}
  }

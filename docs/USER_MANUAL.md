@@ -1,9 +1,9 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.81
+**Guide version:** 2.82
 
-**Updated:** 17 December 2026
+**Updated:** 19 December 2026 (PPHU implementation; live acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
@@ -9584,3 +9584,30 @@ background-popup symptom.
 After the owner builds/restarts this update, reload the terminal pages so the
 shared field UI bundle and cached page scripts contain the new hint/probe code.
 See [Warehouse-probe and mirror-hint acceptance](TEST_DRIVER_PERMISSION_BRIDGE.md#optional-warehouse-probe-and-mirror-identity-hint).
+
+
+## V2.82 — PPHU typed certificate data and manufacture inheritance
+
+`CFG Process Certificate Type.capture_fields` uses the new `CFG Certificate Data Field` child table for approved Date, Data, Integer and Float definitions. Configure Field Key, Label, Required, Scan Identifier, Output Report capture stage, Date Input Format, maximum length, numeric limits/precision and optional literal default. Serial boundaries remain Data so leading zeroes survive. Value Scope defaults to Shared Value; Per Report values stay separate and cannot target Batch fields. Printed expiry is always shared; first/last serials are always per report. Approved revisions remain immutable.
+
+`CFG Process Certificate Run.certificate_data_schema_json` pins released fields, identifiers, validation and output rules. Each `CFG Certificate Process Progress.certificate_data_json` retains typed values with the existing actor/session/time, quantity, source allocation and `output_group`. `CFG Certificate Output.certificate_data_json` pins that exact group's shared values. The legacy printed-expiry/serial columns are validated projections. Different shared values require a separate output tag; per-report serial boundaries remain separate episodes.
+
+In editable Certificate Progress or Completion, scan `CMD:DATE:2027-06-30CMD:BOUNDARY:001234` (or place `&&` between segments), camera scan, or type the same values. Entire scans are validated before any field changes; invalid scans preserve staged values. A scan is not a production event. Use existing Confirm to record and Cancel to close. Outside an editable certificate context, CMD data is refused.
+
+Print stable action labels from Kanban Operator → Scanner Command Labels. `CFG:CMD:CERTIFICATE_DATA` opens numbered configured fields (`CFG:SELECT:1`–`10`; Next/Previous Material Choices pages additional fields). Existing expiry/serial arm commands work. Approved Type forms provide **Certificate Data QR Labels → Validate / Preview → Print This Label** for configurable data labels. User/session/Card switches and pending retries retain existing safeguards and scanner focus.
+
+On a saved Production Master, configure `certificate_data_bindings` (`CFG Certificate Data Binding`) under **Certified Input Data Inheritance**. Select an actual BOM/material-flow Input Item, optional actual Operation, approved Certificate Type revision, Certificate Field, Target Context/Field, Automatic or Operator Verification mode, separate Required Binding and Require Matching Values policy. New Cycles pin the settings in `CFG Kanban Cycle.certificate_bindings_json`; existing Cycles are unchanged.
+
+Supported targets: native `Batch.expiry_date`; compatible administrator-created `custom_cfg_certificate_*` Batch Date/Data/Int/Float fields at permlevel 0, visible and without fetch_from; or `Source Trace.source_evidence`. Structural, stock, valuation, identity, permission and audit fields are not eligible. Arbitrary DocType writes are not supported. A Finished Batch target requires a Batch-controlled finished Item. Trace-only bindings can be used without Batch tracking.
+
+Required Automatic mappings apply even if optional **Use Printed Expiry** is unchecked. Only positive actual Material Run usage and submitted native input trace evidence count; reservations, unused scans and BOM estimates do not. Multiple values for one Batch field, missing required evidence and revoked/expired/mismatched sources block completion. The exact output-group reader also supports second/later tags in a consolidated certificate Run and inherited split ancestry; another group's data is not proof.
+
+In Manufacture Receipt, use **Review Certified Inputs**, or scan `CFG:CMD:RECEIPT_VERIFY_BINDINGS` to review and confirm an Operator Verification mapping. Enter/scan an **explicit Finished Batch**: normal ERPNext permissions create a new Batch with proven metadata or reuse an existing Batch only if its values already agree. Existing Batch values are never silently overwritten. Automatic Batch naming with mapped data awaits live validation; a blank Batch cannot bypass required inheritance. Both native Desk and Kanban submission revalidate prepared command evidence and Batch/bundle identity.
+
+`CFG ERP Command.request_payload.certificate_binding_result` retains mapping revision/hash and resolved source HUT, Batch, certificate set, Run/group/report, quantity/UOM, Repack and source printing boundaries. Material Run references and their finished `output_serial_boundary` stay distinct. The existing Process Card expiry-cohort guard and final Work Order checks refuse ambiguous mixed dates; no per-output allocation is invented. Pending digital certification still waits for exact original Manufacture stock and submitted Repack before release.
+
+Limits: at most 24 fields, 4,096-character scan, 140-character field, Float precision 0–6; supported date formats ISO, YYYYMMDD and DDMMYYYY. CMD: and && are reserved inside values. Only Output Report capture and literal defaults are implemented; Link/Check/Select capture, external machine input, arbitrary custom manufacture-row adapters and ambiguous mixed-output cohorts remain deferred. Historical records are not rewritten; legacy fallback evidence is explicitly marked.
+
+See [configuration, ownership and limitations](PPHU_CERTIFICATE_DATA_BINDING.md) and the shareable [setup/acceptance record](TEST_PPHU_CERTIFICATE_DATA_BINDING.md). Offline automated checks do not establish live stock, DB concurrency, camera, printer or wedge-scanner acceptance. Package L1 pre-production acceptance remains open until recorded in its existing test guide.
+
+Certificate-bound Manufacture receipts deliberately stay Draft after preparation, including on a Submit on Operator Confirmation Master. The existing Submit Materials action then submits the exact saved command/trace/Batch after binding revalidation. This also permits native Desk submission after the same checks.
