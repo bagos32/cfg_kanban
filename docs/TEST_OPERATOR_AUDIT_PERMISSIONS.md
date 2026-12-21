@@ -96,6 +96,17 @@ do not remove Employee User Permissions or disable strict permissions globally.
 
 ## Automated checks and their limits
 
+### CFG ERP Command operator attribution
+
+The reported strict Employee User Permission failure for **CFG ERP Command → Requested by
+Operator** is addressed by the standard DocType field setting `ignore_user_permissions=1`.
+The install/migrate repair also corrects a conflicting field-specific Property Setter.
+Test with an authorized Command creator/reader subject to Employee self-access restrictions.
+A blank optional audit actor and an audit actor from another employee must pass that field's
+filter. Verify that native Command role permissions still apply, the referenced Employee record
+remains subject to its normal access rules, and the other Command Link fields retain their
+native permissions. Live validation remains pending.
+
 Run from the app checkout:
 
 ```bash

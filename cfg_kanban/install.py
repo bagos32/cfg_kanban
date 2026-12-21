@@ -77,10 +77,16 @@ def _ensure_logistics_audit_user_permissions():
     """Keep attribution/counterparty Links from becoming extra ownership filters."""
     from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 
-    for doctype in ("Delivery Note", "Purchase Receipt"):
+    logistics_fields = (("cfg_requested_operator", "Employee"),
+                        ("cfg_counterpart_company", "Company"))
+    audit_fields = {
+        "Delivery Note": logistics_fields,
+        "Purchase Receipt": logistics_fields,
+        "CFG ERP Command": (("requested_by_operator", "Employee"),),
+    }
+    for doctype, fields in audit_fields.items():
         meta = frappe.get_meta(doctype)
-        for fieldname, target in (("cfg_requested_operator", "Employee"),
-                                  ("cfg_counterpart_company", "Company")):
+        for fieldname, target in fields:
             field = meta.get_field(fieldname)
             if not field or field.fieldtype != "Link" or field.options != target:
                 frappe.throw(f"{doctype}: {fieldname} must remain a Link to {target}")

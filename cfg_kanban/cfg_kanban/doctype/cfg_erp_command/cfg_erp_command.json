@@ -135,6 +135,7 @@
    "label": "Requested by Operator",
    "fieldtype": "Link",
    "options": "Employee",
+   "ignore_user_permissions": 1,
    "read_only": 1
   },
   {

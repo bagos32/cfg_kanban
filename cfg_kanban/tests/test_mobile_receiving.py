@@ -130,6 +130,23 @@ class ReceivingTests(unittest.TestCase):
         basis=self.service.supplier_context(self.actor,self.args('supplier'))['basis']
         return self.service.invoke(self.actor,'receive_supplier_confirm',self.args('supplier',basis=basis,delivered_qty=2,accepted_qty=1.5,rejected_qty=.5,**kw),'supplier-key')
 
+    def test_shared_supplier_scope_uses_its_own_company_opt_in_and_existing_role_checks(self):
+        self.setup.allow_supplier_receiving = 1
+        self.setup.allow_mobile_receiving = 0
+        self.matrix.receive_supplier = 0
+        selected = self.service._supplier(self.actor, self.args('supplier'), lock=True,
+                                         bridge_flag='allow_supplier_receiving')
+        self.assertEqual(selected[2].name, 'PO-1')
+        self.assertEqual(selected[3].name, 'POI-1')
+        self.assertEqual(selected[4].execution_user, 'executor')
+        self.denied.add(('Purchase Order', 'read'))
+        with self.assertRaises(PermissionError):
+            self.service._supplier(self.actor, self.args('supplier'), bridge_flag='allow_supplier_receiving')
+        self.denied.clear()
+        self.profile.erp_bridge_roles = []
+        with self.assertRaises(PermissionError):
+            self.service._supplier(self.actor, self.args('supplier'), bridge_flag='allow_supplier_receiving')
+
     def test_matrix_is_off_by_default_and_cannot_grant_erp_or_company_scope(self):
         for change in ('setting','matrix','posting','company','responsibility','bridge','native','mirrored'):
             with self.subTest(change=change):

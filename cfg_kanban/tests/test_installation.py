@@ -24,6 +24,7 @@ class TestInstallation(unittest.TestCase):
         self.local = Row(app_modules=copy.deepcopy(self.stale), module_app={'manufacturing': 'erpnext'})
         self.doctypes = set()
         self.fields = {('Sales Invoice', 'unrelated_field'): {'options': 'UNCHANGED'}}
+        self.native_fields = {}
         self.property_setters = {}
         self.calls = []
         self.frappe = Row(local=self.local, cache=Row(delete_value=self.delete_cache),
@@ -80,7 +81,12 @@ class TestInstallation(unittest.TestCase):
         # Here schema creation is a set update, never an actual database import.
         for module in self.local.app_modules.get('cfg_kanban') or []:
             for path in (APP / module / 'doctype').glob('*/*.json'):
-                self.doctypes.add(json.loads(path.read_text())['name'])
+                definition = json.loads(path.read_text())
+                self.doctypes.add(definition['name'])
+                if definition['name'] == 'CFG ERP Command':
+                    self.native_fields.update({
+                        (definition['name'], field['fieldname']): field for field in definition['fields']
+                    })
 
     def create_fields(self, fields, **kwargs):
         self.calls.append(('create_custom_fields', kwargs))
@@ -93,7 +99,7 @@ class TestInstallation(unittest.TestCase):
 
     def get_meta(self, doctype):
         def get_field(fieldname):
-            values = self.fields.get((doctype, fieldname))
+            values = self.fields.get((doctype, fieldname), self.native_fields.get((doctype, fieldname)))
             if values is None:
                 return None
             field = Row(copy.deepcopy(values))
@@ -170,6 +176,21 @@ class TestInstallation(unittest.TestCase):
         self.assertEqual(self.fields, original)
         self.install['after_migrate']()
         self.assertEqual(self.fields, original)
+
+    def test_erp_command_operator_audit_exemption_default_and_migration(self):
+        self.install['before_install'](); self.sync_app_schema(); self.install['after_install']()
+        dt = 'CFG ERP Command'
+        self.assertEqual(self.get_meta(dt).get_field('requested_by_operator').ignore_user_permissions, 1)
+        self.assertFalse(self.get_meta(dt).get_field('operator_session').ignore_user_permissions)
+        self.assertFalse(self.get_meta(dt).get_field('terminal_user').ignore_user_permissions)
+        self.property_setters[(dt, 'requested_by_operator', 'ignore_user_permissions')] = 0
+        self.install['after_migrate']()
+        self.assertEqual(self.get_meta(dt).get_field('requested_by_operator').ignore_user_permissions, 1)
+        writes = [row for row in self.calls if row[0] == 'make_property_setter']
+        self.assertEqual(writes, [('make_property_setter', dt, 'requested_by_operator',
+                                  'ignore_user_permissions', 1, 'Check')])
+        self.install['after_migrate']()
+        self.assertEqual([row for row in self.calls if row[0] == 'make_property_setter'], writes)
 
     def test_shadowing_property_setter_is_repaired_only_for_logistics_audit_permissions(self):
         self.install['before_install'](); self.sync_app_schema()

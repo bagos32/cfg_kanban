@@ -2007,6 +2007,9 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 
 	function supplier_receipt_dialog(row, override) {
 		const e = frappe.utils.escape_html;
+		const operator_token = state.token;
+		const event_token = unique_token();
+		let busy = false;
 		const dialog = new frappe.ui.Dialog({
 			title: __("Receive Supplier Delivery"), size: "large", fields: [
 				{ fieldname: "summary", fieldtype: "HTML", options: `<div class="alert alert-info">
@@ -2021,36 +2024,75 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 				{ fieldname: "rejected_qty", label: __("Rejected Qty ({0})", [row.purchase_uom]), fieldtype: "Float", default: 0 },
 				...(override ? [{ fieldname: "override_reason", label: __("Why is the original Purchase Kanban card unavailable?"), fieldtype: "Small Text", reqd: 1 }] : []),
 				{ fieldname: "confirmation", label: __("I checked the supplier, item, warehouse and physical quantities"), fieldtype: "Check", reqd: 1 },
+				{ fieldname: "receipt_status", fieldtype: "HTML" },
 			],
 			primary_action_label: __("Confirm Supplier Receipt"),
 			primary_action: async (values) => {
-				const response = await frappe.call({
-					method: "cfg_kanban.api.logistics.receive_supplier_purchase",
-					args: { cycle_name: row.cycle, delivered_qty: values.delivered_qty,
-						accepted_qty: values.accepted_qty, rejected_qty: values.rejected_qty,
-						supplier_delivery_note: values.supplier_delivery_note,
-						cardless_override: override ? 1 : 0, override_reason: values.override_reason,
-						event_token: unique_token(), operator_session_token: state.token },
-					freeze: true, freeze_message: __("Creating controlled Purchase Receipt..."),
-				});
-				dialog.hide();
-				const result = response.message || {};
-				if (result.docstatus === 1) {
-					if ((result.rejected_qty || 0) > 0) {
-						frappe.show_alert({ message: __("Purchase Receipt submitted with {0} rejected. Keep it in the configured Rejected Warehouse; supervisor disposition is now open.", [result.rejected_qty]), indicator: "orange" }, 12);
-					} else {
-						frappe.show_alert({ message: __("Purchase Receipt submitted"), indicator: "green" }, 8);
-					}
-					open_supplier_tagging(result.purchase_receipt);
-				} else {
-					frappe.msgprint({ title: __("ERP Completion Required"), indicator: "orange",
-						message: __("Draft Purchase Receipt {0} was created. Complete its Batch, Serial, Quality Inspection, or approval requirements before stock and physical tags are released.", [result.purchase_receipt]),
-						primary_action: { label: __("Open Purchase Receipt"), action: () => frappe.set_route("Form", "Purchase Receipt", result.purchase_receipt) } });
+				if (busy) return;
+				if (state.token !== operator_token || !is_current_panel()) {
+					return scanner_error(__("Operator changed. Reopen the supplier receipt."));
 				}
-				state.lookup = null; render_lookup(); focus_scanner();
+				busy = true;
+				dialog.get_primary_btn().prop("disabled", true);
+				try {
+					const response = await frappe.call({
+						method: "cfg_kanban.api.logistics.receive_supplier_purchase",
+						args: { cycle_name: row.cycle, delivered_qty: values.delivered_qty,
+							accepted_qty: values.accepted_qty, rejected_qty: values.rejected_qty,
+							supplier_delivery_note: values.supplier_delivery_note,
+							cardless_override: override ? 1 : 0, override_reason: values.override_reason,
+							receipt_basis: row.receipt_basis,
+							event_token, operator_session_token: operator_token },
+						freeze: true, freeze_message: __("Creating controlled Purchase Receipt..."),
+					});
+					const result = await wait_supplier_receipt(response.message || {}, operator_token, message =>
+						dialog.get_field("receipt_status").$wrapper.text(message));
+					if (state.token !== operator_token || !is_current_panel() || !dialog.$wrapper.is(":visible")) return;
+					dialog.hide();
+					if (result.docstatus === 1) {
+						if ((result.rejected_qty || 0) > 0) {
+							frappe.show_alert({ message: __("Purchase Receipt submitted with {0} rejected. Keep it in the configured Rejected Warehouse; supervisor disposition is now open.", [result.rejected_qty]), indicator: "orange" }, 12);
+						} else {
+							frappe.show_alert({ message: __("Purchase Receipt submitted"), indicator: "green" }, 8);
+						}
+						open_supplier_tagging(result.purchase_receipt);
+					} else {
+						const mirrored = response.message?._cfg_supplier_receipt_bridge;
+						frappe.msgprint({ title: __("ERP Completion Required"), indicator: "orange",
+							message: __("Draft Purchase Receipt {0} was created. An authorised ERP user must complete its Batch, Serial, Quality Inspection, or approval requirements before stock and physical tags are released.", [result.purchase_receipt]),
+							...(mirrored ? {} : {primary_action: { label: __("Open Purchase Receipt"), action: () => frappe.set_route("Form", "Purchase Receipt", result.purchase_receipt) }}) });
+					}
+					state.lookup = null; render_lookup(); focus_scanner();
+				} catch (error) {
+					dialog.get_field("receipt_status").$wrapper.text(
+						server_error_message(error, error.message || __("Supplier receipt could not be confirmed.")));
+				} finally {
+					busy = false;
+					dialog.get_primary_btn().prop("disabled", false);
+				}
 			},
 		});
 		dialog.show();
+	}
+
+	async function wait_supplier_receipt(value, token, show_status) {
+		if (!value._cfg_supplier_receipt_bridge) return value;
+		const job_name = value.job_name;
+		for (let attempt = 0; attempt < 35; attempt++) {
+			if (state.token !== token || !is_current_panel()) {
+				throw new Error(__("Operator or panel changed. Review the existing supplier receipt request."));
+			}
+			if (value.state === "Completed" && value.value) return value.value;
+			if (value.state === "Failed") {
+				throw new Error(value.message + " " + __("Reopen the receiving order before trying again."));
+			}
+			show_status(__("Supplier receipt request {0}: {1}", [job_name, value.state]));
+			await new Promise(resolve => setTimeout(resolve, attempt < 5 ? 250 : 1000));
+			const response = await frappe.call({method: "cfg_kanban.services.supplier_receiving_bridge.result",
+				args: {job_name, operator_session_token: token}});
+			value = response.message;
+		}
+		throw new Error(__("Supplier receipt {0} is still pending. Confirm again here to read the same request.", [job_name]));
 	}
 
 	async function open_supplier_tagging(purchase_receipt) {

@@ -427,11 +427,11 @@ def get_dispatch_operations_context(card, profile):
     }
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def receive_supplier_purchase(cycle_name, delivered_qty, accepted_qty, rejected_qty=0,
                               supplier_delivery_note=None, event_token=None,
                               operator_session_token=None, cardless_override=0,
-                              override_reason=None):
+                              override_reason=None, receipt_basis=None):
     profile, session = require_operator(operator_session_token, "start")
     _require_supplier_receiving(profile)
     if cint(cardless_override):
@@ -439,12 +439,17 @@ def receive_supplier_purchase(cycle_name, delivered_qty, accepted_qty, rejected_
             frappe.throw("Supervisor Override permission is required for cardless receiving")
         if not (override_reason or "").strip():
             frappe.throw("Cardless receiving requires an override reason")
+    from cfg_kanban.services import supplier_receiving_bridge
+    if supplier_receiving_bridge.select(cycle_name, profile, session):
+        return supplier_receiving_bridge.queue(cycle_name, profile, session, delivered_qty,
+            accepted_qty, rejected_qty, supplier_delivery_note, event_token, receipt_basis,
+            cardless_override=bool(cint(cardless_override)), override_reason=override_reason)
     from cfg_kanban.services.purchase_replenishment import create_purchase_receipt_command
     context = _supplier_receipt_row(cycle_name)
     result = create_purchase_receipt_command(
         cycle_name, delivered_qty, accepted_qty, rejected_qty,
         warehouse=context["warehouse"], rejected_warehouse=context.get("rejected_warehouse"),
-        supplier_delivery_note=supplier_delivery_note, event_token=event_token,
+        supplier_delivery_note=supplier_delivery_note, event_token=event_token, receipt_basis=receipt_basis,
     )
     result["rejected_qty"] = flt(rejected_qty)
     if result.get("docstatus") == 1 and flt(rejected_qty) > 0:
@@ -490,15 +495,20 @@ def _pending_supplier_receipts(warehouse, cycle_name=None):
 
 def _supplier_receipt_row(cycle_name):
     from cfg_kanban.services.purchase_replenishment import receipt_context
+    from cfg_kanban.services.supplier_receiving_bridge import review_basis
     cycle = frappe.get_doc("CFG Kanban Cycle", cycle_name)
-    context = receipt_context(cycle.name)
-    po = frappe.get_doc("Purchase Order", context["purchase_order"])
+    if not cycle.purchase_order:
+        frappe.throw("Select the effective Purchase Order first")
+    po = frappe.get_doc("Purchase Order", cycle.purchase_order)
+    master = frappe.get_doc("CFG Kanban Master", cycle.kanban_master)
+    context = receipt_context(cycle.name, cycle=cycle, po=po, master=master)
     if po.docstatus != 1 or po.status in ("Closed", "Cancelled"):
         frappe.throw("Supplier receiving requires a submitted, open Purchase Order")
     card_number = (frappe.db.get_value("CFG Kanban Card", cycle.kanban_card, "card_number")
                    if cycle.kanban_card else None)
     return {
         **context,
+        "receipt_basis": review_basis(cycle, master, po, context),
         "kanban_card": cycle.kanban_card,
         "card_number": card_number,
         "priority": cycle.priority,

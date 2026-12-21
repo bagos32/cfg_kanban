@@ -149,6 +149,10 @@ def create_material_request(command, payload):
 def create_purchase_receipt(command, payload):
     from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt
 
+    if "_supplier_receiving_bridge" in payload:
+        from cfg_kanban.services.supplier_receiving_bridge import assert_command
+        assert_command(command, payload)
+
     cycle = frappe.get_doc("CFG Kanban Cycle", command.kanban_cycle)
     receipt = make_purchase_receipt(payload["purchase_order"])
     selected = [row for row in receipt.items

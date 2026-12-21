@@ -63,18 +63,20 @@ def _gate(actor, company, kind=None, write=False, post=False):
         identity.deny('The Operator Profile does not permit this receiving action')
 
 
-def _authority(actor, company, responsibility):
+def _authority(actor, company, responsibility, *, bridge_flag='allow_mobile_receiving'):
     from cfg_kanban.api.logistics import _can_view_all, _responsibilities
     if not _can_view_all(actor['profile']) and responsibility not in _responsibilities(actor['profile']):
         identity.deny('Operator is not assigned to ' + str(responsibility) + ' for logistics receipt')
     name = frappe.db.get_value(bridge.BRIDGE, {'company': company, 'enabled': 1,
-        'allow_mobile_receiving': 1}, 'name')
+        bridge_flag: 1}, 'name')
     if not name:
-        identity.deny('Enable Mobile Receive Stock in this Company Permission Bridge')
+        identity.deny('Enable Mobile Receive Stock in this Company Permission Bridge'
+            if bridge_flag == 'allow_mobile_receiving'
+            else 'Enable Supplier Receiving Bridge in this Company Permission Bridge')
     setup = frappe.get_doc(bridge.BRIDGE, name)
     executor = frappe.get_doc('User', setup.execution_user)
     if (not executor.enabled or executor.user_type != 'System User' or
-            executor.name in ('Administrator', 'Guest', actor['settings'].terminal_user)):
+            executor.name in ('Administrator', 'Guest', actor['session'].terminal_user)):
         identity.deny('Use the dedicated enabled Company bridge execution user')
     context = dict(company=company, responsibility=responsibility, workstation=None, operation=None)
     assignments = actor['profile'].get('erp_bridge_roles') or []
@@ -136,7 +138,7 @@ def _manifest(actor, args, lock=False):
     return doc, setup, permission
 
 
-def _supplier(actor, args, lock=False):
+def _supplier(actor, args, lock=False, *, bridge_flag='allow_mobile_receiving'):
     cycle = frappe.get_doc(CYCLE, args.get('cycle_name'), for_update=lock)
     master = frappe.get_doc('CFG Kanban Master', cycle.kanban_master, for_update=lock)
     if cycle.company != args['company'] or master.company != cycle.company:
@@ -145,7 +147,7 @@ def _supplier(actor, args, lock=False):
             cycle.status == 'Cancelled' or not cycle.purchase_order or
             cycle.destination_warehouse != master.destination_warehouse):
         identity.deny('Review the Purchase Cycle and its configured receiving warehouse at the shared terminal')
-    setup, permission = _authority(actor, cycle.company, SUPPLIER)
+    setup, permission = _authority(actor, cycle.company, SUPPLIER, bridge_flag=bridge_flag)
     _check(setup, permission, master.doctype, doc=master, fields=('control_type',
         'destination_warehouse', 'rejected_warehouse', 'receipt_posting_mode',
         'allow_partial_receipt', 'over_receipt_tolerance_pct'))
@@ -414,9 +416,16 @@ def _number(value):
 def protect_document(actor, doc, method=None):
     """A scoped exception to the denial fence, never a native permission grant."""
     scope = actor.get('receiving_scope')
-    if not scope or doc.doctype != scope['target'] or doc.company != scope['company'] or doc.get('is_return'):
+    if not scope:
         identity.deny('Stock receipt is outside the exact mobile receiving operation')
     _gate(actor, scope['company'], 'transfers' if scope['kind'] == 'transfer' else 'supplier', True, True)
+    protect_receipt_scope(scope, doc, method)
+
+
+def protect_receipt_scope(scope, doc, method=None):
+    """Validate the exact ERP stock receipt for either authorized receiving channel."""
+    if doc.doctype != scope['target'] or doc.company != scope['company'] or doc.get('is_return'):
+        identity.deny('Stock receipt is outside the exact receiving operation')
     if scope['kind'] == 'transfer':
         manifest = frappe.get_doc(MANIFEST, scope['manifest'])
         if doc.get('cfg_movement_manifest') != manifest.name:

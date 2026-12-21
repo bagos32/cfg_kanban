@@ -259,11 +259,11 @@ def link_purchase_order(cycle_name, purchase_order_name, reason):
     return receipt_context(cycle.name)
 
 
-def receipt_context(cycle_name):
-    cycle = frappe.get_doc("CFG Kanban Cycle", cycle_name)
+def receipt_context(cycle_name, *, cycle=None, po=None, master=None):
+    cycle = cycle or frappe.get_doc("CFG Kanban Cycle", cycle_name)
     if not cycle.purchase_order:
         frappe.throw("Select the effective Purchase Order first")
-    po = frappe.get_doc("Purchase Order", cycle.purchase_order)
+    po = po or frappe.get_doc("Purchase Order", cycle.purchase_order)
     row = next((item for item in po.items if item.name == cycle.get("purchase_order_item")), None)
     if not row:
         frappe.throw("The selected Purchase Order item row no longer exists")
@@ -274,7 +274,7 @@ def receipt_context(cycle_name):
     factor = flt(row.conversion_factor or 1)
     ordered_stock = flt(row.stock_qty) or flt(row.qty) * factor
     received_stock = flt(row.received_qty) * factor
-    master = frappe.get_doc("CFG Kanban Master", cycle.kanban_master)
+    master = master or frappe.get_doc("CFG Kanban Master", cycle.kanban_master)
     return {"cycle": cycle.name, "purchase_order": po.name, "supplier": po.supplier,
             "item_code": row.item_code,
             "purchase_uom": row.uom,
@@ -295,48 +295,72 @@ def receipt_context(cycle_name):
             "receipt_disposition_status": cycle.get("receipt_disposition_status")}
 
 
-def create_purchase_receipt_command(cycle_name, delivered_qty, accepted_qty, rejected_qty=0,
-                                    warehouse=None, rejected_warehouse=None,
-                                    supplier_delivery_note=None, event_token=None):
-    cycle = frappe.get_doc("CFG Kanban Cycle", cycle_name)
+def assert_no_draft_receipt(cycle, *, for_update=False):
     existing_draft = frappe.db.get_value(
-        "Purchase Receipt", {"cfg_kanban_cycle": cycle.name, "docstatus": 0}, "name"
+        "Purchase Receipt", {"cfg_kanban_cycle": cycle.name, "docstatus": 0}, "name",
+        for_update=for_update,
     )
     if existing_draft:
         frappe.throw(
             f"Draft Purchase Receipt {existing_draft} already exists for this Cycle. "
             "Complete or cancel it before starting another receipt."
         )
-    context = receipt_context(cycle.name)
+
+
+def purchase_receipt_payload(cycle, master, context, delivered_qty, accepted_qty, rejected_qty,
+                             warehouse=None, rejected_warehouse=None, supplier_delivery_note=None,
+                             *, block_on_mismatch=True):
     delivered_qty, accepted_qty, rejected_qty = map(flt, (delivered_qty, accepted_qty, rejected_qty))
     if delivered_qty <= 0 or accepted_qty < 0 or rejected_qty < 0:
         frappe.throw("Receipt quantities are invalid")
     if abs(delivered_qty - accepted_qty - rejected_qty) > 0.000001:
         frappe.throw("Delivered Qty must equal Accepted Qty plus Rejected Qty")
-    master = frappe.get_doc("CFG Kanban Master", cycle.kanban_master)
     allowed = context["outstanding_qty"] * (1 + flt(master.over_receipt_tolerance_pct) / 100)
     if delivered_qty > allowed + 0.000001:
-        _block(cycle, "Purchase Receipt Mismatch",
-               f"Delivered quantity {delivered_qty} exceeds permitted outstanding quantity {allowed}")
+        message = f"Delivered quantity {delivered_qty} exceeds permitted outstanding quantity {allowed}"
+        if block_on_mismatch:
+            _block(cycle, "Purchase Receipt Mismatch", message)
+        frappe.throw(message)
     if not master.allow_partial_receipt and delivered_qty + 0.000001 < context["outstanding_qty"]:
         frappe.throw("This Kanban Master does not allow partial receipts")
     if rejected_qty and not (rejected_warehouse or master.rejected_warehouse):
         frappe.throw("Rejected Warehouse is required when Rejected Qty is entered")
+    return {
+        "purchase_order": cycle.purchase_order,
+        "purchase_order_item": cycle.get("purchase_order_item"),
+        "delivered_qty": delivered_qty,
+        "accepted_qty": accepted_qty,
+        "rejected_qty": rejected_qty,
+        "warehouse": warehouse or master.destination_warehouse,
+        "rejected_warehouse": rejected_warehouse or master.rejected_warehouse,
+        "supplier_delivery_note": supplier_delivery_note,
+        "submit": master.receipt_posting_mode == "Submit After Receiver Confirmation",
+    }
+
+
+def create_purchase_receipt_command(cycle_name, delivered_qty, accepted_qty, rejected_qty=0,
+                                    warehouse=None, rejected_warehouse=None,
+                                    supplier_delivery_note=None, event_token=None, receipt_basis=None):
+    cycle = frappe.get_doc("CFG Kanban Cycle", cycle_name, for_update=True)
+    master = frappe.get_doc("CFG Kanban Master", cycle.kanban_master, for_update=True)
+    if not cycle.purchase_order:
+        frappe.throw("Select the effective Purchase Order first")
+    po = frappe.get_doc("Purchase Order", cycle.purchase_order, for_update=True)
+    assert_no_draft_receipt(cycle, for_update=True)
+    context = receipt_context(cycle.name, cycle=cycle, po=po, master=master)
+    if receipt_basis:
+        from cfg_kanban.services.supplier_receiving_bridge import review_basis
+        if receipt_basis != review_basis(cycle, master, po, context):
+            frappe.throw("The Purchase Order or receiving policy changed. Reopen the receipt and verify the quantities.")
+    payload = purchase_receipt_payload(cycle, master, context, delivered_qty, accepted_qty,
+        rejected_qty, warehouse, rejected_warehouse, supplier_delivery_note)
     key = canonical_key("purchase-receipt", cycle.name,
-                        event_token or f"{cycle.purchase_order}:{delivered_qty}:{supplier_delivery_note or ''}")
+                        event_token or f"{cycle.purchase_order}:{payload['delivered_qty']}:{supplier_delivery_note or ''}")
     command, created = insert_once(frappe.get_doc({
         "doctype": "CFG ERP Command", "command_type": "Create Purchase Receipt",
         "source_signal": cycle.signal, "kanban_cycle": cycle.name,
         "status": "Pending", "target_doctype": "Purchase Receipt",
-        "request_payload": frappe.as_json({
-            "purchase_order": cycle.purchase_order,
-            "purchase_order_item": cycle.get("purchase_order_item"),
-            "delivered_qty": delivered_qty, "accepted_qty": accepted_qty,
-            "rejected_qty": rejected_qty, "warehouse": warehouse or master.destination_warehouse,
-            "rejected_warehouse": rejected_warehouse or master.rejected_warehouse,
-            "supplier_delivery_note": supplier_delivery_note,
-            "submit": master.receipt_posting_mode == "Submit After Receiver Confirmation",
-        }), "requested_on": now_datetime(), "created_by_system": 1,
+        "request_payload": frappe.as_json(payload), "requested_on": now_datetime(), "created_by_system": 1,
     }), key)
     result = execute_command(command.name)
     return {"command": command.name, "purchase_receipt": result.name,

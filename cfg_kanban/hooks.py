@@ -262,6 +262,12 @@ for _dispatch_event in ('before_insert', 'validate', 'before_submit'):
     doc_events['Stock Entry'][_dispatch_event] = ([_dispatch_existing] if isinstance(_dispatch_existing, str) else list(_dispatch_existing)) + [
         'cfg_kanban.services.dispatch_posting_bridge.protect_stock_entry']
 
+# Fixed supplier receipt worker uses native ERP posting within its exact PO scope.
+for _supplier_event in ('before_insert', 'validate', 'before_submit'):
+    _existing = doc_events.setdefault('Purchase Receipt', {}).get(_supplier_event, [])
+    doc_events['Purchase Receipt'][_supplier_event] = ([_existing] if isinstance(_existing, str) else list(_existing)) + [
+        'cfg_kanban.services.supplier_receiving_bridge.protect_purchase_receipt']
+
 # Supervisor Panel masks only deny extra rights inside its fixed private worker.
 from cfg_kanban.services.supervisor_bridge_permissions import READ_TYPES as _supervisor_bridge_types
 for _supervisor_type in _supervisor_bridge_types:

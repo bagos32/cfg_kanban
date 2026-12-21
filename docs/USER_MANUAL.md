@@ -1,13 +1,19 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.82
+**Guide version:** 2.83
 
-**Updated:** 19 December 2026 (PPHU implementation; live acceptance pending)
+**Updated:** 21 December 2026 (supplier receiving bridge; live acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.83 Shared-terminal supplier receiving:** Enable **CFG Kanban Permission Bridge →
+Enable Supplier Receiving Bridge** for the receiving Company. Confirm Supplier Receipt
+can queue the existing ERP Command through the private execution user with current
+Company-scoped mirrored rights, while directly authorized users retain the native
+workflow. See [setup and acceptance](TEST_SUPPLIER_RECEIVING_BRIDGE.md).
 
 **2.81 Supervisor Panel mirrored authority:** Enable **CFG Kanban Permission Bridge →
 Enable Supervisor Panel Bridge** (`allow_supervisor_panel`) per Company. A real
@@ -697,6 +703,12 @@ Permissions**, and repeat for **Counterpart Company**, then **Update**. Keep bot
 and leave the standard Company field unchanged. Reload the affected user's ERPNext session and
 retry the list and document. See `docs/TEST_OPERATOR_AUDIT_PERMISSIONS.md` for regression checks,
 the related-field risk review and the site acceptance record.
+
+**CFG ERP Command → Requested by Operator** (`requested_by_operator`) uses the same
+field-specific exemption by default. System-generated commands may have a blank operator
+attribution, while operator-specific commands retain the real employee. Installation and migration
+also repair a conflicting Property Setter on this audit field. Native Command role permissions
+and the other Link fields continue to be evaluated normally.
 
 ### Workforce competency foundation (P01)
 
@@ -4343,6 +4355,22 @@ The warehouse card is a read-only access point. Scanning it never receives stock
 Manifest, or consumes a Card. The operator must open the exact listed transaction and explicitly
 confirm its controlled action. For normal receiving, scan the original Purchase Kanban Card after
 reviewing the warehouse queue; only an authorized supervisor receives cardless selection.
+
+### Supplier receiving with mirrored ERP roles
+
+For a limited desktop Logistics login, enable **CFG Kanban Permission Bridge → Enable Supplier
+Receiving Bridge** for the receiving Company. The scanned employee needs Supplier Receiving
+responsibility (or the existing Supervisor View All), Start and Complete, and current Company-scoped
+mirrored roles with the required Purchase Order, Purchase Receipt and Kanban permissions. Cardless
+receiving additionally requires Override and a reason. The dedicated private execution user must
+have the relevant native ERP rights.
+
+Open the original receiving order, verify the physical quantities and select **Confirm Supplier
+Receipt**. A queued ERP Command displays its progress inside the dialog. Continue the same
+request if its result is pending. When submitted, the existing approved tag activation flow opens.
+A Draft needing office completion is identified by its Purchase Receipt number so an authorised
+ERP user can finish it. An already native-authorized receiver continues through the normal
+receipt path. For setup and verification see [Supplier receiving bridge acceptance](TEST_SUPPLIER_RECEIVING_BRIDGE.md).
 
 ## 24. Reconciliation and recovery decision table
 
