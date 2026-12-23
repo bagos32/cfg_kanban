@@ -828,6 +828,11 @@ def validate_stock_entry(doc, method=None):
         validate_recovery_stock_entry(doc)
         validate_internal_stock_entry(doc)
         return
+    from cfg_kanban.services.certificate_repack import validate_owned_repack
+    if validate_owned_repack(doc):
+        # The Certificate Run owns source reservation and certified output;
+        # ordinary production trace allocation would count those tags twice.
+        return
     from cfg_kanban.services.production_certificates import (
         validate_production_certificate_stock_entry,
     )

@@ -191,3 +191,19 @@ or physical scanner behavior.
   prove MariaDB isolation, ERPNext posting/SABB/dimension behavior or kiosk/device acceptance.
 
  Real MariaDB locking, native ERP/SABB/dimension posting, network-loss recovery and physical scanner/device tests must be recorded here before acceptance. Package L1's existing pre-production acceptance gate remains separate and must also be completed before recommending go-live.
+
+
+## Certificate Repack vs ordinary production trace regression
+
+Implementation checks are offline; live acceptance below is pending. This correction addresses a no-BOM Certificate Card whose Item requires physical production-input tags and whose existing source reservation was incorrectly reported as zero by the ordinary production trace validator.
+
+1. Set an Item's production-input and output tag policies to Required Physical Tag. Start a 1,000-Nos Certificate Run from a genuine eligible source tag; report/close its recorded output.
+2. On its existing exact Repack Draft, verify the source and output native rows, Company, warehouses, UOM, Batch and certificate sets. Submit using the Card's existing **Submit ERPNext Repack** touch action or scan `CFG:CMD:SUBMIT_CERTIFICATE_PROCESS` in full-screen kiosk mode. There is no second production-tag allocation prompt. Record the Run, source HUT, reservation ledger, Repack and output HUT.
+3. Repeat through native Desk submission on another test Run. Each submission uses `CFG Process Certificate Run.repack_stock_entry` ownership and certificate-specific validation. Preserve native ERP create/submit permissions and Company restrictions.
+4. Verify wrong quantities/UOM/warehouse/dimension, changed Batch or bundle, missing or another Run's reservation, cancelled source stock, invalid output claim, duplicate Repack and wrong Company/Cycle/state are denied. No Stock Entry or tag quantity is posted by a failed validation.
+5. With shared digital/ERP inputs, verify the original Manufacture must settle and the exact input/output manifest must still match. Capture/expiry requirements remain under their existing before-submit hook.
+6. Submit successfully and retry the request/feedback: one intended source consumption and output activation, with no second generic production allocation or ledger movement.
+7. An unrelated ordinary Repack with zero allocated production tags must still fail Required Physical Tag validation. Do not turn off the Item policy to solve a certificate-specific routing issue.
+8. If separate ordinary Material Trace rows already exist on the certificate Repack, use the existing controlled Draft abandonment action before retrying. Preserve the abandoned trace audit and original certificate reservation.
+
+Record deployed Git revision and actual ERP/Run/HUT/ledger IDs. Live native controllers, concurrent posting, Batch bundles and kiosk-scanner acceptance are not established by the offline regression suite.
