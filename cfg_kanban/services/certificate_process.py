@@ -764,13 +764,16 @@ def _validate_source_unit(run, unit):
 
 
 def _requirement_rows(master):
-    return [row.as_dict() for row in master.certificate_requirements
-            if row.operation == master.certificate_process_operation]
+    return [dict(row) if isinstance(row, dict) else row.as_dict()
+            for row in master.certificate_requirements
+            if row.get("operation") == master.certificate_process_operation]
 
 
 def _output_rows(master):
-    return [row.as_dict() for row in master.certificate_output_rules
-            if row.operation == master.certificate_process_operation]
+    # Released snapshots contain frappe._dict mappings, not child Documents.
+    return [dict(row) if isinstance(row, dict) else row.as_dict()
+            for row in master.certificate_output_rules
+            if row.get("operation") == master.certificate_process_operation]
 
 
 def _validate_certificate_requirements(master, unit):
@@ -809,7 +812,7 @@ def _capture_master(run, master):
     if not getattr(run, "certificate_data_schema_json", None):
         return master
     from cfg_kanban.services.certificate_data import rules_for
-    frozen = frappe._dict(master.as_dict())
+    frozen = frappe._dict(dict(master) if isinstance(master, dict) else master.as_dict())
     frozen.certificate_output_rules = rules_for(run, master)
     frozen.certificate_process_operation = run.operation
     return frozen

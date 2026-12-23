@@ -14,6 +14,24 @@ from cfg_kanban.tests.test_material_actuals_yield import Row, functions
 ROOT = Path(__file__).resolve().parents[1]
 
 
+class FrappeDictDouble(dict):
+    """Frappe mappings support attribute lookup, but do not have Document.as_dict."""
+    __getattr__ = dict.get
+    __setattr__ = dict.__setitem__
+
+
+class CertificateDocument:
+    def __init__(self, **values):
+        self.__dict__.update(values)
+
+    def get(self, key, default=None):
+        return self.__dict__.get(key, default)
+
+    def as_dict(self):
+        return {key: [row.as_dict() if isinstance(row, CertificateDocument) else row for row in value]
+                if isinstance(value, list) else value for key, value in self.__dict__.items()}
+
+
 def schema():
     return dict(version=1, fields=model.definitions([
         dict(field_key="printed_expiry", label="Printed Expiry", data_type="Date", required=1, scan_identifier="DATE"),
@@ -84,7 +102,7 @@ class BindingFixture(unittest.TestCase):
     def setUp(self):
         self.frappe=types.ModuleType("frappe")
         self.frappe.whitelist=lambda *a,**k:lambda f:f
-        self.frappe._dict=Row
+        self.frappe._dict=FrappeDictDouble
         self.frappe.throw=lambda text,*a:(_ for _ in ()).throw(ValueError(text))
         self.frappe.parse_json=json.loads
         self.frappe.db=Row(get_value=Mock(),sql=Mock(return_value=[]))
@@ -353,6 +371,59 @@ class BindingFixture(unittest.TestCase):
         self.frappe.get_doc.side_effect=build
         self.assertEqual(self.bind.resolve_batch('FG','FG-BATCH',{'expiry_date':'2027-06-30'}),'FG-BATCH')
         self.assertEqual(inserted,[{'ignore_permissions':False}])
+
+    def certificate_context_fixture(self, released=True):
+        saved_rule=dict(operation='Print',certificate_type='PRINT-R001',action='Issue',
+                        validity_days_override=None,issue_scope='Output')
+        frozen=dict(version=1,fields=[],output_rules=[saved_rule])
+        frozen['schema_hash']=model.signature(frozen)
+        live_rule=dict(saved_rule,certificate_type='PRINT-R002')
+        master=CertificateDocument(name='MASTER',certificate_process_operation='Print',
+            certificate_process_allow_partial_qty=1,certificate_process_reuse_source_tag=0,
+            certificate_process_capture_expiry=0,certificate_process_capture_serial_boundary=0,
+            certificate_output_rules=[CertificateDocument(**live_rule),CertificateDocument(**dict(live_rule,operation='Other'))],
+            certificate_requirements=[CertificateDocument(operation='Print',certificate_type='INPUT-R001')])
+        run=CertificateDocument(name='RUN',kanban_master='MASTER',operation='Print',status='In Progress',
+            unified_inputs=0,item_batch_controlled=0,certificate_data_schema_json=model.canonical(frozen) if released else None)
+        self.frappe.db.get_value.return_value='RUN'
+        self.frappe.db.table_exists=lambda doctype:False
+        self.frappe.get_doc.side_effect=lambda dt,name:run if dt=='CFG Process Certificate Run' else master
+        ns=functions('services/certificate_process.py',[
+            'get_certificate_process_context','_requirement_rows','_output_rows','_capture_master'],dict(
+                frappe=self.frappe,cint=lambda value:int(value or 0),require_operator=Mock(),
+                _require_run_operator=Mock(),reconcile_certificate_process=Mock()))
+        return ns,run,master,saved_rule,live_rule
+
+    def test_released_card_context_serializes_realistic_frappe_dict_rules(self):
+        ns,run,master,saved_rule,_live=self.certificate_context_fixture()
+        with patch.dict(sys.modules,{'cfg_kanban.services.certificate_data':self.capture}):
+            result=ns['get_certificate_process_context']('CYCLE','OPERATOR')
+        self.assertEqual(result['output_rules'],[saved_rule])
+        self.assertEqual(result['required_certificates'],[dict(operation='Print',certificate_type='INPUT-R001')])
+        self.assertEqual(result['capture_schema']['schema_hash'],json.loads(run.certificate_data_schema_json)['schema_hash'])
+        json.dumps(result)  # RPC response contains ordinary serializable values.
+        ns['require_operator'].assert_called_once_with('OPERATOR')
+        ns['_require_run_operator'].assert_called_once_with(run,'OPERATOR')
+        self.assertEqual(master.certificate_output_rules[0].certificate_type,'PRINT-R002')
+
+    def test_legacy_card_context_keeps_document_rows_and_operation_filter(self):
+        ns,_run,_master,_saved,live_rule=self.certificate_context_fixture(released=False)
+        with patch.dict(sys.modules,{'cfg_kanban.services.certificate_data':self.capture}):
+            result=ns['get_certificate_process_context']('CYCLE','OPERATOR')
+        self.assertEqual(result['output_rules'],[live_rule])
+        self.assertEqual(result['capture_schema']['version'],0)
+        json.dumps(result)
+
+    def test_snapshot_projection_accepts_mapping_rows_and_can_be_projected_again(self):
+        ns,run,master,saved_rule,_live=self.certificate_context_fixture()
+        with patch.dict(sys.modules,{'cfg_kanban.services.certificate_data':self.capture}):
+            frozen=ns['_capture_master'](run,master)
+            self.assertIsNone(frozen.as_dict)
+            self.assertIsNone(frozen.certificate_output_rules[0].as_dict)
+            self.assertEqual(ns['_output_rows'](frozen),[saved_rule])
+            self.assertEqual(ns['_requirement_rows'](frozen),[dict(operation='Print',certificate_type='INPUT-R001')])
+            projected=ns['_capture_master'](run,frozen)
+        self.assertEqual(dict(projected),dict(frozen))
 
 
 if __name__ == "__main__":unittest.main()
