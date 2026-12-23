@@ -9,6 +9,7 @@ import importlib.util
 import sys
 import types
 import unittest
+from datetime import date, datetime
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -57,6 +58,85 @@ def load_service():
 
 
 class CertificateRetryBehavior(unittest.TestCase):
+    @staticmethod
+    def date_utils():
+        utils = types.ModuleType("frappe.utils")
+        utils.getdate = lambda value: (value.date() if isinstance(value, datetime)
+            else value if isinstance(value, date) else date.fromisoformat(value))
+        return utils
+
+    def test_same_printed_expiry_accepts_database_dates_and_rpc_strings(self):
+        service, _frappe = load_service()
+        run = types.SimpleNamespace(result_certificate_set="SET", output_tag_mode="New Tag", output_batch=None)
+        day = date(2027, 6, 30)
+        for saved, submitted in ((day, "2027-06-30"), ("2027-06-30", day),
+                                 (day, day), ("2027-06-30", "2027-06-30"),
+                                 (datetime(2027, 6, 30, 0, 0), "2027-06-30")):
+            with self.subTest(saved=saved, submitted=submitted):
+                run.printed_expiry = saved
+                with patch.dict(sys.modules, {"frappe.utils": self.date_utils()}):
+                    service._validate_progress_output_details(run, None, submitted, {"mode": "New Tag"})
+
+    def test_changed_printed_day_and_other_output_identity_changes_still_reject(self):
+        service, _frappe = load_service()
+        run = types.SimpleNamespace(result_certificate_set="SET", output_tag_mode="New Tag", output_batch="BATCH-A",
+                                    printed_expiry=date(2027, 6, 30))
+        with patch.dict(sys.modules, {"frappe.utils": self.date_utils()}):
+            with self.assertRaisesRegex(ValueError, "Printed Expiry must remain"):
+                service._validate_progress_output_details(run, "BATCH-A", "2027-07-01", {"mode": "New Tag"})
+            with self.assertRaisesRegex(ValueError, "Output Batch must remain"):
+                service._validate_progress_output_details(run, "BATCH-B", "2027-06-30", {"mode": "New Tag"})
+            with self.assertRaisesRegex(ValueError, "Output tag mode changed"):
+                service._validate_progress_output_details(run, "BATCH-A", "2027-06-30", {"mode": "Merge Existing"})
+            # Legacy optional capture can omit the date; the saved summary is retained.
+            service._validate_progress_output_details(run, "BATCH-A", None, {"mode": "New Tag"})
+
+    def test_same_date_partial_report_records_once_and_replays_without_losing_quantity(self):
+        service, frappe = self.fixture()
+        run = service._locked_run.return_value
+        for key, value in {
+            "kanban_card": "CARD-1", "company": "TEST", "item_code": "ITEM-1",
+            "source_handling_unit": "SOURCE-1", "item_batch_controlled": 0,
+            "source_batch": None, "source_certificate_set": "SET-1", "output_batch": None,
+            "result_certificate_set": "SET-2", "printed_expiry": date(2027, 6, 30),
+            "output_tag_mode": "New Tag", "first_output_serial": None, "last_output_serial": None,
+        }.items():
+            setattr(run, key, value)
+        run.db_set = Mock(side_effect=lambda values, **kwargs: [setattr(run, key, value) for key, value in values.items()])
+        master = types.SimpleNamespace(certificate_process_capture_expiry=1, certificate_process_capture_serial_boundary=0)
+        source = types.SimpleNamespace(name="SOURCE-1")
+        persisted = {}
+        def get_value(doctype, filters, field=None, **kwargs):
+            return len(persisted) if field == "max(sequence)" else persisted.get(filters["idempotency_key"])
+        def get_doc(doctype, name=None):
+            if isinstance(doctype, dict):
+                doc = types.SimpleNamespace(**doctype, name="PROGRESS-NEW")
+                doc.insert = lambda **kwargs: (persisted.setdefault(doc.idempotency_key, doc))
+                return doc
+            return master if doctype == "CFG Kanban Master" else source
+        frappe.db.get_value.side_effect = get_value
+        frappe.get_doc.side_effect = get_doc
+        frappe.session = types.SimpleNamespace(user="test-user")
+        service._validate_retain_evidence = Mock()
+        service._result_certificate_set = Mock(return_value=types.SimpleNamespace(name="SET-2"))
+        service._progress_output_identity = Mock(return_value={"visible_code": "TAG-1", "handling_unit": None,
+            "mode": "New Tag", "pending_code": "TAG-1", "qty_before": 0})
+        service._claim_output_identity = Mock()
+        with patch.dict(sys.modules, {"frappe.utils": self.date_utils()}):
+            first = service.record_certificate_process_progress("CYCLE-1", 5, output_tag_scan="TAG-1",
+                printed_expiry="2027-06-30", event_token="next-micro-lot", operator_session_token="operator-token")
+            self.assertEqual(first["outcome"], "recorded")
+            self.assertEqual(run.good_qty, 65)
+            self.assertEqual(len(persisted), 1)
+            replay = service.record_certificate_process_progress("CYCLE-1", 5, output_tag_scan="TAG-1",
+                printed_expiry="2027-06-30", event_token="next-micro-lot", operator_session_token="operator-token")
+        self.assertEqual(replay, first)
+        self.assertEqual(run.good_qty, 65)
+        self.assertEqual(len(persisted), 1)
+        frappe.db.rollback.assert_not_called()
+        service._claim_output_identity.assert_called_once()
+        service.record.assert_called_once()
+
     def fixture(self, status="In Progress"):
         service, frappe = load_service()
         run = types.SimpleNamespace(

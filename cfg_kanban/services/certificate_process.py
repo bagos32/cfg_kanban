@@ -956,8 +956,11 @@ def _validate_progress_output_details(run, output_batch, printed_expiry, identit
         frappe.throw("Output tag mode changed after partial progress was recorded")
     if run.output_batch and (run.output_batch or None) != (output_batch or None):
         frappe.throw("Output Batch must remain the same across consolidated partial progress")
-    if run.printed_expiry and printed_expiry and run.printed_expiry != printed_expiry:
-        frappe.throw("Printed Expiry must remain the same across consolidated partial progress")
+    if run.printed_expiry and printed_expiry:
+        from frappe.utils import getdate
+        # SQL Date fields load as date objects; RPC/scanner values arrive as ISO strings.
+        if getdate(run.printed_expiry) != getdate(printed_expiry):
+            frappe.throw("Printed Expiry must remain the same across consolidated partial progress")
 
 
 def _claim_output_identity(run, identity):
