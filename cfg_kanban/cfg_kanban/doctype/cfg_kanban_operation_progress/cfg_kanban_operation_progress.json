@@ -20,6 +20,8 @@
   "source",
   "linked_job_card",
   "material_run",
+  "material_consumption_json",
+  "material_consumption_corrections_json",
   "result_certificate_set",
   "correction_request",
   "adjustment_proposal",
@@ -131,6 +133,22 @@
    "read_only": 1,
    "in_list_view": 1,
    "in_standard_filter": 1
+  },
+  {
+   "fieldname": "material_consumption_json",
+   "label": "Immutable Material Consumption Evidence",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "material_consumption_corrections_json",
+   "label": "Audited Consumption Evidence Corrections",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "result_certificate_set",

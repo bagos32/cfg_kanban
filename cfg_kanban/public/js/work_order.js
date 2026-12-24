@@ -1,6 +1,8 @@
 frappe.ui.form.on("Work Order", {
 	refresh(frm) {
 		if (!frm.doc.cfg_kanban_cycle) return;
+		if (!frm.is_new()) frm.add_custom_button(__("Finished Output Data"),
+			() => window.cfg_finished_certificate_data.nativeDialog({work_order:frm.doc.name}), __("Kanban"));
 		if (frm.doc.docstatus === 0) {
 			frm.add_custom_button(__("Reload BOM Details"), async () => {
 				const response = await frappe.call({

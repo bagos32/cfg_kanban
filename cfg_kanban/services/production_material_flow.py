@@ -1056,6 +1056,10 @@ def prepare_manufacture_receipt(cycle_name, output_qty, lines=None,
         work_order.update(locked_order[0])
     qty = flt(output_qty)
     output_declarations=receipt_plan(work_order,master,qty,profile)
+    if cycle.get('certificate_bindings_json') and any(row.get('target_context') == 'Finished Stock Tag'
+            for row in frappe.parse_json(cycle.certificate_bindings_json).get('rules', [])):
+        from cfg_kanban.services.finished_certificate_data import receipt_review
+        receipt_review(work_order, cycle, output_declarations, verified=bool(cint(certificate_binding_verified)))
     remaining = max(0, flt(work_order.qty) - flt(work_order.produced_qty))
     if qty <= 0 or qty > remaining + 0.000001:
         frappe.throw(f"Manufacture quantity must be greater than zero and not exceed {remaining}")

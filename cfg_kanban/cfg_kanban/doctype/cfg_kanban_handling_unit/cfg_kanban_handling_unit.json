@@ -42,6 +42,8 @@
   "work_order",
   "packed_on",
   "expiry_date",
+  "inherited_certificate_data_json",
+  "inherited_certificate_view",
   "current_operation",
   "process_certificate_set",
   "origin_section",
@@ -360,6 +362,20 @@
    "label": "Expiry Date Snapshot",
    "fieldtype": "Date",
    "in_standard_filter": 1
+  },
+  {
+   "fieldname": "inherited_certificate_data_json",
+   "label": "Inherited Manufacturing Certificate Fields",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1,
+   "description": "Immutable source-field provenance for this stock identity. ERP Manufacture settlement controls activation; this is not a new certificate or native Batch.",
+   "hidden": 1
+  },
+  {
+   "fieldname": "inherited_certificate_view",
+   "fieldtype": "HTML",
+   "label": "Inherited Manufacturing Certificate Fields"
   },
   {
    "fieldname": "current_operation",

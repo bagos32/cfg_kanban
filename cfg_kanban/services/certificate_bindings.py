@@ -77,13 +77,30 @@ def master_rules(master):
                 frappe.throw("Per-report values belong to Source Trace, not a lot-wide Batch field")
             if not cint(frappe.db.get_value("Item", master.item_code, "has_batch_no")):
                 frappe.throw("A Finished Batch binding requires Batch tracking on the finished Item")
+        elif context == "Finished Stock Tag":
+            if not cint(master.get("enable_station_output_declarations")):
+                frappe.throw("Enable station output declarations for finished Stock Tag field inheritance")
+            tracked = [flow for flow in master.get('material_flow_rules') or [] if flow.item_code == row.input_item
+                and (not row.operation or flow.operation == row.operation)
+                and flow.get('material_run_tracking_mode') == 'Source Tag Quantity']
+            profiles = {profile.operation:profile for profile in master.get('operation_profiles') or []}
+            if not tracked or any(flow.operation not in profiles or
+                    profiles[flow.operation].get('material_run_control') != 'Required Before Progress' for flow in tracked):
+                frappe.throw('Finished Stock Tag bindings require Source Tag Quantity tracking and Required Before Progress on the consuming operation')
+            if row.target_field not in ("certificate_data", "expiry_date"):
+                frappe.throw("Choose Certificate Data or the finished tag Expiry Date")
+            if row.target_field == "expiry_date" and (field["data_type"] != "Date" or field["value_scope"] != "Shared Value"):
+                frappe.throw("Finished tag expiry requires a shared Date certificate field")
+            if cint(frappe.db.get_value("Item", master.item_code, "has_serial_no")):
+                frappe.throw("Finished tag field inheritance requires non-serial-controlled output")
         elif context != "Source Trace" or row.target_field != "source_evidence":
-            frappe.throw("Only Finished Batch metadata and Source Trace.source_evidence are supported")
+            frappe.throw("Choose Finished Batch, Finished Stock Tag or Source Trace")
         if row.binding_mode not in ("Automatic", "Operator Verification"):
             frappe.throw("Choose Automatic or Operator Verification for a certificate binding")
         if row.multiple_source_policy not in (None, "", "Require Matching Values"):
             frappe.throw("Only Require Matching Values is supported")
-        key = (row.input_item, row.operation or "", context, row.target_field, row.source_field)
+        key = (row.input_item, row.operation or "", context,
+               "certificate_data" if context == "Finished Stock Tag" else row.target_field, row.source_field)
         if key in seen:
             frappe.throw("Duplicate certificate data binding")
         seen.add(key)
@@ -92,6 +109,8 @@ def master_rules(master):
             source_field=row.source_field, data_type=field["data_type"], value_scope=field["value_scope"],
             target_context=context, target_field=row.target_field, binding_mode=row.binding_mode,
             required=bool(cint(row.required)), multiple_source_policy="Require Matching Values"))
+        if context == "Finished Stock Tag":
+            rules[-1]["capture_field"] = field
     return rules
 
 
@@ -186,6 +205,9 @@ def resolve(cycle, work_order, company, *, verified=False):
     cache, resolved, values = {}, [], {}
     approved_targets = targets() if any(r["target_context"] == "Finished Batch" for r in saved["rules"]) else {}
     for rule in saved["rules"]:
+        if rule["target_context"] == "Finished Stock Tag":
+            # Exact Progress/declaration evidence owns tag fields, not the WO-wide Batch resolver.
+            continue
         if rule["target_context"] == "Finished Batch" and approved_targets.get(rule["target_field"]) != rule["data_type"]:
             frappe.throw("A certificate binding target is no longer approved or type compatible")
         matches = []
@@ -277,7 +299,13 @@ def preview_receipt_bindings(cycle_name, operator_session_token=None):
     profile, _session = require_operator(operator_session_token, "production_receipt")
     if not company_allowed(profile, order.company):
         frappe.throw("Company is outside this operator scope", frappe.PermissionError)
-    return resolve(cycle, order.name, order.company, verified=True)
+    result = resolve(cycle, order.name, order.company, verified=True)
+    from cfg_kanban.services.finished_certificate_data import rules, receipt_review
+    if rules(cycle):
+        from cfg_kanban.services.output_declarations import _declarations
+        result["finished_outputs"] = receipt_review(order, cycle,
+            [row for row in _declarations(order.name) if row.status == "Declared"], verified=True)
+    return result
 
 
 def validate_batch(batch, item_code, values):
@@ -348,6 +376,9 @@ def validate_submission(doc):
             if not locked:
                 frappe.throw("The bound Finished Batch no longer exists")
             validate_batch(locked[0], item_code, current["batch_values"])
+    if any(rule["target_context"] == "Finished Stock Tag" for rule in saved["rules"]):
+        from cfg_kanban.services.finished_certificate_data import validate_receipt
+        validate_receipt(doc)
 
 
 @frappe.whitelist()

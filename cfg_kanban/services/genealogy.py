@@ -356,6 +356,7 @@ def _unit_summaries(names):
             "reserved_qty", "available_qty", "serial_count", "inventory_company", "current_warehouse",
             "physical_custodian", "identity_state", "movement_state", "quality_state",
             "packed_on", "expiry_date", "work_order", "kanban_cycle", "kanban_card",
+            "inherited_certificate_data_json",
             "origin_reference_doctype", "origin_reference_name", "origin_reference_row",
             "parent_handling_unit", "root_handling_unit", "replacement_of", "replaced_by",
         ],

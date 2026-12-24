@@ -9,6 +9,8 @@ const CFG_TRACE_PURPOSES = [
 frappe.ui.form.on("Stock Entry", {
 	async refresh(frm) {
 		await populate_kanban_production_context(frm);
+		if (!frm.is_new() && frm.doc.work_order && (frm.doc.purpose || frm.doc.stock_entry_type) === "Manufacture")
+			frm.add_custom_button(__("Finished Output Data"), () => window.cfg_finished_certificate_data.nativeDialog({stock_entry:frm.doc.name}), __("CFG Kanban"));
 		const purpose = frm.doc.purpose || frm.doc.stock_entry_type;
 		if (frm.is_new() || !CFG_TRACE_PURPOSES.includes(purpose) || frm.doc.docstatus > 1) return;
 		const label = purpose === "Material Transfer" ? __("Handling Unit Transfer Trace") :

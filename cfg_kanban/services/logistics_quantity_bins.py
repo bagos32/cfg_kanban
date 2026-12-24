@@ -326,6 +326,7 @@ def _new_fill(container, source, qty, load_key):
         "stock_uom": source.stock_uom,
         "batch_no": source.batch_no,
         "expiry_date": source.expiry_date,
+        "inherited_certificate_data_json": source.get('inherited_certificate_data_json'),
         "packed_on": source.packed_on,
         "process_certificate_set": source.get("process_certificate_set"),
         "work_order": source.work_order,

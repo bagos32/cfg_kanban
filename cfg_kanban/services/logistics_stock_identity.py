@@ -12,7 +12,7 @@ from cfg_kanban.services.certificate_output_evidence import certificate_output_e
 
 COPY_FIELDS = (
     "process_certificate_set", "expiry_date", "packed_on", "short_description",
-    "work_order", "current_operation", "kanban_cycle", "kanban_card",
+    "work_order", "current_operation", "kanban_cycle", "kanban_card", "inherited_certificate_data_json",
 )
 IDENTITY_FIELDS = ("item_code", "batch_no", "stock_uom", *COPY_FIELDS)
 
@@ -28,6 +28,8 @@ def _serials(unit):
 
 def identity_snapshot(unit):
     result = {field: unit.get(field) or None for field in IDENTITY_FIELDS}
+    if not result.get('inherited_certificate_data_json'):
+        result.pop('inherited_certificate_data_json', None)  # Historical snapshots stay byte-compatible.
     result["handling_unit"] = unit.name
     result["serial_nos"] = _serials(unit)
     if frappe.db.get_value("Item", unit.item_code, "has_serial_no") and len(result["serial_nos"]) != flt(unit.current_qty):
@@ -349,6 +351,9 @@ def inherit_split_certificates(source, destination, qty, event_key, replacement=
     qty = flt(qty)
     if qty <= 0:
         frappe.throw("Split certificate quantity must be positive")
+    if source.get('inherited_certificate_data_json') or destination.get('inherited_certificate_data_json'):
+        from cfg_kanban.services.finished_certificate_data import inherit
+        inherit(source, destination)
     grouped = {}
     for proof in _certificate_sources(source):
         grouped.setdefault(proof.certificate_type, []).append(proof)
@@ -403,6 +408,10 @@ def inherit_split_certificates(source, destination, qty, event_key, replacement=
 
 
 def assert_merge_compatible(source, destination):
+    if source.get('inherited_certificate_data_json') or destination.get('inherited_certificate_data_json'):
+        from cfg_kanban.services.finished_certificate_data import assert_compatible, tag_data
+        data = tag_data(source)
+        assert_compatible(destination, data['fields'] if data else [])
     if int(source.get("rotation_excluded") or 0) != int(destination.get("rotation_excluded") or 0):
         frappe.throw("Cannot combine isolated and non-isolated stock tags. Align their tag isolation rules explicitly first")
     for field in ("process_certificate_set", "expiry_date"):

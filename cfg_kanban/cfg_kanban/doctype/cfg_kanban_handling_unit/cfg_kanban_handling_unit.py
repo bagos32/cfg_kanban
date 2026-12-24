@@ -67,6 +67,9 @@ class CFGKanbanHandlingUnit(Document):
         if not self.handling_unit_id:
             self.handling_unit_id = self.name
         self._copy_parent_context()
+        if self.get('inherited_certificate_data_json'):
+            from cfg_kanban.services.finished_certificate_data import validate_new_tag
+            validate_new_tag(self)
         self._copy_cycle_context()
         self.identity_state = self.identity_state or "Active"
         self.movement_state = self.movement_state or "At Source"
@@ -117,6 +120,9 @@ class CFGKanbanHandlingUnit(Document):
             inherit_split_certificates(parent, self, self.qty, f"handling-unit-activation:{self.name}")
 
     def validate(self):
+        before_data = None if self.is_new() else self.get_doc_before_save()
+        if before_data and before_data.get('inherited_certificate_data_json') != self.get('inherited_certificate_data_json'):
+            frappe.throw('Inherited manufacturing fields are controlled; use stock identity recovery')
         before=self.get_doc_before_save()
         if self.get('production_resource') or before and before.get('production_resource'):
             from cfg_kanban.services.production_resources import protect_unit
@@ -224,7 +230,7 @@ class CFGKanbanHandlingUnit(Document):
             "handling_unit_id", "opaque_token", "tag_kind", "tag_range_registry", "tag_family",
             "parent_handling_unit", "root_handling_unit", "child_index", "virtual_content", "loose_tag", "loose_tag_line",
             "physical_container", "item_code",
-            "batch_no", "stock_uom", "packed_on", "expiry_date", "original_qty", "qty",
+            "batch_no", "stock_uom", "packed_on", "expiry_date", "inherited_certificate_data_json", "original_qty", "qty",
             "inventory_company", "current_warehouse", "origin_reference_doctype",
             "origin_reference_name", "origin_reference_row", "activation_key",
         )
@@ -528,6 +534,7 @@ class CFGKanbanHandlingUnit(Document):
         self.current_warehouse = self.current_warehouse or parent.current_warehouse
         self.packed_on = self.packed_on or parent.packed_on
         self.expiry_date = self.expiry_date or parent.expiry_date
+        self.inherited_certificate_data_json = self.get('inherited_certificate_data_json') or parent.get('inherited_certificate_data_json')
 
     def _validate_child_parent(self):
         parent = frappe.get_cached_doc("CFG Kanban Handling Unit", self.parent_handling_unit)

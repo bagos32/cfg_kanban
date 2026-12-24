@@ -210,6 +210,7 @@ def correct_material_use(execution_name, target, actual_qty, reason, event_token
     if _retry(key, fingerprint):
         return {"duplicate": True}
     kind, name = target.split(":", 1)
+    inherited_correction = None
     if kind == "DRAW":
         current = frappe.db.sql("select * from `tabCFG Kanban Operation Material Draw` where name=%s for update", name, as_dict=True)
         if not current:
@@ -224,6 +225,11 @@ def correct_material_use(execution_name, target, actual_qty, reason, event_token
         if qty > available_draw:
             frappe.throw("Actual use cannot exceed the physically scanned draw; record the additional source material first")
         _assert_material_visible(draw.item_code)
+        if order.get('cfg_kanban_cycle'):
+            saved = frappe.db.get_value('CFG Kanban Cycle',order.cfg_kanban_cycle,'certificate_bindings_json')
+            if saved and any(r.get('target_context')=='Finished Stock Tag' for r in frappe.parse_json(saved).get('rules',[])):
+                from cfg_kanban.services.finished_certificate_data import prepare_use_correction
+                inherited_correction = prepare_use_correction(draw,qty)
         before = draw.used_qty
         remaining = max(0, available_draw - qty)
         released = flt(draw.get("released_qty"))
@@ -274,12 +280,15 @@ def correct_material_use(execution_name, target, actual_qty, reason, event_token
         reference_type, reference_name = "Stock Entry", entry.name
     else:
         frappe.throw("Select an exact Material Draw or Material Trace allocation")
-    record("Actual Material Use Corrected", work_order=order.name, job_card=execution.job_card,
+    audit = record("Actual Material Use Corrected", work_order=order.name, job_card=execution.job_card,
            execution=execution.name, qty=qty - flt(before), operator=profile.employee,
            operator_session=session.name, terminal_user=session.terminal_user,
            reference_doctype=reference_type, reference_name=reference_name, device_id=key,
            idempotency_key=key, notes=reason,
            payload={"request": fingerprint, "target": target, "before": before, "after": qty, "reason": reason})
+    if inherited_correction:
+        from cfg_kanban.services.finished_certificate_data import finish_use_correction
+        finish_use_correction(inherited_correction,audit)
     return {"duplicate": False, "before": before, "actual_qty": qty}
 
 

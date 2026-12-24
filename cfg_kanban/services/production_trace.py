@@ -807,6 +807,9 @@ def confirm_stock_entry_trace(doc):
     if frappe.db.table_exists('CFG Kanban Production Output Claim'):
         from cfg_kanban.services.production_output_topups import finish_receipt
         finish_receipt(doc, trace)
+    if any(line.get('output_declaration') and frappe.db.get_value('CFG Kanban Output Declaration', line.output_declaration, 'output_certificate_data_json') for line in trace.lines):
+        from cfg_kanban.services.finished_certificate_data import publish_receipt
+        publish_receipt(doc, trace)
     trace.status = "Confirmed"
     trace.confirmed_on = now_datetime()
     trace.confirmed_by = frappe.session.user
@@ -1764,6 +1767,14 @@ def _activate_output_unit(doc, row, line):
     batch_no = line.batch_no
     expiry_date = (frappe.db.get_value("Batch", batch_no, "expiry_date")
                    if batch_no else None)
+    inherited = {}
+    if line.get('output_declaration') and frappe.db.get_value('CFG Kanban Output Declaration', line.output_declaration, 'output_certificate_data_json'):
+        from cfg_kanban.services.finished_certificate_data import for_line
+        inherited = for_line(doc, line)
+    if inherited.get('expiry_date'):
+        if expiry_date and str(expiry_date)[:10] != inherited['expiry_date']:
+            frappe.throw('Finished Batch expiry differs from the declared tag expiry')
+        expiry_date = inherited['expiry_date']
     cycle_name = doc.get("cfg_kanban_cycle")
     card_name = (frappe.db.get_value("CFG Kanban Cycle", cycle_name, "kanban_card")
                  if cycle_name else None)
@@ -1780,6 +1791,7 @@ def _activate_output_unit(doc, row, line):
         "stock_uom": row.stock_uom,
         "batch_no": batch_no,
         "expiry_date": expiry_date,
+        "inherited_certificate_data_json": inherited.get('inherited_certificate_data_json'),
         "packed_on": (frappe.db.get_value("CFG Kanban Output Declaration",
             {"material_trace_line":line.name,"status":"Bound to Draft"},"declared_on")
             if frappe.db.table_exists("CFG Kanban Output Declaration") else None),
@@ -1796,7 +1808,13 @@ def _activate_output_unit(doc, row, line):
         "activation_key": activation_key,
     })
     unit.flags.activation_reason = "Production output confirmed by submitted Stock Entry"
-    unit.insert(ignore_permissions=True)
+    unit.flags.controlled_finished_certificate_data = True
+    if unit.get('inherited_certificate_data_json'):
+        from cfg_kanban.services.finished_certificate_data import activation
+        with activation():
+            unit.insert(ignore_permissions=True)
+    else:
+        unit.insert(ignore_permissions=True)
     if line.physical_container:
         from cfg_kanban.services.container_contents import load_production_output_content
         load_production_output_content(line.physical_container,unit,reference_name=doc.name,
@@ -1831,6 +1849,14 @@ def _activate_output_container_fill(doc, row, line):
     batch_no = line.batch_no
     expiry_date = (frappe.db.get_value("Batch", batch_no, "expiry_date")
                    if batch_no else None)
+    inherited = {}
+    if line.get('output_declaration') and frappe.db.get_value('CFG Kanban Output Declaration', line.output_declaration, 'output_certificate_data_json'):
+        from cfg_kanban.services.finished_certificate_data import for_line
+        inherited = for_line(doc, line)
+    if inherited.get('expiry_date'):
+        if expiry_date and str(expiry_date)[:10] != inherited['expiry_date']:
+            frappe.throw('Finished Batch expiry differs from the declared container-fill expiry')
+        expiry_date = inherited['expiry_date']
     cycle_name = doc.get("cfg_kanban_cycle")
     card_name = (frappe.db.get_value("CFG Kanban Cycle", cycle_name, "kanban_card")
                  if cycle_name else None)
@@ -1849,6 +1875,7 @@ def _activate_output_container_fill(doc, row, line):
         "stock_uom": row.stock_uom,
         "batch_no": batch_no,
         "expiry_date": expiry_date,
+        "inherited_certificate_data_json": inherited.get('inherited_certificate_data_json'),
         "packed_on": (frappe.db.get_value("CFG Kanban Output Declaration",
             {"material_trace_line":line.name,"status":"Bound to Draft"},"declared_on")
             if frappe.db.table_exists("CFG Kanban Output Declaration") else None),
@@ -1865,7 +1892,13 @@ def _activate_output_container_fill(doc, row, line):
         "activation_key": activation_key,
     })
     unit.flags.activation_reason = "Production fill confirmed inside permanent output container"
-    unit.insert(ignore_permissions=True)
+    unit.flags.controlled_finished_certificate_data = True
+    if unit.get('inherited_certificate_data_json'):
+        from cfg_kanban.services.finished_certificate_data import activation
+        with activation():
+            unit.insert(ignore_permissions=True)
+    else:
+        unit.insert(ignore_permissions=True)
     from cfg_kanban.services.container_contents import load_production_output_content
     load_production_output_content(
         container, unit, reference_name=doc.name,

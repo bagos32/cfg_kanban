@@ -29,6 +29,7 @@
   "terminal_user",
   "notes",
   "source_snapshot",
+  "output_certificate_data_json",
   "previous_container_state",
   "idempotency_key",
   "active_tag_key",
@@ -220,6 +221,13 @@
    "fieldname": "source_snapshot",
    "label": "Reported Output Snapshot",
    "fieldtype": "Long Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "output_certificate_data_json",
+   "label": "Proposed Finished Certificate Fields",
+   "fieldtype": "Code",
+   "options": "JSON",
    "read_only": 1
   },
   {

@@ -180,6 +180,8 @@ def _tag_detail_data(filters, conditions, values):
                  then 'ERP Stock' else 'Kanban Operational Inventory' end
                  as inventory_control_mode,
             hu.batch_no,
+            hu.expiry_date,
+            hu.inherited_certificate_data_json,
             hu.process_certificate_set,
             pcs.set_name as certificate_set_name,
             pcs.member_codes as certificate_codes,
@@ -213,6 +215,14 @@ def _tag_detail_data(filters, conditions, values):
         as_dict=True,
     )
     pending = _pending_tag_rows(filters)
+    for row in data:
+        if row.get('inherited_certificate_data_json'):
+            from cfg_kanban.services.finished_certificate_data import summary
+            fields = summary(row.inherited_certificate_data_json)['fields']
+            row['inherited_certificate_fields'] = '; '.join(
+                field['label'] + ': ' + (str(field.get('value')) if field['value_scope'] == 'Shared Value'
+                    else ', '.join(str(report['value']) for report in field.get('reports', []))) for field in fields)
+        row.pop('inherited_certificate_data_json', None)
     existing = {row.handling_unit: row for row in data if row.handling_unit}
     for row in pending:
         if row.handling_unit and row.handling_unit in existing:
@@ -421,6 +431,8 @@ def _tag_detail_columns():
         {"label": _("Item"), "fieldname": "item_code", "fieldtype": "Link", "options": "Item", "width": 145},
         {"label": _("Item Name"), "fieldname": "item_name", "width": 190},
         {"label": _("Batch"), "fieldname": "batch_no", "fieldtype": "Link", "options": "Batch", "width": 125},
+        {"label": _("Expiry"), "fieldname": "expiry_date", "fieldtype": "Date", "width": 105},
+        {"label": _("Inherited Certificate Fields"), "fieldname": "inherited_certificate_fields", "width": 240},
         {"label": _("UOM"), "fieldname": "stock_uom", "fieldtype": "Link", "options": "UOM", "width": 80},
         {"label": _("Posted Certificate Set"), "fieldname": "process_certificate_set", "fieldtype": "Link", "options": "CFG Process Certificate Set", "width": 175},
         {"label": _("Posted Certificate Name"), "fieldname": "certificate_set_name", "width": 175},

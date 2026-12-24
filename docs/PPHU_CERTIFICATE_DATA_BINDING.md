@@ -122,3 +122,8 @@ Certificate-bound Manufacture receipts deliberately stay Draft after preparation
 The binding row's optional **Consuming Production Operation** (`operation`) refers to the step on the downstream Production Master that actually consumes the certified input, such as Packing or Sealing. Select it from this Master's saved BOM operations or current Operation Profiles. Save BOM/route changes before configuring the binding. The upstream printing/certification operation does not belong in this field unless it is also a configured consuming step on this Production Master.
 
 The dropdown is scoped to those operations, and the server rejects out-of-route values with the selected value, Master name and allowed consuming operations. A blank Operation applies the mapping across actual consuming operations; use that only when it matches the intended scope. Input Item, approved Certificate Type/field, actual consumption and Required Binding checks still apply. Existing Cycle snapshots retain their recorded operation restriction.
+
+
+### Finished Stock Tag target (non-Batch output)
+
+The existing bindings also support `Finished Stock Tag`, with exact Progress/declaration evidence and submitted Manufacture activation. Select `expiry_date` for physical FEFO expiry or `certificate_data` for any configured capture field. This does not require a Finished Batch or change the legacy Batch binding. [Configuration, immutable evidence ownership and recovery](FINISHED_CERTIFICATE_DATA.md); [acceptance](TEST_FINISHED_CERTIFICATE_DATA.md).

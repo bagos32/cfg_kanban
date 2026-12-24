@@ -2952,7 +2952,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		for (const rule of context.material_rules || []) {
 			const source = dialog.cfg_material_sources?.[rule.rule_row], carry = Number(rule.carry_forward_qty || 0);
 			const ready = source ? !!source.validated && !source.error : carry > 0;
-			const detail = source ? `${source.qty > 0 ? source.qty : __("Quantity needed")} ${rule.stock_uom} · ${source.preview?.physical_container_code || source.preview?.source_visible_code || __("Source tag needed")}${source.error ? " · " + source.error : ""}` : carry > 0 ? `${carry} ${rule.stock_uom} · ${__("Existing source reservation / carry-forward")}` : `${__("Quantity needed")} · ${__("Physical source tag needed")} (${rule.stock_uom})`;
+			const detail = source ? `${source.qty > 0 ? source.qty : __("Quantity needed")} ${rule.stock_uom} · ${source.preview?.physical_container_code || source.preview?.source_visible_code || __("Source tag needed")}${source.preview?.expiry_date ? " · " + __("Expiry") + ": " + source.preview.expiry_date : ""}${source.error ? " · " + source.error : ""}` : carry > 0 ? `${carry} ${rule.stock_uom} · ${__("Existing source reservation / carry-forward")}` : `${__("Quantity needed")} · ${__("Physical source tag needed")} (${rule.stock_uom})`;
 			rows.push({kind:"material",rule_row:rule.rule_row,label:rule.item_code,ready,detail});
 		}
 		return {rows,ready:rows.every(row=>row.ready) && !dialog.cfg_material_scan_error && !(dialog.cfg_pending_material_qty > 0) && !dialog.cfg_capture_boundary};
@@ -3378,10 +3378,14 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 
     async function review_receipt_bindings(dialog,flow) {
         if (!flow.certificate_binding_policy) return scanner_command_message(__("This Cycle has no certificate bindings."));
-        const response = await frappe.call({method:"cfg_kanban.services.certificate_bindings.preview_receipt_bindings",args:{cycle_name:flow.cycle,operator_session_token:state.session_token}});
+        const session = state.session_token, employee = state.operator?.employee;
+        const response = await frappe.call({method:"cfg_kanban.services.certificate_bindings.preview_receipt_bindings",args:{cycle_name:flow.cycle,operator_session_token:session}});
+        if (state.session_token !== session || state.operator?.employee !== employee ||
+                state.active_command_dialog !== dialog || !dialog.$wrapper.is(":visible")) return false;
         const result = response.message;
         const e = frappe.utils.escape_html;
-        dialog.get_field("binding_review")?.$wrapper.html(`<div class="alert alert-info">${Object.entries(result?.batch_values || {}).map(([key,value])=>e(key)+" = "+e(String(value))).join("<br>")}<br>${(result?.resolved || []).map(r=>e(r.rule.input_item)+" · "+e(r.rule.source_field)+" · "+r.evidence.length+" "+__("proven sources")).join("<br>")}</div>`);
+        dialog.get_field("binding_review")?.$wrapper.html(`<div class="alert alert-info">${Object.entries(result?.batch_values || {}).map(([key,value])=>e(key)+" = "+e(String(value))).join("<br>")}<br>${(result?.resolved || []).map(r=>e(r.rule.input_item)+" · "+e(r.rule.source_field)+" · "+r.evidence.length+" "+__("proven sources")).join("<br>")}${(result?.finished_outputs || []).map(row=>`<p><strong>${e(row.tag)} · ${e(row.qty)} · ${e(row.source_progress)}</strong></p>${window.cfg_finished_certificate_data?.html(row,e) || ""}`).join("<hr>")}</div>`);
+        return true;
     }
 
 	function manufacture_receipt_dialog(flow, scanner_mode = false) {
@@ -3408,7 +3412,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 					description: __("Requires a Batch-controlled finished Item and one matching printed date. Existing Batches must already match. Mixed dates require separate production batches.") },
 				{ fieldtype: "HTML", options: `<small>${__("Consumed printed expiry dates")}: ${frappe.utils.escape_html((flow.manufacture_printed_expiry_dates || []).join(", ") || "-")}<br>CFG:CMD:RECEIPT_USE_PRINTED_EXPIRY · CFG:CMD:RECEIPT_STANDARD_EXPIRY · CFG:CMD:RECEIPT_BATCH (${__("then scan the Finished Batch ID")})</small>` },
                 ...(flow.certificate_binding_policy ? [
-                    {fieldname:"binding_review",fieldtype:"HTML",options:`<div class="alert alert-info">${__("Certified input bindings apply automatically. Select an explicit Finished Batch. This receipt stays Draft until its saved source evidence is rechecked by Submit Materials. Use Review Certified Inputs to inspect the resolved data.")}</div>`},
+                    {fieldname:"binding_review",fieldtype:"HTML",options:`<div class="alert alert-info">${__("Certified input bindings apply automatically. Finished Stock Tag mappings use each exact declared Progress and need no Finished Batch. Batch targets still require an explicit Batch. This receipt stays Draft until Submit Materials rechecks its saved evidence. Use Review Certified Inputs to inspect all values.")}</div>`},
                     {fieldname:"binding_review_button",fieldtype:"Button",label:__("Review Certified Inputs"),click:()=>review_receipt_bindings(dialog,flow)},
                     {fieldname:"certificate_binding_verified",fieldtype:"Check",label:__("I verified the certified input data"),description:"CFG:CMD:RECEIPT_VERIFY_BINDINGS"},
                 ] : []),
@@ -3452,8 +3456,8 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		dialog.cfg_raw_scanner_handler = async value => {
 			const command = String(value).toUpperCase();
             if (command === "CFG:CMD:RECEIPT_VERIFY_BINDINGS") {
-                await review_receipt_bindings(dialog,flow);
-                return dialog.set_value("certificate_binding_verified",1);
+                if (await review_receipt_bindings(dialog,flow)) return dialog.set_value("certificate_binding_verified",1);
+                return;
             }
 			if (command === "CFG:CMD:RECEIPT_USE_PRINTED_EXPIRY") {
 				dialog.cfg_finished_batch_scan = false;
@@ -3956,7 +3960,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
         if (!dialog.cfg_unified_inputs) return;
         const e = frappe.utils.escape_html, sources = dialog.cfg_certificate_sources || [];
         const offset = Number(dialog.cfg_certificate_source_page || 0) * 10;
-        dialog.fields_dict.selected_inputs.$wrapper.html(`<p>${__("Selected inputs: {0} / {1} {2}", [sources.reduce((n,row) => n+Number(row.qty),0),state.context.certificate_process.run.planned_qty,state.context.certificate_process.run.stock_uom])}</p>` + sources.slice(offset,offset+10).map((row,index) => `<button class="btn btn-default cfg-cert-input-choice" data-index="${offset+index}" type="button">${index+1}. ${e(row.source_code)} · ${e(row.qty)} · ${e(row.source_kind)} ${dialog.cfg_certificate_selected === offset+index ? "✓" : ""}</button>`).join("<br>"));
+        dialog.fields_dict.selected_inputs.$wrapper.html(`<p>${__("Selected inputs: {0} / {1} {2}", [sources.reduce((n,row) => n+Number(row.qty),0),state.context.certificate_process.run.planned_qty,state.context.certificate_process.run.stock_uom])}</p>` + sources.slice(offset,offset+10).map((row,index) => `<button class="btn btn-default cfg-cert-input-choice" data-index="${offset+index}" type="button">${index+1}. ${e(row.source_code)} · ${e(row.qty)} · ${e(row.source_kind)}${row.expiry_date?` · ${__("Expiry")}: ${e(row.expiry_date)}`:""} ${dialog.cfg_certificate_selected === offset+index ? "✓" : ""}</button>`).join("<br>"));
         dialog.fields_dict.selected_inputs.$wrapper.find(".cfg-cert-input-choice").on("click",function(){dialog.cfg_certificate_selected=Number(this.dataset.index);render_certificate_inputs(dialog);rearm_certificate_scanner(dialog);});
     }
 

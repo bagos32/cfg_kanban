@@ -59,7 +59,7 @@
       "fieldname": "target_context",
       "label": "Target Context",
       "fieldtype": "Select",
-      "options": "Finished Batch\nSource Trace",
+      "options": "Finished Batch\nFinished Stock Tag\nSource Trace",
       "default": "Finished Batch",
       "reqd": 1
     },
@@ -68,7 +68,8 @@
       "label": "Approved Target Field",
       "fieldtype": "Select",
       "options": "expiry_date",
-      "reqd": 1
+      "reqd": 1,
+      "description": "Finished Stock Tag: expiry_date for a shared Date, or certificate_data for any configured field. Per-report fields remain source-report provenance."
     },
     {
       "fieldname": "binding_mode",

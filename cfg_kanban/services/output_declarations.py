@@ -46,6 +46,12 @@ def _declarations(work_order, current=False):
         (' for update' if current else ''),work_order,as_dict=True)
 
 
+def _output_data_enabled(order):
+    saved = frappe.db.get_value('CFG Kanban Cycle', order.cfg_kanban_cycle, 'certificate_bindings_json')
+    return any(row.get('target_context') == 'Finished Stock Tag'
+        for row in (frappe.parse_json(saved).get('rules', []) if saved else []))
+
+
 def _final_jobs(order,current=False):
     operations=sorted(order.operations,key=lambda row:(cint(row.get('sequence_id') or row.idx),cint(row.idx)))
     if not operations:frappe.throw('Work Order has no final ERP operation')
@@ -71,6 +77,7 @@ def availability(order, master, workstation, current=False):
     dedicated=master.get('output_packing_workstation')
     local=total if dedicated==workstation else (0 if dedicated else sum(max(0,flt(job.total_completed_qty)) for job in jobs if job.workstation==workstation))
     declarations=_declarations(order.name,current)
+    data_enabled = _output_data_enabled(order)
     pending=sum(flt(row.qty) for row in declarations if row.status in ACTIVE)
     posted=sum(flt(row.qty) for row in declarations if row.status=='Posted')
     local_taken=sum(flt(row.qty) for row in declarations if row.workstation==workstation and row.status in (*ACTIVE,'Posted'))
@@ -80,8 +87,9 @@ def availability(order, master, workstation, current=False):
         'pending_declared_qty':pending,'available_qty':available,'declarations':[dict(row) for row in declarations],
         'job_cards':[dict(job) for job in jobs],
         'handoff_enabled':bool(cint(master.get('enable_certification_output_handoff'))),
+        'output_data_enabled':data_enabled,
         'batch_controlled':bool(frappe.db.get_value('Item',order.production_item,'has_batch_no')),
-        'progress_choices':_handoff_choices(order,master,jobs,declarations) if cint(master.get('enable_certification_output_handoff')) else []}
+        'progress_choices':_handoff_choices(order,master,jobs,declarations) if data_enabled or cint(master.get('enable_certification_output_handoff')) else []}
 
 
 def _validate_order(order,cycle,master,card):
@@ -213,6 +221,10 @@ def declare_output(station_scan,work_order,qty,event_token,tag_code=None,contain
     existing=frappe.db.sql('select * from `tabCFG Kanban Output Declaration` where idempotency_key=%s for update',key,as_dict=True)
     if existing:
         if existing[0].request_fingerprint!=fingerprint:frappe.throw('This retry token was used for different output declaration data')
+        if existing[0].get('output_certificate_data_json'):
+            from cfg_kanban.services.adhoc_tasks import company_allowed
+            if not company_allowed(profile, existing[0].company):
+                frappe.throw('Company is outside this operator scope', frappe.PermissionError)
         return {'name':existing[0].name,'qty':existing[0].qty,'duplicate':True}
     _validate_order(order,cycle,master,card)
     info=availability(order,master,card.current_station,current=True)
@@ -223,6 +235,13 @@ def declare_output(station_scan,work_order,qty,event_token,tag_code=None,contain
     topup=None
     existing_tag=bool(identity and identity.get('identity_type')=='Handling Unit' and frappe.db.get_value('CFG Kanban Handling Unit',identity['name'],'tag_kind')!='Reusable Container')
     _validate_handoff_declaration(order,master,info,qty,source_progress,planned_batch,allow_topup_batch=existing_tag)
+    output_data = None
+    if info.get('output_data_enabled'):
+        from cfg_kanban.services.adhoc_tasks import company_allowed
+        from cfg_kanban.services.finished_certificate_data import declaration_snapshot
+        if not company_allowed(profile, order.company):
+            frappe.throw('Company is outside this operator scope', frappe.PermissionError)
+        output_data = declaration_snapshot(order, cycle, source_progress, qty)
     if frappe.db.get_value('UOM',master.stock_uom,'must_be_whole_number') and abs(qty-round(qty))>EPS:frappe.throw('This stock UOM requires whole quantities')
     if frappe.db.get_value('Item',order.production_item,'has_serial_no'):frappe.throw('ERP serial-controlled output requires exact native serial staging; use the Draft trace workflow')
     from cfg_kanban.services.trace_policy import effective_trace_policy,NO_TAG
@@ -232,12 +251,13 @@ def declare_output(station_scan,work_order,qty,event_token,tag_code=None,contain
     if existing_tag:
         if container_code:frappe.throw('Top up the existing main tag in place; do not select a new output bin')
         from cfg_kanban.services.production_output_topups import claim_output
-        topup=claim_output(order,master,tag_code,planned_batch)
+        topup=claim_output(order,master,tag_code,planned_batch,**({'output_data':output_data} if output_data else {}))
     warehouse=master.destination_warehouse or order.fg_warehouse
     container=_identity(tag_code,container_code,order.company,warehouse) if not topup else None
     declaration=frappe.get_doc({'doctype':DT,'status':'Declared','work_order':order.name,'kanban_cycle':cycle.name,'kanban_master':master.name,
         'station_card':card.name,'workstation':card.current_station,'company':order.company,'item_code':order.production_item,'stock_uom':master.stock_uom,
         'source_progress':source_progress,'planned_batch':planned_batch,
+        'output_certificate_data_json':frappe.as_json(output_data) if output_data else None,
         'warehouse':warehouse,'qty':qty,'tag_code':tag_code,'container_code':container_code,'physical_container':container.name if container else None,
         'handling_unit_type':'Container','declared_on':now_datetime(),'operator':profile.employee,'operator_session':session.name,'terminal_user':session.terminal_user,
         'notes':str(notes or '').strip(),'source_snapshot':frappe.as_json(dict({key:info[key] for key in ('operation','reported_good_qty','station_good_qty','available_qty','already_received_qty','job_cards')},master_revision=master.get('revision'))),'previous_container_state':container.movement_state if container else None,
@@ -281,6 +301,8 @@ def adopt(entry_name,declarations,token,card):
         stage_output_tag(entry.name,output.name,row.tag_code or row.container_code,row.qty,operator_session_token=token,kanban_card=card,**extra)
         trace=_get_trace(entry.name)
         line=next(line for line in trace.lines if line.status=='Pending' and (line.get('output_declaration')==row.name if row.get('production_output_claim') else line.pending_tag_code==(row.tag_code or row.container_code)))
+        line.output_declaration = row.name
+        trace.save(ignore_permissions=True)
         if row.tag_code and row.physical_container:
             _identity(None,row.container_code,row.company,row.warehouse,stock_entry=entry.name)
             line.physical_container=row.physical_container;trace.save(ignore_permissions=True)
@@ -346,7 +368,11 @@ def confirm_receipt(doc):
 
 def reverse_receipt(doc):
     if not installed():return
-    for row in frappe.get_all(DT,filters={'stock_entry':doc.name,'status':'Posted'},fields=['name','qty','kanban_cycle'],limit_page_length=0):
+    rows = frappe.get_all(DT,filters={'stock_entry':doc.name,'status':'Posted'},fields=['name','qty','kanban_cycle','output_certificate_data_json'],limit_page_length=0)
+    if any(row.get('output_certificate_data_json') for row in rows):
+        from cfg_kanban.services.finished_certificate_data import reverse_receipt as reverse_fields
+        reverse_fields(doc)
+    for row in rows:
         frappe.db.set_value(DT,row.name,{'status':'Voided','active_tag_key':None,'active_container_key':None})
         record('Declared Output Voided',cycle=row.kanban_cycle,reference_doctype=DT,reference_name=row.name,qty=row.qty,
             terminal_user=frappe.session.user,payload={'cancelled_stock_entry':doc.name},idempotency_key=canonical_key('declared-output-voided',row.name,doc.name))
@@ -446,7 +472,7 @@ def _handoff_choices(order,master,jobs,declarations):
     result=[]
     progress_rows=frappe.get_all('CFG Kanban Operation Progress',
             filters={'linked_job_card':['in',[job.name for job in jobs]],'good_qty':['>',0]},
-            fields=['name','good_qty','material_run','posting_datetime','operator'],
+            fields=['name','good_qty','material_run','posting_datetime','operator','material_consumption_json'],
             order_by='posting_datetime asc,name asc',limit_page_length=0)
     run_names=[row.material_run for row in progress_rows if row.material_run]
     run_map={row.name:row for row in frappe.get_all('CFG Kanban Operation Material Run',
@@ -456,12 +482,17 @@ def _handoff_choices(order,master,jobs,declarations):
         run=run_map.get(row.material_run)
         available=flt(row.good_qty)-used.get(row.name,0)
         if available>EPS and run and run.status=='Progress Posted' and run.work_order==order.name and run.progress==row.name:
-            result.append(dict(name=row.name,available_qty=available,material_run=row.material_run,operator=row.operator,reported_on=row.posting_datetime))
+            extra = {}
+            payload = row.get('material_consumption_json')
+            if payload:
+                from cfg_kanban.services.finished_certificate_data import summary
+                extra = summary(payload)
+            result.append(dict(name=row.name,available_qty=available,material_run=row.material_run,operator=row.operator,reported_on=row.posting_datetime,**extra))
     return result
 
 
 def _validate_handoff_declaration(order,master,info,qty,source_progress,planned_batch,allow_topup_batch=False):
-    if not cint(master.get('enable_certification_output_handoff')):
+    if not cint(master.get('enable_certification_output_handoff')) and not info.get('output_data_enabled'):
         if source_progress or (planned_batch and not allow_topup_batch):frappe.throw('Enable optional certification output handoff on this Production Master first')
         return
     if not source_progress:frappe.throw('Select the exact final Production Progress for this physical bundle')

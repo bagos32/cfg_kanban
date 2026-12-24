@@ -180,6 +180,8 @@ frappe.ui.form.on("CFG Kanban Handling Unit", {
 		}
 	},
 	refresh(frm) {
+		frm.fields_dict.inherited_certificate_view?.$wrapper.html(globalThis.cfg_finished_certificate_data?.fromSnapshot(
+			frm.doc.inherited_certificate_data_json,frm.doc.expiry_date,frappe.utils.escape_html) || "");
 		if (frm.doc.kanban_cycle) frm.trigger("kanban_cycle");
 		if (frm.is_new()) return;
 		if (frm.doc.tag_kind === "Reusable Container" && ![

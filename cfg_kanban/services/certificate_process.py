@@ -389,6 +389,8 @@ def report_certificate_process_progress(
     output_identity = certificate_inputs.output_identity(run, output_tag_scan, result_set.name, resolved_batch, printed_expiry) if unified else _progress_output_identity(
         run, source, output_tag_scan, result_set.name, resolved_batch
     )
+    if unified:
+        certificate_inputs.validate_inherited_progress(run, output_identity['group'], allocation)
     if getattr(run, "certificate_data_schema_json", None):
         certificate_data.assert_output_values(run, output_identity, capture_values)
     if not unified:
@@ -1079,6 +1081,12 @@ def _create_repack_entry(run, qty, result_set, output_batch):
 
 
 def _activate_output_unit(run, source):
+    inherited = run.get('inherited_certificate_data_json')
+    inherited_expiry = run.get('inherited_expiry_date')
+    if source and source.get('inherited_certificate_data_json'):
+        inherited = source.get('inherited_certificate_data_json')
+        inherited_expiry = source.get('expiry_date')
+    expiry = min(str(value)[:10] for value in (inherited_expiry, run.get('printed_expiry')) if value) if inherited else None
     output = frappe.get_doc({
         "doctype": "CFG Kanban Handling Unit",
         "handling_unit_id": run.pending_output_tag_code,
@@ -1086,12 +1094,19 @@ def _activate_output_unit(run, source):
         "qty": run.good_qty, "stock_uom": run.stock_uom,
         "inventory_company": run.company, "current_warehouse": run.output_warehouse,
         "batch_no": run.output_batch, "process_certificate_set": run.result_certificate_set,
+        "expiry_date": expiry, "inherited_certificate_data_json": inherited,
         "kanban_cycle": run.kanban_cycle, "kanban_card": run.kanban_card,
         "origin_reference_doctype": run.doctype, "origin_reference_name": run.name,
     })
     output.flags.skip_initial_ledger = True
+    output.flags.controlled_finished_certificate_data = True
     output.flags.activation_reason = "Certificate Process output after submitted ERPNext Repack"
-    output.insert(ignore_permissions=True)
+    if inherited:
+        from cfg_kanban.services.finished_certificate_data import activation
+        with activation():
+            output.insert(ignore_permissions=True)
+    else:
+        output.insert(ignore_permissions=True)
     return output
 
 

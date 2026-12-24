@@ -238,11 +238,15 @@ class TestIsolationSelectionSQL(unittest.TestCase):
 
     def test_actual_dispatch_sql_combines_batch_tag_and_bin_exclusions(self):
         module=types.ModuleType('cfg_kanban.services.batch_rotation');module.automatic_batch_condition=self.policy.automatic_batch_condition;module.automatic_tag_condition=self.policy.automatic_tag_condition
-        subject=functions('services/dispatch_planning.py',{'_suggested_tags'},dict(frappe=self.frappe))
+        subject=functions('services/dispatch_planning.py',{'_suggested_tags'},dict(frappe=self.frappe,today=lambda:'2026-12-24'))
         with patch.dict(sys.modules,{module.__name__:module}):
             for mode in ('FIFO','FEFO'):
                 rows=subject._suggested_tags(Row(stock_rotation_policy=mode,company='TEST',source_warehouse='WH'),Row(item_code='RAW',stock_uom='Nos',batch_no=None))
                 self.assertEqual([row.name for row in rows],['NORMAL'])
+                self.db.execute("update `tabCFG Kanban Handling Unit` set expiry_date='2020-01-01' where name='NORMAL'")
+                expired=subject._suggested_tags(Row(stock_rotation_policy=mode,company='TEST',source_warehouse='WH'),Row(item_code='RAW',stock_uom='Nos',batch_no=None))
+                self.assertEqual(expired,[])
+                self.db.execute("update `tabCFG Kanban Handling Unit` set expiry_date='2027-01-01' where name='NORMAL'")
 
     def test_effective_rules_keep_independent_tag_and_active_bin_evidence(self):
         self.db.execute("update `tabCFG Kanban Handling Unit` set rotation_excluded=1,rotation_isolation_reason='Tag also isolated' where name='IN-BIN'")

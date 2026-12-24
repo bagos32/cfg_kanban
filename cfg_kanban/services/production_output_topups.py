@@ -68,7 +68,7 @@ def _locked_claim(name):
     return _lock(CLAIM, name)
 
 
-def _scope(order, master, batch):
+def _scope(order, master, batch, output_data=None):
     if order.docstatus != 1 or order.status in ('Closed', 'Stopped', 'Cancelled'):
         frappe.throw('Use a submitted, open production Work Order for a top-up')
     if not order.get('cfg_kanban_cycle') or master.control_type != 'Production':
@@ -85,9 +85,16 @@ def _scope(order, master, batch):
         from cfg_kanban.services.production_certificates import _final_production_result_set
         cycle = frappe.get_doc('CFG Kanban Cycle', order.cfg_kanban_cycle)
         result = _final_production_result_set(cycle, master)
+    expiry = frappe.db.get_value('Batch', batch, 'expiry_date') if batch else None
+    if output_data:
+        from cfg_kanban.services.finished_certificate_data import summary
+        proposed = summary(output_data)['expiry_date']
+        if expiry and proposed and str(expiry)[:10] != proposed:
+            frappe.throw('Finished Batch and inherited output expiry differ')
+        expiry = proposed or expiry
     return dict(work_order=order.name, kanban_cycle=order.cfg_kanban_cycle, company=order.company, item_code=order.production_item, stock_uom=master.stock_uom,
         warehouse=master.destination_warehouse or order.fg_warehouse, batch_no=batch or None,
-        certificate_set=result, expiry_date=frappe.db.get_value('Batch', batch, 'expiry_date') if batch else None)
+        certificate_set=result, expiry_date=expiry)
 
 
 def _snapshot(unit):
@@ -186,6 +193,9 @@ def preview(order, master, code, batch=None):
         frappe.throw('Migrate and restart CFG Kanban before using production output top-ups')
     require_schema()
     scope = _scope(order, master, batch if batch is not None else unit.batch_no)
+    if unit.get('inherited_certificate_data_json'):
+        # Preview eligibility only. Confirmation below requires exact incoming Progress.
+        scope['expiry_date'] = unit.expiry_date
     _check_stock(unit, scope)
     claim = _active(unit.handling_unit_id)
     if claim and (claim.work_order != order.name or claim.stock_entry):
@@ -194,7 +204,7 @@ def preview(order, master, code, batch=None):
         batch_no=unit.batch_no, qty_before=flt(unit.current_qty))
 
 
-def claim_output(order, master, code, batch):
+def claim_output(order, master, code, batch, output_data=None):
     from cfg_kanban.services.output_declarations import lock_identity, reservation
     identity = lock_identity(code)
     if not identity or identity.get('identity_type') != 'Handling Unit':
@@ -205,7 +215,12 @@ def claim_output(order, master, code, batch):
     if not installed():
         frappe.throw('Migrate and restart CFG Kanban before using production output top-ups')
     require_schema()
-    scope = _scope(order, master, batch)
+    scope = _scope(order, master, batch, output_data)
+    if output_data or unit.get('inherited_certificate_data_json'):
+        from cfg_kanban.services.finished_certificate_data import projection, assert_compatible
+        if not output_data:
+            frappe.throw('An inherited-data tag needs compatible fields from exact new Production Progress')
+        assert_compatible(unit, projection(output_data))
     snapshot = _check_stock(unit, scope)
     claim = _active(unit.handling_unit_id)
     if claim:

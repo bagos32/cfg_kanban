@@ -128,6 +128,7 @@ frappe.pages["material-genealogy"].on_page_load = function (wrapper) {
 				<button class="btn btn-primary print-genealogy">${__("Print Trace Report")}</button></div></div>
 			<div class="cfg-genealogy-facts">
 				${fact(__("Batch"), unit.batch_no || __("No Batch"))}
+				${fact(__("Expiry"), unit.expiry_date || "-")}
 				${fact(__("Company"), unit.inventory_company || "-")}
 				${fact(__("Current Location"), unit.current_warehouse || unit.physical_custodian || __("In Transit / Unassigned"))}
 				${fact(__("Current / Available"), `${number(unit.current_qty)} / ${number(unit.available_qty)} ${escape(unit.stock_uom || "")}`)}
@@ -135,6 +136,7 @@ frappe.pages["material-genealogy"].on_page_load = function (wrapper) {
 				${fact(__("Lifecycle"), `${unit.identity_state} · ${unit.movement_state} · ${unit.quality_state}`)}
 				${fact(__("ERP Origin"), unit.origin_reference_name || __("No ERP origin recorded"))}
 			</div>
+			${globalThis.cfg_finished_certificate_data?.fromSnapshot(unit.inherited_certificate_data_json,unit.expiry_date,escape) || ""}
 		</div>`;
 	}
 

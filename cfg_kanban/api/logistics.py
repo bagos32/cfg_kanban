@@ -787,6 +787,10 @@ def lookup_logistics_tag(scan_value, operator_session_token):
         "expiry_date": unit.expiry_date,
     }
     result["container_status"] = container_status_for_unit(unit)
+    result['finished_output_data'] = dict(expiry_date=str(unit.expiry_date)[:10] if unit.expiry_date else None,fields=[])
+    if unit.get('inherited_certificate_data_json') or (unit.tag_kind=='Reusable Container' and unit.reusable_container_role=='Production Output Container'):
+        from cfg_kanban.services.finished_certificate_data import scan_summary
+        result['finished_output_data'] = scan_summary(unit)
     if unit.tag_kind == "Reusable Container":
         from cfg_kanban.services.hopper_inventory import hopper_snapshot
         result["operation_wip"] = hopper_snapshot(unit)

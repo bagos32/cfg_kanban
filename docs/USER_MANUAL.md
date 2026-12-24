@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.83
+**Guide version:** 2.84
 
-**Updated:** 21 December 2026 (supplier receiving bridge; live acceptance pending)
+**Updated:** 24 December 2026 (finished Stock Tag certificate-field inheritance; live acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.84 Finished Stock Tag certificate fields:** In Production Master → Certificate Data Bindings, select **Finished Stock Tag**. Map a shared Date to `expiry_date`, or any configured Date/Data/Integer/Float capture field to `certificate_data`. Exact Material Run / Production Progress and station declarations bind the fields to each newly posted Stock Tag or permanent-container fill. No finished Batch is required. Logistics tag scans show expiry and inherited fields. See [setup and recovery](FINISHED_CERTIFICATE_DATA.md) and [live acceptance](TEST_FINISHED_CERTIFICATE_DATA.md). Early partial Manufacture remains a separate package.
 
 **2.83 Shared-terminal supplier receiving:** Enable **CFG Kanban Permission Bridge →
 Enable Supplier Receiving Bridge** for the receiving Company. Confirm Supplier Receipt
@@ -9653,3 +9655,10 @@ The ordinary production trace checker remains in force for unowned Repack and ma
 The binding row's optional **Consuming Production Operation** (`operation`) refers to the step on the downstream Production Master that actually consumes the certified input, such as Packing or Sealing. Select it from this Master's saved BOM operations or current Operation Profiles. Save BOM/route changes before configuring the binding. The upstream printing/certification operation does not belong in this field unless it is also a configured consuming step on this Production Master.
 
 The dropdown is scoped to those operations, and the server rejects out-of-route values with the selected value, Master name and allowed consuming operations. A blank Operation applies the mapping across actual consuming operations; use that only when it matches the intended scope. Input Item, approved Certificate Type/field, actual consumption and Required Binding checks still apply. Existing Cycle snapshots retain their recorded operation restriction.
+
+
+### General certificate-field inheritance for finished Stock Tags and container fills
+
+Production `certificate_data_bindings` now supports `target_context = Finished Stock Tag`. Its `target_field` is `expiry_date` for a shared Date or `certificate_data` for general configured fields. This path uses `CFG Kanban Operation Progress.material_consumption_json`, audited `material_consumption_corrections_json`, `CFG Kanban Output Declaration.output_certificate_data_json` and the existing exact `CFG Kanban Material Trace Line.output_declaration` relationship. Only submitted Manufacture activates the tag/fill and its `inherited_certificate_data_json`; the tag expiry is stored in existing HUT `expiry_date`. Shared fields must match for top-ups/merges. Per-report values remain labelled source-report provenance. Historical Cycles keep their frozen policy.
+
+Use [the complete setup, scanner workflow, visibility and recovery guide](FINISHED_CERTIFICATE_DATA.md). The original WO/Job Card completion gates and Batch-specific receipt command remain unchanged. No Batch tracking is enabled and no extra native stock transaction is created. Complete [the recorded live-site acceptance](TEST_FINISHED_CERTIFICATE_DATA.md) before treating the feature as production-accepted.

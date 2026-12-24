@@ -1741,6 +1741,7 @@ def _suggested_tags(plan, line):
           and unit.inventory_company=%(company)s and unit.current_warehouse=%(warehouse)s
           and unit.item_code=%(item)s and unit.stock_uom=%(uom)s
           and unit.current_qty>0 and unit.reserved_qty<=0
+          and (unit.expiry_date is null or unit.expiry_date >= %(selection_date)s)
           {batch_condition}
           {isolated_batch_condition}
           {isolated_tag_condition}
@@ -1755,7 +1756,7 @@ def _suggested_tags(plan, line):
         limit 5
         """,
         {"company": plan.company, "warehouse": plan.source_warehouse,
-         "item": line.item_code, "uom": line.stock_uom, "batch": line.batch_no},
+         "item": line.item_code, "uom": line.stock_uom, "batch": line.batch_no, "selection_date":today()},
         as_dict=True,
     )
 

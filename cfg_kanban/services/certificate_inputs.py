@@ -185,6 +185,7 @@ def preview_certificate_input(cycle_name, scan_value, qty, operator_session_toke
     if quantity > source['available'] + model.EPS:
         frappe.throw('Requested quantity exceeds this exact source availability')
     return dict(scan_value=scan_value, source_identity=source['source_identity'], source_code=source['code'], source_kind=source['kind'], qty=quantity,
+                expiry_date=str(source['unit'].expiry_date)[:10] if source['unit'] and source['unit'].get('expiry_date') else None,
                 available_qty=source['available'], batch_no=source['batch'], stock_uom=run.stock_uom,
                 source_declaration=source['declaration'].name if source['declaration'] else None)
 
@@ -419,6 +420,19 @@ def _merge_output(run, group, *, check_snapshot=True):
     return unit, snapshot
 
 
+def has_inherited_data(run):
+    return any((row.bound_handling_unit and frappe.db.get_value(HU,row.bound_handling_unit,'inherited_certificate_data_json')) or
+        (row.source_declaration and frappe.db.get_value(DECLARATION,row.source_declaration,'output_certificate_data_json'))
+        for row in inputs(run))
+
+
+def validate_inherited_progress(run, group_name, allocations):
+    if not has_inherited_data(run):return
+    from cfg_kanban.services.finished_certificate_data import certificate_group_data
+    group=frappe.get_doc(OUTPUT,group_name)
+    certificate_group_data(run,group,[dict(row,output_group=group_name) for row in allocations])
+
+
 def _validate_outputs(run):
     from cfg_kanban.services import certificate_process as process
     from cfg_kanban.services.output_declarations import lock_identity
@@ -431,6 +445,9 @@ def _validate_outputs(run):
             _merge_output(run, group)
         else:
             process._validate_pending_unused_output_tag(group.tag_code)
+        if has_inherited_data(run):
+            from cfg_kanban.services.finished_certificate_data import certificate_group_data
+            certificate_group_data(run, group)
 
 
 def output_identity(run, scan, result_set, batch, expiry):
@@ -631,11 +648,25 @@ def release_outputs(run, entry):
         projection = frappe._dict(run.as_dict())
         projection.update(good_qty=quantity, pending_output_tag_code=group.tag_code, output_batch=group.output_batch,
                           result_certificate_set=group.result_certificate_set)
+        inherited = None
+        if has_inherited_data(run):
+            from cfg_kanban.services.finished_certificate_data import certificate_group_data
+            inherited = certificate_group_data(run, group)
+            if inherited:
+                projection.update(inherited)
         mark = ACTIVATING.set(group.name)
         try:
             merging = group.get('output_tag_mode') == 'Merge Existing'
             if merging:
                 output, _snapshot = _merge_output(run, group)
+                if inherited:
+                    from cfg_kanban.services.finished_certificate_data import tag_data, DATA
+                    previous = tag_data(output)
+                    from cfg_kanban.services import finished_certificate_model as finished_model
+                    incoming = frappe.parse_json(inherited[DATA])
+                    for reference in incoming['evidence']:
+                        previous = finished_model.combine(previous, incoming['fields'], reference)
+                    frappe.db.set_value(HU, output.name, DATA, _json(previous), update_modified=False)
             else:
                 output = process._activate_output_unit(projection, None)
             per_source = {}

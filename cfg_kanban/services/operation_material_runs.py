@@ -1090,6 +1090,7 @@ def _draw_preview_payload(rule, unit, physical_container, qty, available):
             physical_container.handling_unit_id if physical_container else None
         ),
         "batch_no": unit.batch_no,
+        "expiry_date": str(unit.expiry_date)[:10] if unit.get('expiry_date') else None,
         "qty": qty,
         "available_before_draw": available,
         "available_after_draw": max(0, available - qty),

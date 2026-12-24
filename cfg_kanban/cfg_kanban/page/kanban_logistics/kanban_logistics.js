@@ -1091,6 +1091,8 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 		const e = frappe.utils.escape_html; const unit = state.lookup.handling_unit;
 		const movement = state.lookup.last_movement;
 		const container_status = state.lookup.container_status || {};
+		const scanned_expiry = unit.tag_kind === "Reusable Container" ? state.lookup.finished_output_data?.expiry_date :
+			(state.lookup.finished_output_data?.expiry_date || unit.expiry_date);
 		const membership = container_status.active_membership;
 		const wip = state.lookup.operation_wip;
         const container_summary = wip ? {tag_count:0,item_codes:[`${wip.item_code || __("Unresolved Item")} · ${wip.source_operation} WIP`],batch_numbers:[],by_uom:[{current_qty:wip.operation_wip_qty,available_qty:wip.operation_wip_available_qty,reserved_qty:wip.operation_wip_reserved_qty,stock_uom:wip.stock_uom}]} : (container_status.content_summary || { tag_count: 0, by_uom: [] });
@@ -1137,7 +1139,9 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 				<div><small>${unit.tag_kind === "Reusable Container" ? __("Loaded Content Quantity") : __("Quantity")}</small><strong>${unit.tag_kind === "Reusable Container" ? container_quantity : `${format_number(unit.current_qty)} ${e(unit.stock_uom || "")}`}</strong></div>
 				<div><small>${__("Available / Reserved")}</small><strong>${unit.tag_kind === "Reusable Container" ? container_availability : `${format_number(unit.available_qty)} / ${format_number(unit.reserved_qty)}`}</strong></div>
 				<div><small>${__("Lifecycle")}</small><strong>${e(unit.identity_state)} · ${e(unit.movement_state)} · ${e(unit.quality_state)}</strong></div>
+				<div class="cfg-tag-expiry"><small>${__("Expiry")}</small><strong>${e(scanned_expiry || "-")}</strong></div>
 			</div>
+			${globalThis.cfg_finished_certificate_data?.html(state.lookup.finished_output_data,e) || ""}
 			${pending_output_notice}${membership_notice}${content_notice}${serial_notice}${retag_actions}
 			<div class="cfg-logistics-last-movement"><small>${__("Last movement")}</small><strong>${movement ? `${e(movement.event_type)} · ${e(display_datetime(movement.posting_datetime))}` : __("No quantity movement recorded")}</strong></div>
 			<div class="cfg-logistics-related"><small>${__("Related Manifests")}</small><div>${manifests || `<span class="text-muted">${__("No Manifest history for this tag")}</span>`}</div></div>

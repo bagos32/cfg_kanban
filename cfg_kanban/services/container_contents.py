@@ -681,6 +681,7 @@ def _attach_live_balances(current_contents):
             filters={"name": ["in", names]},
             fields=[
                 "name", "current_qty", "reserved_qty", "available_qty", "stock_uom",
+                "expiry_date", "inherited_certificate_data_json",
                 "virtual_content", "origin_reference_doctype", "origin_reference_name",
             ],
             limit_page_length=500,
@@ -694,6 +695,10 @@ def _attach_live_balances(current_contents):
             flt(balance.available_qty) if balance else flt(row.qty)
         )
         row["live_stock_uom"] = balance.stock_uom if balance else row.stock_uom
+        row['expiry_date'] = str(balance.expiry_date)[:10] if balance and balance.get('expiry_date') else None
+        if balance and balance.get('inherited_certificate_data_json'):
+            from cfg_kanban.services.finished_certificate_data import summary
+            row['inherited_fields'] = summary(balance.inherited_certificate_data_json)['fields']
         row["virtual_content"] = bool(balance.virtual_content) if balance else False
         row["source_handling_unit"] = (
             balance.origin_reference_name

@@ -280,6 +280,36 @@ class BindingFixture(unittest.TestCase):
         certificate.docstatus=0
         with self.assertRaisesRegex(ValueError,"approved"):self.bind.master_rules(master)
 
+    def test_finished_tag_bindings_accept_all_configured_types_without_native_batch(self):
+        definitions=[Row(field_key=key,label=key,data_type=kind,scan_identifier='F'+str(index),value_scope='Shared Value')
+            for index,(key,kind) in enumerate([('printed_expiry','Date'),('code','Data'),('count','Integer'),('reading','Float')])]
+        certificate=Row(name='PRINT-R001',revision=1,active=1,docstatus=1,capture_fields=definitions)
+        bom=types.SimpleNamespace(items=[Row(item_code='BAG')],operations=[Row(operation='Pack')])
+        bom.get=lambda key:getattr(bom,key,None)
+        rows=[Row(self.rule,enabled=1,operation='Pack',source_field=d.field_key,target_context='Finished Stock Tag',
+            target_field='expiry_date' if d.data_type=='Date' else 'certificate_data') for d in definitions]
+        master=Row(name='MASTER',revision=1,company='CFG',item_code='FG',control_type='Production',bom='BOM',
+            enable_station_output_declarations=1,operation_profiles=[Row(operation='Pack',material_run_control='Required Before Progress')],
+            material_flow_rules=[Row(item_code='BAG',operation='Pack',material_run_tracking_mode='Source Tag Quantity')],certificate_data_bindings=rows)
+        self.frappe.get_doc.side_effect=lambda dt,name:bom if dt=='BOM' else certificate
+        self.frappe.db.get_value.return_value=0
+        result=self.bind.master_rules(master)
+        self.assertEqual({r['data_type'] for r in result},{'Date','Data','Integer','Float'})
+        self.assertTrue(all(r['capture_field'] for r in result))
+        master.enable_station_output_declarations=0
+        with self.assertRaisesRegex(ValueError,'station output declarations'):self.bind.master_rules(master)
+        master.enable_station_output_declarations=1;rows[1].target_field='expiry_date'
+        with self.assertRaisesRegex(ValueError,'shared Date'):self.bind.master_rules(master)
+
+    def test_finished_tag_fields_do_not_use_work_order_wide_batch_resolution(self):
+        self.rule['target_context']='Finished Stock Tag';self.rule['target_field']='expiry_date'
+        self.policy['rules']=[self.rule];self.policy.pop('snapshot_hash')
+        self.policy['snapshot_hash']=model.signature(self.policy)
+        self.cycle.certificate_bindings_json=model.canonical(self.policy)
+        result=self.bind.resolve(self.cycle,'WO','CFG')
+        self.assertEqual(result['batch_values'],{})
+        self.assertEqual(result['resolved'],[])
+
     def test_binding_scope_combines_bom_and_profiles_but_rejects_upstream_certificate_operations(self):
         certificate=Row(name='PRINT-R001',revision=1,active=1,docstatus=1,capture_fields=[
             Row(field_key='printed_expiry',label='Expiry',data_type='Date',required=1,scan_identifier='DATE')])

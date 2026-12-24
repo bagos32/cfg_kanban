@@ -33,6 +33,7 @@ class TestMaterialRunInventoryBalance(unittest.TestCase):
             "physical_container": "text", "container_reference": "text", "short_description": "text",
             "batch_no": "text", "movement_state": "text", "physical_custodian": "text",
             "source_location": "text", "destination_location": "text", "last_scan_time": "text",
+            "expiry_date": "text", "inherited_certificate_data_json": "text",
         }
         self.db.execute('create table `tabCFG Kanban Handling Unit` (' + ','.join(
             f'{name} {kind}' for name, kind in hu_fields.items()) + ')')
@@ -184,7 +185,7 @@ class TestMaterialRotationCandidateSQL(unittest.TestCase):
         self.balance = TestMaterialRunInventoryBalance()
         self.balance.setUp()
         self.db = self.balance.db
-        for field in ('packed_on', 'creation', 'expiry_date', 'reusable_container_role'):
+        for field in ('packed_on', 'creation', 'reusable_container_role'):
             self.db.execute(f'alter table `tabCFG Kanban Handling Unit` add column {field} text')
         self.db.execute('create table `tabBatch` (name text, item text, disabled integer, expiry_date text)')
         self.db.execute('create table `tabCFG Kanban Container Content` '

@@ -421,10 +421,21 @@ def _invoke(actor,operation,args,nonce):
         if warehouse.company!=args['company'] or not any(_can_view_all(actor['profile'])or r.dispatch_responsibility in roles for r in routes):identity.deny('Tag warehouse is outside the authorised outbound routes')
         route=frappe.get_doc('CFG Kanban Logistics Route',next(r.name for r in frappe.get_all('CFG Kanban Logistics Route',filters={'active':1,'source_company':args['company'],'source_warehouse':unit.current_warehouse},fields=['name','dispatch_responsibility'])if _can_view_all(actor['profile'])or r.dispatch_responsibility in roles))
         setup,permission=_logistics_authority(actor,route)
-        fields=('handling_unit_id','item_code','batch_no','stock_uom','current_qty','current_warehouse','state')
+        fields=('handling_unit_id','item_code','batch_no','stock_uom','current_qty','current_warehouse','state','expiry_date','inherited_certificate_data_json')
         _logistics_check(permission,setup,'Warehouse','read',warehouse)
         _logistics_check(permission,setup,unit.doctype,'read',unit,fields)
-        return {k:unit.get(k)for k in ('name',*fields)}
+        data=dict(handling_unit=unit.name,expiry_date=str(unit.expiry_date)[:10] if unit.get('expiry_date') else None,fields=[])
+        if unit.get('inherited_certificate_data_json') or (unit.tag_kind=='Reusable Container' and unit.reusable_container_role=='Production Output Container'):
+            from cfg_kanban.services.finished_certificate_data import scan_summary
+            data=scan_summary(unit)
+        if data.get('handling_unit') and data['handling_unit'] != unit.name:
+            fill=frappe.get_doc('CFG Kanban Handling Unit',data['handling_unit'])
+            _logistics_check(permission,setup,fill.doctype,'read',fill,fields)
+        result={k:unit.get(k)for k in ('name',*fields) if k!='inherited_certificate_data_json'}
+        result['expiry_date']=data['expiry_date'] if unit.tag_kind=='Reusable Container' else data['expiry_date'] or unit.get('expiry_date')
+        result['inherited_certificate_fields']='; '.join(row['label']+': '+(str(row.get('value')) if row['value_scope']=='Shared Value'
+            else ', '.join(str(report['value']) for report in row.get('reports',[]))) for row in data['fields'])
+        return result
     if operation=='driver_list':
         from cfg_kanban.services.driver_routes import get_driver_trips
         value=get_driver_trips(None,page_length=100)

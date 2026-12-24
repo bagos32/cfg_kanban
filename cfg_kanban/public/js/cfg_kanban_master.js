@@ -328,11 +328,15 @@ async function cfg_certificate_binding_choices(frm, cdt, cdn) {
         bom_operations:response.message.bom_operations || []};
     const fields=response.message.fields || [];
     const source=fields.find(f=>f.field_key===row.source_field);
-    const targets=row.target_context === "Source Trace" ? ["source_evidence"] : Object.entries(response.message.targets || {}).filter(([,type])=>!source || type===source.data_type).map(([name])=>name);
+    const targets=row.target_context === "Source Trace" ? ["source_evidence"] :
+        row.target_context === "Finished Stock Tag" ? ["certificate_data", ...(source?.data_type === "Date" && source?.value_scope !== "Per Report" ? ["expiry_date"] : [])] :
+        Object.entries(response.message.targets || {}).filter(([,type])=>!source || type===source.data_type).map(([name])=>name);
     const grid=frm.fields_dict.certificate_data_bindings.grid;
     grid.update_docfield_property("source_field","options",["",...fields.map(f=>f.field_key)].join("\n"));
     grid.update_docfield_property("target_field","options",["",...targets].join("\n"));
     if(row.target_context === "Source Trace" && row.target_field !== "source_evidence") await frappe.model.set_value(cdt,cdn,"target_field","source_evidence");
+    if(row.target_context === "Finished Stock Tag" && !targets.includes(row.target_field))
+        await frappe.model.set_value(cdt,cdn,"target_field",row.source_field === "printed_expiry" && targets.includes("expiry_date") ? "expiry_date" : "certificate_data");
     grid.refresh();
 }
 frappe.ui.form.on("CFG Certificate Data Binding", {

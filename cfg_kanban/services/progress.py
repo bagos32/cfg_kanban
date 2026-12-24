@@ -45,6 +45,10 @@ def report(execution_name, good_qty, reject_qty=0, processed_qty=None, released_
     if source == "Operator":
         from cfg_kanban.services.operation_hoppers import validate_run_hopper
         validate_run_hopper(execution, material_run_doc, good_qty, processed_qty)
+    inherited = None
+    if source == "Operator" and material_run_doc:
+        from cfg_kanban.services.finished_certificate_data import progress_snapshot
+        inherited = progress_snapshot(execution, material_run_doc, material_plan, good_qty, processed_qty)
     progress = frappe.get_doc({
         "doctype": "CFG Kanban Operation Progress", "process_execution": execution.name,
         "kanban_cycle": execution.kanban_cycle, "posting_datetime": now_datetime(),
@@ -53,11 +57,18 @@ def report(execution_name, good_qty, reject_qty=0, processed_qty=None, released_
         "good_qty": good_qty, "reject_qty": reject_qty,
         "processed_qty": processed_qty, "source": source, "linked_job_card": execution.job_card,
         "material_run": material_run,
+        "material_consumption_json": inherited,
         "notes": notes,
     })
     for value in values or []:
         progress.append("execution_values", value)
-    progress.insert(ignore_permissions=bool(operator_session))
+    if inherited:
+        progress.flags.controlled_material_consumption = True
+        from cfg_kanban.services.finished_certificate_data import progress_capture
+        with progress_capture():
+            progress.insert(ignore_permissions=bool(operator_session))
+    else:
+        progress.insert(ignore_permissions=bool(operator_session))
     if material_run_doc:
         from cfg_kanban.services.operation_material_runs import apply_progress_material_plan
         apply_progress_material_plan(material_plan, progress, material_run_doc)
