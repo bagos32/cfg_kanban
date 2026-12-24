@@ -11,6 +11,14 @@ frappe.ui.form.on("CFG Kanban Master", {
 			query: "cfg_kanban.api.form_queries.master_operations",
 			filters: { kanban_master: frm.doc.name || "" },
 		}));
+		frm.set_query("operation", "certificate_data_bindings", () => {
+			const scope = frm.__cfg_certificate_binding_scope;
+			const bom_operations = scope && scope.master === frm.doc.name && (scope.bom || "") === (frm.doc.bom || "")
+				? (scope.bom_operations || []) : [];
+			const operations = [...new Set([...bom_operations,
+				...(frm.doc.operation_profiles || []).map(row => row.operation)].filter(Boolean))].sort();
+			return { filters: { name: ["in", operations.length ? operations : [""]] } };
+		});
 		frm.set_query("logistics_route", () => ({ filters: {
 			route_type: "Internal Warehouse Transfer",
 			source_company: frm.doc.company || "",
@@ -313,7 +321,11 @@ frappe.ui.form.on("CFG Kanban Field Definition", {
 async function cfg_certificate_binding_choices(frm, cdt, cdn) {
     const row = locals[cdt][cdn];
     if (frm.is_new()) return frappe.msgprint(__("Save the Master before configuring certificate data bindings."));
-    const response = await frappe.call({method:"cfg_kanban.services.certificate_bindings.configuration_options",args:{master_name:frm.doc.name,certificate_type:row.certificate_type}});
+    const requested_master=frm.doc.name, requested_type=row.certificate_type;
+    const response = await frappe.call({method:"cfg_kanban.services.certificate_bindings.configuration_options",args:{master_name:requested_master,certificate_type:requested_type}});
+    if (frm.doc.name !== requested_master || locals[cdt]?.[cdn] !== row || row.certificate_type !== requested_type) return;
+    frm.__cfg_certificate_binding_scope={master:requested_master,bom:response.message.bom || "",
+        bom_operations:response.message.bom_operations || []};
     const fields=response.message.fields || [];
     const source=fields.find(f=>f.field_key===row.source_field);
     const targets=row.target_context === "Source Trace" ? ["source_evidence"] : Object.entries(response.message.targets || {}).filter(([,type])=>!source || type===source.data_type).map(([name])=>name);

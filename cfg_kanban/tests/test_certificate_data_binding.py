@@ -280,6 +280,41 @@ class BindingFixture(unittest.TestCase):
         certificate.docstatus=0
         with self.assertRaisesRegex(ValueError,"approved"):self.bind.master_rules(master)
 
+    def test_binding_scope_combines_bom_and_profiles_but_rejects_upstream_certificate_operations(self):
+        certificate=Row(name='PRINT-R001',revision=1,active=1,docstatus=1,capture_fields=[
+            Row(field_key='printed_expiry',label='Expiry',data_type='Date',required=1,scan_identifier='DATE')])
+        bom=types.SimpleNamespace(items=[Row(item_code='BAG')],operations=[Row(operation='Seal')])
+        bom.get=lambda key:getattr(bom,key,None)
+        row=Row(self.rule,enabled=1,operation='Pack')
+        master=Row(name='PRODUCTION',revision=1,company='CFG',item_code='FG',control_type='Production',bom='BOM',
+            operation_profiles=[Row(operation='Pack')],material_flow_rules=[],certificate_data_bindings=[row])
+        self.frappe.get_doc.side_effect=lambda dt,name:bom if dt=='BOM' else certificate
+        self.frappe.db.get_value.return_value=1
+        self.assertEqual(self.bind.master_rules(master)[0]['operation'],'Pack')
+        row.operation='Seal'
+        self.assertEqual(self.bind.master_rules(master)[0]['operation'],'Seal')
+        row.operation='Print Date'
+        with self.assertRaisesRegex(ValueError,'Allowed consuming operations: Pack, Seal'):
+            self.bind.master_rules(master)
+        row.operation=None
+        result=self.bind.master_rules(master)[0]
+        self.assertIsNone(result['operation'])
+        self.assertTrue(result['required'])
+        self.assertEqual(result['certificate_type'],'PRINT-R001')
+
+    def test_configuration_options_returns_authorized_master_bom_and_profile_choices(self):
+        master=Row(name='MASTER',bom='BOM',operation_profiles=[Row(operation='Pack'),Row(operation='Inspect')],material_flow_rules=[],check_permission=Mock())
+        bom=types.SimpleNamespace(items=[Row(item_code='BAG')],operations=[Row(operation='Seal'),Row(operation='Pack')])
+        bom.get=lambda key:getattr(bom,key,None)
+        self.frappe.get_doc.side_effect=lambda dt,name:master if dt=='CFG Kanban Master' else bom
+        result=self.bind.configuration_options('MASTER')
+        self.assertEqual(result['operations'],['Inspect','Pack','Seal'])
+        self.assertEqual(result['bom_operations'],['Pack','Seal'])
+        self.assertEqual(result['bom'],'BOM')
+        master.check_permission.assert_called_once_with('write')
+        master.check_permission.side_effect=ValueError('Write denied')
+        with self.assertRaisesRegex(ValueError,'Write denied'):self.bind.configuration_options('MASTER')
+
     def test_release_pins_schema_and_prefix_independent_of_later_configuration(self):
         definition=Row(field_key="printed_expiry",label="Expiry",data_type="Date",required=1,scan_identifier="DATE")
         certificate=Row(name="PRINT-R001",revision=1,active=1,docstatus=1,validity_days=30,capture_fields=[definition])

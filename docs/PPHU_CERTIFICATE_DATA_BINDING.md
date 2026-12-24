@@ -115,3 +115,10 @@ Split tags inherit exact certificate ancestry, not invented per-piece serial mem
 - Before production acceptance, complete the separately tracked Package L1 gate in [TEST_PACKAGE_L1_TRANSFER_KANBAN.md](TEST_PACKAGE_L1_TRANSFER_KANBAN.md).
 
 Certificate-bound Manufacture receipts deliberately stay Draft after preparation, including on a Submit on Operator Confirmation Master. The existing Submit Materials action then submits the exact saved command/trace/Batch after binding revalidation. This also permits native Desk submission after the same checks.
+
+
+### Binding operation means the consuming production step
+
+The binding row's optional **Consuming Production Operation** (`operation`) refers to the step on the downstream Production Master that actually consumes the certified input, such as Packing or Sealing. Select it from this Master's saved BOM operations or current Operation Profiles. Save BOM/route changes before configuring the binding. The upstream printing/certification operation does not belong in this field unless it is also a configured consuming step on this Production Master.
+
+The dropdown is scoped to those operations, and the server rejects out-of-route values with the selected value, Master name and allowed consuming operations. A blank Operation applies the mapping across actual consuming operations; use that only when it matches the intended scope. Input Item, approved Certificate Type/field, actual consumption and Required Binding checks still apply. Existing Cycle snapshots retain their recorded operation restriction.

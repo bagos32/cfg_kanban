@@ -1,5 +1,6 @@
 """Cycle-pinned, allowlisted certificate data inheritance from actual material use."""
 import json
+from html import escape
 
 import frappe
 from frappe.utils import cint, getdate, today, get_datetime, now_datetime
@@ -22,6 +23,18 @@ def targets():
     return result
 
 
+def _master_scope(master):
+    """Use the same BOM/profile scope for binding validation and setup choices."""
+    items, bom_operations = set(), set()
+    if master.get("bom"):
+        bom = frappe.get_doc("BOM", master.bom)
+        items.update(row.item_code for row in bom.items)
+        bom_operations.update(row.operation for row in bom.get("operations") or [] if row.operation)
+    items.update(row.item_code for row in master.get("material_flow_rules") or [])
+    operations = bom_operations | {row.operation for row in master.get("operation_profiles") or [] if row.operation}
+    return items, operations, bom_operations
+
+
 def master_rules(master):
     rules = []
     rows = master.get("certificate_data_bindings") or []
@@ -30,13 +43,7 @@ def master_rules(master):
     if master.control_type != "Production":
         frappe.throw("Certificate data bindings are supported on Production Masters only")
     allowed = targets()
-    bom_items, operations = set(), set()
-    if master.get("bom"):
-        bom = frappe.get_doc("BOM", master.bom)
-        bom_items = {row.item_code for row in bom.items}
-        operations = {row.operation for row in bom.get("operations") or []}
-    bom_items.update(row.item_code for row in master.get("material_flow_rules") or [])
-    operations.update(row.operation for row in master.get("operation_profiles") or [])
+    bom_items, operations, _bom_operations = _master_scope(master)
     seen = set()
     for row in rows:
         if not cint(row.get("enabled", 1)):
@@ -44,7 +51,11 @@ def master_rules(master):
         if row.input_item not in bom_items:
             frappe.throw("Binding Input Item must be an actual BOM or configured material-flow component")
         if row.operation and row.operation not in operations:
-            frappe.throw("Binding Operation is outside this Master's configured operations")
+            choices = ", ".join(escape(value) for value in sorted(operations)) or "none configured"
+            frappe.throw("Binding Operation is outside this Master's configured operations. "
+                f"Selected: {escape(row.operation)}. Master: {escape(master.name)}. Allowed consuming operations: {choices}. "
+                "Choose the production step that consumes the certified input. "
+                "Leave this optional restriction blank only when the binding should apply across operations.")
         certificate = frappe.get_doc("CFG Process Certificate Type", row.certificate_type)
         if certificate.docstatus != 1 or not certificate.active:
             frappe.throw("Binding source must use an active approved Certificate Type revision")
@@ -351,4 +362,6 @@ def configuration_options(master_name, certificate_type=None):
         if not fields:
             fields = model.definitions([dict(field_key=k, label=k, data_type="Date" if k=="printed_expiry" else "Data", scan_identifier=i)
                 for k, i in zip(model.LEGACY, ("DATE", "BOUNDARY", "END"))])
-    return dict(fields=fields, targets=targets())
+    _items, operations, bom_operations = _master_scope(master)
+    return dict(fields=fields, targets=targets(), bom=master.get("bom"),
+                operations=sorted(operations), bom_operations=sorted(bom_operations))

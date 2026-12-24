@@ -35,9 +35,10 @@
     },
     {
       "fieldname": "operation",
-      "label": "Operation",
+      "label": "Consuming Production Operation",
       "fieldtype": "Link",
-      "options": "Operation"
+      "options": "Operation",
+      "description": "Optional: the operation on this Production Master that consumes the certified material (for example Packing or Sealing). Leave blank only if the binding applies across operations. Save BOM/route changes before configuring bindings."
     },
     {
       "fieldname": "certificate_type",
