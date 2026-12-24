@@ -282,3 +282,14 @@ for _supervisor_event in ('before_insert', 'validate', 'before_submit', 'before_
     _existing = doc_events.setdefault('*', {}).get(_supervisor_event, [])
     doc_events['*'][_supervisor_event] = ([*_existing] if isinstance(_existing, list) else [_existing]) + [
         'cfg_kanban.services.supervisor_bridge_permissions.validate_write']
+
+# Controlled unproduced short close protects native forms and floor APIs equally.
+for _short_dt, _short_events in {
+    'Work Order': ('validate', 'before_cancel'),
+    'Job Card': ('before_validate', 'before_cancel'),
+    'Stock Entry': ('before_validate', 'before_submit', 'before_cancel'),
+}.items():
+    for _short_event in _short_events:
+        _short_existing = doc_events.setdefault(_short_dt, {}).get(_short_event, [])
+        doc_events[_short_dt][_short_event] = ([_short_existing] if isinstance(_short_existing, str) else list(_short_existing)) + [
+            'cfg_kanban.services.production_short_close.validate_native']

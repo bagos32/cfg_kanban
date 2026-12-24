@@ -298,6 +298,10 @@ def _job_actor(job, profile=None, session=None):
     if (job.operator_profile != profile.name or job.employee != profile.employee
             or job.operator_session != session.name or job.terminal_user != session.terminal_user):
         _deny('Supervisor Job belongs to another operator or browser session')
+    from cfg_kanban.services.production_short_close_model import ACTIONS as short_close_actions
+    if job.action in short_close_actions:
+        from cfg_kanban.services.production_short_close import _job_actor as short_close_actor
+        return short_close_actor(job, profile, session)
     signal = frappe.get_doc(SIGNAL, job.source_signal)
     actor = _signal_actor(profile, session, signal, job.action)
     if (actor['setup'].name != job.permission_bridge or actor['setup'].execution_user != job.execution_user
@@ -333,6 +337,10 @@ def execute_job(bridge_job):
     if getattr(frappe.local, 'request', None) is not None:
         _deny('Supervisor execution is available only in a private worker')
     job = frappe.get_doc(JOB, bridge_job, for_update=True)
+    from cfg_kanban.services.production_short_close_model import ACTIONS as short_close_actions
+    if job.action in short_close_actions:
+        from cfg_kanban.services.production_short_close import execute_job as execute_short_close
+        return execute_short_close(job)
     if job.state != 'Queued':
         return
     job.db_set(dict(state='Running', started_on=now_datetime()))

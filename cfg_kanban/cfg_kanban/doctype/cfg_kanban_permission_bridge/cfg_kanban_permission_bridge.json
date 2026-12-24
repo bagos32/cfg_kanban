@@ -5,6 +5,7 @@
  "engine": "InnoDB",
  "track_changes": 1,
  "field_order": [
+  "allow_production_short_close",
   "company",
   "enabled",
   "execution_user",
@@ -20,6 +21,7 @@
   "allow_mobile_receiving"
  ],
  "fields": [
+  {"fieldname": "allow_production_short_close", "fieldtype": "Check", "label": "Allow Production Short Close", "default": "0", "description": "Requires Supervisor Panel Bridge, scoped mirrored Work Order and Job Card rights, and the private executor rights."},
   {
    "fieldname": "company",
    "label": "Company",

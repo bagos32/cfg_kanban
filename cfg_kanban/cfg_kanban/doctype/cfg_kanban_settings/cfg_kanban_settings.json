@@ -13,6 +13,7 @@
   }
  ],
  "field_order": [
+  "enable_production_short_close",
   "enabled",
   "default_company",
   "default_wip_warehouse",
@@ -58,6 +59,7 @@
   "media_security_note"
  ],
  "fields": [
+  {"fieldname": "enable_production_short_close", "fieldtype": "Check", "label": "Enable Supervisor-controlled Unproduced Short Close", "default": "0", "description": "Draft Job Card replanning and native ERP settlement are required. Never records the unproduced balance as process loss."},
   {
    "fieldname": "enabled",
    "label": "Enabled",

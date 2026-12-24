@@ -249,7 +249,7 @@ def _eligible_candidates(card, master, profile):
         inner join `tabWork Order` wo on wo.name=jc.work_order
         where jc.docstatus < 2 and wo.docstatus=1 and wo.cfg_kanban_controlled=1
           and wo.production_item=%s and wo.company=%s and jc.operation=%s
-          and wo.status not in ('Completed', 'Cancelled', 'Stopped')
+          and wo.status not in ('Completed', 'Cancelled', 'Stopped', 'Closed')
           and jc.status not in ('Completed', 'Cancelled')
         order by wo.creation asc, jc.creation asc
     """, (card.item_code, master.company, card.operation), as_dict=True)
@@ -303,10 +303,13 @@ def _work_order_execution_open(owner_cycle):
         return True
     from cfg_kanban.services.production_cancellation import ACTIVE_CANCELLATION_STATES
 
-    return not frappe.db.exists(
+    if frappe.db.exists(
         "CFG Kanban Production Cancellation",
         {"kanban_cycle": owner_cycle, "status": ["in", ACTIVE_CANCELLATION_STATES]},
-    )
+    ):
+        return False
+    return not frappe.db.exists("CFG Kanban Production Short Close", {"kanban_cycle":owner_cycle,
+        "status":["in",["Requested","Approved","Awaiting ERP Settlement","Completed"]]})
 
 
 def _assert_work_order_execution_open(work_order, lock_cycle=False):
@@ -322,6 +325,8 @@ def _assert_work_order_execution_open(work_order, lock_cycle=False):
     )
 
     assert_cycle_not_under_cancellation(owner_cycle)
+    from cfg_kanban.services.production_short_close import assert_execution_open
+    assert_execution_open(owner_cycle)
 
 
 def _order_candidates(candidates, fallback_rule):

@@ -6,7 +6,7 @@ READ_TYPES = frozenset((bridge.SIGNAL, bridge.MASTER, bridge.CYCLE, 'Company', '
     'Work Order', 'Job Card', 'Material Request', 'Purchase Order', 'Supplier', 'Stock Entry', 'Batch',
     'CFG Kanban Card', 'CFG Kanban Process Execution', 'CFG Kanban Process Task', 'CFG Kanban Task',
     'CFG Kanban Movement Manifest', 'CFG Kanban Handling Unit', 'CFG Kanban Withdrawal Allocation',
-    'CFG Process Certificate Run', 'CFG Kanban Production Cancellation'))
+    'CFG Process Certificate Run', 'CFG Kanban Production Cancellation', 'CFG Kanban Production Short Close'))
 SETUP_TYPES = frozenset(('User', 'Role', 'Role Profile', 'User Permission', 'DocType', 'DocPerm',
     'Custom DocPerm', 'Custom Field', 'Property Setter', 'Client Script', 'Server Script',
     'CFG Kanban Settings', bridge.BRIDGE, 'CFG Kanban Operator Profile', 'CFG Kanban Mobile Settings'))

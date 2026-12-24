@@ -485,7 +485,10 @@ def reconcile_physical_production_cycle(
     work_order = frappe.db.get_value(
         "Work Order", cycle.work_order, ["name", "docstatus", "status"], as_dict=True
     )
-    if not work_order or work_order.docstatus != 1 or work_order.status != "Completed":
+    from cfg_kanban.services.production_short_close import closure_qty
+    short_close_qty = closure_qty(cycle, work_order) if work_order else None
+    if (not work_order or work_order.docstatus != 1 or
+            (work_order.status != "Completed" and not (work_order.status == "Closed" and short_close_qty is not None))):
         return {"completed": False, "reason": "ERPNext Work Order is not Completed"}
 
     incomplete_jobs = frappe.get_all(
@@ -543,7 +546,8 @@ def reconcile_physical_production_cycle(
     received_qty = _submitted_finished_goods_qty(
         cycle.name, cycle.work_order, cycle.item_code
     )
-    required_qty = flt(cycle.effective_cycle_qty or cycle.planned_qty)
+    required_qty = (short_close_qty if short_close_qty is not None else
+                    flt(cycle.effective_cycle_qty or cycle.planned_qty))
     if received_qty + 0.000001 < required_qty:
         return {
             "completed": False,

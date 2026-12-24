@@ -327,6 +327,8 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		scan.set_value("");
 		if (/^CMD:/i.test(value) && !state.active_certificate_dialog?.dialog?.$wrapper?.is(":visible") &&
                 !(state.active_command_dialog?.cfg_material_run_dialog && state.active_command_dialog.$wrapper?.is(":visible"))) return scanner_command_message(__("Open Report Certificate Progress or Complete Certificate Process, or Start Material Run on a Card with scan commands enabled, before scanning CMD data."));
+		if (state.active_short_close) return state.active_short_close.scan(value);
+        if (state.opening_short_close) return scanner_command_message(__("Wait for the short-close review to open."));
 		if (state.active_output_declaration) return state.active_output_declaration.scan(value);
 		if (state.opening_output_declaration) return scanner_command_message(__("Wait for output declaration to open, then scan again."));
 		const trace_dialog = state.active_material_trace_dialog?.dialog;
@@ -425,6 +427,11 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
             MATERIAL_RUN_DATA_CAMERA: () => material_run_data_command("camera"),
 			NEXT_MATERIALS: () => page_material_choices("CFG:CMD:NEXT_MATERIALS"),
 			PREVIOUS_MATERIALS: () => page_material_choices("CFG:CMD:PREVIOUS_MATERIALS"),
+            PRODUCTION_SHORT_CLOSE: () => open_production_short_close("CFG:CMD:PRODUCTION_SHORT_CLOSE"),
+            SHORT_CLOSE_APPROVE: () => open_production_short_close("CFG:CMD:SHORT_CLOSE_APPROVE"),
+            SHORT_CLOSE_REPLAN: () => open_production_short_close("CFG:CMD:SHORT_CLOSE_REPLAN"),
+            SHORT_CLOSE_FINALIZE: () => open_production_short_close("CFG:CMD:SHORT_CLOSE_FINALIZE"),
+            SHORT_CLOSE_WITHDRAW: () => open_production_short_close("CFG:CMD:SHORT_CLOSE_WITHDRAW"),
             APPROVE_WO_YIELD: () => open_work_order_yield_override(false),
             REVOKE_WO_YIELD: () => open_work_order_yield_override(true),
             CORRECT_MATERIAL_USE: open_material_use_correction,
@@ -691,6 +698,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			event.preventDefault();
 			const value = state.modal_scan_buffer;
 			state.modal_scan_buffer = "";
+			if (state.active_short_close) {state.active_short_close.scan(value);return true;}
 			if (state.active_output_declaration) { state.active_output_declaration.scan(value);return true; }
 			const active_dialog = state.active_command_dialog;
 			const $top_modal = $(".modal:visible").last();
@@ -735,6 +743,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 	}
 
 	function restore_scanner_focus(attempt = 0) {
+		if (state.active_short_close) return state.active_short_close.focus();
 		if (state.active_output_declaration) return state.active_output_declaration.focus();
 		window.setTimeout(() => {
 			const $top_modal = $(".modal:visible").last();
@@ -770,6 +779,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 	}
 
 	function focus_scanner() {
+		if (state.active_short_close) return state.active_short_close.focus();
 		if (state.active_output_declaration) return state.active_output_declaration.focus();
 		if ($(".modal:visible").length || document.hidden) return;
 		window.setTimeout(() => {
@@ -1144,6 +1154,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
             <p>${__("Number Input labels: Scanner Help → Print Command Labels → Number Input Values creates Plain Numbers and Add Numbers QR codes. In Start Material Run, 100 sets New Output Boundary; +5 changes 100 to 105 (blank starts at zero). These raw numbers do not change Material Quantity; use CFG:QTY:MATERIAL:n for that. Numeric physical source IDs keep their server lookup priority. Scan CFG:CMD:MATERIAL_RUN_BOUNDARY first to explicitly use a conflicting number as the boundary. Addition to text is refused; existing numbered selection and other pages retain their own rules.")}</p>
             <p>${__("Card → Material Run Scan Commands: Normal Flow preserves existing scanning. Normal and CMD also accepts the same compound bag QR as Certification, using the approved Certificate Type identifiers and configured boundary/expiry fields. CMD: data fills reviewed fields; scans without CMD: follow normal source, quantity, hopper and boundary rules. Scan CFG:CMD:MATERIAL_RUN_DATA for guidance, MATERIAL_RUN_DATA_CAMERA for the camera, or MATERIAL_RUN_DATA_CLEAR to remove a mistaken label. All actions use CFG:CMD:. A data QR never replaces the physical source tag or changes its certificate. Confirm records the run; Cancel restores focus.")}</p>
 			<p>${__("Start Material Run shows an ordered Ready to confirm checklist: new output boundary when required, destination Hopper if configured, previous-operation Hopper input, then each configured material quantity and physical source. Red rows show missing/invalid evidence; green rows show checked quantities and sources. Recognized physical sources may be scanned out of order and map by Item. A source-first scan waits for quantity. CFG:SELECT:n selects a material; NEXT_MATERIALS/PREVIOUS_MATERIALS page choices. CFG:CMD:MATERIAL_RUN_BOUNDARY explicitly captures the new output boundary next; incoming source boundaries never replace it. Touch uses Apply Quantity and Read Scan. Confirm rechecks stock, FEFO and input certificates; Cancel returns scanner focus.")}</p>
+            <p>${__("Supervisor short close: scan the exact Production Card, then CFG:CMD:PRODUCTION_SHORT_CLOSE. Select a numbered action, scan CFG:QTY:GOOD:n and a reason, then Confirm. Approve, Replan and Finalize have separate command labels. Finalize requires normal ERP Manufacture, material settlement and QC. Cancel retains an unacknowledged request; Confirm checks the same request. The original WO target is kept; missing output is never reported as loss.")}</p>
 			<p>${__("Work Order yield/quantity exceptions: scan CFG:CMD:APPROVE_WO_YIELD or CFG:CMD:REVOKE_WO_YIELD, choose context, scan reason and Confirm. Corrections: CFG:CMD:CORRECT_MATERIAL_USE, choose operation then allocation with CFG:SELECT:n, scan CFG:QTY:MATERIAL:n and a reason, then Confirm. Cancel is safe. Submitted ERP records require controlled recovery. For certificate-controlled material, prepare Start Material Run with Quantity, source tag and Confirm while Ready, then Start Operation. Both input gate stages are checked before each run and again at progress. Progress actual material quantities use each component stock UOM. Lists use ten numbered choices per page; CFG:CMD:NEXT_MATERIALS and CFG:CMD:PREVIOUS_MATERIALS change pages.")}</p>
 			<p>${__("Compound certificate data QR")}: <code>CMD:DATE:2027-06-30CMD:BOUNDARY:001234</code> (${__("or use && between segments; identifiers follow the released certificate schema")}). <code>CFG:CMD:CERTIFICATE_DATA</code> ${__("opens numbered configured fields; Camera Scan Certificate Data uses the same validator. Invalid scans keep previous values. Scan Confirm to record, Cancel to close.")} <code>CFG:CMD:RECEIPT_VERIFY_BINDINGS</code> ${__("reviews and confirms certified input mappings before manufacture; required Automatic bindings cannot be bypassed.")}</p>
 			<p><strong>${__("Certificate Process commands")}</strong>: <code>CFG:CMD:START_CERTIFICATE_PROCESS</code>, <code>CFG:CMD:COMPLETE_CERTIFICATE_PROCESS</code>, <code>CFG:CMD:REPORT_CERTIFICATE_PROGRESS</code>, <code>CFG:CMD:CLOSE_CERTIFICATE_PROCESS</code>, <code>CFG:CMD:SUBMIT_CERTIFICATE_PROCESS</code>, <code>CFG:CMD:CANCEL_CERTIFICATE_PROCESS</code>. Unified Material Inputs also use <code>CFG:CMD:ADD_CERTIFICATE_INPUT</code>, <code>CFG:CMD:REMOVE_CERTIFICATE_INPUT</code>, numbered <code>CFG:SELECT:1</code>–<code>CFG:SELECT:10</code> and Next/Previous Material Choices. Field-arm commands are <code>CFG:CMD:CERTIFICATE_OUTPUT_TAG</code>, <code>CFG:CMD:CERTIFICATE_BATCH</code>, <code>CFG:CMD:CERTIFICATE_EXPIRY</code>, <code>CFG:CMD:CERTIFICATE_SERIAL_START</code>, and <code>CFG:CMD:CERTIFICATE_SERIAL_END</code>. Scan the field command and then its physical/value barcode.</p>
@@ -1755,6 +1766,9 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		}
 		render_wip_bin_reconciliations($section, flow);
 		const $actions = $section.find(".cfg-production-material-actions");
+        if (state.operator?.permissions?.override && flow.short_close_enabled) {
+            add_action($actions, __("Supervisor Short Close"), "btn-warning", () => open_production_short_close());
+        }
 		if (flow.work_order_docstatus !== 1) {
 			$section.append(`<div class="alert alert-warning">${__("Submit the effective ERPNext Work Order before preparing material transfers or Manufacture receipt.")}</div>`);
 			return;
@@ -2335,6 +2349,26 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		dialog.show();
 		bind_confirmation_scanner(dialog, true, names, "execution_name");
 	}
+
+    async function open_production_short_close(initialCommand) {
+        if (state.active_short_close) return state.active_short_close.focus();
+        if (state.opening_short_close) return;
+        if (!state.operator?.permissions?.override || !state.context?.cycle?.name)
+            return scanner_command_message(__("Scan a Supervisor and the exact active Production Card first."));
+        const cycle = state.context.cycle.name;
+        state.opening_short_close = true;
+        try {
+            await frappe.require('/assets/cfg_kanban/js/production_short_close.js');
+            state.active_short_close = await window.cfg_production_short_close.open({frappe, cycle,
+                owner: () => state.operator ? `${state.operator.employee}:${state.operator.started_on}` : null, token: () => state.session_token,
+                error: error => material_run_error_message(error) || error.message || __('Short close was not completed.'),
+                success: async () => {},
+                onClose: () => {state.active_short_close=null;restore_scanner_focus();}
+            });
+            if (initialCommand && initialCommand !== 'CFG:CMD:PRODUCTION_SHORT_CLOSE') await state.active_short_close.scan(initialCommand);
+        } catch(error) {scanner_command_message(material_run_error_message(error));}
+        finally {state.opening_short_close=false;}
+    }
 
 	function open_work_order_yield_override(revoke = false) {
 		if (!state.operator?.permissions?.override) {

@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.85
+**Guide version:** 2.86
 
-**Updated:** 24 December 2026 (Card-configured Material Run CMD scanning; live acceptance pending)
+**Updated:** 24 December 2026 (controlled unproduced short close; site acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.86 Controlled unproduced short close:** Enable `CFG Kanban Settings.enable_production_short_close` after reviewing the [operating guide](CONTROLLED_UNDERPRODUCTION_SHORT_CLOSE.md). A scanned, scoped Supervisor can request and approve an immutable `CFG Kanban Production Short Close`, replan eligible Draft Job Cards using native save/submit, then finalize only after exact Manufacture stock, material, output-tag and QC settlement. The original Work Order target is retained; the missing quantity is recorded as unproduced, never invented rejects/loss. Native users keep their native permission path. Mirrored users additionally need `CFG Kanban Permission Bridge.allow_supervisor_panel` and `allow_production_short_close`, the reviewed matrix and executor rights. **Production material control → Supervisor Short Close** and the Supervisor Centre queue use the same fixed worker. Scan `CFG:CMD:PRODUCTION_SHORT_CLOSE`, numbered choices, `CFG:QTY:GOOD:n`, reason and Confirm; Approve/Replan/Finalize/Withdraw each have printable commands. Safe Cancel retains pending retries. [Acceptance and explicit limitations](TEST_CONTROLLED_UNDERPRODUCTION_SHORT_CLOSE.md). No live records were changed; production acceptance remains open.
 
 **2.85 Card-configured Material Run scan commands:** On `CFG Kanban Card`, open **Material Run Scan Commands** and select **Normal and CMD** to reuse the plastic-bag data QR accepted by Certification. Choose the same approved Certificate Type, boundary field and optional shared Date expiry field. `CMD:` fills reviewed label data; scans without that prefix retain normal boundary, additive-number, source, quantity and hopper handling. Existing runs keep their saved data. [Settings, workflow and acceptance](MATERIAL_RUN_COMPOUND_SCAN.md).
 

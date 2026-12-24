@@ -28,8 +28,12 @@ frappe.pages["kanban-supervisor"].on_page_load = function (wrapper) {
 	const $root = $("<div class='cfg-supervisor-centre mt-4'></div>").appendTo(page.main);
 
 	const $dispatch = $("<div class='cfg-supervisor-dispatch mt-4'></div>").appendTo(page.main);
+	const $shortClose = $("<div class='cfg-supervisor-short-close mt-4'></div>").appendTo(page.main);
 	const $routes = $("<div class='cfg-supervisor-routes mt-4'></div>").appendTo(page.main);
-	const routeReady=frappe.require(['/assets/cfg_kanban/js/supervisor_signal_client.js','/assets/cfg_kanban/js/driver_route_actions.js','/assets/cfg_kanban/js/delivery_action_scanner.js','/assets/cfg_kanban/js/dispatch_recovery.js','/assets/cfg_kanban/js/delivery_proof_tools.js','/assets/cfg_kanban/js/supervisor_route_changes.js','/assets/cfg_kanban/js/supervisor_dispatch_approvals.js']).then(()=>{
+	const routeReady=frappe.require(['/assets/cfg_kanban/js/production_short_close.js','/assets/cfg_kanban/js/supervisor_signal_client.js','/assets/cfg_kanban/js/driver_route_actions.js','/assets/cfg_kanban/js/delivery_action_scanner.js','/assets/cfg_kanban/js/dispatch_recovery.js','/assets/cfg_kanban/js/delivery_proof_tools.js','/assets/cfg_kanban/js/supervisor_route_changes.js','/assets/cfg_kanban/js/supervisor_dispatch_approvals.js']).then(()=>{
+        state.shortClosePanel = window.cfg_production_short_close.supervisor({frappe,host:$shortClose,
+            token:()=>localStorage.getItem('cfg_kanban_operator_session'),error:public_error,
+            busy:value=>{state.busy=value;if(!value)schedule();}});
         state.signalClient = window.cfg_supervisor_signal_client.create({
             storage: localStorage, token: () => localStorage.getItem('cfg_kanban_operator_session'),
             owner: () => state.data?.operator?.employee || 'native', nonce: () => frappe.utils.get_random(32),
@@ -61,7 +65,7 @@ frappe.pages["kanban-supervisor"].on_page_load = function (wrapper) {
 				method: "cfg_kanban.api.supervisor.get_action_centre",
 				args: { limit: 200, operator_session_token: operatorToken || undefined }, freeze,
 				freeze_message: __("Loading supervisor actions..."),
-			}), state.dispatchPanel?.refresh(freeze)]);
+			}), state.dispatchPanel?.refresh(freeze), state.shortClosePanel?.refresh()]);
 			if(!state.active || operatorToken !== localStorage.getItem('cfg_kanban_operator_session'))return;
 			if(main.status==='rejected')throw main.reason;
 			state.data = main.value.message || {};

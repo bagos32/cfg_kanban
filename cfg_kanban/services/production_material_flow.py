@@ -324,6 +324,8 @@ def get_cycle_material_flow(cycle_name, operator_session_token=None):
     from cfg_kanban.services.output_declarations import installed, _declarations
     output_declarations=[row for row in _declarations(work_order.name) if row.status=="Declared"] if installed() else []
     return {
+        "short_close_enabled": bool(cint(frappe.db.get_single_value(
+            "CFG Kanban Settings", "enable_production_short_close"))),
         "station_output_declarations_enabled":bool(master.get("enable_station_output_declarations") or output_declarations),
         "pending_output_declarations":[dict(row) for row in output_declarations],
         "declared_output_qty":sum(flt(row.qty) for row in output_declarations),

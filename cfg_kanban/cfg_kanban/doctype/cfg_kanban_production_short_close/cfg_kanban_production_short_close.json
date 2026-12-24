@@ -1,0 +1,270 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Production Short Close",
+ "module": "CFG Kanban",
+ "autoname": "format:KSC-{YYYY}-{#####}",
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "field_order": [
+  "status",
+  "company",
+  "kanban_master",
+  "kanban_cycle",
+  "work_order",
+  "active_work_order",
+  "original_qty",
+  "accepted_qty",
+  "unproduced_qty",
+  "reason",
+  "requested_by",
+  "approved_by",
+  "replanned_by",
+  "closed_by",
+  "requested_on",
+  "approved_on",
+  "replanned_on",
+  "closed_on",
+  "last_job",
+  "settlement_entries_json",
+  "snapshot_json",
+  "snapshot_hash",
+  "approved_snapshot_hash",
+  "replanned_snapshot_hash",
+  "replanned_snapshot_json",
+  "withdrawal_reason"
+ ],
+ "fields": [
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "read_only": 1,
+   "options": "Requested\nApproved\nAwaiting ERP Settlement\nCompleted\nWithdrawn",
+   "default": "Requested"
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "kanban_master",
+   "fieldtype": "Link",
+   "label": "Kanban Master",
+   "read_only": 1,
+   "options": "CFG Kanban Master",
+   "reqd": 1
+  },
+  {
+   "fieldname": "kanban_cycle",
+   "fieldtype": "Link",
+   "label": "Production Cycle",
+   "read_only": 1,
+   "options": "CFG Kanban Cycle",
+   "reqd": 1
+  },
+  {
+   "fieldname": "work_order",
+   "fieldtype": "Link",
+   "label": "Work Order",
+   "read_only": 1,
+   "options": "Work Order",
+   "reqd": 1
+  },
+  {
+   "fieldname": "active_work_order",
+   "fieldtype": "Data",
+   "label": "Active Work Order Lock",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "original_qty",
+   "fieldtype": "Float",
+   "label": "Original Work Order Target",
+   "read_only": 1,
+   "precision": "6"
+  },
+  {
+   "fieldname": "accepted_qty",
+   "fieldtype": "Float",
+   "label": "Verified Good Quantity",
+   "read_only": 1,
+   "precision": "6"
+  },
+  {
+   "fieldname": "unproduced_qty",
+   "fieldtype": "Float",
+   "label": "Unproduced Quantity",
+   "read_only": 1,
+   "precision": "6"
+  },
+  {
+   "fieldname": "reason",
+   "fieldtype": "Small Text",
+   "label": "Reason \u2014 Unproduced, Not Reject or Loss",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "requested_by",
+   "fieldtype": "Link",
+   "label": "Requested By",
+   "read_only": 1,
+   "options": "Employee",
+   "reqd": 1
+  },
+  {
+   "fieldname": "approved_by",
+   "fieldtype": "Link",
+   "label": "Approved By",
+   "read_only": 1,
+   "options": "Employee"
+  },
+  {
+   "fieldname": "replanned_by",
+   "fieldtype": "Link",
+   "label": "Replanned By",
+   "read_only": 1,
+   "options": "Employee"
+  },
+  {
+   "fieldname": "closed_by",
+   "fieldtype": "Link",
+   "label": "Closed By",
+   "read_only": 1,
+   "options": "Employee"
+  },
+  {
+   "fieldname": "requested_on",
+   "fieldtype": "Datetime",
+   "label": "Requested On",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "approved_on",
+   "fieldtype": "Datetime",
+   "label": "Approved On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "replanned_on",
+   "fieldtype": "Datetime",
+   "label": "Replanned On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "closed_on",
+   "fieldtype": "Datetime",
+   "label": "Closed On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_job",
+   "fieldtype": "Link",
+   "label": "Last Supervisor Job",
+   "read_only": 1,
+   "options": "CFG Kanban Supervisor Bridge Job"
+  },
+  {
+   "fieldname": "settlement_entries_json",
+   "fieldtype": "Code",
+   "label": "Submitted ERP Settlement References",
+   "read_only": 1,
+   "options": "JSON"
+  },
+  {
+   "fieldname": "snapshot_json",
+   "fieldtype": "Code",
+   "label": "Original Quantity / Evidence Snapshot",
+   "read_only": 1,
+   "options": "JSON",
+   "permlevel": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "snapshot_hash",
+   "fieldtype": "Data",
+   "label": "Original Snapshot Hash",
+   "read_only": 1,
+   "permlevel": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "approved_snapshot_hash",
+   "fieldtype": "Data",
+   "label": "Approved Snapshot Hash",
+   "read_only": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "replanned_snapshot_hash",
+   "fieldtype": "Data",
+   "label": "Replanned Snapshot Hash",
+   "read_only": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "replanned_snapshot_json",
+   "fieldtype": "Code",
+   "label": "Replanned Quantity / Evidence Snapshot",
+   "read_only": 1,
+   "options": "JSON",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "withdrawal_reason",
+   "fieldtype": "Small Text",
+   "label": "Withdrawal Reason",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Manufacturing Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1
+  },
+  {
+   "role": "Stock Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1
+  },
+  {
+   "role": "Manufacturing Manager",
+   "permlevel": 1,
+   "read": 1,
+   "write": 1
+  },
+  {
+   "role": "Stock Manager",
+   "permlevel": 1,
+   "read": 1,
+   "write": 1
+  },
+  {
+   "role": "System Manager",
+   "permlevel": 1,
+   "read": 1,
+   "write": 1
+  }
+ ]
+}

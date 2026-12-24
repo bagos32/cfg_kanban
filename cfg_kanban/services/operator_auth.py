@@ -163,6 +163,9 @@ def require_operator(session_token, action=None, execution=None, operation=None,
                 assert_cycle_not_under_cancellation,
             )
             assert_cycle_not_under_cancellation(execution.kanban_cycle)
+            if action in ('start', 'report_progress', 'report_reject', 'complete', 'physical_handoff', 'consume'):
+                from cfg_kanban.services.production_short_close import assert_execution_open
+                assert_execution_open(execution.kanban_cycle)
     if action:
         flag = ACTION_FLAGS.get(action)
         if not flag or not cint(profile.get(flag)):

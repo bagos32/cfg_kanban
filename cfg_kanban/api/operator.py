@@ -203,6 +203,11 @@ def _scanner_command_catalog(quantity_steps=None, number_steps=None):
             ("Receipt: Use Printed Expiry", "CFG:CMD:RECEIPT_USE_PRINTED_EXPIRY", ""),
             ("Receipt: Use Standard Expiry", "CFG:CMD:RECEIPT_STANDARD_EXPIRY", ""),
             ("Receipt: Scan Finished Batch Next", "CFG:CMD:RECEIPT_BATCH", ""),
+            ("Supervisor Production Short Close", "CFG:CMD:PRODUCTION_SHORT_CLOSE", ""),
+            ("Short Close: Approve", "CFG:CMD:SHORT_CLOSE_APPROVE", ""),
+            ("Short Close: Replan Draft Job Cards", "CFG:CMD:SHORT_CLOSE_REPLAN", ""),
+            ("Short Close: Finalize After ERP Settlement", "CFG:CMD:SHORT_CLOSE_FINALIZE", ""),
+            ("Short Close: Withdraw Before Replanning", "CFG:CMD:SHORT_CLOSE_WITHDRAW", ""),
             ("Approve Work Order Yield / Quantity", "CFG:CMD:APPROVE_WO_YIELD", ""),
             ("Revoke Work Order Yield / Quantity", "CFG:CMD:REVOKE_WO_YIELD", ""),
             ("Correct Actual Material Use", "CFG:CMD:CORRECT_MATERIAL_USE", ""),
@@ -1868,6 +1873,8 @@ def _runtime_close_readiness(execution, work_order, job_card):
             "Cannot close the Operation Cycle because its ERPNext Work Order is not a "
             f"submitted active document ({status})."
         )}
+    if work_order.status == "Closed":
+        return {"ready": False, "reason": "This ERPNext Work Order is Closed."}
     if work_order.status in ("Stopped", "Cancelled"):
         return {"ready": False, "reason": (
             f"Cannot close the Operation Cycle while ERPNext Work Order is {work_order.status}."
