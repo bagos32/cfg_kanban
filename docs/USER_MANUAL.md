@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.84
+**Guide version:** 2.85
 
-**Updated:** 24 December 2026 (finished Stock Tag certificate-field inheritance; live acceptance pending)
+**Updated:** 24 December 2026 (Card-configured Material Run CMD scanning; live acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.85 Card-configured Material Run scan commands:** On `CFG Kanban Card`, open **Material Run Scan Commands** and select **Normal and CMD** to reuse the plastic-bag data QR accepted by Certification. Choose the same approved Certificate Type, boundary field and optional shared Date expiry field. `CMD:` fills reviewed label data; scans without that prefix retain normal boundary, additive-number, source, quantity and hopper handling. Existing runs keep their saved data. [Settings, workflow and acceptance](MATERIAL_RUN_COMPOUND_SCAN.md).
 
 **2.84 Finished Stock Tag certificate fields:** In Production Master → Certificate Data Bindings, select **Finished Stock Tag**. Map a shared Date to `expiry_date`, or any configured Date/Data/Integer/Float capture field to `certificate_data`. Exact Material Run / Production Progress and station declarations bind the fields to each newly posted Stock Tag or permanent-container fill. No finished Batch is required. Logistics tag scans show expiry and inherited fields. See [setup and recovery](FINISHED_CERTIFICATE_DATA.md) and [live acceptance](TEST_FINISHED_CERTIFICATE_DATA.md). Early partial Manufacture remains a separate package.
 
@@ -9662,3 +9664,12 @@ The dropdown is scoped to those operations, and the server rejects out-of-route 
 Production `certificate_data_bindings` now supports `target_context = Finished Stock Tag`. Its `target_field` is `expiry_date` for a shared Date or `certificate_data` for general configured fields. This path uses `CFG Kanban Operation Progress.material_consumption_json`, audited `material_consumption_corrections_json`, `CFG Kanban Output Declaration.output_certificate_data_json` and the existing exact `CFG Kanban Material Trace Line.output_declaration` relationship. Only submitted Manufacture activates the tag/fill and its `inherited_certificate_data_json`; the tag expiry is stored in existing HUT `expiry_date`. Shared fields must match for top-ups/merges. Per-report values remain labelled source-report provenance. Historical Cycles keep their frozen policy.
 
 Use [the complete setup, scanner workflow, visibility and recovery guide](FINISHED_CERTIFICATE_DATA.md). The original WO/Job Card completion gates and Batch-specific receipt command remain unchanged. No Batch tracking is enabled and no extra native stock transaction is created. Complete [the recorded live-site acceptance](TEST_FINISHED_CERTIFICATE_DATA.md) before treating the feature as production-accepted.
+
+
+## Card-configured Material Run compound bag scanning (2.85)
+
+This extends the existing Start Operation Material Run dialog; it does not introduce another Card type or stock posting path. Set `CFG Kanban Card.material_run_data_input` to `Normal and CMD` (default `Normal Flow`). Configure `material_run_data_certificate_type`, `material_run_data_boundary_field` and `material_run_data_expiry_field` on the Card itself. The approved source Certificate Type supplies identifiers and date formats; fields do not have to use literal DATE/BOUNDARY identifiers.
+
+The chosen Card must belong to this operation/workstation or the same active Work Order and Company. Existing Material Run Control and Output Boundary Requirement remain on the Operation Profile. A boundary mapping does not enable boundary capture on an operation whose requirement is None. Scan data is frozen on each new `CFG Kanban Operation Material Run.material_run_data_json`; `printed_expiry` is the reviewed label date. It never changes the source HUT, its certificate, Batch configuration or native ERP stock. A conflicting known certified source date is rejected. Finished Stock Tag inheritance still uses exact actual certified consumption and submitted Manufacture.
+
+Scanner actions: `CFG:CMD:MATERIAL_RUN_DATA` displays guidance, `CFG:CMD:MATERIAL_RUN_DATA_CAMERA` opens the camera, and `CFG:CMD:MATERIAL_RUN_DATA_CLEAR` clears mistaken label data/boundary while retaining selected material sources. Each is available in Scanner Command Labels and Help. The compound label itself can be read directly without an arming command. Confirm retains the existing idempotent Material Run start; Cancel leaves without recording. [Full setup and live checks](MATERIAL_RUN_COMPOUND_SCAN.md).

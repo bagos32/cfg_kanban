@@ -8,11 +8,16 @@ IMMUTABLE_CONTEXT_FIELDS = (
     "runtime_allocation", "work_order", "job_card", "operation", "workstation",
     "output_serial_boundary", "opened_on", "opened_by_operator", "operator_session",
     "terminal_user", "material_draw_fingerprint", "idempotency_key",
+    "printed_expiry", "material_run_data_json",
 )
 
 
 class CFGKanbanOperationMaterialRun(Document):
     def validate(self):
+        if self.is_new() and (self.get("material_run_data_json") or self.get("printed_expiry")):
+            from cfg_kanban.services.material_run_scan_data import CAPTURING
+            if not CAPTURING.get():
+                frappe.throw("Material Run label data must be confirmed through its controlled scanner action")
         if self.status not in ("Open", "Progress Posted", "Settled", "Cancelled"):
             frappe.throw("Unsupported Material Run status")
         if self.status == "Open" and self.active_execution_key != self.process_execution:

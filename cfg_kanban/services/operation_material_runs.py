@@ -417,7 +417,8 @@ def preview_material_draw(execution_name, scan_value, quantity, operator_session
 
 @frappe.whitelist()
 def identify_material_run_scan(execution_name, scan_value, quantity=0,
-                               capture_boundary=0, operator_session_token=None):
+                               capture_boundary=0, operator_session_token=None, staged_data=None,
+                               kanban_card=None):
     """Route physical identities before stage hints; never create stock or reservations.
 
     An incoming source's boundary is provenance, not this operation's new output
@@ -429,6 +430,9 @@ def identify_material_run_scan(execution_name, scan_value, quantity=0,
     require_operator(operator_session_token, "report_progress", execution=execution, touch_activity=False)
     _assert_enabled(execution)
     value = str(scan_value or "").strip()
+    if value.upper().startswith("CMD:"):
+        from cfg_kanban.services.material_run_scan_data import preview
+        return preview(execution, value, staged_data, kanban_card)
     if not value or value.upper().startswith(("CFG:CMD:", "CFG:QTY:", "CFG:SELECT:")):
         frappe.throw(_("Scan a physical source identity or the new output boundary"))
     if value.upper().startswith('CFG:RESOURCE:'):
@@ -480,6 +484,9 @@ def start_scanner_run(
     material_draws=None,
     hopper_scan=None,
     operator_session_token=None,
+    material_run_data=None,
+    printed_expiry=None,
+    kanban_card=None,
 ):
     from cfg_kanban.services.operation_hoppers import lock_execution
     execution = lock_execution(execution_name)
@@ -504,11 +511,21 @@ def start_scanner_run(
 
     boundary = _normalise_boundary(output_serial_boundary)
     _assert_boundary(execution, boundary)
+    key = canonical_key("operation-material-run", execution.name, event_token)
+    existing = get_existing("CFG Kanban Operation Material Run", key)
+    scan_data = None
+    if material_run_data or printed_expiry:
+        from cfg_kanban.services.material_run_scan_data import confirmed
+        scan_data = confirmed(execution, material_run_data, boundary, printed_expiry, kanban_card, replay=existing)
+        if scan_data:
+            saved = frappe.parse_json(scan_data)
+            expiry_key = saved["schema"]["expiry_field"]
+            printed_expiry = saved["values"].get(expiry_key) if expiry_key else None
     draw_requests = _normalise_draw_requests(material_draws)
     draw_fingerprint = (canonical_key("operation-material-draw-request", draw_requests, str(hopper_scan).strip())
                         if hopper_scan else canonical_key("operation-material-draw-request", draw_requests))
-    key = canonical_key("operation-material-run", execution.name, event_token)
-    existing = get_existing("CFG Kanban Operation Material Run", key)
+    if scan_data:
+        draw_fingerprint = canonical_key("operation-material-draw-with-data", draw_fingerprint, scan_data)
     if existing:
         _assert_idempotent_match(existing, execution.name, boundary, draw_fingerprint)
         # Historical replay is an audit response, not permission to begin another run.
@@ -536,6 +553,7 @@ def start_scanner_run(
         "operation": execution.operation,
         "workstation": execution.workstation,
         "output_serial_boundary": boundary,
+        **({"material_run_data_json": scan_data, "printed_expiry": printed_expiry or None} if scan_data else {}),
         "opened_on": now_datetime(),
         "opened_by_operator": profile.employee,
         "operator_session": session.name,
@@ -545,7 +563,12 @@ def start_scanner_run(
         "idempotency_key": key,
     })
     try:
-        run.insert(ignore_permissions=True)
+        if scan_data:
+            from cfg_kanban.services.material_run_scan_data import capturing
+            with capturing():
+                run.insert(ignore_permissions=True)
+        else:
+            run.insert(ignore_permissions=True)
     except frappe.UniqueValidationError:
         existing = get_existing("CFG Kanban Operation Material Run", key)
         if existing:
@@ -568,6 +591,9 @@ def start_scanner_run(
         event_token=event_token,
     )
     _assert_tracked_materials_ready(execution, run)
+    if scan_data:
+        from cfg_kanban.services.material_run_scan_data import validate_source_expiry
+        validate_source_expiry(execution, run)
     assert_pre_use_certificate_gates(execution, material_run=run)
     from cfg_kanban.services.operation_hoppers import prepare_run_hopper
     prepare_run_hopper(execution, run, hopper_scan)
@@ -594,6 +620,7 @@ def start_scanner_run(
         operation=execution.operation,
         workstation=execution.workstation,
         output_serial_boundary=boundary,
+        payload={"material_run_data": frappe.parse_json(scan_data)} if scan_data else None,
         notes=_("Material Run {0} opened for high-frequency operation evidence").format(
             run.run_number
         ),
@@ -887,7 +914,7 @@ def apply_progress_material_plan(plan, progress, closing_run):
     )
 
 
-def _context_payload(execution):
+def _context_payload(execution, kanban_card=None):
     mode = execution.material_run_control or "Disabled"
     boundary_mode = execution.material_run_output_boundary or "None"
     open_run = _open_run(execution.name)
@@ -895,6 +922,8 @@ def _context_payload(execution):
         "CFG Kanban Operation Material Run",
         {"process_execution": execution.name, "status": ["!=", "Cancelled"]},
     )
+    from cfg_kanban.services.material_run_scan_data import schema_for
+    data_scan_schema = schema_for(execution, kanban_card)
     return {
         "execution": execution.name,
         "operation": execution.operation,
@@ -904,6 +933,7 @@ def _context_payload(execution):
         "control_mode": mode,
         "boundary_mode": boundary_mode,
         "boundary_required": _boundary_required(boundary_mode, prior_count),
+        "data_scan_schema": data_scan_schema,
         "allow_material_carry_forward": bool(execution.allow_material_carry_forward),
         "settlement_timing": execution.material_run_settlement_timing,
         "hopper_mode": execution.get("material_run_hopper_mode") or "None",
@@ -1266,6 +1296,8 @@ def _normalise_boundary(value):
     boundary = str(value or "").strip()
     if not boundary:
         return None
+    if boundary.upper().startswith("CMD:"):
+        frappe.throw(_("Scan the CMD label into Scanner Input with Normal and CMD enabled; it cannot be stored as a plain boundary"))
     if len(boundary) > 140 or re.search(r"[\x00-\x1f\x7f]", boundary):
         frappe.throw(_("Output serial boundary is invalid"))
     return boundary
@@ -1301,6 +1333,10 @@ def _assert_idempotent_match(run, execution_name, boundary, draw_fingerprint):
 
 
 def _run_payload(run, duplicate=False, already_open=False):
+    label_data = None
+    if run.get("material_run_data_json"):
+        from cfg_kanban.services.material_run_scan_data import summary
+        label_data = summary(run)
     return {
         "name": run.name,
         "status": run.status,
@@ -1310,6 +1346,7 @@ def _run_payload(run, duplicate=False, already_open=False):
         "workstation": run.workstation,
         "job_card": run.job_card,
         "output_serial_boundary": run.output_serial_boundary,
+        **({"label_data": label_data, "printed_expiry": label_data["printed_expiry"]} if label_data else {}),
         "opened_on": run.opened_on,
         "opened_by_operator": run.opened_by_operator,
         "duplicate": duplicate,

@@ -197,6 +197,9 @@ def _scanner_command_catalog(quantity_steps=None, number_steps=None):
         ("Production Material and WIP", [
             ("Start Material Run / Configured Hopper", "CFG:CMD:START_MATERIAL_RUN", ""),
             ("Material Run: Scan Output Boundary Next", "CFG:CMD:MATERIAL_RUN_BOUNDARY", ""),
+            ("Material Run: Scan Compound Bag Data", "CFG:CMD:MATERIAL_RUN_DATA", ""),
+            ("Material Run: Clear Bag Data", "CFG:CMD:MATERIAL_RUN_DATA_CLEAR", ""),
+            ("Material Run: Camera Scan Bag Data", "CFG:CMD:MATERIAL_RUN_DATA_CAMERA", ""),
             ("Receipt: Use Printed Expiry", "CFG:CMD:RECEIPT_USE_PRINTED_EXPIRY", ""),
             ("Receipt: Use Standard Expiry", "CFG:CMD:RECEIPT_STANDARD_EXPIRY", ""),
             ("Receipt: Scan Finished Batch Next", "CFG:CMD:RECEIPT_BATCH", ""),
@@ -1002,7 +1005,7 @@ def get_card_context(token, operator_session_token=None):
                 execution["material_run"] = frappe.db.get_value(
                     "CFG Kanban Operation Material Run",
                     execution.open_material_run,
-                    ["name", "status", "run_number", "output_serial_boundary", "opened_on"],
+                    ["name", "status", "run_number", "output_serial_boundary", "printed_expiry", "opened_on"],
                     as_dict=True,
                 )
             else:
@@ -1033,6 +1036,10 @@ def get_card_context(token, operator_session_token=None):
                 "yield_override": _work_order_yield_context(execution),
                 "work_order": frappe.db.get_value("Job Card", execution.job_card, "work_order") if execution.job_card else None,
             }
+            if (card.get("material_run_data_input") == "Normal and CMD" and
+                    execution.material_run_control in ("Optional", "Required Before Progress")):
+                from cfg_kanban.services.material_run_scan_data import schema_for
+                execution["material_run_context"]["data_scan_schema"] = schema_for(execution, card.name)
         if job_ownership and executions:
             transfer_execution = next(
                 (

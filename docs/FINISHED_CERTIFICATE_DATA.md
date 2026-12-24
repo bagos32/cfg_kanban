@@ -39,7 +39,7 @@ No independent Certificate Process is required merely to inherit manufacturing m
 
 ## Floor operation
 
-1. Use the existing Process Card, Start Material Run and Start Operation workflow. Scan actual material quantity, source Stock Tag/current container fill, and output boundary when required.
+1. Use the existing Process Card, Start Material Run and Start Operation workflow. Scan actual material quantity, source Stock Tag/current container fill, and output boundary when required. Optionally enable [Card-configured CMD scanning](MATERIAL_RUN_COMPOUND_SCAN.md) to reuse the Certification bag data QR for the boundary/date fields. This does not replace the physical source scan or authoritative certificate evidence.
 2. Report actual progress. The server validates material use and freezes the selected fields before recording the report. Mixed shared values in one report are rejected. Unused draws and unconsumed BOM requirements do not contribute.
 
    The exact consuming Progress must also be the Progress selected for its finished declaration. Material use recorded only in another operation is not borrowed from a WO-wide pool. Such a process needs an explicit traceable cross-operation allocation before using this feature.

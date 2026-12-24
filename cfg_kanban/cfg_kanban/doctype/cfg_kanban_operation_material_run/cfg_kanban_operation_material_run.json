@@ -9,7 +9,7 @@
  "field_order": [
   "status", "run_number", "context_section", "kanban_cycle", "kanban_master",
   "process_execution", "runtime_allocation", "work_order", "job_card", "operation",
-  "workstation", "boundary_section", "output_serial_boundary","operation_hopper","operation_hopper_fill","hopper_reserved_qty","hopper_used_qty", "material_draw_count",
+  "workstation", "boundary_section", "output_serial_boundary","printed_expiry","material_run_data_json","operation_hopper","operation_hopper_fill","hopper_reserved_qty","hopper_used_qty", "material_draw_count",
   "drawn_qty", "used_qty", "carry_forward_qty", "released_qty", "progress", "audit_section",
   "opened_on", "opened_by_operator", "operator_session", "terminal_user", "closed_on",
   "cancelled_on", "cancellation_reason", "active_execution_key", "material_draw_fingerprint", "idempotency_key"
@@ -48,7 +48,9 @@
   {"fieldname":"operation_hopper","label":"Operation Hopper","fieldtype":"Link","options":"CFG Kanban Handling Unit","read_only":1},
   {"fieldname":"operation_hopper_fill","label":"Operation Hopper Fill","fieldtype":"Link","options":"CFG Kanban Operation Hopper Fill","read_only":1},
   {"fieldname":"hopper_reserved_qty","label":"Reserved Hopper Qty","fieldtype":"Float","default":"0","read_only":1},
-  {"fieldname":"hopper_used_qty","label":"Used Hopper Qty","fieldtype":"Float","default":"0","read_only":1}
+  {"fieldname":"hopper_used_qty","label":"Used Hopper Qty","fieldtype":"Float","default":"0","read_only":1},
+  {"fieldname":"printed_expiry","label":"Scanned Printed Expiry","fieldtype":"Date","read_only":1,"description":"Operator-confirmed label data; does not change the source tag or issue a certificate."},
+  {"fieldname":"material_run_data_json","label":"Confirmed Material Run Label Data","fieldtype":"Code","options":"JSON","read_only":1}
  ],
  "permissions": [
   {"role":"Manufacturing User","read":1,"print":1},

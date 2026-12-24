@@ -68,7 +68,7 @@ Maximum payload is 4,096 characters; at most 24 released fields, 140 characters 
 5. Existing expiry/serial field-arm commands still work. Good/Reject quantities, physical tags, Confirm and Cancel retain their established roles.
 6. Scan Confirm once. Pending/retry reports retain their original values and event token. Repeated value scans merely replace staged values. Invalid scans preserve prior values and restore focus.
 
-A compound `CMD:` payload outside an editable certificate context is refused; it is never treated as a Stock Tag or Card. Work/session changes during a preview prevent its result from populating another form.
+A compound `CMD:` payload is accepted in editable Certificate Progress/Completion and in the opt-in Material Run context configured on its Card. Outside these contexts it is refused; it is never treated as a Stock Tag or Card. See [Card settings for Material Run scanning](MATERIAL_RUN_COMPOUND_SCAN.md). Work/session changes during a preview prevent its result from populating another form.
 
 ## Configure finished Batch inheritance
 

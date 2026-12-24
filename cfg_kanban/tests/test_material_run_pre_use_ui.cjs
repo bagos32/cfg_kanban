@@ -33,6 +33,7 @@ async function runTests(root=path.resolve(__dirname,'../..')) {
                     for(const field of options.fields)if(field.fieldname)this.values[field.fieldname]=field.default;
                     this.$wrapper={is:()=>this.visible};h.dialogs.push(this);}
                 set_value(key,value){this.values[key]=value;return Promise.resolve();}
+                set_values(values){Object.assign(this.values,values);return Promise.resolve();}
                 get_value(key){return this.values[key];}
                 set_df_property(name,key,value){this.props[name+':'+key]=value;}
                 get_field(name){return {df:{read_only:this.props[name+':read_only']},$input:{on(){},val(){}},$wrapper:{html:value=>{h.guides[name]=value;}},set_focus:()=>h.focus++};}
@@ -40,11 +41,11 @@ async function runTests(root=path.resolve(__dirname,'../..')) {
                 show(){}
                 hide(){this.visible=false;if(this.onhide)this.onhide();}
             }}};
-        const api=new Function('state','frappe','__','scanner_command_message','load_card','bind_confirmation_scanner','window',
+        const api=new Function('state','frappe','__','scanner_command_message','load_card','bind_confirmation_scanner','window','open_camera_scanner',
             candidates+dialogs+'\nreturn {open:open_material_run_dialog,candidates:material_run_candidates};')(
                 h.state,frappe,value=>value,value=>h.messages.push(value),async()=>{},
                 (dialog,focus,values,field)=>{dialog.cfg_scanner_selection_values=values;dialog.cfg_scanner_selection_field=field;h.state.active_command_dialog=dialog;dialog.onhide=()=>{h.state.active_command_dialog=null;h.focus++;};},
-                {setTimeout:fn=>fn(),CFGNumberInput:require(path.join(root,'cfg_kanban/public/js/number_input.js'))});
+                {setTimeout:fn=>fn(),CFGNumberInput:require(path.join(root,'cfg_kanban/public/js/number_input.js'))},callback=>{h.cameraCallback=callback;});
         h.open=api.open;h.candidates=api.candidates;h.dialog=()=>h.dialogs.at(-1);
         const scan=new Function('frappe','__','window',scanner+'\nreturn handle_confirmation_scanner_value;')(
             frappe,value=>value,{setTimeout:fn=>fn(),CFGNumberInput:require(path.join(root,'cfg_kanban/public/js/number_input.js'))});
@@ -57,6 +58,67 @@ async function runTests(root=path.resolve(__dirname,'../..')) {
         return h;
     }
     const cases=[];const test=(name,fn)=>cases.push([name,fn]);
+    function compound(h){
+        const schema={schema_hash:'SCHEMA',boundary_field:'first_output_serial',expiry_field:'printed_expiry',fields:[
+            {field_key:'first_output_serial',label:'Boundary'},{field_key:'printed_expiry',label:'Expiry'}]};
+        Object.assign(h.state.context.executions[0].material_run_context,{data_scan_schema:schema,boundary_mode:'Every Material Run',boundary_required:true});
+        const previous=h.respond;
+        h.respond=async request=>{
+            if(request.method.endsWith('identify_material_run_scan') && request.args.scan_value.startsWith('CMD:')){
+                if(request.args.scan_value==='CMD:BAD:x')throw Error('Unavailable identifier');
+                return {message:{scan_type:'Data',schema_hash:'SCHEMA',values:{first_output_serial:'001234',printed_expiry:'2027-06-30'},boundary:'001234',printed_expiry:'2027-06-30'}};
+            }
+            return previous(request);
+        };
+    }
+    test('same compound bag QR fills boundary and expiry through global scanner routing',async()=>{
+        const h=harness();compound(h);await h.open();
+        assert.equal(await h.globalScan('CMD:DATE:2027-06-30CMD:BOUNDARY:001234'),true);
+        assert.equal(h.dialog().get_value('output_serial_boundary'),'001234');assert.equal(h.dialog().get_value('printed_expiry'),'2027-06-30');
+        assert(h.guides.material_run_data_review.includes('2027-06-30'));assert(h.guides.material_run_data_review.includes('001234'));
+        assert.equal(h.calls[0].args.kanban_card,'CARD');assert(!h.calls.some(r=>r.method.endsWith('start_scanner_run')));
+        await h.source();await h.scan('CFG:CMD:CONFIRM');
+        const args=h.calls.at(-1).args;assert.equal(args.printed_expiry,'2027-06-30');
+        assert.equal(JSON.parse(args.material_run_data).values.first_output_serial,'001234');assert.equal(args.kanban_card,'CARD');
+    });
+    test('enabled card still accepts normal plain numbers and +number without requiring a CMD label',async()=>{
+        const h=harness();compound(h);await h.open();await h.scan('100');await h.scan('+5');await h.source();await h.scan('CFG:CMD:CONFIRM');
+        const args=h.calls.at(-1).args;assert.equal(args.output_serial_boundary,'105');assert.equal(args.material_run_data,undefined);
+    });
+    test('numeric add after CMD updates the reviewed boundary while keeping its expiry',async()=>{
+        const h=harness();compound(h);await h.open();await h.scan('CMD:DATE:2027-06-30CMD:BOUNDARY:001234');await h.scan('+1');await h.source();await h.scan('CFG:CMD:CONFIRM');
+        const args=h.calls.at(-1).args;assert.equal(args.output_serial_boundary,'001235');assert.equal(args.printed_expiry,'2027-06-30');
+        assert.equal(JSON.parse(args.material_run_data).values.first_output_serial,'001235');
+    });
+    test('compound preview rejection leaves existing values untouched and restores focus',async()=>{
+        const h=harness();compound(h);await h.open();await h.scan('CMD:DATE:2027-06-30CMD:BOUNDARY:001234');
+        await assert.rejects(h.scan('CMD:BAD:x'));assert.equal(h.dialog().get_value('output_serial_boundary'),'001234');assert.equal(h.dialog().get_value('printed_expiry'),'2027-06-30');assert(h.focus>0);
+        await h.scan('CFG:CMD:CONFIRM');assert(!h.calls.some(r=>r.method.endsWith('start_scanner_run')));
+    });
+    test('clear command removes mistaken label data and keeps selected physical materials',async()=>{
+        const h=harness();compound(h);await h.open();await h.source();await h.scan('CMD:BOUNDARY:001234');
+        await h.scan('CFG:CMD:MATERIAL_RUN_DATA_CLEAR');assert.equal(h.dialog().get_value('printed_expiry'),'');assert.equal(h.dialog().get_value('output_serial_boundary'),'');
+        assert.equal(h.dialog().cfg_material_draws.length,1);await h.scan('100');await h.scan('CFG:CMD:CONFIRM');assert.equal(h.calls.at(-1).args.material_run_data,undefined);
+    });
+    test('camera and touch Read Scan use the same compound data path',async()=>{
+        const h=harness();compound(h);await h.open();await h.scan('CFG:CMD:MATERIAL_RUN_DATA_CAMERA');
+        await h.cameraCallback('CMD:DATE:2027-06-30CMD:BOUNDARY:001234');assert.equal(h.dialog().get_value('output_serial_boundary'),'001234');
+        await h.dialog().set_value('material_source_scan','CMD:BOUNDARY:001234');await h.dialog().options.fields.find(f=>f.fieldname==='read_material_source').click();
+        assert.equal(h.dialog().get_value('material_source_scan'),'');assert.equal(h.dialog().get_value('printed_expiry'),'2027-06-30');
+    });
+    test('late compound result cannot fill a switched operator or closed dialog',async()=>{
+        for(const action of ['switch','close']){
+            const h=harness();compound(h);await h.open();let finish;h.respond=()=>new Promise(resolve=>finish=resolve);
+            const pending=h.scan('CMD:BOUNDARY:001234');await Promise.resolve();await Promise.resolve();await Promise.resolve();
+            if(action==='switch')h.state.session_token='OTHER';else h.dialog().hide();
+            finish({message:{scan_type:'Data',schema_hash:'SCHEMA',values:{first_output_serial:'001234'},boundary:'001234'}});await pending;
+            assert.equal(h.dialog().get_value('output_serial_boundary'),'');
+        }
+    });
+    test('duplicate label scans only stage data and one confirmation creates one run request',async()=>{
+        const h=harness();compound(h);await h.open();await h.scan('CMD:BOUNDARY:001234');await h.scan('CMD:BOUNDARY:001234');
+        await h.source();await h.scan('CFG:CMD:CONFIRM');await h.scan('CFG:CMD:CONFIRM');assert.equal(h.calls.filter(r=>r.method.endsWith('start_scanner_run')).length,1);
+    });
     test('Ready operations can prepare; blocked and terminal operations are excluded',async()=>{
         const h=harness(7);const statuses=['Ready','In Progress','Paused','Blocked','Not Ready','Completed','Cancelled'];
         h.state.context.executions.forEach((row,index)=>{row.status=statuses[index];});

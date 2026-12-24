@@ -40,6 +40,9 @@ class CFGKanbanCard(Document):
         self._copy_master_context()
         from cfg_kanban.services.card_signal_approval import validate_card_policy
         validate_card_policy(self)
+        if self.get("material_run_data_input") not in (None, "", "Normal Flow"):
+            from cfg_kanban.services.material_run_scan_data import validate_card
+            validate_card(self)
         self._validate_crew_requirement()
         self._validate_job_owner_policy(production_types)
         self._validate_job_role_requirements(production_types)

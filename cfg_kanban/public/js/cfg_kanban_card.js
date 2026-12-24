@@ -1,5 +1,6 @@
 frappe.ui.form.on("CFG Kanban Card", {
 	setup(frm) {
+        frm.set_query("material_run_data_certificate_type",()=>({filters:{active:1,docstatus:1}}));
 		frm.set_query("operation", () => ({
 			query: "cfg_kanban.api.form_queries.master_operations",
 			filters: { kanban_master: frm.doc.kanban_master || "" },
@@ -43,6 +44,8 @@ frappe.ui.form.on("CFG Kanban Card", {
 				});
 			});
 	},
+    material_run_data_input: cfg_material_run_scan_choices,
+    material_run_data_certificate_type: cfg_material_run_scan_choices,
 	operation(frm) {
 		if (!frm.doc.kanban_master || !frm.doc.operation) {
 			frm.set_value({ workstation: null, handoff_mode: null });
@@ -58,6 +61,7 @@ frappe.ui.form.on("CFG Kanban Card", {
 	},
 	card_type(frm) {
 		const production = ["Physical Unit Card", "Physical Batch Card", "Process Kanban", "Station Kanban"].includes(frm.doc.card_type);
+        if(!production && frm.doc.material_run_data_input === "Normal and CMD")frm.set_value("material_run_data_input","Normal Flow");
 		const required = ["Process Kanban", "Station Kanban"].includes(frm.doc.card_type);
 		frm.set_df_property("kanban_master", "reqd", production);
 		frm.set_df_property("kanban_qty", "reqd", production);
@@ -98,6 +102,7 @@ frappe.ui.form.on("CFG Kanban Card", {
 		frm.trigger("card_type");
 		refresh_owner_policy_visibility(frm);
 		if (frm.is_new()) return;
+        if(frm.doc.material_run_data_input === "Normal and CMD" && frm.doc.material_run_data_certificate_type)cfg_material_run_scan_choices(frm);
 		if(frm.doc.adhoc_enabled)frm.add_custom_button(__("Check Voice Runtime"),async()=>{const result=await frappe.call({method:"cfg_kanban.services.task_voice.inspect_runtime"});frappe.msgprint(__("Voice decoder ready: {0}; isolated: {1}",[result.message.decoder_version,result.message.isolated]));});
 		frm.add_custom_button(__("Open Operator Console"), () => {
 			frappe.set_route("kanban-operator");
@@ -161,6 +166,22 @@ frappe.ui.form.on("CFG Kanban Card", {
 		}
 	},
 });
+
+async function cfg_material_run_scan_choices(frm) {
+    if(frm.doc.material_run_data_input !== "Normal and CMD" || !frm.doc.material_run_data_certificate_type)return;
+    if(frm.is_new())return frappe.msgprint(__("Save the Card with Normal Flow first, then configure its scan commands."));
+    const card=frm.doc.name,type=frm.doc.material_run_data_certificate_type;
+    const response=await frappe.call({method:"cfg_kanban.services.material_run_scan_data.configuration_options",args:{card_name:card,certificate_type:type}});
+    if(frm.doc.name!==card || frm.doc.material_run_data_certificate_type!==type || frm.doc.material_run_data_input!=="Normal and CMD")return;
+    const fields=response.message.fields || [];
+    for(const [name,allowed,preferred] of [
+        ["material_run_data_boundary_field",fields.filter(field=>["Data","Integer"].includes(field.data_type)),"first_output_serial"],
+        ["material_run_data_expiry_field",fields.filter(field=>field.data_type==="Date" && field.value_scope==="Shared Value"),"printed_expiry"]]){
+        const options=allowed.map(field=>field.field_key);
+        frm.set_df_property(name,"options",["",...options].join("\n"));
+        if(!options.includes(frm.doc[name]))await frm.set_value(name,options.includes(preferred)?preferred:"");
+    }
+}
 
 async function refresh_owner_policy_visibility(frm, known_control_type = null) {
 	const production_card = ["Physical Unit Card", "Physical Batch Card", "Process Kanban", "Station Kanban"]

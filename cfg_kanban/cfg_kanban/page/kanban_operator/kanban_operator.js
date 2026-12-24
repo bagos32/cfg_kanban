@@ -325,7 +325,8 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		if (!value) return;
 		state.last_operator_interaction_at = Date.now();
 		scan.set_value("");
-		if (/^CMD:/i.test(value) && !state.active_certificate_dialog?.dialog?.$wrapper?.is(":visible")) return scanner_command_message(__("Open Report Certificate Progress or Complete Certificate Process before scanning certificate data."));
+		if (/^CMD:/i.test(value) && !state.active_certificate_dialog?.dialog?.$wrapper?.is(":visible") &&
+                !(state.active_command_dialog?.cfg_material_run_dialog && state.active_command_dialog.$wrapper?.is(":visible"))) return scanner_command_message(__("Open Report Certificate Progress or Complete Certificate Process, or Start Material Run on a Card with scan commands enabled, before scanning CMD data."));
 		if (state.active_output_declaration) return state.active_output_declaration.scan(value);
 		if (state.opening_output_declaration) return scanner_command_message(__("Wait for output declaration to open, then scan again."));
 		const trace_dialog = state.active_material_trace_dialog?.dialog;
@@ -377,6 +378,10 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 	async function dispatch_scanner_command(raw_value) {
 		const value = raw_value.toUpperCase();
         const number_dialog = state.active_command_dialog;
+        if (/^CMD:/i.test(raw_value) && number_dialog?.cfg_material_run_dialog && number_dialog.$wrapper?.is(":visible")) {
+            await handle_confirmation_scanner_value(number_dialog, raw_value);
+            return true;
+        }
         if (number_dialog?.cfg_accept_number_scans && number_dialog.$wrapper?.is(":visible") &&
             (window.CFGNumberInput?.parse(raw_value) || value.startsWith("+"))) {
             await handle_confirmation_scanner_value(number_dialog, raw_value);
@@ -415,6 +420,9 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			CLOSE_CYCLE: close_context_runtime_cycle,
 			START_MATERIAL_RUN: open_material_run_dialog,
             MATERIAL_RUN_BOUNDARY: material_run_boundary_command,
+            MATERIAL_RUN_DATA: () => material_run_data_command("scan"),
+            MATERIAL_RUN_DATA_CLEAR: () => material_run_data_command("clear"),
+            MATERIAL_RUN_DATA_CAMERA: () => material_run_data_command("camera"),
 			NEXT_MATERIALS: () => page_material_choices("CFG:CMD:NEXT_MATERIALS"),
 			PREVIOUS_MATERIALS: () => page_material_choices("CFG:CMD:PREVIOUS_MATERIALS"),
             APPROVE_WO_YIELD: () => open_work_order_yield_override(false),
@@ -1134,6 +1142,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			<p>${__("An unacknowledged Certificate Progress report is saved in this browser. Reopen and scan Confirm to retry the same micro-lot unchanged; Cancel and refresh retain it. Corrections are enabled only after the server confirms rejection. Do not clear browser storage or repeat the micro-lot in another browser.")}</p>
 			<p>${__("Start Material Run enforces warehouse-local FEFO and rejects expired tags. An unrestricted supervisor can scan CFG:CMD:APPROVE_MATERIAL_FEFO_OVERRIDE, select the Work Order context with CFG:SELECT:n, scan a reason, then Confirm. The approval covers the entire Work Order and all later micro-runs/cards; CFG:CMD:REVOKE_MATERIAL_FEFO_OVERRIDE revokes it. Expired material is never allowed. Cancel safely closes either dialog.")}</p>
             <p>${__("Number Input labels: Scanner Help → Print Command Labels → Number Input Values creates Plain Numbers and Add Numbers QR codes. In Start Material Run, 100 sets New Output Boundary; +5 changes 100 to 105 (blank starts at zero). These raw numbers do not change Material Quantity; use CFG:QTY:MATERIAL:n for that. Numeric physical source IDs keep their server lookup priority. Scan CFG:CMD:MATERIAL_RUN_BOUNDARY first to explicitly use a conflicting number as the boundary. Addition to text is refused; existing numbered selection and other pages retain their own rules.")}</p>
+            <p>${__("Card → Material Run Scan Commands: Normal Flow preserves existing scanning. Normal and CMD also accepts the same compound bag QR as Certification, using the approved Certificate Type identifiers and configured boundary/expiry fields. CMD: data fills reviewed fields; scans without CMD: follow normal source, quantity, hopper and boundary rules. Scan CFG:CMD:MATERIAL_RUN_DATA for guidance, MATERIAL_RUN_DATA_CAMERA for the camera, or MATERIAL_RUN_DATA_CLEAR to remove a mistaken label. All actions use CFG:CMD:. A data QR never replaces the physical source tag or changes its certificate. Confirm records the run; Cancel restores focus.")}</p>
 			<p>${__("Start Material Run shows an ordered Ready to confirm checklist: new output boundary when required, destination Hopper if configured, previous-operation Hopper input, then each configured material quantity and physical source. Red rows show missing/invalid evidence; green rows show checked quantities and sources. Recognized physical sources may be scanned out of order and map by Item. A source-first scan waits for quantity. CFG:SELECT:n selects a material; NEXT_MATERIALS/PREVIOUS_MATERIALS page choices. CFG:CMD:MATERIAL_RUN_BOUNDARY explicitly captures the new output boundary next; incoming source boundaries never replace it. Touch uses Apply Quantity and Read Scan. Confirm rechecks stock, FEFO and input certificates; Cancel returns scanner focus.")}</p>
 			<p>${__("Work Order yield/quantity exceptions: scan CFG:CMD:APPROVE_WO_YIELD or CFG:CMD:REVOKE_WO_YIELD, choose context, scan reason and Confirm. Corrections: CFG:CMD:CORRECT_MATERIAL_USE, choose operation then allocation with CFG:SELECT:n, scan CFG:QTY:MATERIAL:n and a reason, then Confirm. Cancel is safe. Submitted ERP records require controlled recovery. For certificate-controlled material, prepare Start Material Run with Quantity, source tag and Confirm while Ready, then Start Operation. Both input gate stages are checked before each run and again at progress. Progress actual material quantities use each component stock UOM. Lists use ten numbered choices per page; CFG:CMD:NEXT_MATERIALS and CFG:CMD:PREVIOUS_MATERIALS change pages.")}</p>
 			<p>${__("Compound certificate data QR")}: <code>CMD:DATE:2027-06-30CMD:BOUNDARY:001234</code> (${__("or use && between segments; identifiers follow the released certificate schema")}). <code>CFG:CMD:CERTIFICATE_DATA</code> ${__("opens numbered configured fields; Camera Scan Certificate Data uses the same validator. Invalid scans keep previous values. Scan Confirm to record, Cancel to close.")} <code>CFG:CMD:RECEIPT_VERIFY_BINDINGS</code> ${__("reviews and confirms certified input mappings before manufacture; required Automatic bindings cannot be bypassed.")}</p>
@@ -2721,6 +2730,8 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		}]));
 		let queue = Promise.resolve();
 		const context = () => contexts[dialog.get_value("execution_name")];
+		const owner_session = state.session_token, owner_employee = state.operator?.employee, owner_card = state.context.card.name;
+		const same_owner = () => state.session_token === owner_session && state.operator?.employee === owner_employee && state.context?.card?.name === owner_card;
 		const focus = () => { if (dialog.$wrapper.is(":visible")) window.setTimeout(() => dialog.get_field("scanner_command").set_focus(), 80); };
 		const refresh = () => refresh_material_run_guide(dialog, context(), options);
 		const lock = () => { dialog.cfg_selection_locked = true; dialog.set_df_property("execution_name", "read_only", 1); };
@@ -2733,7 +2744,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		};
 		const enqueue = task => {
 			const next = queue.catch(() => {}).then(async () => {
-				if (!dialog.$wrapper.is(":visible") || !editable()) return;
+				if (!dialog.$wrapper.is(":visible") || !same_owner() || !editable()) return;
 				try { return await task(); }
 				catch (error) { dialog.cfg_material_scan_error = material_run_error_message(error); throw error; }
 				finally { refresh(); focus(); }
@@ -2746,6 +2757,11 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			{fieldname:"execution_name",label:__("Operation Context"),fieldtype:"Select",options:(candidates.length === 1 ? values : ["",...values]).join("\n"),default:candidates.length === 1 ? values[0] : "",read_only:candidates.length === 1},
 			{fieldname:"material_draw_summary",fieldtype:"HTML"},
 			{fieldname:"output_serial_boundary",label:__("New Output Boundary"),fieldtype:"Data",description:__("Scan 100 to set this boundary, or +5 to add five. Blank starts at zero for addition. Incoming source boundaries stay on their original records.")},
+            {fieldname:"printed_expiry",label:__("Printed Expiry (Bag Label)"),fieldtype:"Date",hidden:1,description:__("Observed label date. Source certificates, expiry gates and Manufacture remain authoritative.")},
+            {fieldname:"material_run_data_review",fieldtype:"HTML"},
+            {fieldname:"scan_run_data",label:__("Scan Compound Bag Data"),fieldtype:"Button",hidden:1,click:()=>dialog.cfg_material_run_data_handler("scan")},
+            {fieldname:"clear_run_data",label:__("Clear Bag Data"),fieldtype:"Button",hidden:1,click:()=>dialog.cfg_material_run_data_handler("clear")},
+            {fieldname:"camera_run_data",label:__("Camera Scan Bag Data"),fieldtype:"Button",hidden:1,click:()=>dialog.cfg_material_run_data_handler("camera")},
             {fieldname:"scan_boundary_next",label:__("Scan Output Boundary Next"),fieldtype:"Button",click:()=>dialog.cfg_boundary_capture_handler()},
 			{fieldname:"material_quantity",label:__("Material Quantity"),fieldtype:"Float",default:0},
 			{fieldname:"apply_material_quantity",label:__("Apply Quantity"),fieldtype:"Button",click:()=>dialog.cfg_quantity_handler(Number(dialog.get_value("material_quantity") || 0))},
@@ -2756,7 +2772,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			if (dialog.cfg_material_run_submitting) return;
 			let tail;
 			do { tail = queue;await tail.catch(() => {}); } while (tail !== queue);
-			if (dialog.cfg_material_run_submitting || !dialog.$wrapper.is(":visible")) return;
+			if (dialog.cfg_material_run_submitting || !dialog.$wrapper.is(":visible") || !same_owner()) return;
 			const current = context();
 			if (!current || current.open_run) {
 				frappe.show_alert({message:current?.open_run ? __("Material Run {0} is already open.",[current.open_run.name]) : __("Select the exact operation first."),indicator:"orange"});return focus();
@@ -2766,6 +2782,8 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			const args = {execution_name:dialog.get_value("execution_name"),output_serial_boundary:dialog.get_value("output_serial_boundary"),
 				material_draws:JSON.stringify(dialog.cfg_material_draws || []),hopper_scan:dialog.cfg_hopper_scan || null,
 				event_token:dialog.cfg_material_run_event_token,operator_session_token:state.session_token};
+            const data = data_values();
+            if (data && Object.keys(data.values).length) Object.assign(args,{material_run_data:JSON.stringify(data),printed_expiry:dialog.get_value("printed_expiry") || null,kanban_card:owner_card});
 			if (dialog.cfg_material_run_pending_request && JSON.stringify(args) !== JSON.stringify(dialog.cfg_material_run_pending_request)) return frappe.throw(__("Retry the original confirmation data or Cancel and reload to reconcile the run."));
 			dialog.cfg_material_run_pending_request = args;dialog.cfg_material_run_submitting = true;
 			try {
@@ -2782,6 +2800,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			} finally { dialog.cfg_material_run_submitting = false; refresh(); focus(); }
 		}});
         dialog.cfg_accept_number_scans = true;
+        dialog.cfg_material_run_dialog = true;
 		dialog.cfg_material_sources = {};
 		dialog.cfg_material_draws = [];
 		dialog.cfg_pending_material_qty = 0;
@@ -2789,6 +2808,38 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		dialog.cfg_require_prefixed_selection = true;
 		dialog.cfg_material_run_generation = 0;
 		const state_for = rule => dialog.cfg_material_sources[rule.rule_row] ||= {qty:0,scan_value:null,preview:null,validated:false,error:""};
+        const data_values = () => {
+            const schema = context()?.data_scan_schema;
+            if (!schema) return null;
+            const values = {...(dialog.cfg_run_data_values || {})};
+            if (schema.boundary_field && Object.keys(values).length) {
+                const boundary = dialog.get_value("output_serial_boundary");
+                if (boundary !== null && boundary !== undefined && boundary !== "") values[schema.boundary_field] = boundary;
+                else delete values[schema.boundary_field];
+            }
+            if (schema.expiry_field) {
+                const date = dialog.get_value("printed_expiry");
+                if (date) values[schema.expiry_field] = date;
+                else delete values[schema.expiry_field];
+            }
+            return {schema_hash:schema.schema_hash,values};
+        };
+        const data_action = async action => {
+            if (!context()?.data_scan_schema) return frappe.throw(__("Enable Normal and CMD in this Card's Material Run Scan Commands settings, then reopen this form."));
+            if (action === "clear") {
+                dialog.cfg_run_data_values = {};
+                await dialog.set_value("printed_expiry","");
+                await dialog.set_value("output_serial_boundary","");
+                dialog.cfg_capture_boundary = false;dialog.cfg_material_scan_error = "";
+                return;
+            }
+            if (action === "camera") return open_camera_scanner(value=>{
+                if (!same_owner() || !dialog.$wrapper.is(":visible")) return scanner_command_message(__("Work context changed; reopen the camera."));
+                return dialog.cfg_raw_scanner_handler(value);
+            });
+            frappe.show_alert({message:__("Scan the same CMD: bag data label used by Certification. Plain scans still follow the normal flow."),indicator:"green"});
+        };
+        dialog.cfg_material_run_data_handler = action => enqueue(()=>data_action(action));
 		const sync_draws = () => {
 			dialog.cfg_material_draws = (context()?.material_rules || []).flatMap(rule => {
 				const row = dialog.cfg_material_sources[rule.rule_row];
@@ -2801,7 +2852,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			if (!(row.qty > 0) || !row.scan_value) return;
 			try {
 				const preview = supplied && Number(supplied.qty) === row.qty ? supplied : (await frappe.call({method:"cfg_kanban.services.operation_material_runs.preview_material_draw",args:{execution_name:dialog.get_value("execution_name"),scan_value:row.scan_value,quantity:row.qty,operator_session_token:state.session_token},freeze:true,freeze_message:__("Checking source material...")})).message;
-				if (generation !== dialog.cfg_material_run_generation || !dialog.$wrapper.is(":visible")) return;
+				if (generation !== dialog.cfg_material_run_generation || !dialog.$wrapper.is(":visible") || !same_owner()) return;
 				if (preview.rule_row !== rule.rule_row) frappe.throw(__("The source item changed; scan its current tag again."));
 				row.preview = preview;row.validated = true;dialog.cfg_material_scan_error = "";
 				if (preview.material_rotation?.rotation_override) frappe.show_alert({message:__("Using active full Work Order FEFO override {0}",[preview.material_rotation.rotation_override]),indicator:"orange"},8);
@@ -2831,7 +2882,11 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			dialog.cfg_material_sources = {};dialog.cfg_material_draws = [];dialog.cfg_pending_material_qty = 0;
 			dialog.cfg_hopper_scan = null;dialog.cfg_hopper_preview = null;dialog.cfg_hopper_error = "";dialog.cfg_active_material_rule = null;
 			dialog.cfg_material_scan_error = "";dialog.cfg_capture_boundary = false;dialog.cfg_selection_locked = false;dialog.cfg_material_page = 0;
+			dialog.cfg_run_data_values = {};
 			await dialog.set_value("output_serial_boundary","");await dialog.set_value("material_quantity",0);
+            await dialog.set_value("printed_expiry","");
+            dialog.set_df_property("printed_expiry","hidden",!contexts[name]?.data_scan_schema?.expiry_field);
+            for (const field of ["scan_run_data","clear_run_data","camera_run_data"]) dialog.set_df_property(field,"hidden",!contexts[name]?.data_scan_schema);
 			dialog.set_df_property("execution_name","read_only",candidates.length === 1);
 			dialog.cfg_numbered_selection_handler = index => {
 				const rule = (contexts[name]?.material_rules || [])[(dialog.cfg_material_page || 0)*10+index];
@@ -2871,14 +2926,25 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			const current = context();if (!current) return frappe.show_alert({message:__("Select the exact operation first."),indicator:"orange"});
 			if (current.open_run) return frappe.show_alert({message:__("Material Run {0} is already open. Scan Cancel to return.",[current.open_run.name]),indicator:"blue"});
 			const value = String(raw || "").trim();if (!value) return;
+            const data_command = {"CFG:CMD:MATERIAL_RUN_DATA":"scan","CFG:CMD:MATERIAL_RUN_DATA_CLEAR":"clear","CFG:CMD:MATERIAL_RUN_DATA_CAMERA":"camera"}[value.toUpperCase()];
+            if (data_command) return data_action(data_command);
 			if (value.toUpperCase() === "CFG:CMD:MATERIAL_RUN_BOUNDARY") return dialog.cfg_boundary_capture_handler();
 			if (/^CFG:CMD:(NEXT|PREVIOUS)_MATERIALS$/i.test(value)) return dialog.cfg_material_page_handler(value);
             const number = window.CFGNumberInput.parse(value);
 
 			const generation = dialog.cfg_material_run_generation, quantity_before = dialog.get_value("material_quantity");
-			const classified = (await frappe.call({method:"cfg_kanban.services.operation_material_runs.identify_material_run_scan",args:{execution_name:dialog.get_value("execution_name"),scan_value:value,quantity:Number(dialog.cfg_pending_material_qty || 0),capture_boundary:dialog.cfg_capture_boundary ? 1 : 0,operator_session_token:state.session_token},freeze:true,freeze_message:__("Checking scanned identity...")})).message;
-			if (generation !== dialog.cfg_material_run_generation || !dialog.$wrapper.is(":visible")) return;
-			if (classified.scan_type === "Boundary") {
+			const classified = (await frappe.call({method:"cfg_kanban.services.operation_material_runs.identify_material_run_scan",args:{execution_name:dialog.get_value("execution_name"),scan_value:value,quantity:Number(dialog.cfg_pending_material_qty || 0),capture_boundary:dialog.cfg_capture_boundary ? 1 : 0,operator_session_token:owner_session,
+                ...(/^CMD:/i.test(value) ? {kanban_card:owner_card,staged_data:JSON.stringify(data_values() || {})} : {})},freeze:true,freeze_message:__("Checking scanned identity...")})).message;
+			if (generation !== dialog.cfg_material_run_generation || !dialog.$wrapper.is(":visible") || !same_owner()) return;
+            if (classified.scan_type === "Data") {
+                if (!current.data_scan_schema || classified.schema_hash !== current.data_scan_schema.schema_hash) return frappe.throw(__("The Card's CMD settings changed; reopen this form and rescan."));
+                const updates = {};
+                if (classified.boundary !== null && classified.boundary !== undefined) updates.output_serial_boundary = classified.boundary;
+                if (classified.printed_expiry) updates.printed_expiry = classified.printed_expiry;
+                await dialog.set_values(updates);
+                dialog.cfg_run_data_values = classified.values;dialog.cfg_capture_boundary = false;
+                frappe.show_alert({message:__("Bag label data filled. Review boundary and expiry, scan the actual material source, then Confirm."),indicator:"green"});
+			} else if (classified.scan_type === "Boundary") {
                 if (current.boundary_mode === "None" && !current.boundary_required) return frappe.throw(__("This operation is not configured to capture an output boundary."));
                 if (value.startsWith("+") && !number) return frappe.throw(__("Scan a valid +number, such as +5."));
 				if (dialog.get_value("output_serial_boundary") && !dialog.cfg_capture_boundary && !number) return frappe.throw(__("The output boundary is already set. Use Scan Output Boundary Next to replace it."));
@@ -2914,6 +2980,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		});
 		dialog.show();
 		dialog.get_field("output_serial_boundary").$input.on("change.cfg_run_boundary",()=>{if(!editable())return;lock();dialog.cfg_material_scan_error="";refresh();});
+        dialog.get_field("printed_expiry").$input.on("change.cfg_run_data",()=>{if(!editable())return;lock();dialog.cfg_material_scan_error="";refresh();});
 		if (candidates.length > 1) dialog.get_field("execution_name").$input.on("change.cfg_material_run",()=>{if(!dialog.cfg_selection_locked)load_context(dialog.get_value("execution_name"));});
 		bind_confirmation_scanner(dialog,true,values,"execution_name");
 		if (candidates.length === 1) {await load_context(values[0]);if(selectedResource)await dialog.cfg_raw_scanner_handler(selectedResource);}
@@ -2961,11 +3028,16 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 	function refresh_material_run_guide(dialog, context, options) {
 		if (!context) return;
 		const e=frappe.utils.escape_html, status=material_run_readiness(dialog,context), rules=context.material_rules || [];
-		for (const name of ["output_serial_boundary","material_quantity","material_source_scan"]) {
+		for (const name of ["output_serial_boundary","printed_expiry","material_quantity","material_source_scan"]) {
 			const frozen = !!dialog.cfg_material_run_pending_request;
 			if (!!dialog.get_field(name).df?.read_only !== frozen) dialog.set_df_property(name,"read_only",frozen);
 		}
 		const next=status.rows.find(row=>!row.ready);
+        const schema=context.data_scan_schema;
+        const data={...(dialog.cfg_run_data_values || {})};
+        if(schema?.expiry_field && dialog.get_value("printed_expiry"))data[schema.expiry_field]=dialog.get_value("printed_expiry");
+        if(schema?.boundary_field && data[schema.boundary_field] != null)data[schema.boundary_field]=dialog.get_value("output_serial_boundary");
+        dialog.get_field("material_run_data_review")?.$wrapper.html(schema ? `<div class="alert alert-info"><strong>${__("Card scan commands: Normal and CMD")}</strong><br>${__("CMD: fills the configured label fields; other scans follow the standard flow. Label data does not replace source-tag or certificate validation.")}<br>${schema.fields.filter(field=>data[field.field_key] !== undefined).map(field=>`${e(field.label)}: <strong>${e(String(data[field.field_key]))}</strong>`).join("<br>")}</div>` : "");
 		let instruction = context.open_run ? __("Material Run {0} is already prepared/open. Cancel to return.",[context.open_run.name]) : dialog.cfg_capture_boundary ? __("Scan the new output boundary next.") : next ? `${next.label}: ${next.detail}` : __("Scan Confirm to open the run, or Cancel to leave without recording.");
 		if (!dialog.cfg_hopper_scan && context.hopper_mode === "Fill Hopper") instruction += " " + __("Scan an empty production Hopper");
 		const page=dialog.cfg_material_page || 0;
@@ -2989,6 +3061,12 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		if (dialog?.$wrapper?.is(":visible") && dialog.cfg_boundary_capture_handler) return dialog.cfg_boundary_capture_handler();
 		return scanner_command_message(__("Open Start Material Run before scanning its output boundary command."));
 	}
+
+    function material_run_data_command(action) {
+        const dialog=state.active_command_dialog;
+        if (dialog?.cfg_material_run_dialog && dialog.$wrapper?.is(":visible")) return dialog.cfg_material_run_data_handler(action);
+        return scanner_command_message(__("Open Start Material Run first. Its Card must have Material Run Scan Commands set to Normal and CMD."));
+    }
 
 	function cancel_open_material_run(preferred_execution = null) {
 		const available = material_run_candidates().filter((row) => row.material_run?.status === "Open");
@@ -6092,7 +6170,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			if (["Optional", "Required Before Progress"].includes(row.material_run_control)) {
 				if (row.material_run?.status === "Open") {
 					$row.append(`<div class="mt-2 alert alert-info py-2"><strong>${__("Material Run")}: ${e(row.material_run.name)}</strong> · ${__("Run")} ${e(row.material_run.run_number)}
-						${row.material_run.output_serial_boundary ? ` · ${__("Boundary")}: ${e(row.material_run.output_serial_boundary)}` : ""}</div>`);
+						${row.material_run.output_serial_boundary ? ` · ${__("Boundary")}: ${e(row.material_run.output_serial_boundary)}` : ""}${row.material_run.printed_expiry ? ` · ${__("Printed Expiry")}: ${e(row.material_run.printed_expiry)}` : ""}</div>`);
 					add_action($buttons, __("Cancel Material Run"), "btn-warning", () => cancel_open_material_run(row.name));
 				} else if (["Ready", "In Progress", "Paused"].includes(row.status) && state.operator.permissions.report_progress) {
 					add_action($buttons, __("Start Material Run"), "btn-info", () => open_material_run_dialog(row.name));

@@ -1,0 +1,93 @@
+# Material Run: reuse the Certification bag QR
+
+Base revision: `3c2ec8e`. This implementation extends the existing Operator Panel / PPHU Work Order Card workflow. Live-site and device acceptance are pending.
+
+## What was missing
+
+The configurable `CMD:` parser existed in Certificate Progress and Completion. Start Operation Material Run treated scans as physical identities or plain boundaries, and the main scanner refused compound data outside Certification. There was no Material Run switch on the Card.
+
+The new switch is on **CFG Kanban Card**, not the Operation Profile. It controls data entry, not production approval or stock permissions.
+
+## Configure the existing Card
+
+1. Open the Production Work Order's physical Card, or the relevant Process Kanban / Station Kanban Card. A new Card can first be saved with Normal Flow, then configured.
+2. Expand **Material Run Scan Commands**.
+3. Set **Material Run Scan Commands** (`material_run_data_input`):
+   - **Normal Flow**: default; existing scans work as before. A `CMD:` label produces an explanatory message rather than becoming a fake physical tag or plain boundary.
+   - **Normal and CMD**: recognize the `CMD:` prefix. When a scan has no such prefix, continue through the standard source/hopper/boundary flow.
+4. Set **Bag QR Certificate Type** (`material_run_data_certificate_type`) to the **same approved active Certificate Type/revision** used by the bag's Certificate Process. Its `capture_fields` define the identifiers, types and date formats. This is a source schema, not a new certification action.
+5. Set **CMD Field for New Output Boundary** (`material_run_data_boundary_field`), usually `first_output_serial`. The field must be Data or Integer. Data preserves serial leading zeros.
+6. Set **CMD Field for Printed Expiry** (`material_run_data_expiry_field`), usually `printed_expiry`. It must be a Shared Value Date. At least one boundary/expiry mapping is needed. Other configured fields remain reviewed label metadata.
+7. Save the Card, then close/reopen the Material Run form or reload its Card context. This applies to **new Material Runs** on an existing valid execution; no new WO is required. Existing runs retain their original saved schema and values.
+
+Material Run Control and Output Boundary Requirement remain on the Master's Operation Profile. This switch does not enable disabled Material Run Control or require a boundary where the operation uses None. In a None operation, an encoded boundary remains label metadata and does not set an operational boundary.
+
+## Use the same physical label
+
+Example using the normal approved identifiers:
+
+```text
+CMD:DATE:2027-06-30CMD:BOUNDARY:001234
+```
+
+The existing optional delimiter works too:
+
+```text
+CMD:DATE:2027-06-30&&CMD:BOUNDARY:001234
+```
+
+If Certification uses identifiers such as EXP/START or a configured DDMMYYYY date, select that same Type here. No new hardcoded command branch is needed. The spelling is `CMD:`, matching Certification. Do not prefix this data label with `CFG:CMD:`.
+
+1. Scan/open the eligible production Card, then **Start Material Run**.
+2. Scan the bag data label into **Scanner Input**, use **Read Scan**, or **Camera Scan Bag Data**. No extra arming command is necessary.
+3. The example fills New Output Boundary with `001234`, Printed Expiry with `2027-06-30`, and displays the reviewed label fields. Scanning does not open a run or move stock.
+4. Scan/select the actual physical material Stock Tag or current container fill and its Material Quantity; scan the Hopper if required. A data QR alone does not establish physical stock identity.
+5. Review the checklist and Confirm. The server repeats typed validation, Card/Company/WO/operation scope, normal material/certificate/rotation checks and known certified-source expiry comparison. Start Operation is still required before physical work.
+
+Plain numbers and additive values continue working: `100` sets the boundary, `+5` adds five. An explicitly reviewed numeric change after a compound scan updates the saved boundary while retaining expiry. Existing number-input behavior preserves leading zeros where applicable. Quantity commands remain `CFG:QTY:MATERIAL:n`; numeric tag identities retain their lookup priority.
+
+Use **Clear Bag Data** for a mistaken label. It clears label values, expiry and boundary, retaining the selected physical material quantities/sources. It does not release stock or cancel an existing run.
+
+## Commands and safeguards
+
+| Scanner payload | Touch equivalent / result |
+| --- | --- |
+| `CFG:CMD:START_MATERIAL_RUN` | Existing Start Material Run |
+| `CFG:CMD:MATERIAL_RUN_DATA` | Scan Compound Bag Data; show guidance/focus |
+| `CFG:CMD:MATERIAL_RUN_DATA_CAMERA` | Camera Scan Bag Data |
+| `CFG:CMD:MATERIAL_RUN_DATA_CLEAR` | Clear Bag Data |
+| `CFG:CMD:MATERIAL_RUN_BOUNDARY` | Existing Scan Output Boundary Next |
+| `CFG:CMD:CONFIRM` / `CFG:CMD:CANCEL` | Existing confirm / safe exit |
+
+The three new actions are in Scanner Command Labels and Scanner Help. Unknown/duplicate identifiers, malformed payloads and invalid types reject the whole scan and keep prior values. Confirmation is blocked by a visible scan error until corrected or cleared. Late responses cannot populate a closed form or a different signed-in operator/Card. The original token and reviewed data are retained on uncertain confirmation; a changed retry is refused.
+
+The saved `CFG Kanban Operation Material Run.material_run_data_json` includes the Card, operation, Company, source Certificate Type revision, typed definitions/hash and final values. Its `printed_expiry` field is an operator-confirmed label date. Both are immutable through ordinary form/API writes. Existing start events retain the confirmed data in `payload_json` with the operator/session/WO/operation audit.
+
+These observations do not issue certificates, overwrite a source tag, create stock, create a Batch, or supply missing certificate evidence. An expiry contradicting a known selected source's certified field is rejected. Finished Stock Tag inheritance continues using actual consumed certified sources and native Manufacture settlement. Early partial Manufacture remains a separate package.
+
+## Acceptance checklist
+
+Record deployed revision, site/app versions, tester/date, Card/WO/execution/run/source HUT IDs and device for each result.
+
+| Test | Expected | Live result |
+| --- | --- | --- |
+| Existing Card left Normal Flow | Normal boundary, quantity, physical source and hopper scans unchanged | Pending |
+| Same bag QR in Certification and enabled Material Run | Both use the same identifiers/date format; Material Run fills the configured fields | Pending |
+| Card enabled, scan plain number / +number / physical tag instead | Standard flow remains available without a CMD label | Pending |
+| Custom identifiers and DDMMYYYY | Same typed interpretation as approved Certification schema | Pending |
+| Leading-zero boundary and +1 | Correct boundary and saved date; no Serial No invented | Pending |
+| Invalid/unknown/duplicate CMD segment | Visible error; no partial field update, run or stock movement | Pending |
+| Data label without physical source quantity | Cannot satisfy normal material requirements | Pending |
+| Conflicting certified source expiry | Refused; source tag and certificate unchanged | Pending |
+| Wrong Company/WO/operation/workstation, inactive/blocked Card | Denied, including direct API requests | Pending |
+| Double scan/Confirm and lost acknowledgement/retry | One run; altered retry data rejected | Pending |
+| Card setting changed while form open | Reopen/rescan required; existing recorded run unchanged | Pending |
+| User switch or close while preview/camera is pending | No late data applied; safe scanner focus | Pending |
+| Scanner-only kiosk and touch/camera on actual device | All routine inputs, correction and Cancel usable | Pending |
+| Manufacture and certification regression | Existing release, Stock Tag inheritance and ERP authority unchanged | Pending |
+
+Offline tests use actual service/scanner code with controlled doubles. They do not establish native ERP/MariaDB rollback, physical scanner or camera acceptance. Deployment/migration/build/cache/restart remain owner-managed. Complete the separately outstanding [Package L1 acceptance gate](TEST_PACKAGE_L1_TRANSFER_KANBAN.md) before production acceptance.
+
+Offline results, 24 December 2026: 954 related Python tests ran with no failures (16 skipped), including 19 focused Card/Material Run data cases. All 12 selected JavaScript suites passed, including 56 pre-use scanner checks and the Card setup/command checks. Changed Python/JavaScript syntax and DocType field/order metadata were validated.
+
+The broad run excludes the already recorded, unrelated base-revision failure `test_doctype_schema.TestDocTypeSchema.test_supervisor_action_centre_exposes_visual_approval_queue`. Its Supervisor page/assertion is unchanged by this feature; see [the existing inheritance acceptance record](TEST_FINISHED_CERTIFICATE_DATA.md). Live checks above remain pending.

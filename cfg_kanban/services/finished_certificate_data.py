@@ -172,6 +172,12 @@ def progress_snapshot(execution, run, plan, good_qty, processed_qty):
             frappe.throw("Material Draw belongs to a different production execution")
         row["cumulative_used_qty"] = flt(draw.used_qty) + row["qty"]
     fields = _source_fields(saved_rules, allocations, execution.operation, order.company, order.name)
+    if run.get("material_run_data_json"):
+        from cfg_kanban.services.material_run_scan_data import values_for
+        observed = values_for(run, execution)["printed_expiry"]
+        inherited = capture.checked(model.expiry, fields)
+        if observed and inherited and observed != inherited:
+            frappe.throw("The Material Run label expiry differs from the actual consumed certificate evidence; reconcile the physical bag and source")
     from cfg_kanban.services.certificate_bindings import policy
     saved = policy(frappe.get_doc("CFG Kanban Cycle", order.cfg_kanban_cycle))
     return _json(model.seal(dict(version=1, policy_hash=saved["snapshot_hash"], work_order=order.name,
