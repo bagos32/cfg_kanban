@@ -67,9 +67,9 @@
       "fieldname": "target_field",
       "label": "Approved Target Field",
       "fieldtype": "Select",
-      "options": "expiry_date",
+      "options": "",
       "reqd": 1,
-      "description": "Finished Stock Tag: expiry_date for a shared Date, or certificate_data for any configured field. Per-report fields remain source-report provenance."
+      "description": "Choices follow the selected Target Context and Certificate Field. Finished Stock Tag: expiry_date for a shared Date, or certificate_data for any configured field. Per-report fields remain source-report provenance."
     },
     {
       "fieldname": "binding_mode",

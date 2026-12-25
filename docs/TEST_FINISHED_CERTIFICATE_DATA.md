@@ -43,6 +43,7 @@ Setup and exact settings: [FINISHED_CERTIFICATE_DATA.md](FINISHED_CERTIFICATE_DA
 | 23 | Wrong Company, wrong warehouse/UOM, serial-controlled output, changed source, native row/trace tampering or direct metadata writes | Server rejects; native ERP visibility/permissions unchanged | Pending |
 | 24 | Historical Cycle/tag and normal Batch-controlled legacy receipt | No retroactive required fields, invented metadata, or change to the old Batch option | Pending |
 | 25 | Scanner-only kiosk, camera/touch, cancelled dialogs, user switch and late response | Numbered Progress selection works; no stale data applied to another identity; scanner focus restored | Pending |
+| 26 | After migration/cache clear/reload, save and reopen an `output_serial` Data/Per Report → Finished Stock Tag / `certificate_data` mapping without any expiry row; also save Source Trace / `source_evidence` and an approved compatible custom Batch mapping | Native Select validation accepts each intended target; serial data stays Per Report. Direct requests for arbitrary or context/type-incompatible targets remain refused by the Master validator | Pending |
 
 Do not infer native Stock Ledger expiry enforcement from a non-Batch HUT. Reconcile ERP Stock Ledger/WO `produced_qty`, native input/output rows, Material Draw actuals and quantity ledgers. Keep failed validation evidence and retry/cancellation references.
 
@@ -51,6 +52,10 @@ Do not infer native Stock Ledger expiry enforcement from a non-Batch HUT. Reconc
 - `test_finished_certificate_data.py`: actual service, declaration, trace activation and feedback functions against controlled ERP doubles; typed values, per-quantity source ownership, mixed dates, top-ups, reuse, retries, Company/proof rejection, native Read, correction history and reversal.
 - `test_finished_certificate_ui.cjs`: field selection, expiry visibility, escaped rendering, numbered Progress selection without enabling certification and one Confirm request.
 - Existing certificate, material/receipt, scanner, inventory SQL, isolation, container and schema regression suites remain part of validation. Record actual counts and any pre-existing baseline failures in the delivery result.
+
+Save-validation regression: `test_certificate_data_binding.py` checks that the target Select has no fixed expiry-only list, accepts an approved non-expiry Per Report serial mapping and the existing trace/custom Batch targets, and refuses incompatible or arbitrary targets. This guards the metadata/validator contract; actual Frappe Save/reopen after migration remains live scenario 26.
+
+Save-validation correction prepared on `56b7930`: **86 related Python tests and 5 binding setup UI checks passed**, including the three new regressions. The metadata regression reproduced the expiry-only restriction before the correction. No live-site Save, migration or stock posting was performed by Codex.
 
 Offline results, 24 December 2026: 875 related Python tests ran with no failures (16 skipped). The 64 focused finished-data/binding tests were also rerun successfully. All 12 selected JavaScript suites passed, including the late-response/user-switch safeguard. Python syntax, changed DocType metadata and changed JavaScript syntax were checked separately.
 

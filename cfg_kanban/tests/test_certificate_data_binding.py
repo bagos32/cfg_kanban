@@ -301,6 +301,52 @@ class BindingFixture(unittest.TestCase):
         master.enable_station_output_declarations=1;rows[1].target_field='expiry_date'
         with self.assertRaisesRegex(ValueError,'shared Date'):self.bind.master_rules(master)
 
+    def test_binding_target_select_does_not_restrict_dynamic_targets_to_expiry(self):
+        metadata=json.loads((ROOT/'cfg_kanban/doctype/cfg_certificate_data_binding/cfg_certificate_data_binding.json').read_text())
+        target=next(field for field in metadata['fields'] if field['fieldname']=='target_field')
+        self.assertEqual(target['fieldtype'],'Select')
+        self.assertTrue(target['reqd'])
+        self.assertFalse((target.get('options') or '').strip(),
+            'A static Select list rejects certificate_data, source_evidence and approved custom Batch targets before saving')
+
+    def test_finished_tag_serial_binding_accepts_general_data_without_expiry(self):
+        certificate=Row(name='PRINT-R002-R001',revision=1,active=1,docstatus=1,capture_fields=[
+            Row(field_key='output_serial',label='Output Serial',data_type='Data',value_scope='Per Report',scan_identifier='SERIAL')])
+        row=Row(self.rule,enabled=1,operation='Pack',source_field='output_serial',
+            target_context='Finished Stock Tag',target_field='certificate_data')
+        master=Row(name='MASTER',revision=1,company='CFG',item_code='FG',control_type='Production',bom=None,
+            enable_station_output_declarations=1,certificate_data_bindings=[row],
+            operation_profiles=[Row(operation='Pack',material_run_control='Required Before Progress')],
+            material_flow_rules=[Row(item_code='BAG',operation='Pack',material_run_tracking_mode='Source Tag Quantity')])
+        self.frappe.get_doc.return_value=certificate;self.frappe.get_doc.side_effect=None
+        self.frappe.db.get_value.return_value=0
+        result=self.bind.master_rules(master)
+        self.assertEqual([(r['source_field'],r['target_field'],r['value_scope']) for r in result],
+            [('output_serial','certificate_data','Per Report')])
+        for invalid in ('expiry_date','source_evidence','valuation_rate'):
+            row.target_field=invalid
+            with self.subTest(target=invalid),self.assertRaises(ValueError):self.bind.master_rules(master)
+
+    def test_dynamic_trace_and_custom_batch_targets_still_require_approval(self):
+        certificate=Row(name='PRINT-R001',revision=1,active=1,docstatus=1,capture_fields=[
+            Row(field_key='printing_lot',label='Printing Lot',data_type='Data',value_scope='Shared Value',scan_identifier='LOT')])
+        self.frappe.get_meta.return_value=Row(fields=[
+            Row(fieldname='custom_cfg_certificate_lot',fieldtype='Data',is_custom_field=1,permlevel=0,hidden=0)])
+        self.frappe.get_doc.return_value=certificate;self.frappe.get_doc.side_effect=None
+        self.frappe.db.get_value.return_value=1
+        row=Row(self.rule,enabled=1,operation='Pack',source_field='printing_lot')
+        master=Row(name='MASTER',revision=1,company='CFG',item_code='FG',control_type='Production',bom=None,
+            certificate_data_bindings=[row],operation_profiles=[Row(operation='Pack')],
+            material_flow_rules=[Row(item_code='BAG',operation='Pack')])
+        for context,target in (('Source Trace','source_evidence'),('Finished Batch','custom_cfg_certificate_lot')):
+            row.target_context=context;row.target_field=target
+            with self.subTest(context=context):
+                self.assertEqual(self.bind.master_rules(master)[0]['target_field'],target)
+        for context,target in (('Source Trace','certificate_data'),('Finished Batch','certificate_data'),
+                ('Finished Batch','custom_price'),('Finished Batch','owner')):
+            row.target_context=context;row.target_field=target
+            with self.subTest(context=context,target=target),self.assertRaises(ValueError):self.bind.master_rules(master)
+
     def test_finished_tag_fields_do_not_use_work_order_wide_batch_resolution(self):
         self.rule['target_context']='Finished Stock Tag';self.rule['target_field']='expiry_date'
         self.policy['rules']=[self.rule];self.policy.pop('snapshot_hash')

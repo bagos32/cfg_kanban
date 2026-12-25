@@ -32,6 +32,8 @@ Finished Items may keep `Item.has_batch_no = 0`. This feature does not create Ba
 
 For expiry-aware picking, explicitly map the printed date to **`expiry_date`** and make the binding required. Mapping a Date only to `certificate_data` retains metadata but does not designate it as the stock expiry. Optional mappings may remain absent when no actual source proves them; no date is fabricated.
 
+For a general field such as `output_serial` (Data / Per Report), select **Finished Stock Tag → `certificate_data`**. No expiry mapping is required. Per-report serials remain source-report provenance; they do not become allocated finished-product serial numbers. **Approved Target Field** follows the selected context and approved source type. Saving the Master still rejects arbitrary or incompatible targets.
+
 6. Save the Master, then release a **new** production Cycle/Work Order. `CFG Kanban Cycle.certificate_bindings_json` freezes the mapping. Historical/running Cycles do not silently acquire today's mappings.
 7. Enable physical production-output tags and **Allow ERP Quantity Across Multiple Tags** in the existing trace policy. Serial-controlled finished output remains outside station declarations and is rejected by this feature's configuration.
 
@@ -90,6 +92,8 @@ Source certificate `valid_until` remains distinct from physical printed expiry. 
 - Submitted history is never backfilled from today's Master or Item configuration. Unproven historical tags require a separately authorized recovery process.
 
 ## Permissions, migration and acceptance
+
+If Save reports `Approved Target Field cannot be "certificate_data". It should be one of "expiry_date"`, the deployed child DocType still has the old expiry-only Select options. Deploy the save-validation correction, run the normal site migration and cache clear, then reload the Master and save the original mapping. Do not replace the intended general-data mapping with an expiry mapping. The correction also permits the existing Source Trace and approved custom Batch targets through native Select validation; context/type approval remains enforced by the Master validator. No live mapping or historical Cycle is rewritten by this metadata change.
 
 The change uses existing DocType migration and role permissions. It adds no User Permissions, global permission hooks or direct ERP roles. Floor declarations retain operator capability, operation/workstation and Company checks; station receipt posting retains unrestricted-supervisor and native ERP permission requirements. Data activation/capture uses private server contexts; client document flags cannot authorize inherited-data writes.
 
