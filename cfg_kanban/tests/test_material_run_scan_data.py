@@ -212,6 +212,55 @@ class TestMaterialRunScanData(HopperHarness):
         self.cert.capture_fields[0].value_scope='Shared Value'
         self.service.validate_card(self.card)
 
+    def _batched_context_execution(self):
+        source=helpers.ROOT/'api/operator.py'
+        function=next(node for node in ast.parse(source.read_text()).body
+            if isinstance(node,ast.FunctionDef) and node.name=='get_card_context')
+        query=next(node.value for node in ast.walk(function)
+            if isinstance(node,ast.Assign) and any(isinstance(target,ast.Name) and target.id=='executions' for target in node.targets)
+            and isinstance(node.value,ast.Call) and isinstance(node.value.func,ast.Attribute)
+            and node.value.func.attr=='get_all' and node.value.args
+            and isinstance(node.value.args[0],ast.Constant) and node.value.args[0].value=='CFG Kanban Process Execution')
+        cmd_branch=next(node for node in ast.walk(function) if isinstance(node,ast.If)
+            and any(isinstance(child,ast.ImportFrom) and child.module=='cfg_kanban.services.material_run_scan_data'
+                for child in node.body))
+        original_get_all=self.frappe.get_all
+        def projected_get_all(doctype,**kwargs):
+            # Native get_all returns only selected columns; the general fixture
+            # otherwise returns complete Documents and hides lost context fields.
+            return [helpers.Row({field:row.get(field) for field in kwargs['fields']})
+                for row in original_get_all(doctype,**kwargs)]
+        with patch.object(self.frappe,'get_all',side_effect=projected_get_all):
+            rows=eval(compile(ast.Expression(query),str(source),'eval'),{
+                'frappe':self.frappe,'cycle':self.data['CFG Kanban Cycle']['PACK'],'effective_jobs':[self.pack.job_card]})
+        self.assertEqual(len(rows),1)
+        execution=rows[0];execution.material_run_context={}
+        exec(compile(ast.Module(body=[cmd_branch],type_ignores=[]),str(source),'exec'),{'card':self.card,'execution':execution})
+        return execution
+
+    def test_released_physical_card_context_keeps_execution_cycle_for_cmd_schema(self):
+        self.card.card_type='Physical Batch Card';self.pack.status='Ready'
+        execution=self._batched_context_execution()
+        schema=execution.material_run_context['data_scan_schema']
+        self.assertEqual(execution.kanban_cycle,'PACK')
+        self.assertEqual((schema['card'],schema['master'],schema['operation']),('CARD','MASTER',self.pack.operation))
+        self.assertEqual(schema['boundary_field'],'first_output_serial')
+        self.assertNotIn('CFG Kanban Operation Material Run',self.data)
+
+    def test_runtime_card_context_uses_the_selected_execution_cycle_for_cmd_schema(self):
+        self.pack.workstation='PACK-WS';self.card.workstation='PACK-WS'
+        for kind in ('Process Kanban','Station Kanban'):
+            for status in ('Ready','In Progress'):
+                self.card.card_type=kind;self.pack.status=status
+                with self.subTest(card_type=kind,status=status):
+                    execution=self._batched_context_execution()
+                    self.assertEqual(execution.kanban_cycle,'PACK')
+                    self.assertEqual(execution.material_run_context['data_scan_schema']['card'],'CARD')
+
+    def test_normal_flow_card_refresh_does_not_load_cmd_configuration(self):
+        self.card.card_type='Physical Batch Card';self.card.material_run_data_input='Normal Flow'
+        self.assertNotIn('data_scan_schema',self._batched_context_execution().material_run_context)
+
     def test_configuration_validation_keeps_types_and_mapping_controlled(self):
         self.service.validate_card(self.card)
         self.card.material_run_data_expiry_field='first_output_serial'
