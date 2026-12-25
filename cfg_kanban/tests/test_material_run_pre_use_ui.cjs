@@ -29,14 +29,23 @@ async function runTests(root=path.resolve(__dirname,'../..')) {
             call:async request=>{h.calls.push(request);return h.respond(request);},
             show_alert:value=>h.messages.push(value),msgprint:value=>h.messages.push(value),
             throw:message=>{throw Error(message);},ui:{Dialog:class{
-                constructor(options){this.options=options;this.values={};this.visible=true;this.props={};
-                    for(const field of options.fields)if(field.fieldname)this.values[field.fieldname]=field.default;
+                constructor(options){this.options=options;this.values={};this.visible=true;this.props={};this.controls={};
+                    for(const field of options.fields)if(field.fieldname){
+                        const name=field.fieldname,control={df:{...field},events:[],wrapperEvents:[]};
+                        this.values[name]=field.default;
+                        control.make_input=()=>{control.$input={on:(event,fn)=>{control.events.push([event,fn]);return control.$input;},val(){}};};
+                        if(!field.hidden && field.fieldtype!=='HTML')control.make_input();
+                        control.$wrapper={html:value=>{h.guides[name]=value;},on:(event,selector,fn)=>{
+                            control.wrapperEvents.push([event,typeof selector==='function'?selector:fn]);return control.$wrapper;}};
+                        control.set_focus=()=>{if(control.$input)h.focus++;};this.controls[name]=control;
+                    }
                     this.$wrapper={is:()=>this.visible};h.dialogs.push(this);}
                 set_value(key,value){this.values[key]=value;return Promise.resolve();}
                 set_values(values){Object.assign(this.values,values);return Promise.resolve();}
                 get_value(key){return this.values[key];}
-                set_df_property(name,key,value){this.props[name+':'+key]=value;}
-                get_field(name){return {df:{read_only:this.props[name+':read_only']},$input:{on(){},val(){}},$wrapper:{html:value=>{h.guides[name]=value;}},set_focus:()=>h.focus++};}
+                set_df_property(name,key,value){this.props[name+':'+key]=value;const control=this.controls[name];control.df[key]=value;
+                    if(key==='hidden' && !value && !control.$input && control.df.fieldtype!=='HTML')control.make_input();}
+                get_field(name){return this.controls[name];}
                 get_primary_btn(){return {trigger:()=>this.options.primary_action({...this.values})};}
                 show(){}
                 hide(){this.visible=false;if(this.onhide)this.onhide();}
@@ -47,6 +56,8 @@ async function runTests(root=path.resolve(__dirname,'../..')) {
                 (dialog,focus,values,field)=>{dialog.cfg_scanner_selection_values=values;dialog.cfg_scanner_selection_field=field;h.state.active_command_dialog=dialog;dialog.onhide=()=>{h.state.active_command_dialog=null;h.focus++;};},
                 {setTimeout:fn=>fn(),CFGNumberInput:require(path.join(root,'cfg_kanban/public/js/number_input.js'))},callback=>{h.cameraCallback=callback;});
         h.open=api.open;h.candidates=api.candidates;h.dialog=()=>h.dialogs.at(-1);
+        h.change=async(name,value)=>{const dialog=h.dialog(),control=dialog.get_field(name);await dialog.set_value(name,value);
+            for(const [event,handler] of [...control.events,...control.wrapperEvents])if(event.split('.')[0]==='change')await handler({target:{}});};
         const scan=new Function('frappe','__','window',scanner+'\nreturn handle_confirmation_scanner_value;')(
             frappe,value=>value,{setTimeout:fn=>fn(),CFGNumberInput:require(path.join(root,'cfg_kanban/public/js/number_input.js'))});
         h.scan=value=>scan(h.dialog(),value);
@@ -58,19 +69,47 @@ async function runTests(root=path.resolve(__dirname,'../..')) {
         return h;
     }
     const cases=[];const test=(name,fn)=>cases.push([name,fn]);
-    function compound(h){
-        const schema={schema_hash:'SCHEMA',boundary_field:'first_output_serial',expiry_field:'printed_expiry',fields:[
-            {field_key:'first_output_serial',label:'Boundary'},{field_key:'printed_expiry',label:'Expiry'}]};
+    function compound(h,{boundary='first_output_serial',expiry='printed_expiry'}={}){
+        const schema={schema_hash:'SCHEMA',boundary_field:boundary,expiry_field:expiry,fields:[
+            {field_key:boundary,label:'Boundary'},{field_key:expiry,label:'Expiry'}]};
         Object.assign(h.state.context.executions[0].material_run_context,{data_scan_schema:schema,boundary_mode:'Every Material Run',boundary_required:true});
         const previous=h.respond;
         h.respond=async request=>{
             if(request.method.endsWith('identify_material_run_scan') && request.args.scan_value.startsWith('CMD:')){
                 if(request.args.scan_value==='CMD:BAD:x')throw Error('Unavailable identifier');
-                return {message:{scan_type:'Data',schema_hash:'SCHEMA',values:{first_output_serial:'001234',printed_expiry:'2027-06-30'},boundary:'001234',printed_expiry:'2027-06-30'}};
+                return {message:{scan_type:'Data',schema_hash:'SCHEMA',values:{[boundary]:'001234',[expiry]:'2027-06-30'},boundary:'001234',printed_expiry:'2027-06-30'}};
             }
             return previous(request);
         };
     }
+    test('hidden expiry input does not prevent the normal red checklist and scanner initialization',async()=>{
+        const h=harness();await h.open();
+        assert.equal(h.dialog().get_field('printed_expiry').$input,undefined);
+        assert(h.guides.material_draw_summary.includes('cfg-material-run-checklist'));
+        assert(h.guides.material_draw_summary.includes('alert-danger'));assert(h.focus>0);
+        assert.equal(h.state.active_command_dialog,h.dialog());
+        await h.source();await h.scan('CFG:CMD:CONFIRM');assert(h.calls.at(-1).method.endsWith('start_scanner_run'));
+    });
+    test('short D and B QR with a custom boundary retains checklist, focus, addition and source requirements',async()=>{
+        const h=harness();compound(h,{boundary:'output_serial'});await h.open();
+        assert(h.dialog().get_field('printed_expiry').$input);assert(h.focus>0);
+        assert.equal((h.guides.material_draw_summary.match(/alert-danger/g)||[]).length,2);
+        await h.globalScan('CMD:D:20270630CMD:B:001234');
+        assert.equal(h.dialog().get_value('output_serial_boundary'),'001234');assert.equal(h.dialog().get_value('printed_expiry'),'2027-06-30');
+        assert.equal((h.guides.material_draw_summary.match(/alert-danger/g)||[]).length,1);
+        await h.scan('CFG:CMD:CONFIRM');assert(!h.calls.some(row=>row.method.endsWith('start_scanner_run')));
+        await h.scan('+1');await h.source();assert(!h.guides.material_draw_summary.includes('alert-danger'));
+        await h.scan('CFG:CMD:CONFIRM');
+        assert.equal(h.calls.at(-1).args.output_serial_boundary,'001235');assert.equal(h.calls.at(-1).args.printed_expiry,'2027-06-30');
+        assert.equal(JSON.parse(h.calls.at(-1).args.material_run_data).values.output_serial,'001235');
+    });
+    test('expiry change handler survives deferred rendering of the hidden Date control',async()=>{
+        const h=harness();compound(h);await h.open();
+        h.dialog().cfg_material_scan_error='Previous error';await h.change('printed_expiry','2027-07-31');
+        assert(h.dialog().cfg_selection_locked);assert.equal(h.dialog().cfg_material_scan_error,'');
+        assert(h.guides.material_run_data_review.includes('2027-07-31'));assert.equal(h.calls.length,0);
+        await h.scan('CFG:CMD:CANCEL');assert.equal(h.dialog().visible,false);assert(h.focus>0);
+    });
     test('same compound bag QR fills boundary and expiry through global scanner routing',async()=>{
         const h=harness();compound(h);await h.open();
         assert.equal(await h.globalScan('CMD:DATE:2027-06-30CMD:BOUNDARY:001234'),true);

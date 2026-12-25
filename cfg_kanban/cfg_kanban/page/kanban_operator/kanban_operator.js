@@ -3049,7 +3049,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		});
 		dialog.show();
 		dialog.get_field("output_serial_boundary").$input.on("change.cfg_run_boundary",()=>{if(!editable())return;lock();dialog.cfg_material_scan_error="";refresh();});
-        dialog.get_field("printed_expiry").$input.on("change.cfg_run_data",()=>{if(!editable())return;lock();dialog.cfg_material_scan_error="";refresh();});
+        dialog.get_field("printed_expiry").$wrapper.on("change.cfg_run_data","input",()=>{if(!editable())return;lock();dialog.cfg_material_scan_error="";refresh();});
 		if (candidates.length > 1) dialog.get_field("execution_name").$input.on("change.cfg_material_run",()=>{if(!dialog.cfg_selection_locked)load_context(dialog.get_value("execution_name"));});
 		bind_confirmation_scanner(dialog,true,values,"execution_name");
 		if (candidates.length === 1) {await load_context(values[0]);if(selectedResource)await dialog.cfg_raw_scanner_handler(selectedResource);}

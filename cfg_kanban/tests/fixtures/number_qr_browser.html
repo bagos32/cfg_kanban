@@ -3,7 +3,7 @@
 <script src="/assets/cfg_kanban/js/number_input.js"></script><script src="/jsqr.js"></script></head>
 <body tabindex="0"><h1>Number QR / Start Material Run — offline fixture</h1><input id="main-scanner" aria-label="Main scanner"><p id="messages" role="status"></p><div id="dialogs"></div>
 <script>
-const fixture={calls:[],messages:[],count:1,mode:'Every Material Run',failStart:false,sequence:0};window.numberFixture=fixture;
+const fixture={calls:[],messages:[],cardLookups:[],count:1,mode:'Every Material Run',failStart:false,sequence:0};window.numberFixture=fixture;
 const state={operator:{permissions:{report_progress:true}},session_token:'SYNTHETIC',context:{card:{name:'CARD',qr_code:'CARD-QR'},cycle:{name:'CYCLE'},executions:[]},modal_scan_buffer:'',modal_scan_at:0};
 class Wrap{
  constructor(nodes){this.nodes=Array.isArray(nodes)?nodes:[nodes].filter(Boolean);this.length=this.nodes.length;this[0]=this.nodes[0];}
@@ -11,7 +11,7 @@ class Wrap{
  last(){return new Wrap(this.nodes.at(-1));}closest(selector){return new Wrap(this.nodes[0]?.closest(selector.replace(':visible','')));}
  attr(values){for(const n of this.nodes)for(const[k,v]of Object.entries(values))n.setAttribute(k,v);return this;}
  off(spec){for(const n of this.nodes)for(const[k,fn]of Object.entries(n.handlers||{}))if(k===spec){n.removeEventListener(k.split('.')[0],fn);delete n.handlers[k];}return this;}
- on(spec,fn){for(const n of this.nodes){n.handlers||={};n.handlers[spec]=fn;n.addEventListener(spec.split('.')[0],fn);}return this;}
+ on(spec,selector,handler){const fn=typeof selector==='function'?selector:event=>{if(event.target.matches(selector))handler(event);};for(const n of this.nodes){n.handlers||={};n.handlers[spec]=fn;n.addEventListener(spec.split('.')[0],fn);}return this;}
  html(value){for(const n of this.nodes)n.innerHTML=value;return this;}
  find(selector){return new Wrap(this.nodes.flatMap(n=>[...n.querySelectorAll(selector)]));}
  val(value){if(arguments.length){for(const n of this.nodes)n.value=value;return this;}return this.nodes[0]?.value;}trigger(event){this.nodes[0]?.click();return this;}
@@ -24,35 +24,51 @@ const frappe={utils:{get_random:()=>`TEST-${++fixture.sequence}`,escape_html:v=>
  throw(message){fixture.messages.push(message);document.querySelector('#messages').textContent=message;throw Error(message);},
  call:async request=>{fixture.calls.push(structuredClone(request));const a=request.args;
   if(request.method.endsWith('start_scanner_run')){if(fixture.failStart)throw Error('Synthetic network interruption');return {message:{name:'TEST-RUN'}};}
+  if(request.method.endsWith('identify_material_run_scan')&&a.scan_value.startsWith('CMD:')){
+   const schema=state.context.executions.find(row=>row.name===a.execution_name)?.material_run_context.data_scan_schema;
+   const values=a.scan_value.match(/^CMD:D:(\d{4})(\d{2})(\d{2})CMD:B:(\d+)$/);
+   if(!schema||!values)frappe.throw('Unavailable certificate scan identifier or invalid bag QR');
+   const expiry=values[1]+'-'+values[2]+'-'+values[3];
+   return {message:{scan_type:'Data',schema_hash:schema.schema_hash,values:{output_serial:values[4],printed_expiry:expiry},boundary:values[4],printed_expiry:expiry}};
+  }
   if(request.method.endsWith('identify_material_run_scan')&&(a.capture_boundary||!['TAG','999'].includes(a.scan_value))){if(fixture.mode==='None')frappe.throw('No new output boundary is required here');return {message:{scan_type:'Boundary',boundary:a.scan_value}};}
   const preview={rule_row:'BAG',item_code:'BAG',stock_uom:'Nos',source_visible_code:a.scan_value,qty:Number(a.quantity||0)};
   return {message:request.method.endsWith('identify_material_run_scan')?{scan_type:'Material',preview}:preview};},
  ui:{Dialog:class{
   constructor(options){this.options=options;this.fields={};this.model={};const element=document.createElement('section');element.className='modal';element.setAttribute('role','dialog');element.innerHTML='<h2></h2><div class="fields"></div>';element.querySelector('h2').textContent=options.title;this.element=element;this.$wrapper=new Wrap(element);
-   for(const df of options.fields){const box=document.createElement('div');box.className='field'+(df.fieldtype==='HTML'?' full':'');element.querySelector('.fields').append(box);let input;
-    if(df.fieldtype!=='HTML'){const label=document.createElement('label');label.textContent=df.label||df.fieldname;box.append(label);
-     input=document.createElement(df.fieldtype==='Select'?'select':df.fieldtype==='Button'?'button':'input');input.id='f-'+df.fieldname;label.htmlFor=input.id;if(df.fieldtype!=='Select')input.type=df.fieldtype==='Float'?'number':df.fieldtype==='Button'?'button':'text';
-     if(df.fieldtype==='Select')for(const text of String(df.options||'').split('\n')){const option=document.createElement('option');option.value=option.textContent=text;input.append(option);}
-     if(df.fieldtype==='Button'){input.textContent=df.label;input.addEventListener('click',df.click);}else input.value=df.default??'';box.append(input);}
+   for(const df of options.fields){const box=document.createElement('div');box.className='field'+(df.fieldtype==='HTML'?' full':'');box.hidden=!!df.hidden;element.querySelector('.fields').append(box);
     this.model[df.fieldname]=df.default;
-    if(input&&df.fieldtype==='Data'){let timer;input.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>this.set_value(df.fieldname,input.value),500);});input.addEventListener('change',()=>this.set_value(df.fieldname,input.value));}
-    const field={df:{...df},$input:new Wrap(input),$wrapper:new Wrap(box),set_focus:()=>input?.focus()};this.fields[df.fieldname]=field;
+    const field={df:{...df},$wrapper:new Wrap(box),set_focus:()=>field.$input?.nodes[0]?.focus()};
+    field.make_input=()=>{
+     if(field.$input||df.fieldtype==='HTML')return;
+     const label=document.createElement('label');label.textContent=df.label||df.fieldname;box.append(label);
+     const input=document.createElement(df.fieldtype==='Select'?'select':df.fieldtype==='Button'?'button':'input');input.id='f-'+df.fieldname;label.htmlFor=input.id;
+     if(df.fieldtype!=='Select')input.type=df.fieldtype==='Float'?'number':df.fieldtype==='Button'?'button':df.fieldtype==='Date'?'date':'text';
+     if(df.fieldtype==='Select')for(const text of String(df.options||'').split('\n')){const option=document.createElement('option');option.value=option.textContent=text;input.append(option);}
+     if(df.fieldtype==='Button'){input.textContent=df.label;input.addEventListener('click',df.click);}else input.value=this.model[df.fieldname]??'';
+     input.readOnly=!!field.df.read_only;box.append(input);field.$input=new Wrap(input);
+     if(df.fieldtype==='Data'){let timer;input.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>this.set_value(df.fieldname,input.value),500);});input.addEventListener('change',()=>this.set_value(df.fieldname,input.value));}
+    };
+    // Frappe does not create an input while the dialog control is hidden.
+    if(!df.hidden)field.make_input();this.fields[df.fieldname]=field;
+    if(df.fieldname==='printed_expiry')fixture.expiryInputMissingAtConstruction=!field.$input;
    }
    this.primary=document.createElement('button');this.primary.type='button';this.primary.textContent=options.primary_action_label;this.primary.addEventListener('click',()=>options.primary_action({}));element.append(this.primary);fixture.dialog=this;
   }
-  get_field(name){return this.fields[name];}get_value(name){return this.fields[name]?.$input.nodes[0]?.value;}
+  get_field(name){return this.fields[name];}get_value(name){return this.fields[name]?.$input?.nodes[0]?.value??this.model[name];}
   // Frappe ControlData updates its model on a debounced input event. An equal
   // model assignment can be skipped while the visible wedge input is nonempty.
-  set_value(name,value){if(this.model[name]===value)return Promise.resolve();this.model[name]=value;const field=this.fields[name];if(field?.$input.nodes[0])field.$input.nodes[0].value=value??'';return Promise.resolve();}
-  set_df_property(name,key,value){const f=this.fields[name];f.df[key]=value;if(key==='hidden')f.$wrapper.nodes[0].hidden=!!value;if(key==='read_only'&&f.$input.nodes[0])f.$input.nodes[0].readOnly=!!value;}
+  set_value(name,value){if(this.model[name]===value)return Promise.resolve();this.model[name]=value;const field=this.fields[name];if(field?.$input?.nodes[0])field.$input.nodes[0].value=value??'';return Promise.resolve();}
+  async set_values(values){for(const [name,value] of Object.entries(values))await this.set_value(name,value);}
+  set_df_property(name,key,value){const f=this.fields[name];f.df[key]=value;if(key==='hidden'){f.$wrapper.nodes[0].hidden=!!value;if(!value)f.make_input();}if(key==='read_only'&&f.$input?.nodes[0])f.$input.nodes[0].readOnly=!!value;}
   get_primary_btn(){return new Wrap(this.primary);}show(){document.querySelector('#dialogs').append(this.element);}hide(){this.element.remove();this.onhide?.();}
  }}};
-function scanner_command_message(message){frappe.show_alert({message});}function restore_scanner_focus(){document.querySelector('#main-scanner').focus();}async function load_card(){};
+function scanner_command_message(message){frappe.show_alert({message});}function restore_scanner_focus(){document.querySelector('#main-scanner').focus();}async function load_card(token){fixture.cardLookups.push(token);};
 window.addEventListener('unhandledrejection',event=>{event.preventDefault();fixture.lastRejection=String(event.reason?.message||event.reason);});
 </script><script src="/operator-fragments.js"></script>
 <script>
-fixture.setup=async function({mode='Every Material Run',count=1}={}){fixture.dialog?.hide();fixture.calls=[];fixture.messages=[];fixture.failStart=false;fixture.mode=mode;document.querySelector('#messages').textContent='';
- state.context.executions=Array.from({length:count},(_,i)=>({name:'EXEC-'+i,status:'Ready',operation:'Packing',job_card:'JC-'+i,material_run_control:'Required Before Progress',material_run_context:{execution_status:'Ready',boundary_mode:mode,boundary_required:mode==='Every Material Run',material_rules:[{rule_row:'BAG',item_code:'BAG',stock_uom:'Nos',qty_per_output:1}]}}));await open_material_run_dialog();};
+fixture.setup=async function({mode='Every Material Run',count=1,cmd=false}={}){fixture.dialog?.hide();fixture.calls=[];fixture.messages=[];fixture.cardLookups=[];fixture.failStart=false;fixture.lastRejection=null;fixture.mode=mode;document.querySelector('#messages').textContent='';
+ state.context.executions=Array.from({length:count},(_,i)=>({name:'EXEC-'+i,status:'Ready',operation:'Packing',job_card:'JC-'+i,material_run_control:'Required Before Progress',material_run_context:{execution_status:'Ready',boundary_mode:mode,boundary_required:mode==='Every Material Run',material_rules:[{rule_row:'BAG',item_code:'BAG',stock_uom:'Nos',qty_per_output:1}],...(cmd?{data_scan_schema:{schema_hash:'SHORT-SCHEMA',boundary_field:'output_serial',expiry_field:'printed_expiry',fields:[{field_key:'printed_expiry',label:'Expiry'},{field_key:'output_serial',label:'Boundary'}]}}:{})}}));await open_material_run_dialog();};
 document.addEventListener('keydown',capture_scan_behind_message);
 fixture.ready=true;
 </script></body></html>
