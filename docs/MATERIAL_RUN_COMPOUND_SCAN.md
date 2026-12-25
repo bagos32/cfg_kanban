@@ -16,11 +16,15 @@ The new switch is on **CFG Kanban Card**, not the Operation Profile. It controls
    - **Normal Flow**: default; existing scans work as before. A `CMD:` label produces an explanatory message rather than becoming a fake physical tag or plain boundary.
    - **Normal and CMD**: recognize the `CMD:` prefix. When a scan has no such prefix, continue through the standard source/hopper/boundary flow.
 4. Set **Bag QR Certificate Type** (`material_run_data_certificate_type`) to the **same approved active Certificate Type/revision** used by the bag's Certificate Process. Its `capture_fields` define the identifiers, types and date formats. This is a source schema, not a new certification action.
-5. Set **CMD Field for New Output Boundary** (`material_run_data_boundary_field`), usually `first_output_serial`. The field must be Data or Integer. Data preserves serial leading zeros.
-6. Set **CMD Field for Printed Expiry** (`material_run_data_expiry_field`), usually `printed_expiry`. It must be a Shared Value Date. At least one boundary/expiry mapping is needed. Other configured fields remain reviewed label metadata.
+5. Set **CMD Field for New Output Boundary** (`material_run_data_boundary_field`) to the configured Field Key, for example `output_serial` or legacy `first_output_serial`. The field must be Data or Integer. Data preserves serial leading zeros.
+6. Set **CMD Field for Printed Expiry** (`material_run_data_expiry_field`) to the configured shared Date Field Key, usually `printed_expiry`. At least one boundary/expiry mapping is needed. Other configured fields remain reviewed label metadata.
 7. Save the Card, then close/reopen the Material Run form or reload its Card context. This applies to **new Material Runs** on an existing valid execution; no new WO is required. Existing runs retain their original saved schema and values.
 
 Material Run Control and Output Boundary Requirement remain on the Master's Operation Profile. This switch does not enable disabled Material Run Control or require a boundary where the operation uses None. In a None operation, an encoded boundary remains label metadata and does not set an operational boundary.
+
+The two mapping selectors use the selected approved Type's fields; they have no fixed default-only Select list. **Field Key** and **Scan Identifier** have separate purposes: the Card can map Field Key `output_serial` to its boundary while that field's Scan Identifier is `B`. A shared Date field can use `D` and Date Input Format `YYYYMMDD`. With both fields defined in that same approved revision, `CMD:D:20270630CMD:B:001234` fills the date as `2027-06-30` and the boundary as `001234`. Keep existing Field Keys when abbreviating identifiers. Certification obtains that revision through the Master Issue rule; the Production Card selects it in Bag QR Certificate Type. Already released Certificate Runs retain their saved identifiers.
+
+If saving reports `CMD Field for New Output Boundary cannot be "output_serial"` with only `first_output_serial` allowed, the site still has the old fixed Select options. The same issue can affect a custom expiry key with only `printed_expiry` allowed. Deploy the mapping-save correction, run the normal site migration and cache clear, reload the Card, reselect the approved Type/fields and save. Keep the configured Field Keys; do not rename them to bypass the error. Server validation still rejects fields outside that Type, incompatible boundary/expiry types, Per Report expiry, unapproved/inactive Types and invalid production operation scope. Existing Material Runs and stock records are not rewritten.
 
 ## Use the same physical label
 
@@ -75,6 +79,8 @@ Record deployed revision, site/app versions, tester/date, Card/WO/execution/run/
 | Same bag QR in Certification and enabled Material Run | Both use the same identifiers/date format; Material Run fills the configured fields | Pending |
 | Card enabled, scan plain number / +number / physical tag instead | Standard flow remains available without a CMD label | Pending |
 | Custom identifiers and DDMMYYYY | Same typed interpretation as approved Certification schema | Pending |
+| Save/reopen Card with custom boundary `output_serial` and a custom shared Date key; use short `D`/`B` identifiers and YYYYMMDD | Both mappings survive native Save/reopen after migration; the same compact QR fills the correct boundary/date in a new Material Run | Pending |
+| Direct Card save with unknown/wrong-revision fields, Date boundary, non-Date or Per Report expiry, or an unapproved/inactive Type | Server validation refuses the mapping; no run or stock changes | Pending |
 | Leading-zero boundary and +1 | Correct boundary and saved date; no Serial No invented | Pending |
 | Invalid/unknown/duplicate CMD segment | Visible error; no partial field update, run or stock movement | Pending |
 | Data label without physical source quantity | Cannot satisfy normal material requirements | Pending |
@@ -91,3 +97,5 @@ Offline tests use actual service/scanner code with controlled doubles. They do n
 Offline results, 24 December 2026: 954 related Python tests ran with no failures (16 skipped), including 19 focused Card/Material Run data cases. All 12 selected JavaScript suites passed, including 56 pre-use scanner checks and the Card setup/command checks. Changed Python/JavaScript syntax and DocType field/order metadata were validated.
 
 The broad run excludes the already recorded, unrelated base-revision failure `test_doctype_schema.TestDocTypeSchema.test_supervisor_action_centre_exposes_visual_approval_queue`. Its Supervisor page/assertion is unchanged by this feature; see [the existing inheritance acceptance record](TEST_FINISHED_CERTIFICATE_DATA.md). Live checks above remain pending.
+
+Mapping-save correction prepared on `5b3d4ba`: **102 related Python tests passed**, including three new regressions for dynamic Select metadata, custom boundary/expiry mappings and invalid targets. **70 UI/scanner checks passed**: five Card setup/command checks (including custom mapping retention and stale-choice clearing), 56 pre-use scanner checks and nine Certificate Data UI checks. Before the correction, the new metadata test reproduced both fixed-default restrictions. Native Frappe Save/reopen after migration and physical device/scanner checks remain pending; no live configuration, Runs or stock were changed by Codex.

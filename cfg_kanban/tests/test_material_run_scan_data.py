@@ -168,6 +168,50 @@ class TestMaterialRunScanData(HopperHarness):
         with self.assertRaisesRegex(ValueError,'actual consumed certificate evidence'):
             ns['progress_snapshot'](self.pack,run,[{'draw':'DRAW','qty':5}],5,5)
 
+    def test_card_mapping_selects_do_not_restrict_approved_custom_field_keys(self):
+        metadata=json.loads((helpers.ROOT/'cfg_kanban/doctype/cfg_kanban_card/cfg_kanban_card.json').read_text())
+        fields={field['fieldname']:field for field in metadata['fields']}
+        for name in ('material_run_data_boundary_field','material_run_data_expiry_field'):
+            with self.subTest(field=name):
+                self.assertEqual(fields[name]['fieldtype'],'Select')
+                self.assertFalse((fields[name].get('options') or '').strip(),
+                    'Fixed Select options reject approved custom keys during native Card save')
+
+    def _use_short_custom_qr_fields(self):
+        self.cert.capture_fields=[
+            helpers.Row(field_key='bag_expiry',label='Bag Expiry',data_type='Date',value_scope='Shared Value',
+                scan_identifier='D',input_format='YYYYMMDD'),
+            helpers.Row(field_key='output_serial',label='Output Serial',data_type='Data',value_scope='Per Report',scan_identifier='B')]
+        self.card.material_run_data_boundary_field='output_serial'
+        self.card.material_run_data_expiry_field='bag_expiry'
+
+    def test_custom_boundary_and_expiry_keys_validate_and_share_the_short_certificate_qr(self):
+        self._use_short_custom_qr_fields()
+        self.service.validate_card(self.card)
+        schema={'fields':model.definitions([row.as_dict() for row in self.cert.capture_fields])}
+        payload=model.encode_scan(schema,{'bag_expiry':'2027-06-30','output_serial':'001234'})
+        self.assertEqual(payload,'CMD:D:20270630CMD:B:001234')
+        self.assertEqual(model.parse_scan(schema,payload),{'bag_expiry':'2027-06-30','output_serial':'001234'})
+        result=self.preview(payload)
+        self.assertEqual((result['boundary'],result['printed_expiry']),('001234','2027-06-30'))
+        saved=json.loads(self.confirmed(result))
+        self.assertEqual((saved['schema']['boundary_field'],saved['schema']['expiry_field']),('output_serial','bag_expiry'))
+        self.assertNotIn('CFG Kanban Operation Material Draw',self.data)
+
+    def test_custom_mapping_choices_still_reject_unknown_or_incompatible_fields(self):
+        self._use_short_custom_qr_fields()
+        for name,invalid in (('material_run_data_boundary_field','first_output_serial'),
+                ('material_run_data_boundary_field','unknown'),('material_run_data_boundary_field','bag_expiry'),
+                ('material_run_data_expiry_field','printed_expiry'),('material_run_data_expiry_field','unknown'),
+                ('material_run_data_expiry_field','output_serial')):
+            original=self.card[name];self.card[name]=invalid
+            with self.subTest(field=name,value=invalid),self.assertRaises(ValueError):self.service.validate_card(self.card)
+            self.card[name]=original
+        self.cert.capture_fields[0].value_scope='Per Report'
+        with self.assertRaisesRegex(ValueError,'shared Date'):self.service.validate_card(self.card)
+        self.cert.capture_fields[0].value_scope='Shared Value'
+        self.service.validate_card(self.card)
+
     def test_configuration_validation_keeps_types_and_mapping_controlled(self):
         self.service.validate_card(self.card)
         self.card.material_run_data_expiry_field='first_output_serial'
