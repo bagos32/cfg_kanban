@@ -1,6 +1,6 @@
 # Skip-WIP Material Run sources and controlled recovery
 
-Working base: `d1d2936` (finished-output bundling). These changes require migration/build after the owner commits them. This document does not record a deployment or live stock correction.
+Source-control/recovery package: `e86df14`; child-document reload fix prepared on that revision. Apply the normal owner-managed update after committing. This document does not record a deployment or live stock correction.
 
 ## Source rule
 
@@ -71,6 +71,12 @@ No live changes were made by Codex. The new recovery correctly refuses this case
 12. Save the actual deployed commit, approval IDs, corrective Manifest/Stock Entry, consumption Stock Entry/trace and final Manufacture receipt in the acceptance record.
 
 The live corrective transfer, supervisor approval, consumption submission and final Manufacture are **not performed or accepted by this document**.
+
+## If approval reports DocType None not found
+
+The initial approval implementation reloaded locked Work Order Items as raw SQL dictionaries. Those rows do not carry `doctype`, so Frappe's linked user-permission traversal could request metadata for `None` and return HTTP 404. The fix rebuilds `required_items` through the normal child-table setter in both source recovery approval and locked Material Run validation. Component IDs, warehouse values, locking reads and native/mirrored permission checks remain in force. It does not require broader roles or a new DocType.
+
+After the owner deploys the fix, refresh the browser, reopen **Review Material Source Recovery**, select the same exact three unposted draws, and run **Review Source Evidence** again before approval. For MFG-WO-07214, the latest supplied console check already places tag 103-18 back in F02; **do not repeat the compensating transfer**. Retain the actual corrective Manifest/Stock Entry for the evidence review. Approval still posts no stock; resume normal settlement only after approval succeeds.
 
 ## Security and immutable fields
 

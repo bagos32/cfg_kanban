@@ -37,9 +37,10 @@ def execution_source(execution, rule, lock=False):
         order = frappe.get_doc('Work Order', order.name, for_update=True)
         job = frappe.get_doc('Job Card', execution.job_card, for_update=True)
         # Parent locks alone do not make child reads current under repeatable-read.
-        order.required_items = frappe.db.sql(
+        # Rebuild child Documents so metadata and linked-permission checks remain valid.
+        order.set('required_items', frappe.db.sql(
             'select * from `tabWork Order Item` where parent=%s order by name for update',
-            order.name, as_dict=True)
+            order.name, as_dict=True))
         if order.transfer_material_against == 'Job Card':
             job.set('items', frappe.db.sql(
                 'select * from `tabJob Card Item` where parent=%s order by name for update',

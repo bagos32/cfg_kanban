@@ -21,17 +21,38 @@ def all_functions(path, namespace):
     return functions(path,names,namespace)
 
 
+class ERPDocument(Row):
+    """Metadata-aware child-table fixture; SQL rows deliberately lack a doctype."""
+    CHILD_TYPES={'Work Order':{'required_items':'Work Order Item'},'Job Card':{'items':'Job Card Item'}}
+
+    def __init__(self,**values):
+        super().__init__(values)
+        for field in self.CHILD_TYPES.get(self.doctype,{}):
+            self.set(field,self.get(field) or [])
+
+    def set(self,field,values):
+        child_type=self.CHILD_TYPES.get(self.doctype,{}).get(field)
+        if child_type:
+            self[field]=[Row(row,doctype=child_type,parent=self.name,parenttype=self.doctype,parentfield=field)
+                for row in values or []]
+        else:
+            self[field]=values
+
+    def get_all_children(self):
+        return [row for field in self.CHILD_TYPES.get(self.doctype,{}) for row in self.get(field) or []]
+
+
 class SourceFixture(unittest.TestCase):
     def setUp(self):
         self.f=frappe_double();self.f.db.set_value=Mock();self.f.ValidationError=ValueError;self.f.as_json=lambda value:json.dumps(value,default=str)
         self.f._dict=Row;self.f.whitelist=lambda *args,**kwargs:lambda fn:fn
-        self.order=Row(doctype='Work Order',name='WO',company='CFG',skip_transfer=1,docstatus=1,qty=100,
+        self.order=ERPDocument(doctype='Work Order',name='WO',company='CFG',skip_transfer=1,docstatus=1,qty=100,
             transfer_material_against='Work Order',source_warehouse='F02',bom_no='BOM',cfg_kanban_cycle='OWNER',cfg_kanban_controlled=1,
             required_items=[Row(name='COMPONENT',item_code='BAG',operation='Pack',source_warehouse='Raw',stock_uom='Nos',required_qty=100)])
         self.rule=Row(rule_row='RULE',item_code='BAG',operation='Pack',stock_uom='Nos',source_warehouse='Raw',scan_warehouse='Raw',qty_per_output=1)
         self.master=Row(doctype='CFG Kanban Master',name='MASTER',company='CFG',control_type='Production',production_material_mode='Skip WIP Transfer',
             material_flow_rules=[Row(name='RULE',item_code='BAG',operation='Pack',source_warehouse='Raw',material_run_scan_warehouse='Raw',material_run_tracking_mode='Source Tag Quantity')])
-        self.job=Row(doctype='Job Card',name='JC',work_order='WO',operation='Pack',docstatus=1,status='Completed',items=[])
+        self.job=ERPDocument(doctype='Job Card',name='JC',work_order='WO',operation='Pack',docstatus=1,status='Completed',items=[])
         self.exec=Row(doctype='CFG Kanban Process Execution',name='EXEC',kanban_master='MASTER',kanban_cycle='OWNER',job_card='JC',operation='Pack',material_run_rules_json=json.dumps([self.rule]))
         self.owner=Row(doctype='CFG Kanban Cycle',name='OWNER',work_order='WO',kanban_master='MASTER')
         self.bom=receipt_tests.Document(name='BOM',items=[Row(item_code='BAG',operation='Pack')])
@@ -56,7 +77,8 @@ class SourceFixture(unittest.TestCase):
         def sql(query,args=None,**kwargs):
             if 'tabCFG Kanban Operation Material Draw' in query:return self.draws
             if 'tabCFG Kanban Event' in query:return [Row(payload_json=json.dumps(self.saved_event,default=str))] if hasattr(self,'saved_event') else []
-            return self.order.required_items
+            rows=self.job.get('items') if 'tabJob Card Item' in query else self.order.required_items
+            return [Row({key:value for key,value in row.items() if key!='doctype'}) for row in rows]
         self.f.db.sql.side_effect=sql
         self.f.get_doc.side_effect=self.get_doc;self.f.get_all.side_effect=self.get_all;self.f.db.get_value.side_effect=self.get_value
         self.f.db.table_exists=Mock(return_value=True);self.f.db.exists.side_effect=self.exists
@@ -124,6 +146,16 @@ class SourceFixture(unittest.TestCase):
         reviewed=self.rec['review']('OWNER',[d.name for d in self.draws],'TOKEN')
         return self.rec['approve']('OWNER',[d.name for d in self.draws],reviewed['review_hash'],'Verified original certified receipt and physical use','stable-request-token-123','TOKEN')
 
+    def check_child_metadata(self,doctype,permission,doc=None,**kwargs):
+        # Frappe's user-permission check resolves metadata for every child row.
+        if doc is self.order or doc is self.job:
+            for row in doc.get_all_children():
+                if not row.get('doctype'):
+                    raise ValueError('DocType None not found')
+                self.assertEqual(row.doctype,ERPDocument.CHILD_TYPES[doc.doctype][row.parentfield])
+                self.assertEqual((row.parent,row.parenttype),(doc.name,doc.doctype))
+        return True
+
 
 class TestReleasedSource(SourceFixture):
     def test_component_override_is_preserved_when_general_master_source_is_f02(self):
@@ -147,6 +179,21 @@ class TestReleasedSource(SourceFixture):
         self.order.required_items[0].source_warehouse='Other'
         with self.assertRaisesRegex(ValueError,'Other.*Raw'):self.src['validate_scan_source'](self.exec,self.rule,self.unit,lock=True)
         self.assertTrue(any(call.kwargs.get('for_update') for call in self.f.get_doc.call_args_list))
+    def test_locked_scan_retains_work_order_child_metadata_and_original_scope(self):
+        scope=self.src['validate_scan_source'](self.exec,self.rule,self.unit,lock=True)
+        self.check_child_metadata('Work Order','read',doc=self.order)
+        self.assertEqual(scope['component_rows'],['COMPONENT'])
+        self.assertEqual(scope['source_warehouse'],'Raw')
+        self.assertTrue(any('tabWork Order Item' in call.args[0] and 'for update' in call.args[0]
+            for call in self.f.db.sql.call_args_list))
+        self.f.db.set_value.assert_not_called()
+    def test_locked_job_card_scope_rehydrates_both_native_child_tables(self):
+        self.order.transfer_material_against='Job Card'
+        self.job.set('items',[Row(name='JCITEM',item_code='BAG',source_warehouse='Raw',uom='Nos')])
+        scope=self.src['validate_scan_source'](self.exec,self.rule,self.unit,lock=True)
+        self.assertEqual((scope['scope'],scope['component_rows']),('Job Card',['JCITEM']))
+        self.check_child_metadata('Work Order','read',doc=self.order)
+        self.check_child_metadata('Job Card','read',doc=self.job)
     def test_item_outside_wo_cannot_be_accepted_by_scanner_configuration(self):
         self.rule.item_code='UNPLANNED'
         with self.assertRaisesRegex(ValueError,'UNPLANNED'):self.src['validate_scan_source'](self.exec,self.rule,self.unit)
@@ -183,6 +230,37 @@ class TestReleasedSource(SourceFixture):
 
 
 class TestSourceRecovery(SourceFixture):
+    def test_approval_native_permission_traversal_keeps_locked_child_metadata(self):
+        self.recovered();self.f.has_permission.side_effect=self.check_child_metadata
+        result=self.approve()
+        self.assertEqual((result['qty'],len(result['approvals'])),(100,3))
+        self.assertEqual(self.saved_event['permission_mode'],'Native ERP Permissions')
+        self.assertEqual(self.order.required_items[0].source_warehouse,'Raw')
+        self.assertIsNone(self.draws[0].material_trace)
+        self.f.db.set_value.assert_not_called()
+    def test_mirrored_permission_checks_receive_typed_children_after_lock(self):
+        self.recovered();self.f.has_permission.return_value=False
+        bridge=self.rec['bridge'];bridge._actor=Mock(return_value='ACTOR')
+        bridge.require=Mock(side_effect=lambda actor,doctype,permission,doc=None:
+            self.check_child_metadata(doctype,permission,doc=doc))
+        self.assertEqual(self.approve()['qty'],100)
+        self.assertEqual(self.saved_event['permission_mode'],'Mirrored ERP Roles')
+        self.assertTrue(any(call.args[1:3]==('Work Order','read') for call in bridge.require.call_args_list))
+        self.f.db.set_value.assert_not_called()
+    def test_child_metadata_fix_does_not_bypass_a_denied_mirrored_permission(self):
+        self.recovered();reviewed=self.rec['review']('OWNER',['D1','D2','D3'],'TOKEN')
+        self.f.has_permission.return_value=False
+        bridge=self.rec['bridge'];bridge._actor=Mock(return_value='ACTOR')
+        def require(actor,doctype,permission,doc=None):
+            self.check_child_metadata(doctype,permission,doc=doc)
+            if permission=='submit':raise ValueError('Stock Entry Submit denied')
+        bridge.require=Mock(side_effect=require)
+        with self.assertRaisesRegex(ValueError,'Submit denied'):
+            self.rec['approve']('OWNER',['D1','D2','D3'],reviewed['review_hash'],
+                'Verified original certified receipt and physical use','stable-request-token-123','TOKEN')
+        self.assertFalse(self.approvals);self.assertFalse(self.records)
+        self.f.db.set_value.assert_not_called()
+
     def test_actual_case_raw_tag_cannot_approve_f02_despite_the_repack_receipt(self):
         self.rule.scan_warehouse='F02';self.exec.material_run_rules_json=json.dumps([self.rule]);self.documents[('CFG Kanban Process Execution','EXEC-RUNTIME')].material_run_rules_json=json.dumps([self.rule])
         with self.assertRaisesRegex(ValueError,'current Warehouse Raw.*used F02'):self.facts()

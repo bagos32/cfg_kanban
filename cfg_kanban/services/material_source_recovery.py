@@ -333,7 +333,10 @@ def approve(cycle_name, draw_names, review_hash, reason, event_token, operator_s
     order=frappe.get_doc('Work Order',order.name,for_update=True)
     if order.docstatus!=1 or not order.skip_transfer or order.get('cfg_kanban_cycle')!=cycle.name:
         _fail('Work Order release or ownership changed; refresh the source recovery')
-    order.required_items=frappe.db.sql('select * from `tabWork Order Item` where parent=%s order by name for update',order.name,as_dict=True)
+    # SQL rows have no doctype; rebuild child Documents before permission checks.
+    order.set('required_items',frappe.db.sql(
+        'select * from `tabWork Order Item` where parent=%s order by name for update',
+        order.name,as_dict=True))
     for name in sorted({d.job_card for d in draws}):
         frappe.get_doc('Job Card',name,for_update=True)
     for name in sorted({d.source_handling_unit for d in draws}):

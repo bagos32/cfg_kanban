@@ -1,12 +1,14 @@
 # Skip-WIP material sources — acceptance record
 
-Working base: `d1d2936`. Changed code is uncommitted until the owner commits it. Deployed revision: **not recorded**. No live records changed by Codex.
+Source-control/recovery package: `e86df14`. The child-document reload fix is prepared on that revision and remains uncommitted until the owner commits it. Deployed revision: **not recorded**. No live records changed by Codex.
 
 Procedure: [Source control and existing-WO recovery](SKIP_WIP_MATERIAL_SOURCE_RECOVERY.md).
 
 ## Automated coverage
 
 Local validation: **696 Python checks passed**, with the one pre-existing schema assertion below explicitly excluded; **140 JavaScript checks passed** across the recovery and existing scanner/receipt/bundling/short-close suites. Python/JavaScript syntax, DocType JSON and added-line whitespace were checked. These totals are implementation checks, not production acceptance.
+
+Approval reload fix: **701 Python checks passed** (the same explicit baseline exclusion), including five new child-metadata and permission regressions; **12 recovery UI checks passed** again. A separate probe used the pinned Frappe v15.69.2 `BaseDocument` child-table methods and user-permission traversal to reproduce `DocType None not found` with plain SQL children and confirm successful typed-child traversal after `set`. All five new regressions also passed using those framework child-table methods. This probe is not a Bench/site or stock-posting test.
 
 The offline suites execute the real service functions/controllers against synthetic Frappe/SQL boundaries. They do not prove native ERP posting, MariaDB isolation or physical scanner acceptance.
 
@@ -17,6 +19,8 @@ The offline suites execute the real service functions/controllers against synthe
 | Raw tag allowed against released Raw component; F02 tag rejected before writes | Passed | Pending |
 | Outside-WO Item or foreign-operation component blocked | Passed | Pending |
 | Current locked ERP component read after preview; mismatch aborts confirmation | Passed | Pending MariaDB interleaving test |
+| Locked Work Order / Job Card component rows retain child DocTypes for native and mirrored authorization | Passed; original code reproduced the reported error | Owner reported approval 404 / DocType None; fixed-site retest pending |
+| Missing mirrored Stock Entry Submit permission still refuses approval after locked child reload | Passed | Pending live negative test |
 | Empty Job Card Items under Work Order material control | Passed | Pending |
 | Three draws, 25/50/25, two operation cycles, one Job Card, total 100 | Passed | Pending |
 | Current Raw tag refuses recovery to recorded F02 | Passed | Confirmed by supplied live facts; no approval attempted |
@@ -51,6 +55,8 @@ One known pre-existing schema assertion, `test_supervisor_action_centre_exposes_
 - **MAT-STE-12350**: submitted Repack at 24 Dec 12:29; 100 Nos PLS_WR1,5 from Raw Mat Stores to F02.
 - **MAT-STE-12352 / KMF-2026-00084**: submitted/Received transfer of that same 100 from F02 to Raw Mat Stores at 25 Dec 10:41, after recorded use.
 - Current tag: Active / Released, 100 Nos in Raw Mat Stores; certificate set **PCS-9FCED7216070**; origin **PCRUN-2026-00017**.
+
+Subsequent owner-supplied console checks show the same tag Active / Released with 100 Nos in **F02 - FZD**, zero reserved, no recovery approvals and no Stock Entries linked to MFG-WO-07214. The approval then returned `DocType None not found`. The fix does not repeat any location transfer; reopen recovery and review the exact three draws again after deployment. Native correction evidence must still pass the existing source review.
 
 These facts identify the later location conflict; they do not authorize an automatic stock correction. Keep the WO, submitted Job Card and original draw history intact.
 
