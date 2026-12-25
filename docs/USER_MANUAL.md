@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.86
+**Guide version:** 2.87
 
-**Updated:** 24 December 2026 (controlled unproduced short close; site acceptance pending)
+**Updated:** 24 December 2026 (multi-tranche finished-output bundles and same-WO bin top-ups; site acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.87 Practical finished-output bundling:** **Bundle / Tag Finished Output** can combine compatible report tranches into one physical tag/bin, take a partial amount from a tranche and leave its exact remainder, and add compatible same-WO output to an unbound/unclaimed pending bin or an eligible ERP-backed fill. Enter the amount being added now. `CFG:CMD:OUTPUT_COMBINE` selects compatible sources; `OUTPUT_REVIEW` or first Confirm shows exact allocations, then Confirm records them. Multiple shared-value/expiry groups require a numbered choice. Existing QR/fill identity is retained; stock changes only after native Manufacture. `CFG Kanban Output Declaration.bundle_increments_json` preserves each addition and its sources, and `CFG Kanban Production Output Claim.physical_container` pins ERP-backed bin top-ups to the exact occupancy. Existing single-report declarations and the shared Certification Card remain supported. [Setup and operation](FINISHED_OUTPUT_BUNDLES.md) · [Acceptance](TEST_FINISHED_OUTPUT_BUNDLES.md). Early partial Manufacture remains separate.
 
 **2.86 Controlled unproduced short close:** Enable `CFG Kanban Settings.enable_production_short_close` after reviewing the [operating guide](CONTROLLED_UNDERPRODUCTION_SHORT_CLOSE.md). A scanned, scoped Supervisor can request and approve an immutable `CFG Kanban Production Short Close`, replan eligible Draft Job Cards using native save/submit, then finalize only after exact Manufacture stock, material, output-tag and QC settlement. The original Work Order target is retained; the missing quantity is recorded as unproduced, never invented rejects/loss. Native users keep their native permission path. Mirrored users additionally need `CFG Kanban Permission Bridge.allow_supervisor_panel` and `allow_production_short_close`, the reviewed matrix and executor rights. **Production material control → Supervisor Short Close** and the Supervisor Centre queue use the same fixed worker. Scan `CFG:CMD:PRODUCTION_SHORT_CLOSE`, numbered choices, `CFG:QTY:GOOD:n`, reason and Confirm; Approve/Replan/Finalize/Withdraw each have printable commands. Safe Cancel retains pending retries. [Acceptance and explicit limitations](TEST_CONTROLLED_UNDERPRODUCTION_SHORT_CLOSE.md). No live records were changed; production acceptance remains open.
 
@@ -5575,15 +5577,20 @@ Use the existing **Bundle / Tag Finished Output** station action and printed
 Select the exact Work Order and reported-good quantity, then scan a compatible
 **Active / Released main Stock Tag**. For a Batch-controlled Item the Batch is
 prefilled from that tag, remains visible/editable, and must match at confirmation.
-A top-up cannot select a new output bin. Virtual fills, detachable children,
-serial-controlled, isolated, held, empty or reserved tags require separate output
-identities. Item, Stock UOM, Company, output Warehouse, Batch, expiry and actual
+A main-tag top-up cannot move into a different output bin. A scanned **Production
+Output Container** may instead top up its exact current fill from the same WO, including
+an internal virtual fill; its occupancy, membership and stock hold are rechecked.
+Detachable children, serial-controlled, isolated, held, empty or reserved stock requires
+separate output identities. Item, Stock UOM, Company, output Warehouse, Batch, expiry and actual
 production result Certificate Set must match. Known Customer Make-to-Order stock
 must also retain its original Work Order; do not pool different customer orders. Certificate Block Merge and prior
 coverage/validity rules still apply; uncertified output cannot enter a certified tag.
 
-Each report remains a separate `CFG Kanban Output Declaration` with its own
-quantity, employee, source Progress/Material Run where configured and retry key.
+Each declaration preserves its exact source quantities. A physical bundle can combine
+several compatible report tranches, and unbound/unclaimed pending bundles can grow by
+audited increments in `bundle_increments_json`. Plain active-main-tag top-ups may
+still have separate declarations sharing one claim; each retains its source evidence
+and retry identity.
 `production_output_claim` links reports to one
 `CFG Kanban Production Output Claim`. Its `stock_tag`, `qty_before`,
 `identity_snapshot`, `posted_qty`, `stock_entry` and unique `active_tag_key` are
@@ -5632,10 +5639,12 @@ and Retain evidence require eligible posted stock.
 
 On the producing Master enable **Allow Declared Output for Optional Certification**
 (`enable_certification_output_handoff`) alongside station declarations. The washing/output
-operator chooses the exact Production Progress and planned Batch when required.
-`CFG Kanban Output Declaration.source_progress` and `planned_batch` preserve those
-facts. Several candidate progress records require numbered choice; never infer
-physical origin from the most recent timestamp.
+operator reviews exact source allocations, combining compatible tranches or explicitly
+choosing one Progress, and sets the planned Batch where required.
+`CFG Kanban Output Declaration.bundle_increments_json` preserves all source quantities;
+`source_progress` remains the first/legacy index and `planned_batch` preserves the Batch.
+Several compatible groups require numbered choice. Source reductions, cancelled runs
+and changed evidence are rechecked for every tranche at posting and certification.
 
 In Start Certificate Process, scan material quantity then the actual mesh or Stock Tag.
 The server identifies its pending/posted state and exact occupancy. Add inputs in their
@@ -6587,10 +6596,14 @@ Enable **Declare Finished Output at Station Before Receipt** on the Production M
 and configure **Output Packing Workstation** for the physical bundling station. Use an
 active **Workstation Queue Card** with Company/Station, registered main tags, an enabled
 finished-Item Material Trace Policy with Required Production Output Tags and Allow ERP
-Quantity Across Multiple Tags, and empty Production Output Containers for permanent bins.
+Quantity Across Multiple Tags, and Production Output Containers for permanent bins.
+An empty bin starts a new fill; an eligible same-WO bin can receive more compatible output.
 
 In Kanban Operator, scan the station → **Bundle / Tag Finished Output**. Choose the exact
-Work Order, set the quantity, scan a main tag and/or bin, and Confirm. Positive final
+Work Order, set the quantity being added now and scan a main tag and/or bin. For several
+source reports, review the exact compatible tranche allocation with `OUTPUT_REVIEW`
+or first Confirm, then Confirm to record it. Partial amounts leave the exact remainder
+available. Positive final
 Job Card good output may be bundled while the operation is still running. Availability
 deducts earlier receipts and active declarations; targets/rejects do not add quantity.
 Declarations remain pending physical output, with no ERP stock or duplicate Job Card
@@ -6604,7 +6617,8 @@ Batch and optional printed-expiry checks remain in force. ERP unit-serial-contro
 finished Items retain the native Draft serial-staging workflow.
 
 Scanner commands: `CFG:CMD:PACK_FINISHED_OUTPUT`, `OUTPUT_STATION`, `OUTPUT_TAG`,
-`OUTPUT_BIN`, `OUTPUT_REASON`, `CANCEL_OUTPUT_DECLARATION`, standard numbered choices,
+`OUTPUT_BIN`, `OUTPUT_REASON`, `OUTPUT_COMBINE`, `OUTPUT_REVIEW`, `OUTPUT_PROGRESS`,
+`CANCEL_OUTPUT_DECLARATION`, standard numbered choices,
 Good Quantity, Next/Previous Material Choices, Confirm and Cancel. All named actions
 use the `CFG:CMD:` prefix. Touch uses the same controller. An unacknowledged action is
 retained across reopen/refresh for the original operator to reconcile. Cancel a wrong

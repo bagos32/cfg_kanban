@@ -228,6 +228,24 @@ def declaration_snapshot(order, cycle, progress_name, qty):
         qty=flt(qty), policy_hash=data["policy_hash"], progress_hash=data["snapshot_hash"], fields=fields))
 
 
+
+def bundle_snapshot(order,cycle,sources):
+    """Keep every exact tranche snapshot while publishing one compatible field set."""
+    if not rules(cycle):return None
+    if not sources or any(not row.get('source_progress') for row in sources):
+        frappe.throw('Finished field inheritance needs exact source allocations for the whole bundle')
+    saved=[declaration_snapshot(order,cycle,row['source_progress'],row['qty']) for row in sources]
+    if len(saved)==1:return saved[0]
+    for current in saved[1:]:
+        capture.checked(model.require_compatible,saved[0]['fields'],current['fields'])
+        if current['policy_hash']!=saved[0]['policy_hash']:frappe.throw('Bundle tranches use different released inheritance policies')
+    fields=capture.checked(model.coalesce,[field for data in saved for field in data['fields']])
+    return model.seal(dict(version=1,company=order.company,item_code=order.production_item,
+        work_order=order.name,source_progress=saved[0]['source_progress'],material_run=saved[0]['material_run'],
+        qty=sum(flt(row['qty']) for row in sources),policy_hash=saved[0]['policy_hash'],
+        progress_hash=typed.signature([data['snapshot_hash'] for data in saved]),fields=fields,sources=saved))
+
+
 def prepare_use_correction(draw, actual_qty):
     """An aggregate carried draw cannot identify which report's usage changed."""
     rows = frappe.get_all('CFG Kanban Operation Progress',
@@ -245,7 +263,8 @@ def prepare_use_correction(draw, actual_qty):
         frappe.throw('This carried Material Draw supplies several inherited-data Progress reports. '
             'Use controlled production recovery with an explicit per-report allocation; aggregate correction cannot guess their finished quantities')
     progress, original = affected[0]
-    if frappe.db.exists(DECLARATION, {'source_progress':progress.name,'status':['not in',['Cancelled','Voided']]}):
+    from cfg_kanban.services.output_declarations import source_has_declarations
+    if source_has_declarations(draw.work_order,progress.name):
         frappe.throw('Cancel dependent certification claims and pending output declarations before correcting their inherited material evidence; posted output requires ERP recovery')
     history = capture.unpack(progress.get('material_consumption_corrections_json')) or []
     current = _checked(history[-1]['snapshot']) if history else deepcopy(original)
@@ -340,7 +359,11 @@ def validate_declaration(row, order, cycle, lock=False):
         frappe.throw("This output declaration has no finished certificate field snapshot")
     if lock:
         _lock_proofs(data)
-    current = declaration_snapshot(order, cycle, row.source_progress, row.qty)
+    if row.get('bundle_increments_json'):
+        from cfg_kanban.services.output_declarations import bundle_allocations
+        current=bundle_snapshot(order,cycle,bundle_allocations(row))
+    else:
+        current = declaration_snapshot(order, cycle, row.source_progress, row.qty)
     if typed.canonical(current) != typed.canonical(data):
         frappe.throw("Finished output evidence changed after declaration; reconcile its original Progress")
     return data
@@ -375,7 +398,7 @@ def validate_receipt(doc, method=None):
         frappe.throw("Finished output Company/Work Order/Cycle changed")
     rows = frappe.get_all(DECLARATION, filters={"stock_entry": doc.name, "status": "Bound to Draft"},
         fields=["name", "source_progress", "qty", "work_order", "company", "item_code", "stock_uom", "warehouse",
-                "material_trace_line", "output_certificate_data_json", "tag_code", "container_code"],
+                "material_trace_line", "output_certificate_data_json", "tag_code", "container_code", "bundle_increments_json"],
         order_by="name asc", limit_page_length=0)
     if not rows:
         frappe.throw("Use the exact declared finished output; native submission cannot bypass certificate inheritance")
@@ -416,7 +439,8 @@ def for_line(doc, line):
     fields = projection(data)
     reference = dict(declaration=declaration.name, stock_entry=doc.name, stock_entry_detail=line.stock_entry_detail,
         trace_line=line.name, source_progress=data["source_progress"], received_qty=flt(line.qty),
-        evidence_hash=data["snapshot_hash"])
+        evidence_hash=data["snapshot_hash"],
+        **({"source_allocations":[{k:r[k] for k in ("source_progress","material_run","qty","snapshot_hash")} for r in data["sources"]]} if data.get("sources") else {}))
     payload = capture.checked(model.combine, None, fields, reference)
     return dict(expiry_date=capture.checked(model.expiry, fields), **{DATA: _json(payload)})
 

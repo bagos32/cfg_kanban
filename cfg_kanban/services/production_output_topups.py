@@ -35,7 +35,7 @@ def writing():
 
 def require_schema():
     required = {
-        CLAIM: ('stock_tag', 'identity_snapshot', 'active_tag_key'),
+        CLAIM: ('stock_tag', 'identity_snapshot', 'active_tag_key', 'physical_container'),
         DECLARATION: ('production_output_claim',),
         'CFG Kanban Material Trace Line': ('production_output_claim', 'output_declaration'),
         'CFG Process Certificate': ('posting_stock_entry', 'production_trace_line'),
@@ -63,8 +63,9 @@ def _locked_claim(name):
     # Stock-tag identity is immutable. Match the quantity ledger/claim creation
     # lock order so a competing Work Order never holds the tag behind its claim.
     unit = frappe.db.get_value(CLAIM, name, 'stock_tag')
-    if unit:
-        _lock(HU, unit)
+    container = frappe.db.get_value(CLAIM,name,'physical_container')
+    for identity in sorted({x for x in (unit,container) if x}):
+        _lock(HU, identity)
     return _lock(CLAIM, name)
 
 
@@ -119,10 +120,12 @@ def _check_stock(unit, scope, certificate_qty=None):
         ('company', 'item_code', 'stock_uom', 'warehouse', 'batch_no', 'certificate_set'))
     if actual != expected:
         frappe.throw('Existing production output tag must match Item, Stock UOM, Company, Warehouse, Batch and resulting Certificate Set')
-    if (unit.tag_kind != 'Main Stock Tag' or unit.get('virtual_content') or unit.get('rotation_excluded')
+    if (unit.tag_kind != 'Main Stock Tag' or (unit.get('virtual_content') and not scope.get('physical_container')) or unit.get('rotation_excluded')
             or unit.get('production_resource') or unit.identity_state != 'Active'
             or unit.quality_state != 'Released' or flt(unit.current_qty) <= EPS):
         frappe.throw('Top-ups require an Active, Released main Stock Tag with eligible stock')
+    if scope.get('physical_container'):
+        _check_container(frappe.get_doc(HU,scope['physical_container']),unit,scope)
     if flt(unit.reserved_qty) > EPS:
         frappe.throw('This stock tag is reserved; finish or cancel its other allocation before topping up')
     if frappe.db.get_value('Item', unit.item_code, 'has_serial_no'):
@@ -166,7 +169,16 @@ def assert_identity_available(code, stock_entry=None, claim_name=None):
     if not installed() or not code:
         return
     from cfg_kanban.services.output_declarations import canonical_output_code
-    claim = _active(canonical_output_code(code))
+    canonical=canonical_output_code(code)
+    from cfg_kanban.services.logistics_foundation import resolve_logistics_scan
+    identity=resolve_logistics_scan(canonical)
+    if identity and identity.get('identity_type')=='Handling Unit':
+        scanned=frappe.get_doc(HU,identity['name'])
+        if scanned.tag_kind=='Reusable Container' and scanned.reusable_container_role=='Production Output Container':
+            from cfg_kanban.services.container_contents import production_output_content
+            _container,content,_membership=production_output_content(scanned.name,require_content=False)
+            if content:canonical=content.handling_unit_id
+    claim = _active(canonical)
     if claim and claim.name != claim_name and not (stock_entry and claim.stock_entry == stock_entry):
         frappe.throw('This tag has pending production top-ups. Submit its Manufacture receipt before certification or other use')
 
@@ -186,13 +198,13 @@ def preview(order, master, code, batch=None):
     identity = resolve_logistics_scan(code)
     if not identity or identity.get('identity_type') != 'Handling Unit':
         return None
-    unit = frappe.get_doc(HU, identity['name'])
-    if unit.tag_kind == 'Reusable Container':
-        return None
+    container,unit=_destination(code,order)
+    if not unit:return None
     if not installed():
         frappe.throw('Migrate and restart CFG Kanban before using production output top-ups')
     require_schema()
     scope = _scope(order, master, batch if batch is not None else unit.batch_no)
+    if container:scope['physical_container']=container.name
     if unit.get('inherited_certificate_data_json'):
         # Preview eligibility only. Confirmation below requires exact incoming Progress.
         scope['expiry_date'] = unit.expiry_date
@@ -200,8 +212,13 @@ def preview(order, master, code, batch=None):
     claim = _active(unit.handling_unit_id)
     if claim and (claim.work_order != order.name or claim.stock_entry):
         frappe.throw('This tag is claimed by another Work Order or a prepared Manufacture receipt')
-    return dict(kind='tag', code=unit.handling_unit_id, output_mode='Merge Existing',
-        batch_no=unit.batch_no, qty_before=flt(unit.current_qty))
+    fields=dict(fields=[],expiry_date=str(unit.expiry_date)[:10] if unit.get('expiry_date') else None)
+    if unit.get('inherited_certificate_data_json'):
+        from cfg_kanban.services.finished_certificate_data import summary
+        fields=summary(unit.inherited_certificate_data_json)
+    return dict(kind='bin' if container else 'tag',code=container.handling_unit_id if container else unit.handling_unit_id,
+        output_mode='Merge Existing',stock_code=unit.handling_unit_id,
+        batch_no=unit.batch_no,qty_before=flt(unit.current_qty),**fields)
 
 
 def claim_output(order, master, code, batch, output_data=None):
@@ -209,13 +226,13 @@ def claim_output(order, master, code, batch, output_data=None):
     identity = lock_identity(code)
     if not identity or identity.get('identity_type') != 'Handling Unit':
         return None
-    unit = _lock(HU, identity['name'])
-    if unit.tag_kind == 'Reusable Container':
-        return None
+    container,unit=_destination(code,order,current=True)
+    if not unit:return None
     if not installed():
         frappe.throw('Migrate and restart CFG Kanban before using production output top-ups')
     require_schema()
     scope = _scope(order, master, batch, output_data)
+    if container:scope['physical_container']=container.name
     if output_data or unit.get('inherited_certificate_data_json'):
         from cfg_kanban.services.finished_certificate_data import projection, assert_compatible
         if not output_data:
@@ -228,7 +245,8 @@ def claim_output(order, master, code, batch, output_data=None):
             frappe.throw('This output tag is already claimed by another Work Order or prepared receipt')
         _validate_snapshot(claim, unit, snapshot)
     else:
-        reservation(unit.handling_unit_id)
+        for physical_code in sorted({unit.handling_unit_id, *([container.handling_unit_id] if container else [])}):
+            reservation(physical_code)
         claim = frappe.get_doc(dict(doctype=CLAIM, status='Pending', kanban_master=master.name, stock_tag=unit.name,
             tag_code=unit.handling_unit_id, qty_before=flt(unit.current_qty), posted_qty=0,
             active_tag_key=canonical_key('production-output-claim', unit.handling_unit_id),
@@ -263,7 +281,8 @@ def stage_declaration(doc, row, code, qty, declaration_name):
     if (declaration.status != 'Bound to Draft' or declaration.stock_entry != doc.name
             or claim.stock_entry != doc.name or claim.status != 'Pending'
             or declaration.work_order != doc.work_order or declaration.company != doc.company
-            or declaration.tag_code != code or abs(flt(declaration.qty)-flt(qty)) > EPS):
+            or (declaration.tag_code or declaration.container_code) != code or abs(flt(declaration.qty)-flt(qty)) > EPS
+            or (declaration.physical_container or None)!=(claim.get('physical_container') or None)):
         frappe.throw('Stage the exact declared production increment on its bound Manufacture only')
     validate_line_scope(doc, row, claim)
     unit = _lock(HU, claim.stock_tag)
@@ -392,6 +411,8 @@ def validate_reversal(doc, line):
             or abs(flt(unit.current_qty)-(flt(claim.qty_before)+flt(claim.posted_qty))) > EPS):
         frappe.throw('Production top-up stock moved, changed or is reserved; reconcile later work before reversal')
     assert_no_pending_movement([unit.name])
+    if claim.get('physical_container'):
+        _check_container(frappe.get_doc(HU,claim.physical_container),unit,claim.as_dict())
     if frappe.db.table_exists('CFG Certificate Output'):
         from cfg_kanban.services.certificate_inputs import assert_output_available
         assert_output_available(unit.handling_unit_id)
@@ -448,3 +469,49 @@ def protect_receipt_cancellation(doc, method=None):
 
 def has_history(unit):
     return installed() and bool(frappe.db.exists(CLAIM, {'stock_tag': unit}))
+
+
+
+def _destination(code,order,current=False):
+    from cfg_kanban.services.logistics_foundation import resolve_logistics_scan
+    identity=resolve_logistics_scan(code)
+    if not identity or identity.get('identity_type')!='Handling Unit':return None,None
+    scanned=frappe.get_doc(HU,identity['name'])
+    if scanned.tag_kind!='Reusable Container':return None,(_lock(HU,scanned.name) if current else scanned)
+    if scanned.reusable_container_role!='Production Output Container':
+        frappe.throw('Use a Production Output Container for a finished-output bin top-up')
+    from cfg_kanban.services.container_contents import production_output_content
+    container,unit,_membership=production_output_content(scanned.name,require_content=False)
+    if not unit:return container,None
+    original=unit.name
+    if current:
+        for name in sorted({container.name,unit.name}):_lock(HU,name)
+        container,unit,_membership=production_output_content(scanned.name,require_content=False)
+        if not unit or unit.name!=original:frappe.throw('The bin now has different contents; rescan its exact current fill')
+        unit=_lock(HU,unit.name);container=_lock(HU,container.name)
+    scope=dict(work_order=order.name,company=order.company,warehouse=unit.current_warehouse)
+    _check_container(container,unit,scope)
+    return container,unit
+
+
+def _check_container(container,unit,scope):
+    from cfg_kanban.services.container_contents import (production_output_content,
+        validate_production_container_location,assert_container_not_in_open_delivery,assert_container_not_in_open_manifest)
+    from cfg_kanban.services.operation_hoppers import assert_no_operation_fill
+    if (container.tag_kind!='Reusable Container' or container.reusable_container_role!='Production Output Container'
+            or container.identity_state!='Active' or container.quality_state!='Released'
+            or container.movement_state not in ('Packed','At Source','Received','Returned')
+            or container.get('rotation_excluded') or flt(container.reserved_qty)>EPS):
+        frappe.throw('This production bin is not released and stationary for a top-up')
+    if unit.get('work_order')!=scope.get('work_order'):
+        frappe.throw('A filled production bin may be topped up only from its exact original Work Order')
+    _current,content,_membership=production_output_content(container.name)
+    if not content or content.name!=unit.name:frappe.throw('The production bin occupancy changed; rescan')
+    if unit.get('virtual_content') and unit.physical_container!=container.name:
+        frappe.throw('The internal fill identity does not belong to this exact bin')
+    validate_production_container_location(container,unit)
+    if (container.inventory_company,container.current_warehouse)!=(scope.get('company'),scope.get('warehouse')):
+        frappe.throw('Production bin Company or Warehouse differs from this output')
+    assert_no_operation_fill(container.name,'topping up finished output')
+    assert_container_not_in_open_manifest(container.name,'topping up finished output')
+    assert_container_not_in_open_delivery(container.name,'topping up finished output')

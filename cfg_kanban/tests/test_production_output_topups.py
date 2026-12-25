@@ -93,6 +93,7 @@ class ProductionOutputTopupTests(Harness):
                 if 'where work_order=' in query:rows=[r for r in rows if r.work_order==args]
                 elif 'where production_output_claim=' in query:rows=[r for r in rows if r.production_output_claim==args and r.status in ('Declared','Bound to Draft')]
                 elif 'where idempotency_key=' in query:rows=[r for r in rows if r.idempotency_key==args]
+                elif 'active_tag_key in (' in query:rows=[r for r in rows if (r.get('active_tag_key') in args or r.get('active_container_key') in args) and r.status in ('Declared','Bound to Draft')]
                 elif 'active_tag_key=' in query:rows=[r for r in rows if r.get('active_tag_key') in args or r.get('active_container_key') in args]
                 elif 'material_trace_line=' in query:rows=[r for r in rows if r.stock_entry==args[0] and r.material_trace_line==args[1] and r.status=='Bound to Draft']
                 if not as_dict and query.lstrip().startswith('select name'):return [(r.name,) for r in rows]

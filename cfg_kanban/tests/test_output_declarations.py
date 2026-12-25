@@ -46,6 +46,8 @@ class TestOutputDeclarations(RepackHarness):
                     for field in ('active_tag_key','active_container_key','idempotency_key'):
                         if self.get(field) and any(row.get(field)==self.get(field) for row in owner.data[DT].values()):raise ValueError('duplicate claim')
                 owner.data[self.doctype][self.name]=Row(copy.deepcopy(dict(self)));return self
+            def as_dict(self):return dict(self)
+            def save(self,**kw):owner.data[self.doctype][self.name]=Row(copy.deepcopy(dict(self)));return self
             def reload(self):self.update(copy.deepcopy(owner.data[self.doctype][self.name]));return self
             def db_set(self,field,value=None,**kw):
                 values=field if isinstance(field,dict) else {field:value};self.update(values);owner.data[self.doctype][self.name].update(values)
@@ -60,7 +62,14 @@ class TestOutputDeclarations(RepackHarness):
         rows=list(self.data.get(doctype,{}).values())
         def matches(row):
             for field,value in (filters or {}).items():
-                if row.get(field)!=value:return False
+                actual=row.get(field)
+                if isinstance(value,(list,tuple)):
+                    op,target=value
+                    if op=='in' and actual not in target:return False
+                    if op=='not in' and actual in target:return False
+                    if op=='>' and not (actual is not None and actual>target):return False
+                    if op=='!=' and actual==target:return False
+                elif actual!=value:return False
             return True
         rows=[Row(copy.deepcopy(row)) for row in rows if matches(row)]
         return [row.get(pluck) for row in rows] if pluck else rows
@@ -82,6 +91,8 @@ class TestOutputDeclarations(RepackHarness):
             rows=list(self.data[DT].values())
             if 'where work_order=' in query:rows=[row for row in rows if row.work_order==args]
             elif 'where idempotency_key=' in query:rows=[row for row in rows if row.idempotency_key==args]
+            elif 'active_tag_key in (' in query:
+                rows=[row for row in rows if (row.get('active_tag_key') in args or row.get('active_container_key') in args) and row.status in ('Declared','Bound to Draft')]
             elif 'active_tag_key=' in query:
                 keys=args if isinstance(args,tuple) else (args,)
                 rows=[row for row in rows if row.get('active_tag_key') in keys or row.get('active_container_key') in keys]
@@ -113,9 +124,9 @@ class TestOutputDeclarations(RepackHarness):
         first=self.declare();self.data[DT][first['name']].status='Posted'
         self.assertTrue(self.declare()['duplicate']);self.assertEqual(len(self.data[DT]),1)
         with self.assertRaisesRegex(ValueError,'different output declaration'):self.declare(qty=1)
-    def test_same_identity_cannot_be_declared_twice(self):
-        self.declare()
-        with self.assertRaisesRegex(ValueError,'reserved'):self.declare(event_token='SECOND')
+    def test_same_pending_identity_accepts_an_additional_reported_increment(self):
+        first=self.declare();second=self.declare(event_token='SECOND')
+        self.assertEqual(first['name'],second['name']);self.assertEqual(self.data[DT][first['name']].qty,4)
     def test_bin_only_and_tag_plus_bin_reserve_permanent_bin(self):
         result=self.declare(container_code='B');row=self.data[DT][result['name']]
         self.assertEqual(row.tag_code,'NEW1');self.assertEqual(row.physical_container,'B');self.assertEqual(self.data[HU]['B'].movement_state,'Reserved')
@@ -246,4 +257,5 @@ class TestOutputDeclarations(RepackHarness):
         self.output.declare_output.__globals__['resolve_logistics_scan']=lambda code: {'identity_type':'Registered Tag Identity','visible_code':'NEW1','name':'NEW1'} if code in ('new1','NEW1') else original(code)
         first=self.declare(tag_code='new1')
         self.assertEqual(self.data[DT][first['name']].tag_code,'NEW1')
-        with self.assertRaisesRegex(ValueError,'reserved'):self.declare(event_token='SECOND',tag_code='NEW1')
+        second=self.declare(event_token='SECOND',tag_code='NEW1')
+        self.assertEqual(second['name'],first['name']);self.assertEqual(second['bundle_qty'],4)

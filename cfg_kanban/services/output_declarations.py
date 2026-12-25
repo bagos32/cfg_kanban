@@ -16,6 +16,11 @@ ACTIVE=('Declared','Bound to Draft')
 def installed():return frappe.db.table_exists(DT)
 
 
+def _bundle_schema():
+    if not frappe.get_meta(DT).has_field('bundle_increments_json'):
+        frappe.throw('Migrate CFG Kanban, clear cache and restart before using grouped output bundles')
+
+
 def _supervisor(profile):
     if profile.kanban_role not in ('Supervisor','Development Proxy') or profile.allowed_operations or profile.allowed_workstations:
         frappe.throw('An unrestricted Supervisor must prepare/post station-declared output')
@@ -89,7 +94,7 @@ def availability(order, master, workstation, current=False):
         'handoff_enabled':bool(cint(master.get('enable_certification_output_handoff'))),
         'output_data_enabled':data_enabled,
         'batch_controlled':bool(frappe.db.get_value('Item',order.production_item,'has_batch_no')),
-        'progress_choices':_handoff_choices(order,master,jobs,declarations) if data_enabled or cint(master.get('enable_certification_output_handoff')) else []}
+        'progress_choices':_handoff_choices(order,master,jobs if dedicated==workstation else [j for j in jobs if j.workstation==workstation],declarations) if data_enabled or cint(master.get('enable_certification_output_handoff')) else []}
 
 
 def _validate_order(order,cycle,master,card):
@@ -111,6 +116,7 @@ def _validate_order(order,cycle,master,card):
 @frappe.whitelist()
 def station_output_context(station_scan,operator_session_token=None):
     if not installed():frappe.throw('Run the migration to install station output declarations')
+    _bundle_schema()
     card,profile,_session=_station(station_scan,operator_session_token)
     # Candidate discovery is bounded by Company, open Work Orders and configured Masters.
     orders=[row.name for row in frappe.db.sql("""select distinct wo.name
@@ -131,6 +137,9 @@ def station_output_context(station_scan,operator_session_token=None):
         order,cycle,master=_order(name)
         if not cint(master.get('enable_station_output_declarations')) or cycle.status in ('Completed','Cancelled') or not order.operations:continue
         info=availability(order,master,card.current_station)
+        if info.get('output_data_enabled'):
+            from cfg_kanban.services.adhoc_tasks import company_allowed
+            if not company_allowed(profile,order.company):continue
         if profile.allowed_operations and info['operation'] not in {row.operation for row in profile.allowed_operations}:continue
         if info['station_good_qty']<=EPS and not any(row['workstation']==card.current_station and row['status'] in ACTIVE for row in info['declarations']):continue
         choices.append({'work_order':name,'cycle':cycle.name,'item_code':order.production_item,'stock_uom':master.stock_uom,
@@ -204,8 +213,9 @@ def _identity(tag_code,container_code,company,warehouse,declaration=None,stock_e
 
 
 @frappe.whitelist()
-def declare_output(station_scan,work_order,qty,event_token,tag_code=None,container_code=None,notes=None,operator_session_token=None,source_progress=None,planned_batch=None):
+def declare_output(station_scan,work_order,qty,event_token,tag_code=None,container_code=None,notes=None,operator_session_token=None,source_progress=None,planned_batch=None,sources=None):
     if not installed():frappe.throw('Run the migration to install station output declarations')
+    _bundle_schema()
     card,profile,session=_station(station_scan,operator_session_token,'report_progress')
     order,cycle,master=_order(work_order,lock=True)
     try:qty=float(qty)
@@ -218,6 +228,10 @@ def declare_output(station_scan,work_order,qty,event_token,tag_code=None,contain
     fingerprint=canonical_key('station-output-request',card.name,work_order,qty,tag_code,container_code,str(notes or '').strip())
     if source_progress or planned_batch:
         fingerprint=canonical_key('station-output-handoff',fingerprint,source_progress or '',planned_batch or '')
+    sources = frappe.parse_json(sources) if isinstance(sources,str) else sources
+    if sources is not None:
+        fingerprint=canonical_key('station-output-tranches',fingerprint,sources)
+    action_key=canonical_key('station-output-bundle-action',event_token)
     existing=frappe.db.sql('select * from `tabCFG Kanban Output Declaration` where idempotency_key=%s for update',key,as_dict=True)
     if existing:
         if existing[0].request_fingerprint!=fingerprint:frappe.throw('This retry token was used for different output declaration data')
@@ -225,7 +239,18 @@ def declare_output(station_scan,work_order,qty,event_token,tag_code=None,contain
             from cfg_kanban.services.adhoc_tasks import company_allowed
             if not company_allowed(profile, existing[0].company):
                 frappe.throw('Company is outside this operator scope', frappe.PermissionError)
-        return {'name':existing[0].name,'qty':existing[0].qty,'duplicate':True}
+        return _bundle_result(existing[0],key,duplicate=True)
+    audit=frappe.db.get_value('CFG Kanban Event',{'idempotency_key':action_key},'payload_json')
+    if audit:
+        value=frappe.parse_json(audit)
+        if value.get('request_fingerprint')!=fingerprint:frappe.throw('This retry token belongs to different bundle data')
+        row=frappe.get_doc(DT,value['declaration'])
+        if row.work_order!=order.name or row.company!=card.queue_company:frappe.throw('Bundle retry is outside this station Company')
+        if row.get('output_certificate_data_json'):
+            from cfg_kanban.services.adhoc_tasks import company_allowed
+            if not company_allowed(profile,order.company):frappe.throw('Company is outside this operator scope',frappe.PermissionError)
+        require_operator(operator_session_token,'report_progress',operation=value['operation'],workstation=card.current_station)
+        return dict(name=row.name,qty=value['added_qty'],bundle_qty=row.qty,status=row.status,duplicate=True)
     _validate_order(order,cycle,master,card)
     info=availability(order,master,card.current_station,current=True)
     require_operator(operator_session_token,'report_progress',operation=info['operation'],workstation=card.current_station)
@@ -234,29 +259,41 @@ def declare_output(station_scan,work_order,qty,event_token,tag_code=None,contain
     identity=resolve_logistics_scan(tag_code) if tag_code else None
     topup=None
     existing_tag=bool(identity and identity.get('identity_type')=='Handling Unit' and frappe.db.get_value('CFG Kanban Handling Unit',identity['name'],'tag_kind')!='Reusable Container')
-    _validate_handoff_declaration(order,master,info,qty,source_progress,planned_batch,allow_topup_batch=existing_tag)
-    output_data = None
-    if info.get('output_data_enabled'):
-        from cfg_kanban.services.adhoc_tasks import company_allowed
-        from cfg_kanban.services.finished_certificate_data import declaration_snapshot
-        if not company_allowed(profile, order.company):
-            frappe.throw('Company is outside this operator scope', frappe.PermissionError)
-        output_data = declaration_snapshot(order, cycle, source_progress, qty)
+    container_preview=None
+    if container_code and frappe.db.table_exists('CFG Kanban Production Output Claim'):
+        from cfg_kanban.services.production_output_topups import preview
+        container_preview=preview(order,master,container_code)
+    selected=_bundle_sources(order,master,info,qty,source_progress,planned_batch,sources,
+        allow_topup_batch=existing_tag or bool(container_preview))
+    output_data = _bundle_data(order,cycle,info,selected,profile)
     if frappe.db.get_value('UOM',master.stock_uom,'must_be_whole_number') and abs(qty-round(qty))>EPS:frappe.throw('This stock UOM requires whole quantities')
     if frappe.db.get_value('Item',order.production_item,'has_serial_no'):frappe.throw('ERP serial-controlled output requires exact native serial staging; use the Draft trace workflow')
     from cfg_kanban.services.trace_policy import effective_trace_policy,NO_TAG
     policy=effective_trace_policy(order.production_item,order.company)
     if policy.production_output_tag_policy==NO_TAG or not policy.allow_partial_tag_quantity:
         frappe.throw('Enable production-output tags and Allow ERP Quantity Across Multiple Tags for station bundling')
-    if existing_tag:
+    pending=_pending_bundle(tag_code,container_code)
+    step=dict(action_key=key,request_fingerprint=fingerprint,qty=qty,sources=selected,
+        operator=profile.employee,operator_session=session.name,terminal_user=session.terminal_user,
+        workstation=card.current_station,declared_on=str(now_datetime()))
+    if pending:
+        return _append_bundle(pending,order,cycle,master,card,profile,session,info,step,planned_batch,tag_code,container_code,notes,action_key)
+    if container_preview:
+        if tag_code and container_preview.get('stock_code')!=tag_code:
+            frappe.throw('Scan the existing bin alone or its exact loaded Stock Tag; do not replace its contents')
+        from cfg_kanban.services.production_output_topups import claim_output
+        topup=claim_output(order,master,container_code,planned_batch,**({'output_data':output_data} if output_data else {}))
+    if existing_tag and not topup:
         if container_code:frappe.throw('Top up the existing main tag in place; do not select a new output bin')
         from cfg_kanban.services.production_output_topups import claim_output
         topup=claim_output(order,master,tag_code,planned_batch,**({'output_data':output_data} if output_data else {}))
     warehouse=master.destination_warehouse or order.fg_warehouse
-    container=_identity(tag_code,container_code,order.company,warehouse) if not topup else None
+    container=(_identity(tag_code,container_code,order.company,warehouse) if not topup else
+        frappe.get_doc('CFG Kanban Handling Unit',topup.physical_container) if topup.get('physical_container') else None)
     declaration=frappe.get_doc({'doctype':DT,'status':'Declared','work_order':order.name,'kanban_cycle':cycle.name,'kanban_master':master.name,
         'station_card':card.name,'workstation':card.current_station,'company':order.company,'item_code':order.production_item,'stock_uom':master.stock_uom,
-        'source_progress':source_progress,'planned_batch':planned_batch,
+        'source_progress':selected[0].get('source_progress'),'planned_batch':planned_batch,
+        'bundle_increments_json':frappe.as_json(dict(version=1,increments=[step])),
         'output_certificate_data_json':frappe.as_json(output_data) if output_data else None,
         'warehouse':warehouse,'qty':qty,'tag_code':tag_code,'container_code':container_code,'physical_container':container.name if container else None,
         'handling_unit_type':'Container','declared_on':now_datetime(),'operator':profile.employee,'operator_session':session.name,'terminal_user':session.terminal_user,
@@ -264,10 +301,9 @@ def declare_output(station_scan,work_order,qty,event_token,tag_code=None,contain
         'idempotency_key':key,'request_fingerprint':fingerprint,'active_tag_key':identity_key(tag_code) if not topup else None,'active_container_key':identity_key(container_code),'production_output_claim':topup.name if topup else None})
     declaration.flags.controlled_output_declaration=True
     declaration.insert(ignore_permissions=True)
-    if container:container.db_set('movement_state','Reserved',update_modified=False)
-    record('Finished Output Declared',cycle=cycle.name,reference_doctype=DT,reference_name=declaration.name,qty=qty,operator=profile.employee,
-        operator_session=session.name,terminal_user=session.terminal_user,payload={'reported_good':info['reported_good_qty'],'station_available_before':info['available_qty'],'tag':tag_code,'bin':container_code})
-    return {'name':declaration.name,'qty':qty,'duplicate':False}
+    if container and not topup:container.db_set('movement_state','Reserved',update_modified=False)
+    _bundle_audit(declaration,step,info,profile,session,action_key)
+    return dict(name=declaration.name,qty=qty,bundle_qty=declaration.qty,status=declaration.status,duplicate=False)
 
 
 def receipt_plan(order, master, qty, profile):
@@ -303,7 +339,7 @@ def adopt(entry_name,declarations,token,card):
         line=next(line for line in trace.lines if line.status=='Pending' and (line.get('output_declaration')==row.name if row.get('production_output_claim') else line.pending_tag_code==(row.tag_code or row.container_code)))
         line.output_declaration = row.name
         trace.save(ignore_permissions=True)
-        if row.tag_code and row.physical_container:
+        if row.tag_code and row.physical_container and not row.get('production_output_claim'):
             _identity(None,row.container_code,row.company,row.warehouse,stock_entry=entry.name)
             line.physical_container=row.physical_container;trace.save(ignore_permissions=True)
         frappe.db.set_value(DT,row.name,'material_trace_line',line.name)
@@ -342,10 +378,7 @@ def validate_receipt(doc,method=None):
     for row in selected:
         line=lines.get(row.material_trace_line)
         if row.get('source_progress'):
-            job_names=[job.name for job in jobs]
-            progress=frappe.get_doc('CFG Kanban Operation Progress',row.source_progress)
-            if progress.get('cancelled') or progress.linked_job_card not in job_names or not progress.get('material_run'):
-                frappe.throw('Declared production handoff evidence changed; reconcile before posting')
+            validate_bundle_sources(row,order,jobs=jobs,current=True)
             if (row.get('planned_batch') or '') != ((line.batch_no if line else '') or ''):
                 frappe.throw('Manufacture Batch differs from the declared certification source; reconcile before posting')
         if not line or line.status!='Pending' or line.direction!='Output' or abs(flt(line.qty)-flt(row.qty))>EPS or line.pending_tag_code!=(row.tag_code or row.container_code) or (line.physical_container or None)!=(row.physical_container or None):
@@ -390,7 +423,8 @@ def cancel_declaration(declaration_name,reason,event_token,operator_session_toke
     card,profile,session=_station(card_scan,operator_session_token,'report_progress')
     snapshot=frappe.parse_json(row.source_snapshot or '{}')
     require_operator(operator_session_token,'report_progress',operation=snapshot.get('operation'),workstation=row.workstation)
-    if profile.employee!=row.operator:_supervisor(profile)
+    from cfg_kanban.services.output_bundle_model import increments
+    if profile.employee!=row.operator or any(step.get('operator',row.operator)!=profile.employee for step in increments(row)):_supervisor(profile)
     _order(row.work_order,lock=True);row.reload()
     if frappe.db.table_exists("CFG Certificate Input"):
         from cfg_kanban.services.certificate_inputs import protect_declaration
@@ -417,7 +451,7 @@ def cancel_declaration(declaration_name,reason,event_token,operator_session_toke
     if row.get('production_output_claim'):
         from cfg_kanban.services.production_output_topups import cancel_declaration as cancel_topup
         cancel_topup(row)
-    if row.physical_container:
+    if row.physical_container and not row.get('production_output_claim'):
         if frappe.db.get_value('CFG Kanban Handling Unit',row.physical_container,'movement_state')!='Reserved':
             frappe.throw('The reserved bin state changed; reconcile it before cancelling this declaration')
         frappe.db.set_value('CFG Kanban Handling Unit',row.physical_container,'movement_state',row.previous_container_state or 'Empty')
@@ -428,6 +462,7 @@ def cancel_declaration(declaration_name,reason,event_token,operator_session_toke
 
 @frappe.whitelist()
 def classify_output_identity(station_scan,work_order,scan_value,operator_session_token=None):
+    _bundle_schema()
     card,_profile,_session=_station(station_scan,operator_session_token,'report_progress')
     order,cycle,master=_order(work_order)
     _validate_order(order,cycle,master,card)
@@ -435,12 +470,21 @@ def classify_output_identity(station_scan,work_order,scan_value,operator_session
     require_operator(operator_session_token,'report_progress',operation=info['operation'],workstation=card.current_station)
     if info['station_good_qty']<=EPS:frappe.throw('No reported final-operation good output belongs to this station')
     code=canonical_output_code(normalize_physical_code(scan_value));identity=resolve_logistics_scan(code)
+    pending=_pending_bundle(code,None) or _pending_bundle(None,code)
+    if pending:
+        _can_append_bundle(pending,order,card)
+        return dict(kind='bin' if pending.container_code==code else 'tag',code=code,output_mode='Add Pending',
+            pending_declaration=pending.name,qty_before=flt(pending.qty),batch_no=pending.planned_batch,
+            tag_code=pending.tag_code,container_code=pending.container_code)
     if identity and identity.get('identity_type')=='Handling Unit':
         from cfg_kanban.services.production_trace import _production_output_container
         unit=frappe.get_doc('CFG Kanban Handling Unit',identity['name'])
         if unit.tag_kind!='Reusable Container':
             from cfg_kanban.services.production_output_topups import preview
             return preview(order,master,code)
+        from cfg_kanban.services.production_output_topups import preview
+        filled=preview(order,master,code)
+        if filled:return filled
         _production_output_container(unit.handling_unit_id,order.company,master.destination_warehouse or order.fg_warehouse)
         return {'kind':'bin','code':unit.handling_unit_id}
     from cfg_kanban.services.production_trace import _validate_unused_main_tag
@@ -465,13 +509,12 @@ def pending_identity(scan):
 
 def _handoff_choices(order,master,jobs,declarations):
     if not jobs:return []
-    used={}
-    for row in declarations:
-        if row.get('source_progress') and row.status not in ('Cancelled','Voided'):
-            used[row.source_progress]=used.get(row.source_progress,0)+flt(row.qty)
+    from cfg_kanban.services.output_bundle_model import used_quantities
+    try:used=used_quantities(declarations)
+    except ValueError as error:frappe.throw(str(error))
     result=[]
     progress_rows=frappe.get_all('CFG Kanban Operation Progress',
-            filters={'linked_job_card':['in',[job.name for job in jobs]],'good_qty':['>',0]},
+            filters={'linked_job_card':['in',[job.name for job in jobs]],'good_qty':['>',0],'cancelled':0},
             fields=['name','good_qty','material_run','posting_datetime','operator','material_consumption_json'],
             order_by='posting_datetime asc,name asc',limit_page_length=0)
     run_names=[row.material_run for row in progress_rows if row.material_run]
@@ -503,3 +546,196 @@ def _validate_handoff_declaration(order,master,info,qty,source_progress,planned_
         if not planned_batch or frappe.db.get_value('Batch',planned_batch,'item')!=order.production_item:
             frappe.throw('Scan the planned ERPNext Batch belonging to this finished Item')
     elif planned_batch:frappe.throw('Do not enter a Batch for a non-Batch-controlled Item')
+
+
+def _bundle_result(row,action_key,duplicate=False):
+    from cfg_kanban.services.output_bundle_model import increments
+    try:steps=increments(row)
+    except ValueError as error:frappe.throw(str(error))
+    step=next((s for s in steps if s.get('action_key')==action_key),None)
+    return dict(name=row.name,qty=step['qty'] if step else row.qty,bundle_qty=row.qty,status=row.status,duplicate=duplicate)
+
+
+def bundle_allocations(row):
+    from cfg_kanban.services.output_bundle_model import allocations
+    try:return allocations(row)
+    except (ValueError,TypeError) as error:frappe.throw(str(error))
+
+
+def _bundle_sources(order,master,info,qty,source_progress,planned_batch,sources=None,allow_topup_batch=False):
+    from cfg_kanban.services.output_bundle_model import validate_sources
+    uses=bool(cint(master.get('enable_certification_output_handoff')) or info.get('output_data_enabled'))
+    if not uses:
+        _validate_handoff_declaration(order,master,info,qty,source_progress,planned_batch,allow_topup_batch)
+        if sources:frappe.throw('This Work Order is not configured for exact progress handoff')
+        return [dict(source_progress=None,material_run=None,qty=qty)]
+    if sources is None:
+        _validate_handoff_declaration(order,master,info,qty,source_progress,planned_batch,allow_topup_batch)
+        sources=[dict(source_progress=source_progress,qty=qty)]
+    try:result=validate_sources(info['progress_choices'],sources,qty)
+    except ValueError as error:frappe.throw(str(error))
+    if info['batch_controlled']:
+        if not planned_batch or frappe.db.get_value('Batch',planned_batch,'item')!=order.production_item:
+            frappe.throw('Scan the planned ERPNext Batch belonging to this finished Item')
+    elif planned_batch:frappe.throw('Do not enter a Batch for a non-Batch-controlled Item')
+    if frappe.db.get_value('UOM',master.stock_uom,'must_be_whole_number') and any(abs(r['qty']-round(r['qty']))>EPS for r in result):
+        frappe.throw('Each tranche quantity must use whole Stock UOM quantities')
+    return result
+
+
+def _bundle_data(order,cycle,info,sources,profile):
+    if not info.get('output_data_enabled'):return None
+    from cfg_kanban.services.adhoc_tasks import company_allowed
+    from cfg_kanban.services.finished_certificate_data import bundle_snapshot
+    if not company_allowed(profile,order.company):frappe.throw('Company is outside this operator scope',frappe.PermissionError)
+    return bundle_snapshot(order,cycle,sources)
+
+
+def _pending_bundle(tag_code,container_code):
+    keys=tuple(sorted({identity_key(c) for c in (tag_code,container_code) if c}))
+    if not keys:return None
+    marks=','.join(['%s']*len(keys))
+    rows=frappe.db.sql("select * from `tabCFG Kanban Output Declaration` where status in ('Declared','Bound to Draft') "
+        +'and (active_tag_key in ('+marks+') or active_container_key in ('+marks+')) order by name for update',keys+keys,as_dict=True)
+    if len(rows)>1:frappe.throw('These identities belong to different pending bundles; scan the correct tag/bin')
+    return frappe.get_doc(DT,rows[0].name) if rows else None
+
+
+def _can_append_bundle(row,order,card):
+    if (row.work_order!=order.name or row.company!=order.company or row.item_code!=order.production_item
+            or row.stock_uom!=frappe.db.get_value('Item',order.production_item,'stock_uom') or row.workstation!=card.current_station):
+        frappe.throw('Existing pending bin/tag must belong to this exact Work Order, Company, Item, UOM and packing station')
+    if row.status!='Declared' or row.stock_entry:
+        frappe.throw('This bundle is already bound to a Manufacture Draft; post/discard through controlled recovery before topping it up')
+    if frappe.db.table_exists('CFG Certificate Input'):
+        from cfg_kanban.services.certificate_inputs import protect_declaration
+        protect_declaration(row)
+    return row
+
+
+def _append_bundle(row,order,cycle,master,card,profile,session,info,step,batch,tag,container,notes,action_key):
+    from cfg_kanban.services.output_bundle_model import increments
+    _can_append_bundle(row,order,card)
+    if (tag and tag!=row.tag_code) or (container and container!=row.container_code):
+        frappe.throw('Keep the exact tag and bin of this existing bundle; do not move or replace its identity')
+    if (row.planned_batch or '')!=(batch or '') or row.warehouse!=(master.destination_warehouse or order.fg_warehouse):
+        frappe.throw('Existing bundle Batch or Warehouse differs; use a separate bin/tag')
+    # Recheck all original proof and quantity allocations before appending anything.
+    if row.source_progress:validate_bundle_sources(row,order,current=True)
+    previous=bundle_allocations(row)
+    if bool(all(r.get('source_progress') for r in previous)) != bool(all(r.get('source_progress') for r in step['sources'])):
+        frappe.throw('Existing bundle and new output use different exact-source policies; use controlled recovery')
+    steps=increments(row)
+    for old in steps:
+        if old.get('legacy'):
+            old.update(operator=row.operator,operator_session=row.operator_session,terminal_user=row.terminal_user,
+                workstation=row.workstation,declared_on=str(row.declared_on),action_key=row.idempotency_key,
+                request_fingerprint=row.request_fingerprint)
+    step['notes']=str(notes or '').strip();steps.append(step)
+    proposed=dict(row.as_dict(),qty=flt(row.qty)+step['qty'],bundle_increments_json=frappe.as_json(dict(version=1,increments=steps)))
+    sources=bundle_allocations(proposed)
+    data=_bundle_data(order,cycle,info,sources,profile)
+    if bool(row.get('output_certificate_data_json'))!=bool(data):
+        frappe.throw('The saved bundle and new output use different inherited-field policies; use controlled recovery')
+    if data:
+        from cfg_kanban.services.finished_certificate_data import validate_declaration,projection
+        from cfg_kanban.services.finished_certificate_model import require_compatible
+        old=validate_declaration(row,order,cycle,lock=True)
+        try:require_compatible(projection(old),projection(data))
+        except ValueError as error:frappe.throw(str(error))
+    if row.get('production_output_claim'):
+        from cfg_kanban.services.production_output_topups import claim_output
+        claim=claim_output(order,master,row.container_code or row.tag_code,batch,**({'output_data':data} if data else {}))
+        if claim.name!=row.production_output_claim:frappe.throw('The existing output claim changed; rescan')
+    else:_identity(row.tag_code,row.container_code,row.company,row.warehouse,declaration=row.name)
+    before=flt(row.qty)
+    row.qty=proposed['qty'];row.bundle_increments_json=proposed['bundle_increments_json']
+    row.output_certificate_data_json=frappe.as_json(data) if data else None
+    row.flags.controlled_output_declaration=True;row.save(ignore_permissions=True)
+    _bundle_audit(row,step,info,profile,session,action_key,before)
+    return dict(name=row.name,qty=step['qty'],bundle_qty=row.qty,status=row.status,duplicate=False)
+
+
+def _bundle_audit(row,step,info,profile,session,action_key,before=0):
+    payload=dict(declaration=row.name,work_order=row.work_order,request_fingerprint=step['request_fingerprint'],
+        operation=info['operation'],reported_good=info['reported_good_qty'],station_available_before=info['available_qty'],
+        tag=row.tag_code,bin=row.container_code,added_qty=step['qty'],bundle_qty_before=before,bundle_qty_after=row.qty,
+        sources=step['sources'])
+    audit=record('Finished Output Declared' if before<=EPS else 'Finished Output Bundle Added',cycle=row.kanban_cycle,
+        reference_doctype=DT,reference_name=row.name,qty=step['qty'],operator=profile.employee,
+        operator_session=session.name,terminal_user=session.terminal_user,payload=payload,idempotency_key=action_key)
+    saved=frappe.parse_json(audit.payload_json)
+    if saved.get('request_fingerprint')!=step['request_fingerprint'] or saved.get('declaration')!=row.name:
+        frappe.throw('This action token was already used for different bundle data; nothing was added')
+
+
+def validate_bundle_sources(row,order,jobs=None,current=False):
+    sources=bundle_allocations(row)
+    if not sources or any(not s['source_progress'] for s in sources):
+        frappe.throw('This bundle has no complete exact production source allocation; use controlled recovery')
+    jobs=jobs if jobs is not None else _final_jobs(order,current)[1]
+    names={j.name for j in jobs}
+    from cfg_kanban.services.output_bundle_model import used_quantities
+    try:used=used_quantities(_declarations(order.name,current))
+    except ValueError as error:frappe.throw(str(error))
+    result=[]
+    for source in sources:
+        progress=frappe.get_doc('CFG Kanban Operation Progress',source['source_progress'])
+        if (progress.get('cancelled') or progress.linked_job_card not in names or not progress.material_run
+                or used.get(progress.name,0)>flt(progress.good_qty)+EPS):
+            frappe.throw('Declared source output was reduced, cancelled or no longer belongs to the final operation')
+        run=frappe.get_doc('CFG Kanban Operation Material Run',progress.material_run)
+        if (run.status!='Progress Posted' or run.work_order!=order.name or run.progress!=progress.name
+                or source.get('material_run') and source['material_run']!=run.name):
+            frappe.throw('Exact source Material Run changed; reconcile before posting or certification')
+        result.append(dict(source,material_run=run.name,progress=progress))
+    return result
+
+
+def source_has_declarations(work_order,progress_name):
+    return any(s['source_progress']==progress_name for row in _declarations(work_order)
+        if row.status not in ('Cancelled','Voided') for s in bundle_allocations(row))
+
+
+@frappe.whitelist()
+def preview_output_bundle(station_scan,work_order,qty,operator_session_token=None,group_key=None,source_progress=None,destination_scan=None):
+    _bundle_schema()
+    card,profile,_session=_station(station_scan,operator_session_token,'report_progress')
+    order,cycle,master=_order(work_order,lock=True);_validate_order(order,cycle,master,card)
+    info=availability(order,master,card.current_station,current=True)
+    require_operator(operator_session_token,'report_progress',operation=info['operation'],workstation=card.current_station)
+    from cfg_kanban.services.output_bundle_model import plan,positive,shared_key
+    choices=info['progress_choices']
+    if info.get('output_data_enabled'):
+        from cfg_kanban.services.adhoc_tasks import company_allowed
+        if not company_allowed(profile,order.company):frappe.throw('Company is outside this operator scope',frappe.PermissionError)
+    if destination_scan:
+        destination=canonical_output_code(normalize_physical_code(destination_scan))
+        pending=_pending_bundle(destination,None) or _pending_bundle(None,destination)
+        target=None
+        if pending:
+            _can_append_bundle(pending,order,card)
+            if pending.get('output_certificate_data_json'):
+                from cfg_kanban.services.finished_certificate_data import summary
+                target=summary(pending.output_certificate_data_json)
+            elif info.get('output_data_enabled'):target=dict(fields=[])
+        else:
+            from cfg_kanban.services.production_output_topups import preview
+            target=preview(order,master,destination)
+        if target and info.get('output_data_enabled'):
+            match=shared_key(target.get('fields') or [])
+            choices=[row for row in choices if shared_key(row.get('fields') or [])==match]
+    try:
+        qty=positive(qty)
+        if qty>info['available_qty']+EPS:frappe.throw('Bundle exceeds reported good quantity still available at this station')
+        result=plan(choices,qty,group_key,source_progress)
+    except ValueError as error:frappe.throw(str(error))
+    if not result['needs_group']:
+        # Prove every selected source now; confirmation repeats this against locked availability.
+        if info.get('output_data_enabled'):
+            data=_bundle_data(order,cycle,info,result['sources'],profile)
+            from cfg_kanban.services.finished_certificate_data import summary
+            result.update(summary(data))
+    return dict(work_order=order.name,stock_uom=master.stock_uom,available_qty=info['available_qty'],
+        station_good_qty=info['station_good_qty'],pending_declared_qty=info['pending_declared_qty'],
+        already_received_qty=info['already_received_qty'],**result)

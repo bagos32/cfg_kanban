@@ -16,6 +16,7 @@
   "batch_no",
   "certificate_set",
   "stock_tag",
+  "physical_container",
   "stock_entry",
   "tag_code",
   "qty_before",
@@ -26,6 +27,7 @@
   "posted_on"
  ],
  "fields": [
+  {"fieldname": "physical_container", "label": "Exact Production Output Container", "fieldtype": "Link", "options": "CFG Kanban Handling Unit", "read_only": 1, "no_copy": 1},
   {
    "fieldname": "status",
    "label": "Status",

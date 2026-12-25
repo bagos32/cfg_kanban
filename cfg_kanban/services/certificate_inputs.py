@@ -107,19 +107,11 @@ def _pending_source(run, scan, lock=False):
     if actual != expected:
         frappe.throw('Declared source does not match this Company, Item, Stock UOM or Warehouse')
     order = frappe.get_doc('Work Order', declaration.work_order)
-    production = frappe.get_doc('CFG Kanban Operation Progress', declaration.source_progress)
-    job = frappe.get_doc('Job Card', production.linked_job_card)
-    if order.docstatus != 1 or order.status in ('Cancelled', 'Stopped') or job.work_order != order.name or production.get('cancelled'):
+    from cfg_kanban.services.output_declarations import validate_bundle_sources
+    evidence=validate_bundle_sources(declaration,order,current=lock)
+    production=evidence[0]['progress']
+    if order.docstatus!=1 or order.status in ('Cancelled','Stopped'):
         frappe.throw('Original production evidence is not valid for this handoff')
-    if not production.get('material_run'):
-        frappe.throw('Declared certification inputs require exact immutable Material Run evidence')
-    material_run=frappe.get_doc('CFG Kanban Operation Material Run',production.material_run)
-    if material_run.status!='Progress Posted' or material_run.work_order!=order.name or material_run.progress!=production.name:
-        frappe.throw('Original Material Run evidence changed; reconcile the declaration first')
-    declared=sum(flt(row.qty) for row in frappe.get_all(DECLARATION,
-        filters={'source_progress':production.name,'status':['not in',['Cancelled','Voided']]},fields=['qty'],limit_page_length=0))
-    if declared>flt(production.good_qty)+model.EPS:
-        frappe.throw('Declared output exceeds its original production progress; reconcile the physical work')
     if cint(run.item_batch_controlled) and not declaration.get('planned_batch'):
         frappe.throw('Declare the planned Batch before certifying this Batch-controlled output')
     claimed = sum(flt(row.qty) for row in frappe.db.sql(
@@ -306,15 +298,12 @@ def _binding_facts(claim):
     if any((declaration.get(field) or '') != (snapshot.get(field) or '') for field in
            ('work_order', 'kanban_cycle', 'company', 'item_code', 'stock_uom', 'warehouse', 'qty', 'source_progress', 'planned_batch', 'physical_container', 'tag_code', 'container_code')):
         frappe.throw('Original declared source changed; reconcile the physical certification evidence')
-    production = frappe.get_doc('CFG Kanban Operation Progress', claim.source_progress)
-    if production.get('cancelled') or production.get('material_run') != claim.source_material_run:
-        frappe.throw('Original production progress/Material Run evidence is no longer valid')
-    material_run=frappe.get_doc('CFG Kanban Operation Material Run',claim.source_material_run)
-    if material_run.status!='Progress Posted' or material_run.work_order!=declaration.work_order or material_run.progress!=production.name:
-        frappe.throw('Original Material Run is no longer valid')
-    declared=sum(flt(row.qty) for row in frappe.get_all(DECLARATION,
-        filters={'source_progress':production.name,'status':['not in',['Cancelled','Voided']]},fields=['qty'],limit_page_length=0))
-    if declared>flt(production.good_qty)+model.EPS:frappe.throw('Source output was reduced; reconcile provisional certification before settlement')
+    if (declaration.get('bundle_increments_json') or '') != (snapshot.get('bundle_increments_json') or ''):
+        frappe.throw('Original bundle tranche allocations changed; reconcile provisional certification')
+    from cfg_kanban.services.output_declarations import validate_bundle_sources
+    evidence=validate_bundle_sources(declaration,frappe.get_doc('Work Order',declaration.work_order),current=True)
+    if not any(row['source_progress']==claim.source_progress and row['material_run']==claim.source_material_run for row in evidence):
+        frappe.throw('The original claimed production source is no longer part of this exact bundle')
     return entry, line, unit
 
 

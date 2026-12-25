@@ -40,10 +40,12 @@
   "cancel_action_key",
   "cancel_request_fingerprint",
   "source_progress",
+  "bundle_increments_json",
   "planned_batch",
   "production_output_claim"
  ],
  "fields": [
+  {"fieldname": "bundle_increments_json", "label": "Exact Bundle Increments and Source Allocations", "fieldtype": "Code", "options": "JSON", "read_only": 1, "no_copy": 1},
   {
    "fieldname": "status",
    "label": "Status",
@@ -297,7 +299,7 @@
   },
   {
    "fieldname": "source_progress",
-   "label": "Exact Final Production Progress",
+   "label": "First / Legacy Source Progress",
    "fieldtype": "Link",
    "read_only": 1,
    "options": "CFG Kanban Operation Progress"

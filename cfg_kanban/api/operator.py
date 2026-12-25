@@ -227,6 +227,8 @@ def _scanner_command_catalog(quantity_steps=None, number_steps=None):
             ("Output: Scan Main Tag Next (Unused / Compatible Active)", "CFG:CMD:OUTPUT_TAG", ""),
             ("Output: Scan Bin Next", "CFG:CMD:OUTPUT_BIN", ""),
             ("Output: Scan Reason Next", "CFG:CMD:OUTPUT_REASON", ""),
+            ("Output: Combine Compatible Tranches", "CFG:CMD:OUTPUT_COMBINE", ""),
+            ("Output: Review Exact Bundle Sources", "CFG:CMD:OUTPUT_REVIEW", ""),
             ("Output: Choose Exact Progress for Handoff / Inherited Fields", "CFG:CMD:OUTPUT_PROGRESS", ""),
             ("Output: Scan Planned Batch Next", "CFG:CMD:OUTPUT_BATCH", ""),
             ("Cancel Output Declaration", "CFG:CMD:CANCEL_OUTPUT_DECLARATION", ""),

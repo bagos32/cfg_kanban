@@ -132,6 +132,10 @@ class Harness(unittest.TestCase):
                     with self.guard:lock=self.locks.setdefault((dt,name),threading.RLock())
                     lock.acquire();self.local.held.append(lock)
                 return [Row(copy.deepcopy(self.data[dt][name]))] if name in self.data.get(dt,{}) else []
+            if dt=='CFG Kanban Output Declaration' and 'where work_order=' in query:
+                return [Row(copy.deepcopy(r)) for r in self.data.get(dt,{}).values() if r.work_order==args]
+            if dt=='Job Card' and 'work_order=%s and operation=%s' in query:
+                return [Row(copy.deepcopy(r)) for r in self.data.get(dt,{}).values() if r.work_order==args[0] and r.operation==args[1] and r.docstatus<2]
             if 'active_tag_key=%s' in query:
                 return [Row(name=row.name) for row in self.data.get(dt,{}).values() if row.get('active_tag_key')==args]
             if 'output_claim_key=%s' in query:
@@ -165,8 +169,18 @@ class Harness(unittest.TestCase):
             source.available_qty=source.current_qty-source.reserved_qty
             self.ledger[token]=copy.deepcopy(kw)
             return Row(doctype='Ledger',name=token)
+        def record(event_type,**kw):
+            self.events.append(((event_type,),kw))
+            token=kw.get('idempotency_key')
+            values=self.data.setdefault('CFG Kanban Event',{})
+            old=next((r for r in values.values() if token and r.get('idempotency_key')==token),None)
+            if old:return Row(copy.deepcopy(old))
+            name='EVT-'+str(len(values)+1)
+            row=Row(doctype='CFG Kanban Event',name=name,event_type=event_type,idempotency_key=token,
+                payload_json=json.dumps(kw.get('payload',{}),default=str),**{k:v for k,v in kw.items() if k not in ('payload','idempotency_key')})
+            values[name]=row;return Row(copy.deepcopy(row))
         dependencies={
-            'events':dict(record=Mock(side_effect=lambda *a,**kw:self.events.append((a,kw)))),
+            'events':dict(record=Mock(side_effect=record)),
             'idempotency':dict(canonical_key=key),
             'logistics_foundation':dict(assert_erp_stock=Mock(),post_quantity_event=quantity,resolve_logistics_scan=lambda v:dict(identity_type='Registered Tag Identity',issued_company='CO',name=v)),
             'operator_auth':dict(require_operator=lambda *a,**kw:(self.profile,self.session)),
@@ -201,11 +215,19 @@ class Harness(unittest.TestCase):
         self.add('CFG Kanban Master','PROD',enable_certification_output_handoff=1)
         self.add('CFG Kanban Cycle','CERT-CYCLE',status='Released',kanban_master='CERT',kanban_card='CARD')
         self.add('CFG Kanban Card','CARD',current_state='Production Released')
-        self.add('Work Order','WO',docstatus=1,status='In Process',qty=1000)
-        self.add('Job Card','JC',work_order='WO')
-        self.add('CFG Kanban Operation Progress','OP-PROGRESS',linked_job_card='JC',material_run='MR',good_qty=100)
+        self.add('Work Order','WO',docstatus=1,status='In Process',qty=1000,operations=[Row(name='OP',operation='Pack',idx=1)])
+        self.add('Job Card','JC',work_order='WO',operation='Pack',operation_id='OP',workstation='WS',docstatus=0,total_completed_qty=100,status='Work In Progress')
+        self.add('CFG Kanban Operation Progress','OP-PROGRESS',linked_job_card='JC',material_run='MR',good_qty=100,cancelled=0)
         self.add(DECL,'DECL',status='Declared',work_order='WO',kanban_cycle='PROD-CYCLE',kanban_master='PROD',company='CO',item_code='ITEM',stock_uom='Nos',warehouse='FG',qty=100,source_progress='OP-PROGRESS',planned_batch=None,physical_container=None,tag_code='MESH',container_code=None,active_tag_key=key('declaration','MESH'),active_container_key=None)
         self.add('CFG Kanban Operation Material Run','MR',status='Progress Posted',work_order='WO',progress='OP-PROGRESS')
+        # Execute the production declaration validator, not a replacement algorithm.
+        from cfg_kanban.tests.test_container_repacking import functions as actual_functions
+        bundle_ns=dict(frappe=self.frappe,DT=DECL,EPS=1e-6,flt=utils.flt,cint=utils.cint)
+        actual=actual_functions('services/output_declarations.py',
+            {'bundle_allocations','_declarations','_final_jobs','validate_bundle_sources','source_has_declarations'},bundle_ns)
+        self.modules['cfg_kanban.services.output_declarations'].validate_bundle_sources=actual.validate_bundle_sources
+        self.modules['cfg_kanban.services.output_declarations'].bundle_allocations=actual.bundle_allocations
+        self.modules['cfg_kanban.services.output_declarations'].source_has_declarations=actual.source_has_declarations
         self.stock('STOCK',100)
         self.data.setdefault(INPUT,{});self.data.setdefault(OUTPUT,{});self.data.setdefault(PROGRESS,{})
 
