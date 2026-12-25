@@ -295,6 +295,10 @@ class CFGKanbanMaster(Document):
         if self.certificate_process_progress_mode not in (
                 "Single Completion", "Consolidated Partial Progress"):
             frappe.throw("Unsupported Certificate Process progress and ERP consolidation mode")
+        if cint(self.get("certificate_process_finish_once")) and (
+                self.get("certificate_process_input_mode") != "Stock and Declared Output"
+                or self.certificate_process_progress_mode != "Consolidated Partial Progress"):
+            frappe.throw("Finish Once requires Stock and Declared Output with Consolidated Partial Progress")
         if self.get("certificate_process_input_mode") not in (None, "", "Stock Tags Only", "Stock and Declared Output"):
             frappe.throw("Unsupported Certificate Material Inputs mode")
         if self.get("certificate_process_input_mode") == "Stock and Declared Output" and cint(frappe.db.get_value("Item",self.item_code,"has_serial_no")):

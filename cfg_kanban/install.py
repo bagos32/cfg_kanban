@@ -38,6 +38,7 @@ def after_install():
     _ensure_service_task_display_indexes()
     _ensure_mobile_indexes()
     _ensure_custody_indexes()
+    _ensure_certificate_settlement_indexes()
 
 
 def after_migrate():
@@ -50,6 +51,15 @@ def after_migrate():
 def _ensure_mobile_indexes():
     if frappe.db.exists('DocType', 'CFG Kanban Mobile Operation'):
         frappe.db.add_index('CFG Kanban Mobile Operation', ['device', 'state', 'creation'], 'cfg_mobile_device_state')
+
+
+def _ensure_certificate_settlement_indexes():
+    """Read indexes only; never convert, finish or post an existing Run on migration."""
+    if frappe.db.exists('DocType', 'CFG Process Certificate Run') and frappe.db.has_column('CFG Process Certificate Run', 'deferred_settlement'):
+        frappe.db.add_index('CFG Process Certificate Run', ['deferred_settlement', 'settlement_state', 'status', 'physical_finished_on'], 'cfg_certificate_settlement_queue')
+        frappe.db.add_index('CFG Process Certificate Run', ['kanban_card', 'deferred_settlement', 'physical_finished_on'], 'cfg_certificate_card_history')
+    if frappe.db.exists('DocType', 'CFG Certificate Input'):
+        frappe.db.add_index('CFG Certificate Input', ['certificate_process_run', 'status'], 'cfg_certificate_input_readiness')
 
 
 def _ensure_service_task_display_indexes():

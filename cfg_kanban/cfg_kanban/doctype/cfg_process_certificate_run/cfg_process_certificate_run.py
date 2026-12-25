@@ -15,7 +15,8 @@ class CFGProcessCertificateRun(Document):
             frappe.throw("Printed fields are projections of immutable certificate capture")
         if self.is_new() and self.kanban_master and frappe.db.get_value("CFG Kanban Master",self.kanban_master,"certificate_process_input_mode")=="Stock and Declared Output":
             if not self.get("unified_inputs"):frappe.throw("This Master requires controlled unified material inputs")
-        if self.get("unified_inputs") or (before and before.get("unified_inputs")):
+        if (self.get("unified_inputs") or (before and before.get("unified_inputs"))
+                or self.get("deferred_settlement") or (before and before.get("deferred_settlement"))):
             from cfg_kanban.services.certificate_inputs import WRITING
             if not WRITING.get():
                 frappe.throw("Unified certification facts are controlled; use the Certificate Process actions")

@@ -24,6 +24,9 @@ def validate_owned_repack(entry):
         frappe.throw("Certificate Repack purpose, Company or Cycle changed")
     if run.status != "Awaiting ERP Submission" or run.repack_stock_entry != entry.name:
         frappe.throw("This Certificate Process is not ready to submit its Repack")
+    if run.get("deferred_settlement"):
+        from cfg_kanban.services.certificate_deferred import assert_stock_entry
+        assert_stock_entry(entry, "submit")
     # Normal production trace lines would reserve the same inputs a second time;
     # their normal feedback is intentionally not used by Certificate Process.
     trace = frappe.db.get_value("CFG Kanban Material Trace", {"stock_entry": entry.name}, "name")

@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.89
+**Guide version:** 2.90
 
-**Updated:** 25 December 2026 (Certificate pending-stock acknowledgments and source-receipt guidance; site acceptance pending)
+**Updated:** 25 December 2026 (Certificate physical finish, reusable Card release and deferred exact-source ERP settlement; site acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.90 Certificate Finish Once:** Enable `CFG Kanban Master.certificate_process_finish_once` for **Stock and Declared Output / Consolidated Partial Progress**. **Finish Physical Certification** / `CFG:CMD:CLOSE_CERTIFICATE_PROCESS` records the exact physical result once and releases the reusable Card while the old Run/Cycle remains pending ERP. Submitted exact-source Manufacture feedback queues a private settlement job. The saved `posting_mode` is followed: prepare a Draft for authorized office review, or submit under the recorded finish confirmation when current rights permit. Output remains blocked until native Repack submission. Mirrored execution additionally needs the Company bridge's `allow_certificate_settlement`; native permissions remain available. **Finished Certificate Settlements** / `CFG:CMD:CERTIFICATE_SETTLEMENTS` shows scoped history, with audited Supervisor retry/cancellation using a detailed reason. Later settlement never clears a newer Card Cycle. No existing Run is opted in by migration. [Setup and existing Run transition](CERTIFICATE_FINISH_ONCE.md) · [Acceptance](TEST_CERTIFICATE_FINISH_ONCE.md).
 
 **2.89 Certificate settlement feedback:** Recording a micro-lot now acknowledges that progress was saved and its output remains pending ERP consolidation. **Close and Prepare Consolidated Repack** / **Check Stock / Prepare Repack** reports whether the exact source is still pending, a Draft Repack was prepared, or certification completed. The waiting popup and panel identify the pending claim quantity and original declaration; they do not change the source Manufacture quantity. Failed or unconfirmed requests remain visible and preserve recorded work. Existing scanner Confirm/Cancel use the same action. [Pending 5-piece top-up against a 75-piece Draft Manufacture](USER_GUIDE_CERTIFICATE_INCREMENTAL_OUTPUT.md#pending-top-up-with-an-existing-draft-manufacture).
 
@@ -5683,6 +5685,15 @@ increment and issues this Run's certificate evidence. Recovery returns that incr
 only, retaining the tag's original stock, identity and earlier certificates.
 
 Pending groups cannot activate stock. Close returns unused quantities and shows **Awaiting Source ERP Stock** where needed.
+With **Finish Once and Settle After Source ERP** (`certificate_process_finish_once`)
+enabled on the Master, use **Finish Physical Certification** once instead of returning
+after every source receipt. Its controlled finish record frees the Card, retains the
+old Run's exact claims/output holds and sets its Cycle to **Awaiting ERP Settlement**.
+The post-commit worker prepares/submits under the Run's saved posting policy; Draft
+Review still requires an authorized office reviewer. Normal operators can view their
+own finished Runs; a scoped Supervisor can queue a reasoned retry. See
+[Certificate Finish Once](CERTIFICATE_FINISH_ONCE.md). When the setting is off, the
+existing manual continuation below remains unchanged.
 The close confirmation explicitly identifies the still-pending source declarations and
 claim quantities. A claim for 5 Nos from a 75-Nos declaration does not make its existing
 Draft Manufacture a 5-Nos receipt. Complete that declaration's exact normal Manufacture

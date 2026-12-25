@@ -250,6 +250,7 @@ doc_events.setdefault("CFG Kanban Task", {})["on_update"] = "cfg_kanban.services
 scheduler_events["cron"]["* * * * *"].append("cfg_kanban.services.mobile_notifications.dispatch_due")
 scheduler_events["cron"].setdefault("*/5 * * * *", []).append("cfg_kanban.services.custody_handover.expire_due")
 scheduler_events["cron"]["*/5 * * * *"].append("cfg_kanban.services.custody_assignment.expire_due")
+scheduler_events["cron"]["*/5 * * * *"].append("cfg_kanban.services.certificate_deferred.sweep")
 
 # Resource status observes an explicitly initiated operation; it starts no work.
 _resource_events=doc_events.setdefault('CFG Kanban Process Execution',{})

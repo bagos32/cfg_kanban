@@ -103,9 +103,12 @@ def get_certificate_process_context(cycle_name, operator_session_token=None):
         profile, _ = _require_run_operator(run, operator_session_token)
         certificate_inputs.assert_scope(run, profile)
         extra.update(certificate_inputs.context(run))
+    public_run = run.as_dict()
+    public_run.pop("settlement_authorization_json", None)
     return {
         **extra,
-        "run": run.as_dict(),
+        "run": public_run,
+        "finish_once": bool(cint(run.get("deferred_settlement")) or cint(getattr(master, "certificate_process_finish_once", None))),
         "progress_rows": frappe.get_all(
             "CFG Certificate Process Progress",
             filters={"certificate_process_run": run.name, "status": ["!=", "Cancelled"]},
@@ -470,6 +473,8 @@ def close_consolidated_certificate_process(
     unified = bool(getattr(run, "unified_inputs", 0))
     if unified:
         from cfg_kanban.services import certificate_inputs
+        if run.get("physical_finished_on"):
+            return get_certificate_process_context(cycle_name, operator_session_token)
     if unified and run.status == "Completed":
         return get_certificate_process_context(cycle_name,operator_session_token)
     if run.status not in (("In Progress", "Awaiting Source ERP Stock") if unified else ("In Progress",)) or (
@@ -487,6 +492,10 @@ def close_consolidated_certificate_process(
     if not run.result_certificate_set or not (
             run.pending_output_tag_code or run.output_handling_unit):
         frappe.throw("Recorded partial progress has no controlled output identity")
+    if unified and cint(master.get("certificate_process_finish_once")):
+        from cfg_kanban.services.certificate_deferred import finish
+        finish(run, profile, session)
+        return get_certificate_process_context(cycle_name, operator_session_token)
     if unified:
         certificate_inputs.finalize_input_usage(run)
         if not certificate_inputs.ready(run):
@@ -617,11 +626,14 @@ def cancel_certificate_process(run_name, reason, event_token=None,
     run.db_set({
         "status": "Cancelled", "exception_notes": reason.strip(),
         "output_claim_key": None,
+        **({"settlement_state": "Cancelled"} if run.get("deferred_settlement") else {}),
     })
     cycle = frappe.get_doc("CFG Kanban Cycle", run.kanban_cycle)
     set_cycle_state(cycle, "Cancelled", event_type="Certificate Process Cancelled",
                     reference_doctype=run.doctype, reference_name=run.name)
     card = frappe.get_doc("CFG Kanban Card", run.kanban_card)
+    if run.get("deferred_settlement") and card.active_cycle != run.kanban_cycle:
+        return {"cancelled": True, "run": run.name}
     if card.current_state == "Production Released":
         transition_card(card, "Blocked", event_type="Certificate Process Cancellation",
                         cycle=run.kanban_cycle, notes=reason.strip())
@@ -708,12 +720,16 @@ def reconcile_certificate_process(run_name):
     run.db_set({
         "status": "Completed", "output_handling_unit": output.name,
         "output_claim_key": None, "completed_on": now_datetime(),
+        **({"settlement_state": "Completed", "settlement_message": "Exact Repack submitted; certified output released."}
+           if run.get("deferred_settlement") else {}),
     })
     cycle = frappe.get_doc("CFG Kanban Cycle", run.kanban_cycle)
     cycle.db_set({"actual_good_qty": run.good_qty, "reject_qty": run.reject_qty})
     set_cycle_state(cycle, "Completed", event_type="Certificate Process Completed",
                     reference_doctype="Stock Entry", reference_name=entry.name)
     card = frappe.get_doc("CFG Kanban Card", run.kanban_card)
+    if run.get("deferred_settlement") and card.active_cycle != run.kanban_cycle:
+        return frappe.get_doc("CFG Process Certificate Run", run.name)
     transition_card(card, "Produced", event_type="Certificate Process Completed",
                     cycle=run.kanban_cycle)
     transition_card(card, "Available", event_type="Certificate Process Card Released",

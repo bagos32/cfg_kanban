@@ -92,6 +92,11 @@ If the expiry differs, use a separate tag rather than relabelling the old stock.
 
 ## Pending top-up with an existing Draft Manufacture
 
+For the new **Finish Once** workflow, use [Certificate Finish Once](CERTIFICATE_FINISH_ONCE.md):
+the floor operator finishes once, reuses the Card and leaves exact-source settlement
+to the background job/office policy. The manual continuation described below remains
+available with the new Master setting off. Migration does not convert an existing Run.
+
 The owner's read-only diagnostics for **MFG-WO-07214** established:
 
 | Record | Observed state |

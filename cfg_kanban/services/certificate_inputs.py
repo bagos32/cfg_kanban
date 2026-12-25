@@ -335,6 +335,9 @@ def bind_declared_inputs(entry):
         record('Certificate Source ERP Bound', cycle=run.kanban_cycle, qty=claim.qty,
             reference_doctype=INPUT, reference_name=claim.name, handling_unit=unit.name,
             payload={'declaration': claim.source_declaration, 'stock_entry': entry.name, 'detail': line.stock_entry_detail})
+        if run.get('deferred_settlement') and run.get('physical_finished_on'):
+            from cfg_kanban.services.certificate_deferred import schedule
+            schedule(run.name)
 
 
 def progress_source(run):
@@ -585,7 +588,15 @@ def create_repack(run):
             to_process_certificate_set=group.result_certificate_set, allow_zero_valuation_rate=1))
         output_map.append(group.name)
     expected=[{key:value for key,value in _row_snapshot(row,dimension).items() if key!='name'} for row in entry.items]
+    if run.get('deferred_settlement'):
+        from cfg_kanban.services.certificate_deferred import ACTOR, assert_stock_entry
+        if ACTOR.get() is None:
+            frappe.throw('Deferred Repack preparation requires its private settlement worker')
+        entry.owner = ACTOR.get()['session'].terminal_user
+        assert_stock_entry(entry, 'create')
     entry.insert(ignore_permissions=False)
+    if run.get('deferred_settlement'):
+        assert_stock_entry(entry, 'create')
     _checked(model.require_manifest,[{key:value for key,value in _row_snapshot(row,dimension).items() if key!='name'} for row in entry.items],expected)
     manifest = dict(dimension=dimension, rows=[_row_snapshot(row, dimension) for row in entry.items],
                     sources=source_map, outputs=output_map)
@@ -604,6 +615,9 @@ def validate_repack(entry, method=None, after_submit=False):
     run = _lock(RUN, name)
     if not enabled(run):
         return
+    if run.get('deferred_settlement'):
+        from cfg_kanban.services.certificate_deferred import assert_finished_evidence
+        assert_finished_evidence(run)
     if run.status != 'Awaiting ERP Submission':
         frappe.throw('This Certificate Run is not authorized for Repack submission')
     if entry.company != run.company or entry.cfg_kanban_cycle != run.kanban_cycle:

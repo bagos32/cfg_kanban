@@ -4,6 +4,11 @@ Shared-input implementation: `fa34543`; latest waiting-feedback correction prepa
 
 ## Scope and stock rule
 
+The optional [Finish Once increment](CERTIFICATE_FINISH_ONCE.md) separates physical
+completion/Card reuse from ERP completion. Its [acceptance record](TEST_CERTIFICATE_FINISH_ONCE.md)
+covers automatic continuation after exact Manufacture feedback. The legacy manual
+continuation in this document remains the default with `certificate_process_finish_once = 0`.
+
 One reusable Certification Card accepts pending declared production output, existing ERP stock, or both for the same Item/Stock UOM in one Run. Certification remains optional and independent of the producing Work Order. Later stock certification creates another Run on that same Card; it does not reopen the source WO.
 
 Physical inspection, five-piece bundling and assignment of new preprinted output tags can happen early. Until the exact source Manufacture is submitted and the authorized Repack is submitted, new certified tags have no available stock and the Run cannot become Completed.
