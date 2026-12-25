@@ -1,6 +1,6 @@
 # Incremental Certificate Output — Setup and Acceptance
 
-Prepared against base `05fa7d3` plus the uncommitted Certificate top-up correction.
+Latest pending-source feedback increment prepared against base `735aeb8`.
 Record the deployed Git revision and actual outcomes below. No live stock has
 been changed and no site/device acceptance is claimed by this guide.
 
@@ -89,6 +89,54 @@ If the expiry differs, use a separate tag rather than relabelling the old stock.
 5. Check Stock / Prepare Repack, then authorized Submit. Exactly the claimed
    10 binds to the original source HUT and adds to the chosen output. Remaining
    source stock and the producing WO's lifecycle remain independent.
+
+## Pending top-up with an existing Draft Manufacture
+
+The owner's read-only diagnostics for **MFG-WO-07214** established:
+
+| Record | Observed state |
+| --- | --- |
+| PCRUN-2026-00019 / MAT-STE-12357 | Completed / ERP Posted; **5 Nos certified**, New Tag 103-21 |
+| PCRUN-2026-00020 | 5 selected, 5 Good, Awaiting Source ERP Stock, no Repack |
+| New output on 103-21 | Pending, Merge Existing |
+| Input MESH_CONTAINER_3 / OUT-2026-00007 | Pending ERP; 5 Nos claimed, no bound ERP entry |
+| OUT-2026-00007 | 75 Nos, Bound to Draft, physical container HUT-2026-00159 |
+| MAT-STE-12356 | **Draft Manufacture**, MFG-WO-07214, finished quantity 75 Nos |
+
+The earlier 25-Nos Manufacture quantity reported by the owner is separate from
+the 5 Nos certified by PCRUN-2026-00019. Do not treat the full 25 as already
+certified on tag 103-21. The new 5-piece report was saved; it is awaiting the
+exact original source's posted stock, not another scan of the same physical work.
+
+1. Keep PCRUN-2026-00020 and its reported 5 unchanged. Keep the destination tag
+   in place while this top-up is pending. Do not recreate either certification Run.
+2. Open the existing **MAT-STE-12356** through the authorized production receipt /
+   Material Trace workflow. Review its **75 Nos** of finished output, exact
+   declaration/container identity, material inputs and already-settled consumption.
+   Submit only when those native checks and physical facts are correct. The
+   5-Nos certification claim is not a reason to edit this Draft to 5; changes to
+   a claimed source require controlled reconciliation first.
+3. Submitted Manufacture feedback must post OUT-2026-00007, activate its exact
+   source HUT and bind/reserve the existing 5-Nos certification claim. Confirm
+   its input changes from Pending ERP to Reserved and retains the same declaration.
+   If feedback fails, review that error through the existing authorized workflow;
+   do not force the Run to Completed or select a substitute tag.
+4. Return to the same Certification Card / **PCRUN-2026-00020** and choose
+   **Check Stock / Prepare Repack**, then Confirm by touch or scanner. A ready
+   result names the prepared Repack. Review **5 Nos in and 5 Nos out**, not the
+   whole 75 or the old destination quantity plus 5.
+5. Submit that Repack through the existing authorized action. Only then should
+   the new 5 be added to tag 103-21 and this Run become Completed. The prior
+   5 remain separately auditable; in an unchanged fixture the tag becomes 10,
+   with 70 of the newly received 75 left uncertified. Retries must not add again.
+
+The correction changes acknowledgment only. It does not submit MAT-STE-12356,
+change stock/permissions or introduce early partial Manufacture. After Record,
+the panel confirms **progress recorded / pending ERP consolidation**. A Close
+that is still waiting shows a popup with the pending quantity and declaration,
+then the same explanation remains on the panel. Missing/uncertain responses
+keep the dialog and recorded work; refresh the Card before further action if
+its result cannot be confirmed.
 
 ## Test 4 — Reject unsafe merges and competing work
 

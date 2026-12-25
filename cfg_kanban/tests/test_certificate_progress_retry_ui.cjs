@@ -84,6 +84,14 @@ async function runTests(root = path.resolve(__dirname, '../..'), panelOverride) 
     }
     const cases = [];
     const test = (name, fn) => cases.push([name, fn]);
+    test('recorded physical progress receives an explicit pending-consolidation acknowledgment', async () => {
+        const h = harness(), dialog = await h.open();
+        await h.submit(dialog);
+        assert.equal(h.saved().status, 'recorded');
+        assert(dialog.hidden);
+        assert(h.messages.some(message => message?.message?.includes('Certificate progress recorded')));
+        assert(h.messages.some(message => message?.message?.includes('pending ERP consolidation')));
+    });
     test('lost response retains exact payload and token, ignoring edits on retry', async () => {
         const h = harness(), d = await h.open();
         h.respond = async () => { throw Error('response lost after commit'); };

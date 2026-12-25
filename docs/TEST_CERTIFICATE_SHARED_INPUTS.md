@@ -1,6 +1,6 @@
 # Shared Certification Inputs — Setup and Acceptance
 
-Shared-input implementation: `fa34543`; the container-membership correction is an uncommitted working change. This guide describes the new optional Certificate Process path. Record the deployed commit and live results below; offline tests do not establish production acceptance.
+Shared-input implementation: `fa34543`; latest waiting-feedback correction prepared on `735aeb8`. This guide describes the optional Certificate Process path. Record the deployed commit and live results below; offline tests do not establish production acceptance.
 
 ## Scope and stock rule
 
@@ -131,11 +131,35 @@ Serial-controlled inputs and incompatible source Batch/Retain combinations are n
 
 Record deployed revision: ______  Site/version: ______  Tester/date: ______
 
+### Pending-source feedback validation on 735aeb8
+
+The source-stock gate already held the owner's new 5 Nos correctly. This increment
+changes the Operator panel's acknowledgment, not source binding or ERP posting rules.
+Offline validation: **254 Python tests passed**, including the exact 25 manufactured /
+5 certified / another 5 claimed from a Draft 75-Nos declaration scenario. Repeated
+Close creates no Repack before exact Manufacture feedback; afterward only the new
+5 is consumed/produced, and repeated Submit does not add it twice.
+
+**78 UI checks passed** across Close feedback (12), durable progress retry (17),
+shared inputs (7), certificate data (9), scanner confirmation (6), and output
+declarations (27). These cover visible pending-source and prepared/completed
+messages, safe retry after lost replies, duplicate confirmation, scanner
+Confirm/Cancel, operator switching, refresh failure and HTML escaping.
+
+One separate pre-existing failure was reproduced both before and after this change:
+`test_finished_certificate_ui.cjs:28` expects the older `exact Production Progress`
+validation while the current bundling flow reports `No exact tranche plan was
+returned`. The failing file and the underlying bundling code were left unchanged.
+No native Bench, ERP posting, real browser or scanner acceptance is claimed here.
+Retest the actual popup/focus flow after the owner's normal deployment and record
+the submitted receipt, new Repack and exact tag balances in the table below.
+
 | Test | Expected | Live result/evidence |
 | --- | --- | --- |
 | One WO 1,000; first 100 washed and declared against exact progress | Source remains pending; no new WO or stock | Pending |
 | Claim early 100; report twenty groups of five, including two output tags | Correct source/output history; no saleable certified quantity | Pending |
 | Close before Manufacture | Awaiting Source ERP Stock; no Repack/Completed | Pending |
+| Previously manufactured 25, certified 5, next 5 claimed from a Draft 75-Nos source | Saved progress; explicit waiting popup and panel; receipt stays 75; only the new 5 Repacked after exact feedback | Owner confirmed Run 20 waiting on OUT-2026-00007 / Draft MAT-STE-12356; updated UI/site posting retest pending |
 | Manufacture posts accepted source | Exact HUT reserved before availability; unclaimed remainder unaffected | Pending |
 | Submit certification Repack | Only exact allocated quantity certified once; original WO independent | Pending |
 | Later certify 200 from remaining stock after WO closure | Same Card, new Run; no new Manufacture or WO reopening | Pending |

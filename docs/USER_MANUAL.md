@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.88
+**Guide version:** 2.89
 
-**Updated:** 25 December 2026 (Skip-WIP released material sources, exact-draw recovery and settlement display; site acceptance pending)
+**Updated:** 25 December 2026 (Certificate pending-stock acknowledgments and source-receipt guidance; site acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.89 Certificate settlement feedback:** Recording a micro-lot now acknowledges that progress was saved and its output remains pending ERP consolidation. **Close and Prepare Consolidated Repack** / **Check Stock / Prepare Repack** reports whether the exact source is still pending, a Draft Repack was prepared, or certification completed. The waiting popup and panel identify the pending claim quantity and original declaration; they do not change the source Manufacture quantity. Failed or unconfirmed requests remain visible and preserve recorded work. Existing scanner Confirm/Cancel use the same action. [Pending 5-piece top-up against a 75-piece Draft Manufacture](USER_GUIDE_CERTIFICATE_INCREMENTAL_OUTPUT.md#pending-top-up-with-an-existing-draft-manufacture).
 
 **2.88 Skip-WIP source consistency:** A tracked Material Run must use the released ERP component Source Warehouse for its exact Item and operation; a general Master source does not replace a component override. Setup, release, preview, locked confirmation and progress use refuse conflicting scan/tag warehouses before use is recorded. Unposted draws hold their source against unrelated movements. **Review Material Source Recovery** / `CFG:CMD:MATERIAL_SOURCE_RECOVERY` offers a Supervisor-only, evidence-reviewed exception for exact already-used draws; it does not alter the WO, completed Job Card or original scans. Current tag and native warehouse history must agree first. Submitted consumption is excluded from final Manufacture even when the approved legacy source differs from the WO estimate. Settlement displays returned **100.0** directly and missing **Available** as **Unavailable**. [Configuration and MFG-WO-07214 recovery](SKIP_WIP_MATERIAL_SOURCE_RECOVERY.md) · [Acceptance record](TEST_SKIP_WIP_MATERIAL_SOURCES.md).
 
@@ -5681,6 +5683,10 @@ increment and issues this Run's certificate evidence. Recovery returns that incr
 only, retaining the tag's original stock, identity and earlier certificates.
 
 Pending groups cannot activate stock. Close returns unused quantities and shows **Awaiting Source ERP Stock** where needed.
+The close confirmation explicitly identifies the still-pending source declarations and
+claim quantities. A claim for 5 Nos from a 75-Nos declaration does not make its existing
+Draft Manufacture a 5-Nos receipt. Complete that declaration's exact normal Manufacture
+and trace workflow; do not re-report the certified work or substitute unrelated stock.
 After exact Manufacture feedback binds/reserves the claimed HUT, use **Check Stock /
 Prepare Repack**. Native Repack submission revalidates its approved rows and exact
 sources. Only submitted feedback issues certificates, activates output tags and completes

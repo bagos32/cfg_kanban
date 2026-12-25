@@ -68,6 +68,54 @@ class CertificateOutputTopupTests(Harness):
         self.process.close_consolidated_certificate_process('CERT-CYCLE', operator_session_token='TOKEN')
         self.process.submit_certificate_process('RUN', operator_session_token='TOKEN')
 
+    def test_five_piece_topup_waits_for_the_exact_75_piece_draft_manufacture(self):
+        # Synthetic ERP boundary: 25 posted, 5 certified, 75 still in a Draft.
+        self.data['Work Order']['WO'].qty=100
+        self.data[HU]['STOCK'].update(current_qty=25,available_qty=25,
+            origin_reference_doctype='Stock Entry',origin_reference_name='MAN-25')
+        self.add('Stock Entry','MAN-25',docstatus=1,purpose='Manufacture',work_order='WO',fg_completed_qty=25,items=[])
+        self.start([dict(scan_value='STOCK',qty=5)])
+        self.report(5,'OUT','POSTED-FIVE');self.settle()
+        first=copy.deepcopy(self.data[RUN]['RUN'])
+        self.assertEqual(self.data[HU]['OUT'].current_qty,5)
+        self.assertEqual(self.data[HU]['STOCK'].current_qty,20)
+        self.data[base.DECL]['DECL'].update(qty=75,status='Bound to Draft',stock_entry='MAN-75')
+        draft=self.add('Stock Entry','MAN-75',docstatus=0,purpose='Manufacture',work_order='WO',fg_completed_qty=75,items=[])
+        second=self.add(RUN,'SECOND',**{k:v for k,v in first.items() if k not in ('doctype','name')})
+        second.db_set(dict(status='Ready',kanban_cycle='NEXT-CYCLE',selected_qty=0,good_qty=0,reject_qty=0,
+            output_handling_unit=None,pending_output_tag_code=None,repack_stock_entry=None,
+            inputs_closed=0,completed_on=None,start_fingerprint=None))
+        self.add('CFG Kanban Cycle','NEXT-CYCLE',status='Released',kanban_master='CERT',kanban_card='CARD')
+        self.start([dict(scan_value='MESH',qty=5)],run=second)
+        self.process.report_certificate_process_progress('NEXT-CYCLE',5,output_tag_scan='OUT',
+            event_token='PENDING-FIVE',operator_session_token='TOKEN')
+        before_entries=len(self.data['Stock Entry'])
+        for _ in range(2):
+            result=self.process.close_consolidated_certificate_process('NEXT-CYCLE',operator_session_token='TOKEN')
+            self.assertEqual(result['run']['status'],'Awaiting Source ERP Stock')
+            self.assertIsNone(result['run'].get('repack_stock_entry'))
+            self.assertEqual(self.data[HU]['OUT'].current_qty,5)
+            self.assertEqual(len(self.data['Stock Entry']),before_entries)
+        self.assertEqual(self.data[RUN]['RUN'],first)
+        self.assertEqual(self.data[base.DECL]['DECL'].qty,75)
+        self.assertEqual(draft.fg_completed_qty,75)
+        # Simulate exact submitted Manufacture feedback, not another stock source.
+        draft.db_set('docstatus',1)
+        self.stock('MADE',75,origin_reference_name='MAN-75',origin_reference_row='FG-75')
+        self.trace=Row(lines=[Row(name='TL-75',status='Confirmed',handling_unit='MADE',qty=75,stock_entry_detail='FG-75')])
+        self.frappe.db.set_value(base.DECL,'DECL',dict(status='Posted',stock_entry='MAN-75',material_trace_line='TL-75',handling_unit='MADE'))
+        self.subject.bind_declared_inputs(draft)
+        ready=self.process.close_consolidated_certificate_process('NEXT-CYCLE',operator_session_token='TOKEN')
+        self.assertEqual(ready['run']['status'],'Awaiting ERP Submission')
+        entry=self.frappe.get_doc('Stock Entry',ready['run']['repack_stock_entry'])
+        self.assertEqual([row.qty for row in entry.items],[5,5])
+        self.assertEqual(self.data[HU]['OUT'].current_qty,5)
+        for _ in range(2):self.process.submit_certificate_process('SECOND',operator_session_token='TOKEN')
+        self.assertEqual(self.data[HU]['OUT'].current_qty,10)
+        self.assertEqual(self.data[HU]['MADE'].current_qty,70)
+        self.assertEqual(self.data[HU]['STOCK'].current_qty,20)
+        self.assertEqual(self.data[RUN]['RUN'],first)
+
     def test_repeated_micro_lots_reuse_one_pending_group_and_retry_once(self):
         self.start([dict(scan_value='STOCK', qty=100)])
         self.report(5, 'OUT', 'P1'); self.report(5, 'OUT', 'P2'); self.report(5, 'OUT', 'P2')

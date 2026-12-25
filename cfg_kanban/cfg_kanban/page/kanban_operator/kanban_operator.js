@@ -4008,7 +4008,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
             const sources = (context.input_rows || []).map(row => `<tr><td>${e(row.source_code)}</td><td>${e(row.source_kind)}</td><td>${e(Number(row.qty)-Number(row.released_qty||0))} ${e(run.stock_uom)}${Number(row.released_qty||0)>0?` (${e(row.released_qty)} returned)`:""}</td><td>${e(row.status)}</td></tr>`).join("");
             const tags = (context.output_rows || []).map(row => `<div>${e(row.tag_code)} · ${e(row.status === "Pending" ? __("Pending ERP Settlement — unavailable for dispatch") : row.status)}</div>`).join("");
             $root.append(`<div class="frappe-card p-3 mb-3"><h5>${__("Material Inputs — same Card for declared output and ERP stock")}</h5><p>${__("Quantities follow the confirmed input order. Each micro-lot retains its exact source allocations.")}</p><table class="table table-sm"><thead><tr><th>${__("Physical Source")}</th><th>${__("Source Type")}</th><th>${__("Selected")}</th><th>${__("ERP Readiness")}</th></tr></thead><tbody>${sources}</tbody></table>${tags}</div>`);
-            if (run.status === "Awaiting Source ERP Stock") $root.append(`<div class="alert alert-warning"><strong>${__("Physical work recorded — Awaiting Source ERP Stock")}</strong><br>${__("The exact source Manufacture must post before Repack and certified tag release. Use Check Stock / Prepare Repack after posting. Do not report the physical work again.")}</div>`);
+            if (run.status === "Awaiting Source ERP Stock") $root.append(`<div class="alert alert-warning"><strong>${__("Physical work recorded — Awaiting Source ERP Stock")}</strong>${certificate_source_erp_message(context)}</div>`);
         }
 		const batch_line = context.batch_controlled
 			? `${__("ERPNext Batch control")}: <strong>${e(run.source_batch || __("captured when source tag is scanned"))}</strong>`
@@ -4343,6 +4343,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 					});
 					if (!finished) return;
 					dialog.hide();
+					frappe.show_alert({ message: __("Certificate progress recorded. Added output remains pending ERP consolidation."), indicator: "green" });
 					await load_card(state.context.card.qr_code || state.context.card.card_number);
 				} catch (error) {
 					if (finished) {
@@ -4366,12 +4367,31 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		}
 	}
 
+	function certificate_source_erp_message(context) {
+		const e = frappe.utils.escape_html;
+		const run = context.run;
+		const pending = (context.input_rows || []).filter(row =>
+			row.status === "Pending ERP" && Number(row.qty) - Number(row.released_qty || 0) > 0);
+		const qty = pending.reduce((total, row) => total + Number(row.qty) - Number(row.released_qty || 0), 0);
+		const sources = pending.map(row => `<li>${e(row.source_code || "")} · ${e(row.source_declaration || "")} · ${e(Number(row.qty) - Number(row.released_qty || 0))} ${e(run.stock_uom || "")}</li>`).join("");
+		return `<p>${e(pending.length ? __("{0} {1} of claimed source material is awaiting ERP stock.", [qty, run.stock_uom || ""]) : __("The exact source material is awaiting ERP stock."))}</p>
+			${sources ? `<ul>${sources}</ul>` : ""}
+			<p>${e(__("No Repack was prepared. Submit the exact source Manufacture through the normal production receipt workflow, then select Check Stock / Prepare Repack. The claim quantity does not change that receipt's output quantity."))}</p>
+			<p>${e(__("Do not report this physical work again. Previously posted output quantities are unchanged; the new addition is not released."))}</p>`;
+	}
+
 	function close_consolidated_certificate_process() {
 		const run = state.context?.certificate_process?.run;
 		if (!run || !["In Progress", ...(run.unified_inputs ? ["Awaiting Source ERP Stock"] : [])].includes(run.status) ||
             (!run.unified_inputs && run.progress_mode !== "Consolidated Partial Progress") || !(Number(run.good_qty || 0) > 0)) {
 			return scanner_command_message(__("Record positive Certificate Process progress before closing."));
 		}
+		const session = state.session_token;
+		const card_code = state.context.card.qr_code || state.context.card.card_number;
+		const event_token = frappe.utils.get_random(24);
+		const same_context = () => state.session_token === session &&
+			state.context?.certificate_process?.run?.name === run.name;
+		let busy = false;
 		const dialog = new frappe.ui.Dialog({
 			title: __("Close Certificate Process"),
 			fields: [
@@ -4379,16 +4399,45 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 				{ fieldname: "scanner_status", fieldtype: "HTML" },
 				{ fieldname: "scanner_command", label: __("Scanner Input"), fieldtype: "Data" },
 			],
-			primary_action_label: __("Close and Create Repack"),
+			primary_action_label: __(run.unified_inputs ? "Check Stock / Prepare Repack" : "Close and Create Repack"),
 			primary_action: async () => {
+				if (busy) return;
+				if (!same_context()) return scanner_command_message(__("Operator or Certificate Card changed. Reopen the action for the current operator and Card."));
+				busy = true;
+				let acknowledged = false;
 				try {
-					await frappe.call({ method: "cfg_kanban.services.certificate_process.close_consolidated_certificate_process", args: {
-						cycle_name: run.kanban_cycle, event_token: frappe.utils.get_random(24),
-						operator_session_token: state.session_token,
-					}, freeze: true, freeze_message: __("Creating consolidated ERPNext Repack...") });
+					const response = await frappe.call({ method: "cfg_kanban.services.certificate_process.close_consolidated_certificate_process", args: {
+						cycle_name: run.kanban_cycle, event_token,
+						operator_session_token: session,
+					}, freeze: true, freeze_message: __("Checking source ERP stock and preparing Repack...") });
+					if (!same_context()) {
+						dialog.hide();
+						return scanner_command_message(__("The earlier Certificate request returned after the operator or Card changed. Reopen its original Card to review the result."));
+					}
+					const result = response.message;
+					if (response.exc || result?.run?.name !== run.name ||
+						!["Awaiting Source ERP Stock", "Awaiting ERP Submission", "Completed"].includes(result.run.status) ||
+						(result.run.status === "Awaiting Source ERP Stock" ? result.run.repack_stock_entry : !result.run.repack_stock_entry)) {
+						throw new Error(__("Certificate Repack outcome was not confirmed."));
+					}
+					acknowledged = true;
 					dialog.hide();
-					await load_card(state.context.card.qr_code || state.context.card.card_number);
+					if (result.run.status === "Awaiting Source ERP Stock") {
+						frappe.msgprint({ title: __("Awaiting Source ERP Stock"),
+							message: certificate_source_erp_message(result), indicator: "orange" });
+					} else {
+						frappe.show_alert({ message: __(result.run.status === "Completed" ?
+							"Certificate Process completed. Repack: {0}" : "Repack prepared: {0}. ERP submission is still required.",
+							[result.run.repack_stock_entry]), indicator: "green" });
+					}
+					await load_card(card_code);
+				} catch (error) {
+					if (same_context()) frappe.msgprint({ title: __(acknowledged ? "Refresh required" : "Repack preparation not confirmed"),
+						message: __(acknowledged ? "The server returned the Certificate result, but the panel could not refresh. Reload the Card before taking the next action." :
+						"The Repack result could not be confirmed. Keep the recorded progress. Retry this action or reload the Card to review its current status; do not report the physical work again."),
+						indicator: "orange" });
 				} finally {
+					busy = false;
 					rearm_certificate_scanner(dialog);
 				}
 			},
