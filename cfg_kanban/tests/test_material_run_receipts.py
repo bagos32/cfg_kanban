@@ -125,7 +125,11 @@ class TestMaterialRunReceiptActuals(unittest.TestCase):
                 if mode=='no draws':self.draws=[]
                 if mode=='untracked':self.execution.material_run_rules_json='[]'
                 if mode=='partial ratio':self.execution.material_run_rules_json=json.dumps([dict(self.rule,qty_per_output=0.5)])
-                self.assertEqual(self.reconcile(),[]);self.assertEqual(self.entry.items[0].qty,2)
+                if mode == 'no draws':
+                    self.assertEqual(self.reconcile(),[])
+                else:
+                    with self.assertRaisesRegex(ValueError,'complete snapshotted ERP component coverage'):self.reconcile()
+                self.assertEqual(self.entry.items[0].qty,2)
 
     def test_incomplete_job_card_or_missing_other_lane_evidence_keeps_native_balance(self):
         self.job.docstatus=0;self.assertEqual(self.reconcile(),[])

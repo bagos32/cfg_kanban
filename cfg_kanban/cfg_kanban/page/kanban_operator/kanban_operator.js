@@ -327,6 +327,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		scan.set_value("");
 		if (/^CMD:/i.test(value) && !state.active_certificate_dialog?.dialog?.$wrapper?.is(":visible") &&
                 !(state.active_command_dialog?.cfg_material_run_dialog && state.active_command_dialog.$wrapper?.is(":visible"))) return scanner_command_message(__("Open Report Certificate Progress or Complete Certificate Process, or Start Material Run on a Card with scan commands enabled, before scanning CMD data."));
+		if (state.active_source_recovery) return state.active_source_recovery.scan(value);
 		if (state.active_short_close) return state.active_short_close.scan(value);
         if (state.opening_short_close) return scanner_command_message(__("Wait for the short-close review to open."));
 		if (state.active_output_declaration) return state.active_output_declaration.scan(value);
@@ -436,6 +437,9 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
             REVOKE_WO_YIELD: () => open_work_order_yield_override(true),
             CORRECT_MATERIAL_USE: open_material_use_correction,
             RECOVER_MATERIAL_RUN: open_material_run_recovery,
+            MATERIAL_SOURCE_RECOVERY: open_material_source_recovery,
+            SOURCE_RECOVERY_REVIEW: () => open_material_source_recovery("CFG:CMD:SOURCE_RECOVERY_REVIEW"),
+            SOURCE_RECOVERY_APPROVE: () => open_material_source_recovery("CFG:CMD:SOURCE_RECOVERY_APPROVE"),
             RECOVER_HOPPER: open_hopper_recovery,
             RESOURCE_CONTROL:()=>open_production_resource(),
             RESOURCE_EMPTY:()=>open_production_resource(null,'Confirm Empty'),
@@ -700,7 +704,8 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			event.preventDefault();
 			const value = state.modal_scan_buffer;
 			state.modal_scan_buffer = "";
-			if (state.active_short_close) {state.active_short_close.scan(value);return true;}
+			if (state.active_source_recovery) {state.active_source_recovery.scan(value);return true;}
+            if (state.active_short_close) {state.active_short_close.scan(value);return true;}
 			if (state.active_output_declaration) { state.active_output_declaration.scan(value);return true; }
 			const active_dialog = state.active_command_dialog;
 			const $top_modal = $(".modal:visible").last();
@@ -745,6 +750,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 	}
 
 	function restore_scanner_focus(attempt = 0) {
+		if (state.active_source_recovery) return state.active_source_recovery.focus();
 		if (state.active_short_close) return state.active_short_close.focus();
 		if (state.active_output_declaration) return state.active_output_declaration.focus();
 		window.setTimeout(() => {
@@ -781,6 +787,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 	}
 
 	function focus_scanner() {
+		if (state.active_source_recovery) return state.active_source_recovery.focus();
 		if (state.active_short_close) return state.active_short_close.focus();
 		if (state.active_output_declaration) return state.active_output_declaration.focus();
 		if ($(".modal:visible").length || document.hidden) return;
@@ -1171,6 +1178,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			<p>${__("Supervisor recovery: CFG:CMD:RECOVER_MATERIAL_RUN. Select or scan the exact Material Run, then choose Release unused or Reconstruct hopper. Reconstruction scans the physical Hopper, CFG:QTY:MATERIAL:n for its confirmed quantity, and a reason. Release returns unused reservations only. Confirm/Cancel retain scanner focus; old packing use or mismatched quantities require separate reconciliation.")}</p>
 			<p><strong>${__("PPHU trace commands")}</strong>: <code>CFG:CMD:PPHU_HOPPER_CHANGE</code>, <code>CFG:CMD:PPHU_BATCH_CHANGE</code>, <code>CFG:CMD:PPHU_OUTPUT_SERIAL</code>. Select an operation with <code>CFG:SELECT:n</code>, scan the physical Hopper/material tag when requested, scan the first affected output serial, then scan <code>CFG:CMD:CONFIRM</code>.</p>
 			<p><strong>${__("Crew commands")}</strong>: <code>CFG:CMD:CREW</code>, <code>CFG:CMD:CREW_OPEN</code>, <code>CFG:CMD:CREW_JOIN</code>, <code>CFG:CMD:CREW_JOIN_SENIOR</code>, <code>CFG:CMD:CREW_JOIN_OVERSIGHT</code>, <code>CFG:CMD:CREW_JOIN_TEMP</code>, <code>CFG:CMD:CREW_BREAK</code>, <code>CFG:CMD:CREW_RESUME</code>, <code>CFG:CMD:CREW_LEAVE</code>, <code>CFG:CMD:CREW_MAIN</code>, <code>CFG:CMD:CREW_CONTEXT</code>, <code>CFG:CMD:CREW_CLOSE</code>.</p>
+			<p><small>${__("Material source recovery: scan a Supervisor and exact Production Card, then CFG:CMD:MATERIAL_SOURCE_RECOVERY. Select the numbered draw group, scan SOURCE_RECOVERY_REVIEW, inspect tag and submitted receipt evidence, enter a reason and Confirm. Approval does not post stock. Normal Settle Material Runs and submitted ERP trace remain required. Mismatched current tag location must be reconciled first.")}</small></p>
 			<p><small>${__("On an Available Process/Station Card, choose the exact numbered Job Card before Crew Controls when several targets are eligible. On a Workstation Queue Card, Crew Controls uses the selected Active/Ready work row.")}</small></p>
 			<p><strong>${__("Progress dialog commands")}</strong>: <code>CFG:QTY:GOOD:+1</code>, <code>CFG:QTY:REJECT:+1</code>, <code>CFG:CMD:CONFIRM</code>, <code>CFG:CMD:CANCEL</code>.</p>
 			<p><strong>${__("Message control")}</strong>: scan the next card to close an error and continue, or scan <code>CFG:CMD:DISMISS</code> to close it.</p>
@@ -1770,6 +1778,8 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		const $actions = $section.find(".cfg-production-material-actions");
         if (state.operator?.permissions?.override && flow.short_close_enabled) {
             add_action($actions, __("Supervisor Short Close"), "btn-warning", () => open_production_short_close());
+        if (state.operator.permissions.override && flow.mode === "Skip WIP Transfer")
+            add_action($actions, __("Review Material Source Recovery"), "btn-warning", () => open_material_source_recovery());
         }
 		if (flow.work_order_docstatus !== 1) {
 			$section.append(`<div class="alert alert-warning">${__("Submit the effective ERPNext Work Order before preparing material transfers or Manufacture receipt.")}</div>`);
@@ -2352,8 +2362,28 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		bind_confirmation_scanner(dialog, true, names, "execution_name");
 	}
 
+
+    async function open_material_source_recovery(initialCommand) {
+        if (state.active_source_recovery) return state.active_source_recovery.focus();
+        if (state.opening_source_recovery) return;
+        if (!state.operator?.permissions?.override || !state.context?.cycle?.name)
+            return scanner_command_message(__("Scan a Supervisor and the exact Production Card first."));
+        state.opening_source_recovery = true;
+        try {
+            await frappe.require('/assets/cfg_kanban/js/material_source_recovery.js');
+            state.active_source_recovery = await window.cfg_material_source_recovery.open({frappe,cycle:state.context.cycle.name,
+                owner:()=>state.operator?`${state.operator.employee}:${state.operator.started_on}`:null,
+                token:()=>state.session_token,error:error=>material_run_error_message(error)||error.message,
+                onClose:()=>{state.active_source_recovery=null;restore_scanner_focus();}});
+            if (typeof initialCommand === 'string' && initialCommand !== 'CFG:CMD:MATERIAL_SOURCE_RECOVERY')
+                await state.active_source_recovery.scan(initialCommand);
+        } catch(error) {scanner_command_message(material_run_error_message(error)||error.message);}
+        finally {state.opening_source_recovery=false;}
+    }
+
     async function open_production_short_close(initialCommand) {
-        if (state.active_short_close) return state.active_short_close.focus();
+        if (state.active_source_recovery) return state.active_source_recovery.focus();
+		if (state.active_short_close) return state.active_short_close.focus();
         if (state.opening_short_close) return;
         if (!state.operator?.permissions?.override || !state.context?.cycle?.name)
             return scanner_command_message(__("Scan a Supervisor and the exact active Production Card first."));
@@ -3373,7 +3403,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			{ fieldname: "item_code", label: __("Item"), fieldtype: "Link", options: "Item", read_only: 1, in_list_view: 1, columns: 3 },
 			{ fieldname: "operation", label: __("Operation"), fieldtype: "Link", options: "Operation", read_only: 1, in_list_view: 1, columns: 2 },
 			{ fieldname: "source_warehouse", label: __("Source Warehouse"), fieldtype: "Link", options: "Warehouse", reqd: 1, read_only: read_only ? 1 : 0, in_list_view: 1, columns: 3 },
-			{ fieldname: "available_qty", label: __("Available"), fieldtype: "Float", read_only: 1, in_list_view: 1, columns: 2 },
+			{ fieldname: "available_qty", label: __("Available"), fieldtype: read_only ? "Data" : "Float", read_only: 1, in_list_view: 1, columns: 2 },
 			{ fieldname: "stock_uom", label: __("Stock UOM"), fieldtype: "Link", options: "UOM", read_only: 1, hidden: 1 },
 			{ fieldname: "qty", label: __("Actual Qty"), fieldtype: "Float", reqd: 1, read_only: read_only ? 1 : 0, in_list_view: 1, columns: 2 },
 		];
@@ -3425,10 +3455,13 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		const material_run_settlement = Boolean(job && job.material_run_job_end_pending_count);
 		const data = rows.filter((row) => (row.qty ?? row.pending_qty) > 0.000001).map((row) => ({
 			item_code: row.item_code, operation: job ? job.operation : row.operation,
-			source_warehouse: row.source_warehouse, available_qty: row.available_qty,
-			qty: row.qty ?? row.pending_qty, stock_uom: row.stock_uom,
+			source_warehouse: row.source_warehouse,
+            available_qty: material_run_settlement && row.available_qty == null ? __("Unavailable") : row.available_qty,
+            qty: Number(row.qty ?? row.pending_qty), stock_uom: row.stock_uom,
 		}));
 		const posting_mode = flow.material_consumption_posting_mode || "Create Draft for Review";
+        const event_token = frappe.utils.get_random(24);
+        let submitting = false;
 		const dialog = new frappe.ui.Dialog({
 			title: material_run_settlement ? __("Settle Material Runs for {0}", [job.operation]) : job ? __("Record Actual Material Use for {0}", [job.operation]) :
 				__("Record Work Order Material Use"),
@@ -3438,9 +3471,11 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 					<strong>${__("Posting policy")}</strong>: ${frappe.utils.escape_html(posting_mode)}<br>
 					<strong>${__("Scanner step")}</strong>: ${material_run_settlement ? __("Scan Confirm to create the Draft, open Production Material Trace, verify the adopted lines, then scan Submit Materials. Do not rescan the sources.") : __("Create the Draft, scan actual material tags in Production Material Trace, then scan Submit Materials.")}</div>` },
 				{ fieldname: "material_scanner_guide", fieldtype: "HTML" },
-				{ fieldname: "materials", fieldtype: "Table", label: __("Actual Materials Used"),
-					cannot_add_rows: true, cannot_delete_rows: true, in_place_edit: true,
-					fields: material_confirmation_fields(material_run_settlement), data },
+                ...(material_run_settlement ? [{fieldname:"settlement_materials",fieldtype:"HTML",options:
+                    `<table class="table table-bordered"><thead><tr><th>${__("Item")}</th><th>${__("Source Warehouse")}</th><th>${__("Actual Qty")}</th><th>${__("Stock UOM")}</th><th>${__("Available")}</th></tr></thead><tbody>${data.map(row=>`<tr><td>${frappe.utils.escape_html(row.item_code)}</td><td>${frappe.utils.escape_html(row.source_warehouse)}</td><td class="cfg-settlement-actual">${Number.isInteger(row.qty)?row.qty.toFixed(1):String(row.qty)}</td><td>${frappe.utils.escape_html(row.stock_uom)}</td><td>${row.available_qty == null ? __("Unavailable") : frappe.utils.escape_html(String(row.available_qty))}</td></tr>`).join("")}</tbody></table>`}] :
+                [{ fieldname: "materials", fieldtype: "Table", label: __("Actual Materials Used"),
+                    cannot_add_rows: true, cannot_delete_rows: true, in_place_edit: true,
+                    fields: material_confirmation_fields(), data }]),
 				{ fieldname: "confirmation", label: __("Operator Confirmation / Notes"), fieldtype: "Small Text", reqd: 1,
 					default: __("Operator confirmed actual Skip-WIP material usage") },
 				{ fieldname: "scanner_command", label: __("Scanner Command"), fieldtype: "Data",
@@ -3449,17 +3484,24 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			primary_action_label: posting_mode === "Submit on Operator Confirmation" ?
 				__("Confirm Material Consumption") : __("Create Draft Consumption"),
 			primary_action: async (values) => {
-				const lines = (values.materials || []).map((row) => ({ item_code: row.item_code,
+                if (submitting) return;
+                submitting = true;
+                try {
+				const lines = (material_run_settlement ? data : (values.materials || [])).map((row) => ({ item_code: row.item_code,
 					source_warehouse: row.source_warehouse, qty: row.qty }));
 				await frappe.call({ method: "cfg_kanban.services.production_material_flow.prepare_material_consumption", args: {
 					cycle_name: flow.cycle, job_card: job && job.name, lines,
 					requesting_cycle: flow.requesting_cycle,
 					confirmation: values.confirmation,
 					defer_submit_for_scanning: (scanner_mode || dialog.cfg_scanner_confirmed) ? 1 : 0,
-					event_token: frappe.utils.get_random(24), operator_session_token: state.session_token,
+					event_token, operator_session_token: state.session_token,
 				}, freeze: true, freeze_message: __("Preparing ERPNext material consumption...") });
 				dialog.hide();
 				await load_card(state.context.card.qr_code);
+                } finally {
+                    submitting = false;
+                    if (dialog.$wrapper?.is(":visible")) window.setTimeout(() => dialog.get_field("scanner_command").set_focus(),80);
+                }
 			},
 		});
 		dialog.onhide = restore_scanner_focus;
@@ -3507,7 +3549,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		const adopts_material_runs = Boolean(flow.material_run_receipt_pending_count);
 		const actuals = flow.material_run_receipt_actuals || [];
 		const data = (flow.materials || []).filter(row => !actuals.some(actual =>
-			actual.item_code === row.item_code && actual.source_warehouse === row.source_warehouse)).map((row) => ({
+			actual.item_code === row.item_code && [actual.source_warehouse, actual.erp_source_warehouse].includes(row.source_warehouse))).map((row) => ({
 			item_code: row.item_code, operation: row.operation,
 			source_warehouse: direct ? row.source_warehouse : flow.wip_warehouse,
 			available_qty: direct ? row.available_qty : row.wip_available_qty,

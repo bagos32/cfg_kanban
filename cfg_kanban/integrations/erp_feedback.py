@@ -144,7 +144,12 @@ def get_stock_entry_kanban_context(work_order=None, job_card=None):
 
 def prepare_work_order(doc, method=None):
     """Prevent a submitted Kanban Work Order that can never produce Job Cards."""
-    if not _cycle(doc) or doc.operations:
+    if not _cycle(doc):
+        return
+    master = frappe.get_doc("CFG Kanban Master", frappe.db.get_value("CFG Kanban Cycle", doc.cfg_kanban_cycle, "kanban_master"))
+    from cfg_kanban.services.material_run_sources import validate_release
+    validate_release(doc, master)
+    if doc.operations:
         return
     cycle = frappe.get_doc("CFG Kanban Cycle", doc.cfg_kanban_cycle)
     if cycle.work_order and cycle.work_order != doc.name:
@@ -850,6 +855,8 @@ def validate_stock_entry(doc, method=None):
     validate_receipt(doc)
     from cfg_kanban.services.production_trace import validate_stock_entry_trace
     validate_stock_entry_trace(doc)
+    from cfg_kanban.services.material_source_recovery import validate_recovered_entry
+    validate_recovered_entry(doc)
     from cfg_kanban.services.wip_bin_loads import validate_wip_bin_stock_entry
     validate_wip_bin_stock_entry(doc)
     if doc.get("cfg_return_case"):

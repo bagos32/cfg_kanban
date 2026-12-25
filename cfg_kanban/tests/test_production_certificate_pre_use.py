@@ -194,6 +194,7 @@ class TestMaterialRunPreparation(unittest.TestCase):
             "get_existing":Mock(return_value=None), "_assert_idempotent_match":Mock(),
             "_open_run":Mock(return_value=None), "_next_run_number":lambda x:1,
             "_assert_carry_forward_expiry":Mock(), "lock_material_rotation":Mock(),
+            "_validate_draw_request_sources":Mock(),
             "_create_material_draws":Mock(side_effect=lambda *args, **kwargs:self.events.append("draws") or []),
             "_assert_tracked_materials_ready":Mock(), "now_datetime":lambda:"2026-11-12 12:00:00",
             "record":Mock(), "_run_payload":lambda run, **kwargs:{"name":run.name,**kwargs},

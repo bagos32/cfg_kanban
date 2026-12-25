@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.87
+**Guide version:** 2.88
 
-**Updated:** 24 December 2026 (multi-tranche finished-output bundles and same-WO bin top-ups; site acceptance pending)
+**Updated:** 25 December 2026 (Skip-WIP released material sources, exact-draw recovery and settlement display; site acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.88 Skip-WIP source consistency:** A tracked Material Run must use the released ERP component Source Warehouse for its exact Item and operation; a general Master source does not replace a component override. Setup, release, preview, locked confirmation and progress use refuse conflicting scan/tag warehouses before use is recorded. Unposted draws hold their source against unrelated movements. **Review Material Source Recovery** / `CFG:CMD:MATERIAL_SOURCE_RECOVERY` offers a Supervisor-only, evidence-reviewed exception for exact already-used draws; it does not alter the WO, completed Job Card or original scans. Current tag and native warehouse history must agree first. Submitted consumption is excluded from final Manufacture even when the approved legacy source differs from the WO estimate. Settlement displays returned **100.0** directly and missing **Available** as **Unavailable**. [Configuration and MFG-WO-07214 recovery](SKIP_WIP_MATERIAL_SOURCE_RECOVERY.md) · [Acceptance record](TEST_SKIP_WIP_MATERIAL_SOURCES.md).
 
 **2.87 Practical finished-output bundling:** **Bundle / Tag Finished Output** can combine compatible report tranches into one physical tag/bin, take a partial amount from a tranche and leave its exact remainder, and add compatible same-WO output to an unbound/unclaimed pending bin or an eligible ERP-backed fill. Enter the amount being added now. `CFG:CMD:OUTPUT_COMBINE` selects compatible sources; `OUTPUT_REVIEW` or first Confirm shows exact allocations, then Confirm records them. Multiple shared-value/expiry groups require a numbered choice. Existing QR/fill identity is retained; stock changes only after native Manufacture. `CFG Kanban Output Declaration.bundle_increments_json` preserves each addition and its sources, and `CFG Kanban Production Output Claim.physical_container` pins ERP-backed bin top-ups to the exact occupancy. Existing single-report declarations and the shared Certification Card remain supported. [Setup and operation](FINISHED_OUTPUT_BUNDLES.md) · [Acceptance](TEST_FINISHED_OUTPUT_BUNDLES.md). Early partial Manufacture remains separate.
 
@@ -3462,6 +3464,8 @@ must retain the same event token when retrying the same physical scan.
 
 ### High-frequency Operation Material Runs
 
+For **Skip WIP Transfer**, match the exact released WO/Job Card Item and operation source, not the Master's general warehouse or just the workstation scanning location. The component's Source Warehouse, Material Run Scan Warehouse and tag inventory warehouse must agree. Unknown Items, ambiguous scopes and conflicting warehouses are blocked before a draw or progress use. To use another warehouse, record its actual ERP transfer and tag genealogy and configure the next WO's component source before release; do not edit a released WO to hide earlier use. For historical used draws, see [controlled source recovery](SKIP_WIP_MATERIAL_SOURCE_RECOVERY.md).
+
 Use Material Runs only for an operation where small repeated floor batches need their own output
 boundary and later raw-material Batch/serial evidence. In **CFG Kanban Master → Operation
 Profiles**, set **Output Reporting Mode = Incremental**, then choose **Material Run Control =
@@ -3472,14 +3476,15 @@ For each material that must be declared at the micro-cycle boundary, use **CFG K
 Component Material Flow**:
 
 - **Material Run Tracking** (`material_run_tracking_mode`) = `Source Tag Quantity`;
-- **Material Run Scan Warehouse** (`material_run_scan_warehouse`) = the physical Warehouse where
+- **Material Run Scan Warehouse** (`material_run_scan_warehouse`) = the released ERP component Source Warehouse where
   the source tag is scanned;
 - **WIP Presentation** (`wip_presentation_method`) = `Standard ERP / Tag Flow`.
 
 The Master must use **Production Material Mode = Skip WIP Transfer**. **At Job Card End** works
-with either ERPNext material-control scope: when the BOM transfers against Job Card, CFG Kanban
-validates that Job Card's material rows; when it transfers against Work Order, the immutable used
-Material Draws provide the exact settlement scope and the Job Card remains the Kanban audit owner.
+with either ERPNext material-control scope: when native Job Card material rows exist, CFG Kanban validates that exact scope. With an empty
+Skip-WIP Job Card material table or Work Order material control, it resolves the released WO
+component by Item and operation. Used Material Draws remain the exact actual-use evidence and
+the Job Card remains the Kanban audit owner.
 
 The server calculates read-only **Material Qty per Output Unit**
 (`material_run_qty_per_output`) from BOM component quantity divided by BOM output quantity. Keep

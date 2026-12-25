@@ -1355,6 +1355,12 @@ def create_production_material_consumption(command, payload):
         work_order.name, "Material Consumption for Manufacture", qty=work_order.qty
     ))
     confirmed = payload.get("lines") or []
+    if work_order.skip_transfer and payload.get("job_card") and not wip_bin_consumption:
+        from cfg_kanban.services.operation_material_runs import material_run_settlement_context
+        from cfg_kanban.services.material_source_recovery import validate_settlement_draws, remap_approved_inputs
+        draws = material_run_settlement_context(work_order.name, payload['job_card'])['At Job Card End']
+        validate_settlement_draws(work_order, draws)
+        remap_approved_inputs(entry, work_order, draws)
     selected_keys = {
         (row.get("item_code"), row.get("source_warehouse"))
         for row in confirmed if row.get("item_code") and row.get("source_warehouse")
@@ -1368,10 +1374,10 @@ def create_production_material_consumption(command, payload):
         job = frappe.get_doc("Job Card", job_card)
         if job.work_order != work_order.name or job.docstatus == 2:
             frappe.throw("Material consumption requires an active Job Card from this Work Order")
-        if work_order.transfer_material_against == "Job Card":
+        if work_order.transfer_material_against == "Job Card" and job.get("items"):
             allowed_keys = {(row.item_code, row.source_warehouse) for row in job.items}
-            if not allowed_keys:
-                frappe.throw(f"Job Card {job.name} has no operation material rows")
+            if work_order.skip_transfer and not wip_bin_consumption:
+                allowed_keys |= {(draw.item_code,draw.source_warehouse) for draw in draws}
             if not wip_bin_consumption:
                 selected_keys &= allowed_keys
                 restricted_items &= {item_code for item_code, _warehouse in allowed_keys}
@@ -1735,6 +1741,9 @@ def _apply_confirmed_production_lines(entry, confirmed, input_only=False,
             continue
         candidates = [(key, qty) for key, qty in remaining.items()
                       if key[0] == row.item_code and qty > 0]
+        exact_source = [(key, qty) for key, qty in candidates if key[1] == row.s_warehouse]
+        if exact_source:
+            candidates = exact_source
         if not candidates:
             if prune_unconfirmed:
                 # ERPNext's Job Card mapper can rebuild the complete original material list

@@ -47,7 +47,10 @@ class TestActualMaterialPlan(unittest.TestCase):
             'ACTIVE_EXECUTION_STATES':{'In Progress','Paused'}})
 
     def plan(self,output,actuals=None):
-        with patch.dict(sys.modules,{'cfg_kanban.services.material_quantity_control':self.control}):
+        source = types.ModuleType('cfg_kanban.services.material_run_sources')
+        source.validate_recorded_source = Mock()  # Source authorization has its own exact-scope tests.
+        with patch.dict(sys.modules,{'cfg_kanban.services.material_quantity_control':self.control,
+                                    source.__name__:source}):
             return self.ns['validate_progress_materials'](self.execution,self.run,output,actuals)
 
     def test_three_raw_does_not_support_five_output_without_approval(self):

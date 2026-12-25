@@ -1,0 +1,158 @@
+{
+  "doctype": "DocType",
+  "name": "CFG Kanban Material Source Recovery",
+  "module": "CFG Kanban",
+  "autoname": "MSRC-.#####",
+  "track_changes": 1,
+  "field_order": [
+    "material_draw",
+    "work_order",
+    "job_card",
+    "company",
+    "item_code",
+    "batch_no",
+    "stock_uom",
+    "used_qty",
+    "original_erp_source",
+    "approved_source",
+    "reason",
+    "approved_by",
+    "approved_on",
+    "operator_session",
+    "terminal_user",
+    "review_hash",
+    "snapshot_json"
+  ],
+  "fields": [
+    {
+      "fieldname": "material_draw",
+      "label": "Original Material Draw",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "CFG Kanban Operation Material Draw",
+      "unique": 1
+    },
+    {
+      "fieldname": "work_order",
+      "label": "Work Order",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "Work Order"
+    },
+    {
+      "fieldname": "job_card",
+      "label": "Job Card",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "Job Card"
+    },
+    {
+      "fieldname": "company",
+      "label": "Company",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "Company"
+    },
+    {
+      "fieldname": "item_code",
+      "label": "Item",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "Item"
+    },
+    {
+      "fieldname": "batch_no",
+      "label": "Batch",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "Batch"
+    },
+    {
+      "fieldname": "stock_uom",
+      "label": "Stock UOM",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "UOM"
+    },
+    {
+      "fieldname": "used_qty",
+      "label": "Approved Used Quantity",
+      "fieldtype": "Float",
+      "read_only": 1
+    },
+    {
+      "fieldname": "original_erp_source",
+      "label": "Original ERP Source Warehouse",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "Warehouse"
+    },
+    {
+      "fieldname": "approved_source",
+      "label": "Verified Actual Source Warehouse",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "Warehouse"
+    },
+    {
+      "fieldname": "reason",
+      "label": "Supervisor Reason",
+      "fieldtype": "Small Text",
+      "read_only": 1
+    },
+    {
+      "fieldname": "approved_by",
+      "label": "Approved By",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "Employee"
+    },
+    {
+      "fieldname": "approved_on",
+      "label": "Approved On",
+      "fieldtype": "Datetime",
+      "read_only": 1
+    },
+    {
+      "fieldname": "operator_session",
+      "label": "Operator Session",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "CFG Kanban Operator Session"
+    },
+    {
+      "fieldname": "terminal_user",
+      "label": "ERP Login",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "User"
+    },
+    {
+      "fieldname": "review_hash",
+      "label": "Reviewed Evidence Hash",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "snapshot_json",
+      "label": "Immutable Source and Receipt Evidence",
+      "fieldtype": "Code",
+      "read_only": 1,
+      "options": "JSON"
+    }
+  ],
+  "permissions": [
+    {
+      "role": "System Manager",
+      "read": 1
+    },
+    {
+      "role": "Manufacturing Manager",
+      "read": 1
+    },
+    {
+      "role": "Stock Manager",
+      "read": 1
+    }
+  ]
+}

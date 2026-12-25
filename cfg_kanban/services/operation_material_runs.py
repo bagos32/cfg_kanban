@@ -49,6 +49,8 @@ def material_run_settlement_context(work_order, job_card=None):
             "name", "process_execution", "job_card", "item_code", "batch_no",
             "stock_uom", "source_warehouse", "source_handling_unit",
             "source_visible_code", "physical_container", "used_qty", "remaining_qty",
+            "operation", "material_flow_rule_row", "material_trace_line", "drawn_on",
+            "kanban_cycle", "kanban_master", "work_order", "drawn_qty", "material_rotation_evidence",
         ],
         order_by="drawn_on asc, creation asc",
         limit_page_length=0,
@@ -130,14 +132,16 @@ def adopt_material_run_draws(stock_entry, timing, operator_session_token, kanban
             filters={"parent": trace_name},
             pluck="name",
         )) if trace_name else set()
-        plan = allocate_input_tag(
-            entry.name,
-            item_row=draw_rows.get(draw.name) or "AUTO",
-            scan_value=scan_value,
-            qty=flt(draw.used_qty),
-            operator_session_token=operator_session_token,
-            kanban_card=kanban_card,
-        )
+        from cfg_kanban.services.material_run_holds import adopting
+        with adopting(draw, entry.name):
+            plan = allocate_input_tag(
+                entry.name,
+                item_row=draw_rows.get(draw.name) or "AUTO",
+                scan_value=scan_value,
+                qty=flt(draw.used_qty),
+                operator_session_token=operator_session_token,
+                kanban_card=kanban_card,
+            )
         trace_name = plan.get("trace")
         trace = frappe.get_doc("CFG Kanban Material Trace", trace_name)
         line = next(
@@ -540,6 +544,7 @@ def start_scanner_run(
 
     work_order = frappe.db.get_value("Job Card", execution.job_card, "work_order") \
         if execution.job_card else None
+    _validate_draw_request_sources(execution, draw_requests)
     run = frappe.get_doc({
         "doctype": "CFG Kanban Operation Material Run",
         "status": "Open",
@@ -858,7 +863,11 @@ def validate_progress_materials(execution, run, processed_qty, material_usage=No
             take = min(remaining, flt(draw.remaining_qty))
             if take > TOLERANCE:
                 unit_name = frappe.db.get_value("CFG Kanban Operation Material Draw", draw.name, "source_handling_unit")
-                assert_material_not_expired(frappe.get_doc("CFG Kanban Handling Unit", unit_name))
+                unit = frappe.get_doc("CFG Kanban Handling Unit", unit_name)
+                from cfg_kanban.services.material_run_sources import validate_recorded_source
+                original = frappe.get_doc("CFG Kanban Operation Material Draw", draw.name)
+                validate_recorded_source(execution, rule, original, unit, lock=True)
+                assert_material_not_expired(unit)
                 plan.append({"draw": draw.name, "qty": take, "rule": rule,
                              "yield_override": override.name if override else None,
                              "bom_required_qty": standard_required, "actual_used_qty": required})
@@ -1066,6 +1075,8 @@ def _match_source_rule(execution, unit):
     if len(matches) > 1:
         frappe.throw(_("Item {0} matches more than one Material Run rule; reconcile the operation configuration").format(unit.item_code))
     rule = matches[0]
+    from cfg_kanban.services.material_run_sources import validate_scan_source
+    validate_scan_source(execution, rule, unit)
     if unit.current_warehouse != rule.scan_warehouse:
         frappe.throw(
             _("Tag {0} is in {1}; this operation requires {2}").format(
@@ -1127,6 +1138,14 @@ def _draw_preview_payload(rule, unit, physical_container, qty, available):
     }
 
 
+def _validate_draw_request_sources(execution, requests):
+    from cfg_kanban.services.material_run_sources import validate_scan_source
+    for request in requests:
+        unit, _container = _resolve_material_source(request['scan_value'])
+        rule = _match_source_rule(execution,unit)
+        validate_scan_source(execution,rule,unit,lock=True)
+
+
 def _create_material_draws(execution, run, requests, *, profile, session, event_token):
     created = []
     seen_rules = set()
@@ -1140,6 +1159,8 @@ def _create_material_draws(execution, run, requests, *, profile, session, event_
                 )
             )
         seen_rules.add(rule.rule_row)
+        from cfg_kanban.services.material_run_sources import validate_scan_source
+        validate_scan_source(execution, rule, unit, lock=True)
         frappe.db.sql(
             "select name from `tabCFG Kanban Handling Unit` where name=%s for update",
             unit.name,
@@ -1151,6 +1172,8 @@ def _create_material_draws(execution, run, requests, *, profile, session, event_
         if unit.name != locked_unit_name:
             frappe.throw(_("The container source changed during confirmation; cancel and rescan its current fill"))
         rule = _match_source_rule(execution, unit)
+        from cfg_kanban.services.material_run_sources import validate_scan_source
+        validate_scan_source(execution, rule, unit, lock=True)
         rotation = validate_material_rotation(execution, unit, current=True)
         # Pin certification identity when this exact physical source is drawn.
         # Later upgrades/re-tagging cannot qualify material that was used earlier.

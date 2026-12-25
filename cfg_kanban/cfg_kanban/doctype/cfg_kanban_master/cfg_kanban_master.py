@@ -385,6 +385,8 @@ class CFGKanbanMaster(Document):
                     self.company,
                     f"Material Flow row {row.idx} Material Run Scan Warehouse",
                 )
+                if mode == "Skip WIP Transfer" and row.material_run_scan_warehouse != row.source_warehouse:
+                    frappe.throw(f"Component {row.item_code} / operation {row.operation}: ERP Source Warehouse is {row.source_warehouse}; Material Run Scan Warehouse is {row.material_run_scan_warehouse}. Align these sources before release; a scan location does not move ERP stock.")
                 row.material_run_qty_per_output = flt(row.bom_qty) / flt(bom.quantity or 1)
                 if flt(row.material_run_qty_per_output) <= 0:
                     frappe.throw(

@@ -31,7 +31,12 @@ def _receipt_scopes(order, jobs, executions):
             continue
         rules = frappe.parse_json(execution.material_run_rules_json or "[]") or []
         for rule in rules:
-            key = (rule.get("item_code"), rule.get("scan_warehouse"), rule.get("stock_uom"))
+            candidates = {key for key, rows in required.items()
+                          if key[0] == rule.get("item_code") and key[2] == rule.get("stock_uom")
+                          and any(not row.operation or row.operation == execution.operation for row in rows)}
+            if len(candidates) != 1:
+                continue
+            key = next(iter(candidates))
             ratio = flt(rule.get("qty_per_output"))
             if key not in required or not math.isfinite(ratio) or ratio <= TOLERANCE:
                 continue
@@ -101,23 +106,39 @@ def _receipt_evidence(order, strict=True):
     inherited_jobs = _carry_receipt_jobs(order, jobs, strict=strict)
     if inherited_jobs is None:
         return {}, {}, {}
-    scopes, rules = _receipt_scopes(order, jobs, executions)
-    if not scopes:
-        return {}, {}, {}
     owners = {execution.name:execution for execution in executions}
     draws = frappe.get_all("CFG Kanban Operation Material Draw",
         filters={"work_order":order.name,"status":["!=","Cancelled"],"used_qty":[">",TOLERANCE]},
         fields=["name","process_execution","job_card","operation","material_flow_rule_row","status",
             "item_code","source_warehouse","stock_uom","source_handling_unit","used_qty",
-            "material_trace","material_trace_line"],limit_page_length=0)
+            "material_trace","material_trace_line","work_order","kanban_cycle","kanban_master",
+            "batch_no","source_visible_code","physical_container","drawn_on","remaining_qty"],limit_page_length=0)
+    # Closed/released operation Cards may retain used material from historical
+    # executions. Their actual use must not disappear because a Card was reused.
+    missing = sorted({draw.process_execution for draw in draws} - set(owners))
+    if missing:
+        historical = frappe.get_all("CFG Kanban Process Execution",filters={"name":["in",missing],
+            "job_card":["in",[job.name for job in jobs]]},fields=["name","job_card","operation",
+            "material_run_control","material_run_rules_json","material_run_settlement_timing"],limit_page_length=0)
+        executions.extend(historical)
+        owners.update({execution.name:execution for execution in historical})
+    scopes, rules = _receipt_scopes(order, jobs, executions)
+    if not scopes:
+        if draws and strict:
+            frappe.throw("Used Material Draws require complete snapshotted ERP component coverage; reconcile them before Manufacture")
+        return {}, {}, {}
     grouped = {}
     for draw in draws:
-        key = (draw.item_code,draw.source_warehouse,draw.stock_uom)
         owner = owners.get(draw.process_execution)
+        matched = rules.get((draw.process_execution, draw.material_flow_rule_row))
+        key = matched[0] if matched else (draw.item_code,draw.source_warehouse,draw.stock_uom)
         if key not in scopes:
-            continue
+            if strict:
+                frappe.throw("Used Material Draw is outside the verified ERP component scope; reconcile it before Manufacture")
+            return {}, {}, {}
         if (not owner or draw.job_card != owner.job_card or draw.operation != owner.operation
-                or rules.get((owner.name,draw.material_flow_rule_row)) != (key,owner.operation)):
+                or key[0] != draw.item_code or key[2] != draw.stock_uom
+                or matched != (key,owner.operation)):
             if strict:
                 frappe.throw("Material Draw does not match its snapshotted material rule; reconcile it before Manufacture")
             return {}, {}, {}
@@ -125,6 +146,16 @@ def _receipt_evidence(order, strict=True):
             if strict:
                 frappe.throw("Invalid actual Material Run quantity")
             return {}, {}, {}
+        if draw.source_warehouse != key[1]:
+            from cfg_kanban.services.material_source_recovery import canonical_draw_key
+            try:
+                approved_key = canonical_draw_key(draw, order, owner)
+                if approved_key != key:
+                    frappe.throw("Recovered Material Draw belongs to another ERP component scope")
+            except frappe.ValidationError:
+                if strict:
+                    raise
+                return {}, {}, {}
         grouped.setdefault(key,[]).append(draw)
     scopes = {key:jobs for key,jobs in scopes.items()
               if jobs.issubset({draw.job_card for draw in grouped.get(key,[])} | inherited_jobs)}
@@ -138,11 +169,16 @@ def _receipt_evidence(order, strict=True):
 def material_run_receipt_summary(order):
     """Read-only recorded usage; strict native posting validation follows at preparation."""
     _owners, grouped, scopes = _receipt_evidence(order, strict=False)
-    return [{"item_code":key[0],"source_warehouse":key[1],"stock_uom":key[2],
-        "used_qty":sum(flt(draw.used_qty) for draw in grouped[key]),
-        "settled_qty":sum(flt(draw.used_qty) for draw in grouped[key] if draw.status=="Bound to ERP"),
-        "pending_qty":sum(flt(draw.used_qty) for draw in grouped[key] if draw.status!="Bound to ERP")}
-        for key in scopes]
+    result = []
+    for key in scopes:
+        warehouses = sorted({draw.source_warehouse for draw in grouped[key]}) or [key[1]]
+        for warehouse in warehouses:
+            sources = [draw for draw in grouped[key] if draw.source_warehouse == warehouse]
+            result.append({"item_code":key[0],"source_warehouse":warehouse,"erp_source_warehouse":key[1],"stock_uom":key[2],
+                "used_qty":sum(flt(draw.used_qty) for draw in sources),
+                "settled_qty":sum(flt(draw.used_qty) for draw in sources if draw.status=="Bound to ERP"),
+                "pending_qty":sum(flt(draw.used_qty) for draw in sources if draw.status!="Bound to ERP")})
+    return result
 
 
 def reconcile_manufacture_material_runs(entry):
@@ -180,21 +216,42 @@ def reconcile_manufacture_material_runs(entry):
         group by sed.item_code, sed.s_warehouse, sed.stock_uom
     """,order.name,as_dict=True)
     posted_qty = {(row.item_code,row.warehouse,row.stock_uom):flt(row.qty) for row in posted}
-    cache, pending, evidence = {}, {}, {}
+    cache, pending, evidence, settled, recovery_templates = {}, {}, {}, {}, {}
     for key in scopes:
-        settled = 0
-        pending[key] = 0
-        evidence[key] = [draw.name for draw in grouped[key]]
+        pending.setdefault(key, 0)
+        evidence.setdefault(key, [])
+        settled.setdefault(key, 0)
         for draw in grouped[key]:
+            actual = (draw.item_code, draw.source_warehouse, draw.stock_uom)
+            if actual != key and actual in scopes:
+                frappe.throw("Recovered source overlaps another ERP material scope; reconcile the allocation first")
+            pending.setdefault(actual, 0)
+            settled.setdefault(actual, 0)
+            evidence.setdefault(actual, []).append(draw.name)
+            if actual != key:
+                recovery_templates[actual] = key
             if _validated_draw_posting(draw,entry,order,cache):
-                settled += flt(draw.used_qty)
+                settled[actual] += flt(draw.used_qty)
             else:
                 timing = owners[draw.process_execution].material_run_settlement_timing
                 if timing != "At Work Order Manufacture Receipt":
                     frappe.throw("Settle the Job Card-end Material Runs before receiving output")
-                pending[key] += flt(draw.used_qty)
-        if abs(settled-posted_qty.get(key,0)) > TOLERANCE:
+                pending[actual] += flt(draw.used_qty)
+    for key, quantity in settled.items():
+        if abs(quantity-posted_qty.get(key,0)) > TOLERANCE:
             frappe.throw("Submitted ERP consumption differs from Material Run actuals; reconcile it before Manufacture")
+    # A receipt-timed exception may need its own native input row. Reuse only the
+    # approved exact component template, then retain the ordinary native validation.
+    for actual, original in recovery_templates.items():
+        if pending[actual] <= TOLERANCE or any((r.item_code,r.s_warehouse,r.stock_uom)==actual for r in entry.items):
+            continue
+        template = next((r for r in entry.items if (r.item_code,r.s_warehouse,r.stock_uom)==original and not r.t_warehouse), None)
+        if not template:
+            frappe.throw("Native ERP mapper has no approved recovery component template; reconcile before Manufacture")
+        from cfg_kanban.services.operation_material_runs import _cloned_entry_input_row
+        values = _cloned_entry_input_row(template, pending[actual], None)
+        values['s_warehouse'] = actual[1]
+        entry.append('items', values)
     trace_name = frappe.db.get_value("CFG Kanban Material Trace",{"stock_entry":entry.name},"name") if entry.name else None
     trace = frappe.get_doc("CFG Kanban Material Trace",trace_name) if trace_name else None
     allocated = {}

@@ -27,6 +27,9 @@ def apply_master_material_flow(work_order, master):
         if rule:
             row.source_warehouse = rule.source_warehouse
 
+    from cfg_kanban.services.material_run_sources import validate_release
+    validate_release(work_order, master)
+
     hidden_policy = get_hidden_item_policy()
     restricted_items = (hidden_policy["items"]
                         if not hidden_policy["can_view"] else set())
@@ -893,6 +896,7 @@ def prepare_material_consumption(cycle_name, lines, job_card=None, event_token=N
             "Skip WIP Transfer"
         )
 
+    work_order = frappe.get_doc("Work Order", work_order.name, for_update=True)
     execution = None
     operation = None
     workstation = None
@@ -915,6 +919,27 @@ def prepare_material_consumption(cycle_name, lines, job_card=None, event_token=N
         "CFG Kanban Process Execution",
         {"kanban_cycle": cycle.name, "job_card": job.name}, "name",
     )
+
+    profile, session = require_operator(
+        operator_session_token, "material_transfer", execution=execution,
+        operation=operation, workstation=workstation,
+    )
+    if event_token:
+        previous_key = canonical_key("production-material-consumption", cycle.name, job_card, event_token)
+        previous = frappe.db.get_value("CFG ERP Command", {"idempotency_key": previous_key}, "name")
+        if previous:
+            command = frappe.get_doc("CFG ERP Command", previous)
+            saved = frappe.parse_json(command.request_payload or "{}")
+            if (command.kanban_cycle != cycle.name or saved.get("work_order") != work_order.name
+                    or saved.get("job_card") != job_card or saved.get("operator") != profile.employee
+                    or command.operator_session != session.name
+                    or saved.get("confirmation") != _validated_confirmation(confirmation)):
+                frappe.throw("Retry must keep the original operator, Work Order, Job Card and confirmation")
+            if command.status == "Completed" and command.target_document:
+                entry = frappe.get_doc("Stock Entry", command.target_document)
+                entry.check_permission("read")
+                return {"command":command.name,"stock_entry":entry.name,"docstatus":entry.docstatus,
+                        "duplicate":True,"tag_scan_required":True,"material_draws_adopted":0}
 
     # Ordinary Skip-WIP production consumes its inputs in the final Manufacture entry.
     # A separate Material Consumption entry exists only for scanner Material Runs whose
@@ -950,6 +975,8 @@ def prepare_material_consumption(cycle_name, lines, job_card=None, event_token=N
         hidden_policy["items"] and not hidden_policy["can_view"]
     )
     normalized = _validated_confirmation_lines(settlement_lines, allow_empty=False)
+    if lines is not None:
+        _assert_reviewed_settlement(normalized, _validated_confirmation_lines(lines, allow_empty=False))
     if server_manage_restricted and any(
             row["item_code"] in hidden_policy["items"] for row in normalized):
         frappe.throw("Restricted production components are managed server-side")
@@ -1846,6 +1873,12 @@ def _validate_consumption_scope(work_order, normalized, restricted_items, job_ca
         else work_order.required_items
     )
     allowed = {(row.item_code, row.source_warehouse) for row in source_rows}
+    if work_order.skip_transfer and job_card:
+        from cfg_kanban.services.operation_material_runs import material_run_settlement_context
+        from cfg_kanban.services.material_source_recovery import validate_settlement_draws
+        draws = material_run_settlement_context(work_order.name, job_card)['At Job Card End']
+        validate_settlement_draws(work_order, draws)
+        allowed |= {(draw.item_code, draw.source_warehouse) for draw in draws}
     invalid = [
         f"{row['item_code']} / {row['source_warehouse']}"
         for row in normalized
@@ -1873,11 +1906,26 @@ def _requires_input_tag_scan(lines, company):
     )
 
 
+def _assert_reviewed_settlement(expected, submitted):
+    def totals(rows):
+        result = {}
+        for row in rows:
+            key = (row['item_code'], row['source_warehouse'])
+            result[key] = result.get(key, 0) + row['qty']
+        return result
+    actual, reviewed = totals(expected), totals(submitted)
+    if set(actual) != set(reviewed) or any(abs(actual[key]-reviewed[key]) > 0.000001 for key in actual):
+        frappe.throw('Material Run use or source changed after review. Reopen Settle Material Runs and verify its exact quantities and warehouses before confirming.')
+
+
 def _validated_confirmation_lines(lines, allow_empty=False):
     values = frappe.parse_json(lines) if isinstance(lines, str) else (lines or [])
     result = []
     for row in values:
         qty = flt(row.get("qty"))
+        import math
+        if not math.isfinite(qty):
+            frappe.throw("Confirmed material quantity must be finite")
         if qty < 0:
             frappe.throw("Confirmed material quantity cannot be negative")
         if not qty:
@@ -1914,6 +1962,8 @@ def _assert_no_open_production_entry(cycle_name, work_order, purpose, job_card=N
             if purpose == "Material Consumption for Manufacture"
             else "job_card"
         ] = job_card
+    if purpose == "Material Consumption for Manufacture":
+        filters.pop("cfg_kanban_cycle", None)
     existing = frappe.db.get_value("Stock Entry", filters, "name")
     if existing:
         scope = f" for Job Card {job_card}" if job_card else ""

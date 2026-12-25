@@ -180,6 +180,7 @@ class Harness(unittest.TestCase):
                 payload_json=json.dumps(kw.get('payload',{}),default=str),**{k:v for k,v in kw.items() if k not in ('payload','idempotency_key')})
             values[name]=row;return Row(copy.deepcopy(row))
         dependencies={
+            'material_run_holds':dict(assert_movement=Mock()),  # No Material Draws in this certificate fixture.
             'events':dict(record=Mock(side_effect=record)),
             'idempotency':dict(canonical_key=key),
             'logistics_foundation':dict(assert_erp_stock=Mock(),post_quantity_event=quantity,resolve_logistics_scan=lambda v:dict(identity_type='Registered Tag Identity',issued_company='CO',name=v)),
