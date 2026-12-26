@@ -157,7 +157,7 @@ After deploying/migrating this increment:
 3. In the next real cycle, select compatible same-WO input and report the new
    pieces to **103-24**. Its first successful report creates the coordination
    record automatically. Do not run a database repair/backfill script.
-4. Review **Finished Certificate Settlements** / `CFG:CMD:CERTIFICATE_SETTLEMENTS`
+4. Review **Certificate Settlements** / `CFG:CMD:CERTIFICATE_SETTLEMENTS`
    for pending/failed Runs. Retain the saved posting mode and use normal office
    submission for review-policy Drafts.
 5. Verify each exact source receipt, per-Run Repack, certificates and final tag
@@ -185,7 +185,7 @@ The failure occurs when later settlement validates the already-activated destina
 
 After the owner deploys this repair:
 
-1. Close the existing settlement dialog, refresh the page and open **Finished Certificate Settlements** / `CFG:CMD:CERTIFICATE_SETTLEMENTS` on the original Card.
+1. Close the existing settlement dialog, refresh the page and open **Certificate Settlements** / `CFG:CMD:CERTIFICATE_SETTLEMENTS` on the original Card. Pending Settlements is the default; completed/cancelled Runs remain available in History.
 2. Select **PCRUN-2026-00028**. An authorized Company/operation-scoped Supervisor with Override enters a detailed reason, for example: `Retry after repairing shared-tag Document conversion; physical work is already recorded.`
 3. Select **Queue Settlement Retry**, or scan Confirm. This authorizes the existing failed increment; it does not record more physical work. Keep its exact source and output claims.
 4. After the worker processes it, reopen the settlement list. Under its saved **Create Draft for Review** policy, 00028 should show **Draft Prepared** and its exact Repack number. Open that linked Stock Entry, review it and submit through the existing authorized ERP interface. The retry button alone does not submit a review-policy Repack.

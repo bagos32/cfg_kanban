@@ -88,8 +88,8 @@ an ERP document, or modify historical source quantities.
 5. The production/office team submits the normal exact-source Manufacture through
    its existing material/trace controls. When all used claims are bound, the worker
    prepares the Repack, and submits only when the saved policy permits it.
-6. The operator need not revisit that Run. **Finished Certificate Settlements**
-   shows the outcome if follow-up is needed. Review-mode office staff can also use
+6. The operator need not revisit that Run. **Certificate Settlements** opens Pending
+   follow-up; switch to History for completed/cancelled results. Review-mode office staff can also use
    **CFG Process Certificate Run**, filter `settlement_state = Draft Prepared`,
    then open its named Repack through the existing authorized ERP review workflow.
 
@@ -123,14 +123,16 @@ Settlement** record linked to the original Cycle/Run. Existing native and mirror
 Supervisor Centre exception queues expose that scoped follow-up. Full technical
 tracebacks stay in the administrator Error Log.
 
-Scan the same physical Card and choose **Finished Certificate Settlements**, or
+Scan the same physical Card and choose **Certificate Settlements**, or
 scan `CFG:CMD:CERTIFICATE_SETTLEMENTS`. A normal operator sees only their own finished
 Runs and no retry controls. A Company/operation-authorized Supervisor with Override
 can review the Card's finished Runs and:
 
-1. Choose the exact numbered Run. The list prioritizes up to 80 outstanding Runs
-   and includes the latest 20 terminal Runs. Pages contain eight Runs and numbered
-   next/previous choices; nothing is selected implicitly.
+1. Choose the exact numbered Run in Pending Settlements. Completed/cancelled Runs
+   are in the read-only History view. Search and inclusive physical-finish date
+   filters apply to either view. Pages fetch eight Runs from the server, with
+   numbered next/previous choices and no overall 80/20 cutoff. Nothing is selected
+   implicitly. See [browser and scanner instructions](CERTIFICATE_SETTLEMENT_BROWSER.md).
 2. Reconcile the reported failure. Current permissions, bridge configuration,
    source receipt, Batch, certificate identity and output-tag state must be valid.
 3. Enter a detailed reason, or scan `CFG:CMD:CERTIFICATE_SETTLEMENT_REASON` followed

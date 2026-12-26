@@ -346,8 +346,7 @@ def sweep():
         schedule(row.name)
 
 
-@frappe.whitelist(methods=['POST'])
-def get_settlements(card_name, operator_session_token):
+def settlement_access(card_name, operator_session_token):
     from cfg_kanban.services.operator_auth import require_operator
     from cfg_kanban.services.adhoc_tasks import company_allowed
     card = frappe.get_doc('CFG Kanban Card', card_name)
@@ -362,16 +361,28 @@ def get_settlements(card_name, operator_session_token):
     filters = dict(kanban_card=card.name, kanban_master=master.name, company=master.company, deferred_settlement=1)
     if not supervisor:
         filters['physical_finished_by'] = profile.employee
+    return filters, bool(supervisor)
+
+
+@frappe.whitelist(methods=['POST'])
+def get_settlements(card_name, operator_session_token):
+    """Compatibility list for older assets; current clients use the paged reader."""
+    filters, supervisor = settlement_access(card_name, operator_session_token)
     fields = ['name', 'status', 'settlement_state',
         'settlement_message', 'good_qty', 'reject_qty', 'stock_uom', 'physical_finished_on',
         'physical_finished_by', 'repack_stock_entry']
     rows = frappe.get_all(material.RUN, filters={**filters, 'status': ['not in', ['Completed', 'Cancelled']]},
         fields=fields, order_by='physical_finished_on asc, name asc', limit_page_length=80)
-    rows += frappe.get_all(material.RUN, filters={**filters, 'status': ['in', ['Completed', 'Cancelled']]},
-        fields=fields, order_by='physical_finished_on desc, name desc', limit_page_length=20)
     for row in rows:
         row['can_retry'] = bool(supervisor and row.status in WAITING and row.settlement_state in ('Failed', 'Queued', 'Waiting for Source'))
     return rows
+
+
+@frappe.whitelist(methods=['POST'])
+def get_settlement_page(card_name, operator_session_token, view='Pending', search='',
+                        from_date=None, to_date=None, cursor=None, page_size=8):
+    from cfg_kanban.services.certificate_settlement_history import page
+    return page(card_name, operator_session_token, view, search, from_date, to_date, cursor, page_size)
 
 
 @frappe.whitelist(methods=['POST'])

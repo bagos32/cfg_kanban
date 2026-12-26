@@ -58,6 +58,7 @@ def _ensure_certificate_settlement_indexes():
     if frappe.db.exists('DocType', 'CFG Process Certificate Run') and frappe.db.has_column('CFG Process Certificate Run', 'deferred_settlement'):
         frappe.db.add_index('CFG Process Certificate Run', ['deferred_settlement', 'settlement_state', 'status', 'physical_finished_on'], 'cfg_certificate_settlement_queue')
         frappe.db.add_index('CFG Process Certificate Run', ['kanban_card', 'deferred_settlement', 'physical_finished_on'], 'cfg_certificate_card_history')
+        frappe.db.add_index('CFG Process Certificate Run', ['kanban_card', 'deferred_settlement', 'status', 'physical_finished_on', 'name'], 'cfg_certificate_card_status')
     if frappe.db.exists('DocType', 'CFG Certificate Input'):
         frappe.db.add_index('CFG Certificate Input', ['certificate_process_run', 'status'], 'cfg_certificate_input_readiness')
     if frappe.db.exists('DocType', 'CFG Certificate Output'):

@@ -9,10 +9,11 @@ const scanCode = panel.slice(panel.indexOf('\tasync function handle_certificate_
 const selectionCode = panel.slice(panel.indexOf('\tfunction scanner_selection_dialog('), panel.indexOf('\tfunction open_scanner_standard_wip_usage('));
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const translate = (message, args) => args ? message.replace(/\{(\d+)\}/g, (_, index) => String(args[index])) : message;
+const settlementBrowser = require('../public/js/certificate_settlements.js');
 
 function harness() {
     const h = {calls:[], dialogs:[], messages:[], alerts:[], html:[], reloads:[], focus:0};
-    const state = {session_token:'OPERATOR', operator:{permissions:{complete:true,start:true}}, context:{
+    const state = {session_token:'OPERATOR', operator:{employee:'EMP',permissions:{complete:true,start:true}}, context:{
         card:{name:'CARD',qr_code:'CARD'}, master:{control_type:'Certificate Process'}, certificate_process:{run:{name:'RUN',kanban_cycle:'CYCLE',unified_inputs:1,
             status:'In Progress',progress_mode:'Consolidated Partial Progress',selected_qty:5,good_qty:5,reject_qty:0,stock_uom:'Nos'}}}};
     const pending = {run:{...state.context.certificate_process.run,status:'Awaiting Source ERP Stock',repack_stock_entry:null},
@@ -20,26 +21,27 @@ function harness() {
         output_rows:[{status:'Pending',tag_code:'103-21',output_tag_mode:'Merge Existing'}]};
     h.respond = async () => ({message:structuredClone(pending)});
     class Dialog {
-        constructor(options) {this.options=options;this.values={};for(const f of options.fields)this.values[f.fieldname]=f.default;h.dialogs.push(this);}
-        get_field(name) {return this.options.fields.some(f=>f.fieldname===name) ? {$input:{val(){}}} : undefined;}
-        async set_value(key,value) {this.values[key]=value;}
+        constructor(options) {this.options=options;this.values={};this.fields={};this.$wrapper={is:()=>!this.hidden};for(const f of options.fields){this.values[f.fieldname]=f.default;this.fields[f.fieldname]={$input:{val(){}},$wrapper:{html:value=>{f.options=value;}},set_focus:()=>h.focus++};}h.dialogs.push(this);}
+        get_field(name) {return this.fields[name];}
+        set_df_property(name,key,value){this.options.fields.find(f=>f.fieldname===name)[key]=value;}
+        async set_value(key,value) {const changed=this.values[key]!==value;this.values[key]=value;if(changed)this.options.fields.find(f=>f.fieldname===key)?.onchange?.();}
         get_value(key) {return this.values[key];}
         get_primary_btn() {return {trigger:()=>{h.submission=this.options.primary_action({...this.values});}};}
-        show() {h.focus++;}
-        hide() {this.hidden=true;state.active_certificate_dialog=null;h.focus++;}
+        show() {this.hidden=false;h.focus++;}
+        hide() {this.hidden=true;if(state.active_certificate_dialog?.dialog===this)state.active_certificate_dialog=null;if(state.active_command_dialog===this)state.active_command_dialog=null;this.onhide?.();h.focus++;}
     }
     let sequence=0;
-    const frappe = {ui:{Dialog},utils:{escape_html:escape,get_random:()=>`TOKEN-${++sequence}`},
+    const frappe = {ui:{Dialog},session:{user:'terminal'},utils:{escape_html:escape,get_random:()=>`TOKEN-${++sequence}`},
         msgprint:message=>h.messages.push(message),show_alert:message=>h.alerts.push(message),
         call:async request=>{h.calls.push(structuredClone(request));return h.respond(request);}};
     const factory = new Function('state','frappe','__','$root','document_link','indicator','certificate_data_summary',
         'add_action','open_certificate_process_start','open_certificate_process_progress','open_certificate_process_completion',
         'submit_certificate_process','cancel_certificate_process','activate_certificate_dialog','scanner_command_message',
-        'rearm_certificate_scanner','load_card','bind_confirmation_scanner',closeCode+renderCode+scanCode+selectionCode+
+        'rearm_certificate_scanner','load_card','bind_confirmation_scanner','restore_scanner_focus','globalThis',closeCode+renderCode+scanCode+selectionCode+
         '\nreturn {open:close_consolidated_certificate_process,render:render_certificate_process,scan:handle_certificate_dialog_scan,message:certificate_source_erp_message,history:open_certificate_settlements,review:open_certificate_settlement_review};');
     h.api = factory(state,frappe,translate,{append:value=>h.html.push(value)},(_route,value)=>escape(value),()=>'orange',()=>'',
         ()=>{},()=>{},()=>{},()=>{},()=>{},()=>{},(dialog,mode)=>{state.active_certificate_dialog={dialog,mode};},
-        message=>h.messages.push(message),()=>h.focus++,async card=>{if(h.reloadError)throw Error('refresh');h.reloads.push(card);},()=>{});
+        message=>h.messages.push(message),()=>h.focus++,async card=>{if(h.reloadError)throw Error('refresh');h.reloads.push(card);},d=>{state.active_command_dialog=d;},()=>h.focus++,{cfg_certificate_settlements:settlementBrowser});
     h.state=state;h.pending=pending;
     h.open=()=>{h.api.open();h.dialog=h.dialogs.at(-1);return h.dialog;};
     h.submit=()=>h.dialog.options.primary_action();
@@ -155,12 +157,13 @@ test('finished work with a settlement failure asks for Supervisor review instead
     assert.match(message,/Supervisor/);assert.match(message,/Permission denied/);
     assert(!message.includes('will resume this saved certification automatically'));
 });
-test('history pages use numbered choices with no implicit selection',async()=>{
-    const h=harness();h.respond=async()=>({message:Array.from({length:18},(_,i)=>({name:`OLD-${i+1}`,good_qty:5,stock_uom:'Nos',settlement_state:'Waiting for Source'}))});
-    await h.api.history();let d=h.dialogs.at(-1);
-    assert.equal(d.values.selected_value,'');assert.equal(d.options.fields.find(f=>f.fieldname==='selected_value').options.length,9);
-    await d.set_value('selected_value','next');await d.options.primary_action(d.values);d=h.dialogs.at(-1);
-    assert.equal(d.options.fields.find(f=>f.fieldname==='selected_value').options.length,10);
+test('server pages use numbered choices with no implicit selection',async()=>{
+    const h=harness();h.respond=async request=>{const page=request.args.cursor?1:0;return {message:{view:request.args.view,total:18,has_next:true,next_cursor:'PAGE-'+(page+1),
+        rows:Array.from({length:8},(_,i)=>({name:`OLD-${page*8+i+1}`,good_qty:5,stock_uom:'Nos',settlement_state:'Waiting for Source'}))}};};
+    const browser=h.api.history();await browser.ready;let d=h.dialogs.at(-1);
+    assert.equal(d.values.selected_value,'');assert.equal(d.options.fields.find(f=>f.fieldname==='selected_value').options.filter(o=>o.value).length,9);
+    await d.set_value('selected_value','__next__');await d.options.primary_action(d.values);
+    assert.equal(d.options.fields.find(f=>f.fieldname==='selected_value').options.filter(o=>o.value).length,10);
     await d.set_value('selected_value','OLD-9');await d.options.primary_action(d.values);
     assert.match(h.dialogs.at(-1).options.fields[0].options,/OLD-9/);
 });
@@ -189,7 +192,7 @@ test('Supervisor cancellation targets the selected old Run and Cancel only close
 });
 test('history response and retry are discarded after operator or Card switching',async()=>{
     const h=harness();let release;h.respond=()=>new Promise(resolve=>{release=()=>resolve({message:[{name:'OLD'}]});});
-    const pending=h.api.history();h.state.session_token='ANOTHER';release();await pending;assert.equal(h.dialogs.length,0);
+    const pending=h.api.history();h.state.session_token='ANOTHER';release();await pending.ready;assert(h.dialogs.at(-1).hidden);
     const retry=harness();retry.api.review({name:'OLD',can_retry:true},'OPERATOR','CARD');const d=retry.dialogs.at(-1);
     retry.state.context.card.name='OTHER';await d.options.primary_action();assert.equal(retry.calls.length,0);
 });

@@ -509,7 +509,11 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			REPORT_CERTIFICATE_PROGRESS: open_certificate_process_progress,
 			CLOSE_CERTIFICATE_PROCESS: close_consolidated_certificate_process,
 			CERTIFICATE_SETTLEMENTS: open_certificate_settlements,
-			CERTIFICATE_SETTLEMENT_REASON: () => scanner_command_message(__("Open Finished Certificate Settlements and select a pending Run before scanning a reason.")),
+            ...Object.fromEntries(["SETTLEMENT_PENDING","SETTLEMENT_HISTORY","SETTLEMENT_SEARCH",
+                "SETTLEMENT_FROM_DATE","SETTLEMENT_TO_DATE","SETTLEMENT_APPLY_FILTERS",
+                "SETTLEMENT_CLEAR_FILTERS","SETTLEMENT_REFRESH","SETTLEMENT_NEXT","SETTLEMENT_PREVIOUS"]
+                .map(command=>[command,()=>certificate_settlement_command("CFG:CMD:"+command)])),
+			CERTIFICATE_SETTLEMENT_REASON: () => scanner_command_message(__("Open Certificate Settlements and select a pending Run before scanning a reason.")),
 			SUBMIT_CERTIFICATE_PROCESS: submit_certificate_process,
 			CANCEL_CERTIFICATE_PROCESS: cancel_certificate_process,
 			PPHU_HOPPER_CHANGE: () => open_pphu_event_dialog("PPHU Hopper Boundary"),
@@ -757,6 +761,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 	}
 
 	function restore_scanner_focus(attempt = 0) {
+		if (state.active_settlement_browser?.visible) return state.active_settlement_browser.focus();
 		if (state.active_source_recovery) return state.active_source_recovery.focus();
 		if (state.active_short_close) return state.active_short_close.focus();
 		if (state.active_output_declaration) return state.active_output_declaration.focus();
@@ -1166,6 +1171,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			<p><strong>${__("Card and operation commands")}</strong>: <code>CFG:CMD:ACTIVATE</code>, <code>CFG:CMD:ACCEPT_OWNER</code>, <code>CFG:CMD:TRANSFER_OWNER</code>, <code>CFG:CMD:START</code>, <code>CFG:CMD:REPORT_PROGRESS</code>, <code>CFG:CMD:GO_TO_CURRENT_WORK</code>, <code>CFG:CMD:CLOSE_CYCLE</code>.</p>
 			<p><strong>${__("Production material commands")}</strong>: <code>CFG:CMD:START_MATERIAL_RUN</code>, <code>CFG:CMD:CANCEL_MATERIAL_RUN</code>, <code>CFG:CMD:PREPARE_MATERIALS</code>, <code>CFG:CMD:RECORD_WIP_BIN_USE</code>, <code>CFG:CMD:RECORD_LOOSE_WIP_USE</code>, <code>CFG:CMD:PREPARE_LOOSE_WIP_CONSUMPTION</code>, <code>CFG:SELECT:1</code>, <code>CFG:QTY:MATERIAL:10</code>, <code>CFG:CMD:SCAN_MATERIALS</code>, <code>CFG:CMD:NO_SOURCE</code>, <code>CFG:CMD:FULL_BIN</code>, <code>CFG:CMD:SUBMIT_MATERIALS</code>, <code>CFG:CMD:PREPARE_RECEIPT</code>.</p>
             <p>${__("Material tables: Table Columns / CFG:CMD:MATERIAL_TABLE_COLUMNS opens personal column choices. Select CFG:SELECT:1 through CFG:SELECT:6; COLUMN_SHOW_HIDE, COLUMN_UP, COLUMN_DOWN and COLUMN_RESET use the CFG:CMD: prefix. Confirm applies the layout; Cancel keeps it unchanged. Item and Actual Qty always stay visible. Preferences belong to this ERP login and Kanban employee on this browser. Manufacture Receipt: select a displayed editable material with CFG:SELECT:n, then CFG:QTY:MATERIAL:n (or +n). NEXT_MATERIALS / PREVIOUS_MATERIALS page ten choices at a time. Recorded Material Run quantities remain controlled by Correct Material Use.")}</p>
+            <p>${__("Certificate Settlements opens Pending Settlements. Completed/cancelled Runs are in History. Scan CFG:CMD:SETTLEMENT_PENDING or SETTLEMENT_HISTORY to switch views; all SETTLEMENT_* commands use the CFG:CMD: prefix. SETTLEMENT_SEARCH arms the next Run, Cycle, Repack or visible output-tag ID. SETTLEMENT_FROM_DATE / SETTLEMENT_TO_DATE arm YYYY-MM-DD physical finish dates; both dates are inclusive. SETTLEMENT_APPLY_FILTERS loads results; SETTLEMENT_CLEAR_FILTERS clears search/dates; SETTLEMENT_REFRESH reloads from page one. SETTLEMENT_NEXT / SETTLEMENT_PREVIOUS fetch server pages. Numbered choices remain Select 1–10, including displayed page choices. Confirm reviews only an explicitly selected Run; Cancel closes safely. History remains read-only. Operational retry/cancellation uses the existing Supervisor review and reason. All audit records are retained.")}</p>
 			<p>${__("An unacknowledged Certificate Progress report is saved in this browser. Reopen and scan Confirm to retry the same micro-lot unchanged; Cancel and refresh retain it. Corrections are enabled only after the server confirms rejection. Do not clear browser storage or repeat the micro-lot in another browser.")}</p>
 			<p>${__("Start Material Run enforces warehouse-local FEFO and rejects expired tags. An unrestricted supervisor can scan CFG:CMD:APPROVE_MATERIAL_FEFO_OVERRIDE, select the Work Order context with CFG:SELECT:n, scan a reason, then Confirm. The approval covers the entire Work Order and all later micro-runs/cards; CFG:CMD:REVOKE_MATERIAL_FEFO_OVERRIDE revokes it. Expired material is never allowed. Cancel safely closes either dialog.")}</p>
             <p>${__("Number Input labels: Scanner Help → Print Command Labels → Number Input Values creates Plain Numbers and Add Numbers QR codes. In Start Material Run, 100 sets New Output Boundary; +5 changes 100 to 105 (blank starts at zero). These raw numbers do not change Material Quantity; use CFG:QTY:MATERIAL:n for that. Numeric physical source IDs keep their server lookup priority. Scan CFG:CMD:MATERIAL_RUN_BOUNDARY first to explicitly use a conflicting number as the boundary. Addition to text is refused; existing numbered selection and other pages retain their own rules.")}</p>
@@ -4059,7 +4065,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 	function render_certificate_process(context, $actions, cycle) {
 		const e = frappe.utils.escape_html;
 		if (state.context?.master?.certificate_finish_once || context?.finish_once) {
-			add_action($actions, __("Finished Certificate Settlements"), "btn-default", open_certificate_settlements);
+			add_action($actions, __("Certificate Settlements"), "btn-default", open_certificate_settlements);
 		}
 		if (!context) {
 			if (!cycle) {
@@ -4455,7 +4461,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 				<p>${e(__(run.posting_mode === "Submit on Operator Confirmation" ?
 					"Your finish confirmation authorizes automatic Repack submission when the exact stock and current permissions are valid." :
 					"A Repack Draft will be prepared automatically for office review. An authorized office user must submit it."))}</p>
-				<p>${e(__("Certified additions remain blocked until the Repack submits. View Finished Certificate Settlements for results or Supervisor follow-up."))}</p>`;
+				<p>${e(__("Certified additions remain blocked until the Repack submits. Open Certificate Settlements for pending follow-up or completed History."))}</p>`;
 		}
 		return `<p>${e(pending.length ? __("{0} {1} of claimed source material is awaiting ERP stock.", [qty, run.stock_uom || ""]) : __("The exact source material is awaiting ERP stock."))}</p>
 			${sources ? `<ul>${sources}</ul>` : ""}
@@ -4529,34 +4535,35 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		activate_certificate_dialog(dialog, "close");
 	}
 
-	async function open_certificate_settlements() {
+	function open_certificate_settlements(view = "Pending") {
+		view = view === "History" ? "History" : "Pending";
 		const card = state.context?.card;
 		if (!card || state.context?.master?.control_type !== "Certificate Process") {
 			return scanner_command_message(__("Scan the reusable Certificate Card before opening its finished settlements."));
 		}
 		const session = state.session_token, card_name = card.name;
-		try {
-			const response = await frappe.call({method:"cfg_kanban.services.certificate_deferred.get_settlements",
-				args:{card_name,operator_session_token:session},freeze:true,freeze_message:__("Loading finished certification...")});
-			if (state.session_token !== session || state.context?.card?.name !== card_name) return;
-			const rows = response.message || [];
-			if (!rows.length) return scanner_command_message(__("No finished certification settlements are visible for this Card and operator."));
-			return show_certificate_settlement_page(rows,0,session,card_name);
-		} catch (error) { scanner_command_message(__("Finished settlements could not be loaded. Check the operator and Company scope.")); }
+		if (state.active_certificate_dialog?.dialog?.$wrapper?.is(":visible")) {
+            return scanner_command_message(__("Close the current Certificate form before opening settlements."));
+        }
+        const current = state.active_settlement_browser;
+        if (current && !current.identity()) current.close();
+        if (current?.visible && current.identity()) return current.command("CFG:CMD:SETTLEMENT_" + (view === "History" ? "HISTORY" : "PENDING"));
+        if (!globalThis.cfg_certificate_settlements) return scanner_command_message(__("Reload this page to load the settlement browser."));
+        return globalThis.cfg_certificate_settlements.open({state,frappe,translate:__,view,
+            bindScanner:bind_confirmation_scanner,notify:scanner_command_message,onClose:restore_scanner_focus,
+            review:(row,resume)=>{
+                const dialog = open_certificate_settlement_review(row,session,card_name);
+                if (!dialog) return resume();
+                const previous = dialog.onhide;
+                dialog.onhide = () => {previous?.();resume();};
+            }});
 	}
 
-	function show_certificate_settlement_page(rows,page,session,card_name) {
-		if (state.session_token !== session || state.context?.card?.name !== card_name) return;
-		const choices = rows.slice(page*8,page*8+8).map(row=>({value:row.name,
-			label:`${row.name} · ${row.good_qty} ${row.stock_uom} · ${row.settlement_state || row.status}`,row}));
-		if (page>0) choices.push({value:"previous",label:__("Previous page"),page:page-1});
-		if ((page+1)*8<rows.length) choices.push({value:"next",label:__("Next page"),page:page+1});
-		const dialog = scanner_selection_dialog(__("Finished Certificate Settlements — page {0}",[page+1]), choices,
-			__("Review Selected Settlement"), choice=>choice.page !== undefined ?
-				show_certificate_settlement_page(rows,choice.page,session,card_name) :
-				open_certificate_settlement_review(choice.row,session,card_name));
-		dialog.set_value("selected_value","");
-		return dialog;
+    function certificate_settlement_command(value) {
+        if (state.active_settlement_browser?.visible) return state.active_settlement_browser.command(value);
+        if (value === "CFG:CMD:SETTLEMENT_HISTORY") return open_certificate_settlements("History");
+        if (value === "CFG:CMD:SETTLEMENT_PENDING") return open_certificate_settlements();
+        return scanner_command_message(__("Open Certificate Settlements before using its filter or page commands."));
 	}
 
 	function open_certificate_settlement_review(row, session, card_name) {
@@ -4589,6 +4596,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		}
 		dialog.cfg_cancel_settlement=()=>submit("cancel");
 		activate_certificate_dialog(dialog,"settlement");
+		return dialog;
 	}
 
     function certificate_data_summary(raw) {
