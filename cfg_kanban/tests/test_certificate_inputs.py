@@ -136,6 +136,9 @@ class Harness(unittest.TestCase):
                 return [Row(copy.deepcopy(r)) for r in self.data.get(dt,{}).values() if r.work_order==args]
             if dt=='Job Card' and 'work_order=%s and operation=%s' in query:
                 return [Row(copy.deepcopy(r)) for r in self.data.get(dt,{}).values() if r.work_order==args[0] and r.operation==args[1] and r.docstatus<2]
+            if dt == OUTPUT and 'where tag_code=%s' in query:
+                return [Row(copy.deepcopy(row)) for row in self.data.get(OUTPUT, {}).values()
+                    if row.get('tag_code') == args and row.status == 'Pending' and row.get('active_tag_key')]
             if 'active_tag_key=%s' in query:
                 return [Row(name=row.name) for row in self.data.get(dt,{}).values() if row.get('active_tag_key')==args]
             if 'output_claim_key=%s' in query:
@@ -207,6 +210,17 @@ class Harness(unittest.TestCase):
         import cfg_kanban.services as package
         self.package_patch=patch.multiple(package,certificate_inputs=self.subject,certificate_process=self.process,create=True)
         self.package_patch.start();self.addCleanup(self.package_patch.stop)
+        self.pool=load('output_pool')
+        pool_patch=patch.dict(sys.modules,{'cfg_kanban.services.certificate_output_pool':self.pool})
+        pool_patch.start();self.addCleanup(pool_patch.stop)
+        pool_package=patch.multiple(package,certificate_output_pool=self.pool,create=True)
+        pool_package.start();self.addCleanup(pool_package.stop)
+        self.capture=load('data')
+        capture_patch=patch.dict(sys.modules,{'cfg_kanban.services.certificate_data':self.capture})
+        capture_patch.start();self.addCleanup(capture_patch.stop)
+        capture_package=patch.multiple(package,certificate_data=self.capture,create=True)
+        capture_package.start();self.addCleanup(capture_package.stop)
+        self.process.certificate_data=self.capture
         self.process._result_certificate_set=Mock(return_value=Row(name='RESULT'))
         self.process._validate_certificate_requirements=Mock();self.process._validate_retain_evidence=Mock()
         self.process._validate_pending_unused_output_tag=Mock();self.process._issue_output_certificates=Mock()

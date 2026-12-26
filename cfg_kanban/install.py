@@ -60,6 +60,10 @@ def _ensure_certificate_settlement_indexes():
         frappe.db.add_index('CFG Process Certificate Run', ['kanban_card', 'deferred_settlement', 'physical_finished_on'], 'cfg_certificate_card_history')
     if frappe.db.exists('DocType', 'CFG Certificate Input'):
         frappe.db.add_index('CFG Certificate Input', ['certificate_process_run', 'status'], 'cfg_certificate_input_readiness')
+    if frappe.db.exists('DocType', 'CFG Certificate Output'):
+        frappe.db.add_index('CFG Certificate Output', ['tag_code', 'status'], 'cfg_certificate_tag_claims')
+    if frappe.db.exists('DocType', 'CFG Certificate Output Pool'):
+        frappe.db.add_index('CFG Certificate Output Pool', ['handling_unit', 'status'], 'cfg_certificate_pool_hold')
 
 
 def _ensure_service_task_display_indexes():

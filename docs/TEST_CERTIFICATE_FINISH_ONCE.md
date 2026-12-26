@@ -101,3 +101,13 @@ releasing each test Run.
 Package L1 same-Company Transfer remains partially tested. Complete and record its
 independent [acceptance gate](TEST_PACKAGE_L1_TRANSFER_KANBAN.md) before recommending
 production mode. These implementation checks do not close that gate.
+
+
+## Shared pending output follow-up
+
+The earlier exclusive-output limitation is superseded for compatible same-WO
+physically finished cycles. Execute and record the [shared pending tag acceptance
+checks](CERTIFICATE_PENDING_TAG_SHARING.md#acceptance-and-validation), including
+ordered review/automatic Repacks, complete-tag holds, retries, concurrent joining,
+real certificate provenance and dependent cancellation/reversal. Native site and
+kiosk acceptance remain open.

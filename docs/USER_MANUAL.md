@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.90
+**Guide version:** 2.91
 
-**Updated:** 25 December 2026 (Certificate physical finish, reusable Card release and deferred exact-source ERP settlement; site acceptance pending)
+**Updated:** Same-WO pending certification tag sharing (code verified; site acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.91 Shared pending certification tags:** Compatible physically finished cycles from the same original production WO can add to one pending output tag. Each keeps its own claims, typed reports, finisher and exact Repack. System-owned `CFG Certificate Output Pool` coordinates the hold; later `CFG Certificate Output` rows retain `output_pool`, `pool_sequence` and `output_tag_mode = Pending Top-up`. Submission follows physical increment order and the saved posting policy. The entire tag stays held until all pending additions settle or are physically reconciled through controlled cancellation. WO, Item, Company, UOM, Batch, certificate revision, shared fields and expiry must match; different per-report boundaries remain separate evidence. Existing commands/focus and native/mirrored authorization apply. Migration changes no live Run. [Setup, exact fields, 103-24 transition and acceptance](CERTIFICATE_PENDING_TAG_SHARING.md).
 
 **2.90 Certificate Finish Once:** Enable `CFG Kanban Master.certificate_process_finish_once` for **Stock and Declared Output / Consolidated Partial Progress**. **Finish Physical Certification** / `CFG:CMD:CLOSE_CERTIFICATE_PROCESS` records the exact physical result once and releases the reusable Card while the old Run/Cycle remains pending ERP. Submitted exact-source Manufacture feedback queues a private settlement job. The saved `posting_mode` is followed: prepare a Draft for authorized office review, or submit under the recorded finish confirmation when current rights permit. Output remains blocked until native Repack submission. Mirrored execution additionally needs the Company bridge's `allow_certificate_settlement`; native permissions remain available. **Finished Certificate Settlements** / `CFG:CMD:CERTIFICATE_SETTLEMENTS` shows scoped history, with audited Supervisor retry/cancellation using a detailed reason. Later settlement never clears a newer Card Cycle. No existing Run is opted in by migration. [Setup and existing Run transition](CERTIFICATE_FINISH_ONCE.md) · [Acceptance](TEST_CERTIFICATE_FINISH_ONCE.md).
 
@@ -5689,6 +5691,11 @@ With **Finish Once and Settle After Source ERP** (`certificate_process_finish_on
 enabled on the Master, use **Finish Physical Certification** once instead of returning
 after every source receipt. Its controlled finish record frees the Card, retains the
 old Run's exact claims/output holds and sets its Cycle to **Awaiting ERP Settlement**.
+A later compatible same-WO cycle can scan the same pending tag after the earlier
+cycle is physically finished. Separate output groups share a system-managed
+`CFG Certificate Output Pool`; settlement follows increment order and the whole
+tag stays blocked until all pending additions settle. Batch, revision, shared
+fields and expiry still have to match. See [shared pending tag procedure](CERTIFICATE_PENDING_TAG_SHARING.md).
 The post-commit worker prepares/submits under the Run's saved posting policy; Draft
 Review still requires an authorized office reviewer. Normal operators can view their
 own finished Runs; a scoped Supervisor can queue a reasoned retry. See

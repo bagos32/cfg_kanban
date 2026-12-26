@@ -13,10 +13,13 @@ original assignments and execution history remain intact.
 
 The old Run and Cycle remain pending ERP; they are not falsely Completed. Source
 claims and output-tag holds remain in force. A tag containing a pending top-up
-cannot be moved or dispatched, and another Run cannot claim that same destination.
-Finish the desired increments in one Run before physically finishing it, or use a
-different eligible output tag for another Run. Reusing the Card is separate from
-reusing an unsettled physical tag or mesh occupancy.
+cannot be moved or dispatched. Compatible physically finished cycles from the same
+original WO can now add independent increments to that same held destination;
+`CFG Certificate Output Pool` serializes settlement while preserving every Run.
+The entire tag remains held until all pending contents settle or are physically
+reconciled through authorized cancellation. Other/incompatible work still cannot
+claim it. See [same-WO pending tag sharing](CERTIFICATE_PENDING_TAG_SHARING.md).
+Reusing the Card remains separate from reusing a source mesh occupancy.
 
 When the exact source Manufacture submits, its existing feedback binds/reserves
 the saved claims. A private background job resumes each physically finished Run

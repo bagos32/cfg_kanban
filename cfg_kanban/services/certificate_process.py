@@ -389,7 +389,7 @@ def report_certificate_process_progress(
     result_set = _result_certificate_set(_capture_master(run, master) if getattr(run, "certificate_data_schema_json", None) else master, run.source_certificate_set)
     if run.result_certificate_set and run.result_certificate_set != result_set.name:
         frappe.throw("Certificate output rules changed after partial progress started")
-    output_identity = certificate_inputs.output_identity(run, output_tag_scan, result_set.name, resolved_batch, printed_expiry) if unified else _progress_output_identity(
+    output_identity = certificate_inputs.output_identity(run, output_tag_scan, result_set.name, resolved_batch, printed_expiry, profile, session) if unified else _progress_output_identity(
         run, source, output_tag_scan, result_set.name, resolved_batch
     )
     if unified:
@@ -592,7 +592,8 @@ def cancel_certificate_process(run_name, reason, event_token=None,
     unified = bool(getattr(run, "unified_inputs", 0))
     if unified:
         from cfg_kanban.services import certificate_inputs
-    if run.status not in (("Ready", "In Progress", "Awaiting Source ERP Stock") if unified else ("Ready", "In Progress")):
+    if (run.status not in (("Ready", "In Progress", "Awaiting Source ERP Stock", "Awaiting ERP Settlement") if unified else ("Ready", "In Progress"))
+            or (unified and run.repack_stock_entry)):
         frappe.throw(
             "A Certificate Process with an ERPNext Repack must be recovered through "
             "controlled supervisor cancellation"
@@ -723,6 +724,15 @@ def reconcile_certificate_process(run_name):
         **({"settlement_state": "Completed", "settlement_message": "Exact Repack submitted; certified output released."}
            if run.get("deferred_settlement") else {}),
     })
+    if run.get("unified_inputs"):
+        # Capture the ERP-derived shared-tag projection only after this Run and
+        # all its reports are posted, so certificate provenance is complete.
+        from cfg_kanban.services import certificate_output_pool as pool
+        for group in certificate_inputs.outputs(run):
+            pool.released(run, group, frappe.get_doc(certificate_inputs.HU, group.handling_unit), group.good_qty)
+        if run.get('deferred_settlement') and any(pool.display(group).get('tag_held') for group in certificate_inputs.outputs(run)):
+            run.db_set('settlement_message', 'Exact Repack submitted; this increment is posted. '
+                'The shared tag remains held for other certification increments.')
     cycle = frappe.get_doc("CFG Kanban Cycle", run.kanban_cycle)
     cycle.db_set({"actual_good_qty": run.good_qty, "reject_qty": run.reject_qty})
     set_cycle_state(cycle, "Completed", event_type="Certificate Process Completed",

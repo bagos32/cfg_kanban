@@ -38,6 +38,11 @@ def request_certificate_process_recovery(run_name, reason):
         frappe.throw("Use normal Certificate Process cancellation before a Repack exists")
     if run.status not in ("Awaiting ERP Submission", "Completed"):
         frappe.throw(f"Certificate Process recovery is not available while Run is {run.status}")
+    if run.get('unified_inputs'):
+        from cfg_kanban.services.certificate_inputs import recovery_blocker
+        blocker = recovery_blocker(run)
+        if blocker:
+            frappe.throw(blocker)
 
     cycle = frappe.get_doc("CFG Kanban Cycle", run.kanban_cycle)
     card = frappe.get_doc("CFG Kanban Card", run.kanban_card)
@@ -337,6 +342,11 @@ def _release_run_reservation(run, recovery):
 
 
 def _current_blocker(recovery, run):
+    if run.get('unified_inputs'):
+        from cfg_kanban.services.certificate_output_pool import cancellation_blocker
+        blocker = cancellation_blocker(run)
+        if blocker:
+            return blocker
     entry = _get_repack(recovery)
     if entry and entry.docstatus == 1:
         return f"Cancel submitted ERPNext Repack {entry.name} before finalization"

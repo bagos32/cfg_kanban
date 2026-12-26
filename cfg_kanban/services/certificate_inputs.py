@@ -431,33 +431,48 @@ def _validate_outputs(run):
     for original in outputs(run):
         lock_identity(original.tag_code)
         group = _lock(OUTPUT, original.name)
-        if group.status != 'Pending' or group.active_tag_key != canonical_key('certificate-output-tag', group.tag_code):
+        from cfg_kanban.services import certificate_output_pool as pool
+        expected = canonical_key('certificate-output-member', run.name, group.tag_code) if group.get('output_pool') else canonical_key('certificate-output-tag', group.tag_code)
+        if group.status != 'Pending' or group.active_tag_key != expected:
             frappe.throw('Certificate output claim changed; reconcile before posting')
-        if group.get('output_tag_mode') == 'Merge Existing':
+        if group.get('output_tag_mode') == pool.MODE:
+            pool.validate_destination(run, group)
+        elif group.get('output_tag_mode') == 'Merge Existing':
             _merge_output(run, group)
         else:
             process._validate_pending_unused_output_tag(group.tag_code)
+        if pool.for_group(group) and group.get('certificate_data_json'):
+            pool.assert_values(run, group, frappe.parse_json(group.certificate_data_json).get('values', {}))
         if has_inherited_data(run):
             from cfg_kanban.services.finished_certificate_data import certificate_group_data
             certificate_group_data(run, group)
 
 
-def output_identity(run, scan, result_set, batch, expiry):
+def output_identity(run, scan, result_set, batch, expiry, profile=None, session=None):
     from cfg_kanban.services import certificate_process as process
     from cfg_kanban.services.output_declarations import canonical_output_code, reservation, lock_identity
     code = canonical_output_code(scan)
     lock_identity(code)
     key = canonical_key('certificate-output-tag', code)
     # Current locking read: a repeat scan can follow another transaction's commit.
-    rows = frappe.db.sql('select name from `tabCFG Certificate Output` where active_tag_key=%s for update', key, as_dict=True)
-    existing = rows[0].name if rows else None
+    from cfg_kanban.services import certificate_output_pool as pool
+    rows = pool.pending(code)
+    own = [row for row in rows if row.certificate_process_run == run.name]
+    if len(own) > 1:
+        frappe.throw('This Run has ambiguous output claims; reconcile before continuing')
+    if rows and not own:
+        group = pool.join(run, code, result_set, batch, expiry, rows, profile=profile, session=session)
+        return _output_identity(group)
+    existing = own[0].name if own else None
     if existing:
         group = _lock(OUTPUT, existing)
         if group.certificate_process_run != run.name or group.status != 'Pending':
             frappe.throw('This output tag is claimed by another certification work')
         if (group.result_certificate_set, group.output_batch or '', str(group.printed_expiry or '')) != (result_set, batch or '', str(expiry or '')):
             frappe.throw('Output tag certificate/Batch/expiry must remain unchanged across its micro-lots')
-        if group.get('output_tag_mode') == 'Merge Existing':
+        if group.get('output_tag_mode') == pool.MODE:
+            pool.validate_destination(run, group)
+        elif group.get('output_tag_mode') == 'Merge Existing':
             _merge_output(run, group)
         else:
             process._validate_pending_unused_output_tag(code)
@@ -482,18 +497,26 @@ def output_identity(run, scan, result_set, batch, expiry):
                 frappe.throw('Output tag was issued to another Company')
         with writing():
             group.insert(ignore_permissions=True)
+    return _output_identity(group)
+
+
+def _output_identity(group):
     merging = group.get('output_tag_mode') == 'Merge Existing'
-    return dict(mode='Merge Existing' if merging else 'New Tag', pending_code=None if merging else code,
-        handling_unit=group.handling_unit if merging else None, qty_before=flt(group.get('output_tag_qty_before')),
-        visible_code=code, group=group.name)
+    return dict(mode=group.output_tag_mode, pending_code=None if merging else group.tag_code,
+        handling_unit=group.handling_unit, qty_before=flt(group.get('output_tag_qty_before')),
+        visible_code=group.tag_code, group=group.name)
 
 
 def assert_output_available(code):
     if not frappe.db.table_exists(OUTPUT):
         return
-    rows=frappe.db.sql('select name from `tabCFG Certificate Output` where active_tag_key=%s for update',canonical_key('certificate-output-tag',code),as_dict=True)
-    name=rows[0].name if rows else None
-    if name and ACTIVATING.get() != name:
+    from cfg_kanban.services import certificate_output_pool as pool
+    held = pool.active(code)
+    if held and not pool.allows_activation(held, ACTIVATING.get()):
+        frappe.throw('This tag has pending Certificate Process increments; stock remains blocked until all settle')
+    rows = pool.pending(code)
+    if rows and not ((held and pool.allows_activation(held, ACTIVATING.get())) or
+            (len(rows) == 1 and rows[0].name == ACTIVATING.get())):
         frappe.throw('This tag is pending Certificate Process settlement; it cannot be activated or used as other stock')
 
 
@@ -507,12 +530,18 @@ def assert_no_pending_output_movement(handling_units):
     rows = frappe.db.sql("select name from `tabCFG Certificate Output` where handling_unit in (" + placeholders +
         ") and status='Pending' and output_tag_mode='Merge Existing' and active_tag_key is not null for update",
         tuple(handling_units), as_dict=True)
-    if any(row.name != ACTIVATING.get() for row in rows):
+    from cfg_kanban.services import certificate_output_pool as pool
+    held = pool.held_units(handling_units)
+    allowed = {row.name for item in held if pool.allows_activation(item, ACTIVATING.get()) for row in pool.members(item)}
+    if any(not pool.allows_activation(item, ACTIVATING.get()) for item in held) or any(row.name != ACTIVATING.get() and row.name not in allowed for row in rows):
         frappe.throw('This tag is pending Certificate Process settlement; it cannot be reserved or moved until settlement or controlled cancellation')
 
 
 def ready(run, check_stock=True):
     _validate_outputs(run)
+    from cfg_kanban.services import certificate_output_pool as pool
+    if pool.waiting(run):
+        return False
     rows = [row for row in inputs(run) if flt(row.qty)-flt(row.released_qty)>model.EPS]
     if not rows or any(row.status not in ('Reserved', 'Consumed') for row in rows):
         return False
@@ -659,9 +688,13 @@ def release_outputs(run, entry):
                 projection.update(inherited)
         mark = ACTIVATING.set(group.name)
         try:
-            merging = group.get('output_tag_mode') == 'Merge Existing'
+            from cfg_kanban.services import certificate_output_pool as pool
+            pooled = group.get('output_tag_mode') == pool.MODE
+            merging = group.get('output_tag_mode') == 'Merge Existing' or pooled
             if merging:
-                output, _snapshot = _merge_output(run, group)
+                output = pool.validate_destination(run, group) if pooled else _merge_output(run, group)[0]
+                if output is None:
+                    frappe.throw('The first physical output increment must activate this tag before its top-ups')
                 if inherited:
                     from cfg_kanban.services.finished_certificate_data import tag_data, DATA
                     previous = tag_data(output)
@@ -705,6 +738,10 @@ def release_outputs(run, entry):
 
 
 def cancel_inputs(run, reason, profile, session):
+    from cfg_kanban.services import certificate_output_pool as pool
+    blocker = pool.cancellation_blocker(run)
+    if blocker:
+        frappe.throw(blocker)
     rows = _locked_inputs(run)
     for row in rows:
         if row.status == 'Reserved':
@@ -714,6 +751,7 @@ def cancel_inputs(run, reason, profile, session):
         frappe.db.set_value(INPUT, row.name, dict(status='Cancelled', cancellation_reason=reason))
     for row in outputs(run):
         frappe.db.set_value(OUTPUT, row.name, dict(status='Cancelled', active_tag_key=None))
+        pool.cancelled(row)
 
 
 def protect_source_cancellation(doc, method=None):
@@ -734,9 +772,10 @@ def protect_declaration(declaration):
 
 
 def context(run):
+    from cfg_kanban.services.certificate_output_pool import display
     return dict(input_rows=[{key: row.get(key) for key in ('name', 'status', 'source_kind', 'source_code', 'source_declaration',
         'source_handling_unit', 'bound_handling_unit', 'source_batch', 'qty', 'released_qty', 'sequence')} for row in inputs(run)],
-        output_rows=[{key: row.get(key) for key in ('name', 'status', 'tag_code', 'handling_unit', 'output_batch', 'output_tag_mode', 'output_tag_qty_before')} for row in outputs(run)])
+        output_rows=[{key: row.get(key) for key in ('name', 'status', 'tag_code', 'handling_unit', 'output_batch', 'output_tag_mode', 'output_tag_qty_before', 'output_pool', 'pool_sequence')} | display(row) for row in outputs(run)])
 
 
 def finalize_input_usage(run):
@@ -759,19 +798,26 @@ def finalize_input_usage(run):
 def protect_repack_cancellation(doc,method=None):
     if not frappe.db.table_exists(INPUT):return
     name=frappe.db.get_value(RUN,{'repack_stock_entry':doc.name,'unified_inputs':1},'name')
+    if name:
+        from cfg_kanban.services.certificate_output_pool import cancellation_blocker
+        blocker=cancellation_blocker(frappe.get_doc(RUN,name))
+        if blocker:frappe.throw(blocker)
     if name and not frappe.db.exists('CFG Process Certificate Recovery',
             {'certificate_process_run':name,'status':'Pending ERP Reversal'}):
         frappe.throw('Request controlled Certificate Process recovery before cancelling this Repack')
 
 
 def recovery_blocker(run):
+    from cfg_kanban.services import certificate_output_pool as pool
+    blocker = pool.cancellation_blocker(run)
+    if blocker:return blocker
     if not run.get('completed_on'):return None
     units=[]
     for group in outputs(run):
         if not group.handling_unit:return 'A certified output identity is missing; reconcile before reversal'
         unit=frappe.get_doc(HU,group.handling_unit)
         if (unit.identity_state!='Active' or flt(unit.reserved_qty)>model.EPS or
-                abs(flt(unit.current_qty)-(flt(group.good_qty)+flt(group.get('output_tag_qty_before'))))>model.EPS or
+                abs(flt(unit.current_qty)-(flt(group.good_qty)+flt(group.get('settlement_qty_before') if group.get('output_pool') else group.get('output_tag_qty_before'))))>model.EPS or
                 unit.current_warehouse!=run.output_warehouse or (unit.batch_no or '')!=(group.output_batch or '') or
                 unit.process_certificate_set!=group.result_certificate_set):
             return 'A certified output moved, changed or was reserved; reconcile downstream activity first'
@@ -812,9 +858,11 @@ def recover_projection(recovery,run):
                 source_warehouse=run.output_warehouse,destination_warehouse=run.source_warehouse,
                 reference_doctype='CFG Process Certificate Recovery',reference_name=recovery.name,
                 reason='Controlled native ERP reversal and exact physical source reconciliation')
-        if group.get('output_tag_mode') != 'Merge Existing':
+        if group.get('output_tag_mode') not in ('Merge Existing', 'Pending Top-up'):
             frappe.db.set_value(HU,group.handling_unit,dict(identity_state='Void',movement_state='Empty'))
         frappe.db.set_value(OUTPUT,group.name,dict(status='Cancelled',active_tag_key=None))
+        from cfg_kanban.services import certificate_output_pool as pool
+        pool.cancelled(group, reversed_stock=True)
     for claim in claims.values():
         if claim.status=='Cancelled':continue
         frappe.db.set_value(INPUT,claim.name,dict(status='Cancelled',cancellation_reason='Controlled recovery '+recovery.name))

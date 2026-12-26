@@ -551,9 +551,14 @@ def certificate_group_data(run, group, additional=None):
     if not any(unit.get(DATA) for unit in units):
         return None
     result = certified_sources(units)
-    if group.get('output_tag_mode') == 'Merge Existing':
-        destination = frappe.get_doc(HU, group.handling_unit)
-        assert_compatible(destination, _checked(result[DATA])['fields'])
+    if group.get('output_tag_mode') in ('Merge Existing', 'Pending Top-up'):
+        destination_name = group.handling_unit
+        if group.get('output_pool'):
+            from cfg_kanban.services.certificate_output_pool import for_group
+            destination_name = for_group(group).handling_unit
+        if destination_name:
+            destination = frappe.get_doc(HU, destination_name)
+            assert_compatible(destination, _checked(result[DATA])['fields'])
     return result
 
 

@@ -107,6 +107,8 @@ def assert_output_values(run, identity, values):
     group_name = identity.get("group")
     if group_name:
         group = frappe.get_doc("CFG Certificate Output", group_name)
+        from cfg_kanban.services.certificate_output_pool import assert_values
+        assert_values(run, group, values)
         saved = unpack(group.get("certificate_data_json"))
         if saved:
             checked(model.require_compatible, schema, saved.get("values", {}), values)

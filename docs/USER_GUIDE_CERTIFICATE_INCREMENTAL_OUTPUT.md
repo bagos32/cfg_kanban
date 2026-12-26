@@ -205,3 +205,13 @@ new output tags retain the early-certification workflow described here.
 Package L1 same-Company Transfer acceptance remains independent; this fix is not
 a production go-live decision. Complete [its acceptance gate](TEST_PACKAGE_L1_TRANSFER_KANBAN.md)
 before a production-mode recommendation.
+
+
+## Multiple physically finished cycles sharing a pending tag
+
+Enable the existing Finish Once setting. After each cycle is physically finished,
+a later compatible same-WO cycle can scan the same pending output tag. The system
+keeps separate claims/reports/Repacks and settles them in order. The whole mixed
+tag remains blocked until every pending addition settles. Different WO, Batch,
+certificate revision, shared fields or expiry requires a separate tag. See the
+[exact setup, 103-24 transition and acceptance guide](CERTIFICATE_PENDING_TAG_SHARING.md).

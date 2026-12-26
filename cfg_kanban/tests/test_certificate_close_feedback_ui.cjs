@@ -61,6 +61,20 @@ test('persistent panel uses the same exact pending-source explanation',async()=>
     assert(h.html.some(html=>html.includes(h.api.message(h.pending))));
     assert(h.html.some(html=>html.includes('103-21')&&html.includes('Pending ERP Settlement')));
 });
+test('a posted increment still shows the whole shared tag hold',async()=>{
+    const h=harness();h.pending.output_rows=[{tag_code:'103-24',status:'ERP Posted',tag_held:true,output_pool:'POOL'}];
+    h.api.render(h.pending,{},{});
+    assert(h.html.some(html=>html.includes('103-24')&&html.includes('Shared tag held')));
+    h.html=[];h.pending.output_rows[0].tag_held=false;h.api.render(h.pending,{},{});
+    assert(h.html.some(html=>html.includes('103-24')&&html.includes('ERP Posted')));
+    assert(!h.html.some(html=>html.includes('Shared tag held')));
+});
+test('pending output sharing retains existing scanner commands and safe cancel help',async()=>{
+    assert(panel.includes('same pending output tag after the earlier cycle is physically finished'));
+    assert(panel.includes('entire shared tag remains blocked'));
+    assert(panel.includes('CLOSE_CERTIFICATE_PROCESS:'));
+    assert(panel.includes('REPORT_CERTIFICATE_PROGRESS:'));
+});
 test('released and already-posted allocations do not inflate the waiting total',async()=>{
     const h=harness();h.pending.input_rows.push({status:'Pending ERP',source_code:'RETURNED',qty:70,released_qty:70},
         {status:'Reserved',source_code:'POSTED',qty:25,released_qty:0});

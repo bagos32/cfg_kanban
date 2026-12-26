@@ -1,0 +1,138 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Certificate Output Pool",
+ "module": "CFG Kanban",
+ "autoname": "CPOOL-.YYYY.-.#####",
+ "track_changes": 1,
+ "field_order": [
+  "status",
+  "tag_code",
+  "active_tag_key",
+  "root_output",
+  "work_order",
+  "company",
+  "handling_unit",
+  "current_qty",
+  "scope_json",
+  "current_identity_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "status",
+   "label": "Status",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Held\nSettled\nCancelled\nReconciled",
+   "default": "Held",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "tag_code",
+   "label": "Output Tag",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "active_tag_key",
+   "label": "Active Physical Tag Hold",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "root_output",
+   "label": "First Output Increment",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "CFG Certificate Output",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "work_order",
+   "label": "Original Production Work Order",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Work Order",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "handling_unit",
+   "label": "Activated Output HUT",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "CFG Kanban Handling Unit",
+   "search_index": 1
+  },
+  {
+   "fieldname": "current_qty",
+   "label": "Last Settled Tag Quantity",
+   "fieldtype": "Float",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "scope_json",
+   "label": "Frozen Compatible Scope",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "current_identity_json",
+   "label": "Last Settled Identity Evidence",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Manufacturing User",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "Manufacturing Manager",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "Stock User",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "Stock Manager",
+   "read": 1,
+   "report": 1
+  }
+ ]
+}

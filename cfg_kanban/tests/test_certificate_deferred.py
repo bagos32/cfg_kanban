@@ -465,8 +465,8 @@ class DeferredTests(Harness):
         db=Row(exists=Mock(return_value=True),has_column=Mock(return_value=True),add_index=Mock())
         scope={'frappe':Row(db=db)}
         exec(compile(ast.Module(body=[method],type_ignores=[]),'install.py','exec'),scope)
-        scope[method.name]();self.assertEqual(db.add_index.call_count,3)
-        self.assertTrue(all(call.args[0] in (RUN,INPUT) for call in db.add_index.call_args_list))
+        scope[method.name]();self.assertEqual(db.add_index.call_count,5)
+        self.assertTrue(all(call.args[0] in (RUN,INPUT,OUTPUT,'CFG Certificate Output Pool') for call in db.add_index.call_args_list))
 
     def test_a_single_finished_run_with_two_output_groups_releases_both_after_submit(self):
         self.master.db_set('certificate_process_posting_mode','Submit on Operator Confirmation')

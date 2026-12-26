@@ -110,7 +110,9 @@ def _evidence(run):
             for row in material.inputs(run)],
         outputs=[{key: row.get(key) for key in ('name', 'tag_code', 'handling_unit', 'output_tag_mode',
             'output_tag_qty_before', 'output_identity_snapshot', 'result_certificate_set', 'output_batch',
-            'printed_expiry', 'certificate_data_json')} for row in material.outputs(run)],
+            'printed_expiry', 'certificate_data_json')} |
+            ({'output_pool': row.output_pool, 'pool_sequence': row.pool_sequence} if row.get('output_pool') else {})
+            for row in material.outputs(run)],
         progress=material.progress_allocations(run),
         reports=frappe.get_all(material.PROGRESS, filters={'certificate_process_run': run.name, 'status': ['!=', 'Cancelled']},
             fields=['name', 'sequence', 'good_qty', 'reject_qty', 'input_allocations_json', 'output_group',
@@ -272,8 +274,11 @@ def execute(run_name):
             run.db_set(dict(settlement_state='Running', settlement_attempts=attempt,
                 settlement_last_attempt_on=now_datetime()))
             if not material.ready(run):
-                run.db_set(dict(status=WAITING[0], settlement_state='Waiting for Source',
-                    settlement_message='Waiting for the exact original source Manufacture. Stock remains blocked.'))
+                from cfg_kanban.services.certificate_output_pool import waiting
+                output_wait = waiting(run)
+                run.db_set(dict(status=WAITING[1] if output_wait else WAITING[0],
+                    settlement_state='Queued' if output_wait else 'Waiting for Source',
+                    settlement_message=output_wait or 'Waiting for the exact original source Manufacture. Stock remains blocked.'))
             else:
                 from cfg_kanban.services import certificate_process as process
                 if run.repack_stock_entry:

@@ -21,7 +21,10 @@
   "repack_detail",
   "claimed_on",
   "posted_on",
-  "certificate_data_json"
+  "certificate_data_json",
+  "output_pool",
+  "pool_sequence",
+  "settlement_qty_before"
  ],
  "fields": [
   {
@@ -57,7 +60,8 @@
    "fieldtype": "Data",
    "read_only": 1,
    "reqd": 1,
-   "in_list_view": 1
+   "in_list_view": 1,
+   "search_index": 1
   },
   {
    "fieldname": "active_tag_key",
@@ -71,7 +75,7 @@
    "fieldname": "output_tag_mode",
    "label": "Output Tag Mode",
    "fieldtype": "Select",
-   "options": "New Tag\nMerge Existing",
+   "options": "New Tag\nMerge Existing\nPending Top-up",
    "default": "New Tag",
    "read_only": 1
   },
@@ -141,7 +145,37 @@
    "fieldtype": "Datetime",
    "read_only": 1
   },
-  {"fieldname":"certificate_data_json","label":"Output Group Certificate Data","fieldtype":"Long Text","read_only":1,"hidden":1,"no_copy":1}
+  {
+   "fieldname": "certificate_data_json",
+   "label": "Output Group Certificate Data",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "output_pool",
+   "label": "Shared Pending Output",
+   "fieldtype": "Link",
+   "options": "CFG Certificate Output Pool",
+   "read_only": 1,
+   "no_copy": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "pool_sequence",
+   "label": "Physical Increment Sequence",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "settlement_qty_before",
+   "label": "ERP Quantity Before This Settlement",
+   "fieldtype": "Float",
+   "read_only": 1,
+   "no_copy": 1
+  }
  ],
  "permissions": [
   {
