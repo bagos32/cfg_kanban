@@ -8,6 +8,30 @@ Copy configured certificate capture fields from **actually consumed material** i
 
 Finished Items may keep `Item.has_batch_no = 0`. This feature does not create Batches, Serial Nos, inventory dimensions, extra Work Orders or washing Job Cards. It does not change native stock valuation. Existing Batch bindings and `CFG:CMD:RECEIPT_USE_PRINTED_EXPIRY` retain their Batch-specific meaning.
 
+## Certificate Repack with general fields and no expiry
+
+Inherited certificate data does not require an expiry mapping. A source can carry fields such as `output_serial` and its original report/declaration evidence with no `expiry_date`. When Repack creates its output HUT, it preserves that data and leaves expiry blank if both `inherited_expiry_date` and `printed_expiry` are absent. If either date is present, the earlier applicable date is retained. Existing outputs without inherited certificate data keep their established behaviour.
+
+The reported `MAT-STE-12363` submission reached `certificate_process._activate_output_unit` and failed with `ValueError: min() iterable argument is empty`. The old code tested for any inherited data, then attempted to select a date from an empty list. The corrected code accepts that empty date list. It does not relax source-stock checks, required configured fields, certificate compatibility, submitted-Repack authority or independent evidence validation.
+
+After deploying the fix:
+
+1. Reload the existing **Stock Entry MAT-STE-12363** and check its saved status. The failed request alone does not prove its current database status.
+2. If it is **Draft**, review the existing rows and submit that same entry through the normal authorized interface. Do not repeat Certification Progress, issue a new output tag or prepare a second Repack for the same physical work.
+3. If it is already **Submitted** but its linked `CFG Process Certificate Run` still awaits feedback, use that Run's existing **Reconcile Submitted Repack** action with the usual authorization. A completed Run is idempotent; it does not post another source consumption or issue another certificate.
+4. Verify the linked Run completes, its exact output tag gains only the approved increment, source quantity decreases once, inherited fields retain their original evidence, and expiry remains blank when no source/printed date exists. Shared pending tags keep any holds required by their other increments.
+5. A cancelled entry or another validation failure requires its existing controlled recovery; this fix does not change document status or quantities directly.
+
+An administrator can check the current status with this read-only Bench console line:
+
+```python
+print(frappe.db.get_value('Stock Entry', 'MAT-STE-12363', ['docstatus', 'purpose', 'cfg_kanban_cycle'], as_dict=True)); frappe.db.rollback()
+```
+
+`docstatus` is 0 for Draft, 1 for Submitted and 2 for Cancelled. Local automated regressions execute the actual Stock Entry submit-feedback route, output release and activation, including no-date evidence, real dates, Draft gating, invalid snapshots and repeat feedback. Native ERP/stock transactions remain a live-site acceptance check; no live record was changed during this repair.
+
+## Partial Manufacture boundary
+
 **Early partial Manufacture is a separate package.** Current receipt preparation and station-output submission still require completed Job Cards. A 100-piece declaration may wait Pending ERP while the original 1,000-piece job continues. This feature does not authorize receiving those 100 pieces early.
 
 ## Configuration

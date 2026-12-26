@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.94
+**Guide version:** 2.95
 
-**Updated:** Visible actual material quantities and personal table columns (code verified; site acceptance pending)
+**Updated:** Certificate Repack activation with optional inherited expiry (code verified; site acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.95 Certificate settlement with no expiry:** A certified output may inherit general fields such as `output_serial` without inheriting an expiry date. Repack submission now activates that output with `expiry_date` left blank when neither inherited nor printed expiry is present. When dates exist, the earlier applicable date is retained. Source stock, exact claims, submitted-Repack gating, evidence snapshots and retry accounting keep their existing rules. For the reported `MAT-STE-12363` failure (`ValueError: min() iterable argument is empty`), check the saved document status after updating: retry the same Draft rather than reporting physical work or preparing another Repack. A submitted entry uses the linked Run's existing **Reconcile Submitted Repack** action. [Cause and retry steps](FINISHED_CERTIFICATE_DATA.md#certificate-repack-with-general-fields-and-no-expiry).
 
 **2.94 Material confirmation columns:** **Actual Qty** now appears beside **Item** in the Production material confirmation tables, including **Confirm Manufacture Receipt → Actual Input Consumption**. **Table Columns** lets each operator show/hide optional **Stock UOM, Source Warehouse, Available and Operation**, reorder all six columns and restore the default. Item and Actual Qty stay visible. Choices are saved per ERP login, Kanban Employee and table kind in that browser; they do not change material values, permissions or posting policy. Manufacture Receipt also supports numbered material selection and `CFG:QTY:MATERIAL:n` / `+n`, with ten choices per page. Exact recorded Material Run consumption remains outside the editable table. For the current usage example, enter **80** for **KANBAN_CENDOL_RW1** while keeping the separate **PLS_WR1,5 = 100** evidence. Print **Materials: Table Columns** and the four **Columns:** commands from Scanner Help; Confirm applies a layout and Cancel discards its unsaved changes. [Settings, commands and acceptance](MATERIAL_CONFIRMATION_COLUMNS.md).
 

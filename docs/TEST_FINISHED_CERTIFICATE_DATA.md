@@ -4,6 +4,20 @@ Status: implementation/offline checks are not live-site acceptance. Base revisio
 
 Setup and exact settings: [FINISHED_CERTIFICATE_DATA.md](FINISHED_CERTIFICATE_DATA.md).
 
+## Repack regression: inherited fields without expiry
+
+Code repair for the `MAT-STE-12363` report is based on `c7fc6fd`; record the new deployed commit and live result separately. `cfg_kanban/tests/test_certificate_output_expiry.py` reproduces the exact submit-feedback failure on the original code and exercises the corrected path with the existing stock adapters.
+
+| Check | Required result | Site result |
+| --- | --- | --- |
+| General inherited fields, no inherited or printed expiry | Same approved Draft Repack submits; output retains exact field/report evidence and has no invented expiry | Pending |
+| Earlier source date or earlier printed date | Output keeps the earlier applicable date; all other inherited fields remain intact | Pending |
+| Draft Repack / failed source validation | Output is not activated or issued as certified stock | Pending |
+| Repeated submission feedback / completed Run reconciliation | No second source consumption, output increment or certificate issuance | Pending |
+| Shared pending tag | Other increments retain their exact claims and holds until independently settled | Pending |
+
+Retry only the existing Draft after checking its saved status; see the [case-specific steps](FINISHED_CERTIFICATE_DATA.md#certificate-repack-with-general-fields-and-no-expiry). Offline fixture results do not establish native transaction rollback or live acceptance.
+
 ## Pilot data
 
 - Finished Item: one test stock Item with Stock UOM Nos, **Has Batch No off**, no native serial control. Do not change a live Item's tracking flags for this test.

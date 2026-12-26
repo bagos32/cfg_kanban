@@ -1112,7 +1112,11 @@ def _activate_output_unit(run, source):
     if source and source.get('inherited_certificate_data_json'):
         inherited = source.get('inherited_certificate_data_json')
         inherited_expiry = source.get('expiry_date')
-    expiry = min(str(value)[:10] for value in (inherited_expiry, run.get('printed_expiry')) if value) if inherited else None
+    # Inherited certificate fields do not necessarily include an expiry date.
+    expiry = min(
+        (str(value)[:10] for value in (inherited_expiry, run.get('printed_expiry')) if value),
+        default=None,
+    ) if inherited else None
     output = frappe.get_doc({
         "doctype": "CFG Kanban Handling Unit",
         "handling_unit_id": run.pending_output_tag_code,
