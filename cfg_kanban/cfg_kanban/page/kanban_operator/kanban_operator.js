@@ -59,6 +59,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 	page.add_inner_button(__("Camera Scan (F4)"), scan_kanban_qr, __("Operator Tools"));
 	page.add_inner_button(__("Scanner Help (F1)"), show_scanner_help, __("Operator Tools"));
 	page.add_inner_button(__("Recover Hopper"), open_hopper_recovery, __("Operator Tools"));
+    page.add_inner_button(__("Reservations / Consume Pending"), () => open_reservations(), __("Operator Tools"));
     page.add_inner_button(__("Production Resources"),()=>open_production_resource(),__("Operator Tools"));
 	install_scanner_shortcuts();
 	install_live_updates();
@@ -149,6 +150,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 	}
 
 	function clear_operator(expected_token) {
+        state.active_reservations?.close();
 		const stored_token = localStorage.getItem(session_key);
 		if (!expected_token) globalThis.cfg_operator_session?.clearEnd(localStorage);
 		if (!expected_token || stored_token === expected_token) localStorage.removeItem(session_key);
@@ -189,12 +191,14 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 	}
 
 	function prepare_operator_switch() {
+        state.active_reservations?.close();
 		state.awaiting_operator_scan = true;
 		set_scanner_message(__("Scan the NEXT OPERATOR credential now"), "orange");
 		focus_scanner();
 	}
 
 	function clear_for_next_card() {
+        state.active_reservations?.close();
 		scan.set_value("");
 		state.context = null;
 		state.live_revision = null;
@@ -327,6 +331,8 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		scan.set_value("");
 		if (/^CMD:/i.test(value) && !state.active_certificate_dialog?.dialog?.$wrapper?.is(":visible") &&
                 !(state.active_command_dialog?.cfg_material_run_dialog && state.active_command_dialog.$wrapper?.is(":visible"))) return scanner_command_message(__("Open Report Certificate Progress or Complete Certificate Process, or Start Material Run on a Card with scan commands enabled, before scanning CMD data."));
+		if (state.active_reservations) return state.active_reservations.scan(value);
+		if (state.opening_reservations) return scanner_command_message(__("Wait for Reservations to open."));
 		if (state.active_source_recovery) return state.active_source_recovery.scan(value);
 		if (state.active_short_close) return state.active_short_close.scan(value);
         if (state.opening_short_close) return scanner_command_message(__("Wait for the short-close review to open."));
@@ -442,6 +448,10 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
             REVOKE_WO_YIELD: () => open_work_order_yield_override(true),
             CORRECT_MATERIAL_USE: open_material_use_correction,
             RECOVER_MATERIAL_RUN: open_material_run_recovery,
+            RESERVATIONS: open_reservations,
+            ...Object.fromEntries(['RESERVATION_SOURCE','RESERVATION_REFRESH','RESERVATION_NEXT','RESERVATION_PREVIOUS',
+                'RESERVATION_REASON','RESERVATION_RELEASE','RESERVATION_RETRY','RESERVATION_CONSUME_PENDING',
+                'RESERVATION_ALL','RESERVATION_OPEN_WORK'].map(name=>[name,()=>open_reservations('CFG:CMD:'+name)])),
             MATERIAL_SOURCE_RECOVERY: open_material_source_recovery,
             SOURCE_RECOVERY_REVIEW: () => open_material_source_recovery("CFG:CMD:SOURCE_RECOVERY_REVIEW"),
             SOURCE_RECOVERY_APPROVE: () => open_material_source_recovery("CFG:CMD:SOURCE_RECOVERY_APPROVE"),
@@ -715,7 +725,15 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			event.preventDefault();
 			const value = state.modal_scan_buffer;
 			state.modal_scan_buffer = "";
-			if (state.active_source_recovery) {state.active_source_recovery.scan(value);return true;}
+			if (state.active_reservations) {
+                const $top = $(".modal:visible").last();
+                if (!$top.is(state.active_reservations.dialog.$wrapper)) {
+                    dismiss_visible_message();
+                    if (["CFG:CMD:CANCEL", "CFG:CMD:DISMISS"].includes(value.toUpperCase())) return true;
+                }
+                state.active_reservations.scan(value); return true;
+            }
+            if (state.active_source_recovery) {state.active_source_recovery.scan(value);return true;}
             if (state.active_short_close) {state.active_short_close.scan(value);return true;}
 			if (state.active_output_declaration) { state.active_output_declaration.scan(value);return true; }
 			const active_dialog = state.active_command_dialog;
@@ -761,6 +779,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 	}
 
 	function restore_scanner_focus(attempt = 0) {
+		if (state.active_reservations) return state.active_reservations.focus();
 		if (state.active_settlement_browser?.visible) return state.active_settlement_browser.focus();
 		if (state.active_source_recovery) return state.active_source_recovery.focus();
 		if (state.active_short_close) return state.active_short_close.focus();
@@ -1171,6 +1190,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			<p><strong>${__("Card and operation commands")}</strong>: <code>CFG:CMD:ACTIVATE</code>, <code>CFG:CMD:ACCEPT_OWNER</code>, <code>CFG:CMD:TRANSFER_OWNER</code>, <code>CFG:CMD:START</code>, <code>CFG:CMD:REPORT_PROGRESS</code>, <code>CFG:CMD:GO_TO_CURRENT_WORK</code>, <code>CFG:CMD:CLOSE_CYCLE</code>.</p>
 			<p><strong>${__("Production material commands")}</strong>: <code>CFG:CMD:START_MATERIAL_RUN</code>, <code>CFG:CMD:CANCEL_MATERIAL_RUN</code>, <code>CFG:CMD:PREPARE_MATERIALS</code>, <code>CFG:CMD:RECORD_WIP_BIN_USE</code>, <code>CFG:CMD:RECORD_LOOSE_WIP_USE</code>, <code>CFG:CMD:PREPARE_LOOSE_WIP_CONSUMPTION</code>, <code>CFG:SELECT:1</code>, <code>CFG:QTY:MATERIAL:10</code>, <code>CFG:CMD:SCAN_MATERIALS</code>, <code>CFG:CMD:NO_SOURCE</code>, <code>CFG:CMD:FULL_BIN</code>, <code>CFG:CMD:SUBMIT_MATERIALS</code>, <code>CFG:CMD:PREPARE_RECEIPT</code>.</p>
             <p>${__("Material tables: Table Columns / CFG:CMD:MATERIAL_TABLE_COLUMNS opens personal column choices. Select CFG:SELECT:1 through CFG:SELECT:6; COLUMN_SHOW_HIDE, COLUMN_UP, COLUMN_DOWN and COLUMN_RESET use the CFG:CMD: prefix. Confirm applies the layout; Cancel keeps it unchanged. Item and Actual Qty always stay visible. Preferences belong to this ERP login and Kanban employee on this browser. Manufacture Receipt: select a displayed editable material with CFG:SELECT:n, then CFG:QTY:MATERIAL:n (or +n). NEXT_MATERIALS / PREVIOUS_MATERIALS page ten choices at a time. Recorded Material Run quantities remain controlled by Correct Material Use.")}</p>
+            <p>${__("Reservations / Consume Pending: CFG:CMD:RESERVATIONS. Inspect the current Card's exact Work Order or scan a tag/bin in this dialog. RESERVATION_CONSUME_PENDING filters recorded physical use; RESERVATION_ALL restores all owners. Select 1–10, RESERVATION_RELEASE reviews every affected unused/Draft quantity, RESERVATION_REASON arms a reason, then Confirm. Only an authorized Supervisor may release. Used quantity remains for settlement or controlled correction. RESERVATION_OPEN_WORK opens an owning Card only while its original Cycle is still active. RESERVATION_SOURCE / REFRESH / NEXT / PREVIOUS and RESERVATION_RETRY use the CFG:CMD: prefix; Cancel closes safely and retains unconfirmed release details. No Stock Entry is submitted or deleted here.")}</p>
             <p>${__("Certificate Settlements opens Pending Settlements. Completed/cancelled Runs are in History. Scan CFG:CMD:SETTLEMENT_PENDING or SETTLEMENT_HISTORY to switch views; all SETTLEMENT_* commands use the CFG:CMD: prefix. SETTLEMENT_SEARCH arms the next Run, Cycle, Repack or visible output-tag ID. SETTLEMENT_FROM_DATE / SETTLEMENT_TO_DATE arm YYYY-MM-DD physical finish dates; both dates are inclusive. SETTLEMENT_APPLY_FILTERS loads results; SETTLEMENT_CLEAR_FILTERS clears search/dates; SETTLEMENT_REFRESH reloads from page one. SETTLEMENT_NEXT / SETTLEMENT_PREVIOUS fetch server pages. Numbered choices remain Select 1–10, including displayed page choices. Confirm reviews only an explicitly selected Run; Cancel closes safely. History remains read-only. Operational retry/cancellation uses the existing Supervisor review and reason. All audit records are retained.")}</p>
 			<p>${__("An unacknowledged Certificate Progress report is saved in this browser. Reopen and scan Confirm to retry the same micro-lot unchanged; Cancel and refresh retain it. Corrections are enabled only after the server confirms rejection. Do not clear browser storage or repeat the micro-lot in another browser.")}</p>
 			<p>${__("Start Material Run enforces warehouse-local FEFO and rejects expired tags. An unrestricted supervisor can scan CFG:CMD:APPROVE_MATERIAL_FEFO_OVERRIDE, select the Work Order context with CFG:SELECT:n, scan a reason, then Confirm. The approval covers the entire Work Order and all later micro-runs/cards; CFG:CMD:REVOKE_MATERIAL_FEFO_OVERRIDE revokes it. Expired material is never allowed. Cancel safely closes either dialog.")}</p>
@@ -1629,6 +1649,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 				`${document_link("work-order", row.name)} · ${e(row.status)}`).join("<br>")}</div></div>`);
 		}
 		const $actions = $root.find(".cfg-card-actions");
+        add_action($actions, __("Reservations / Consume Pending"), "btn-default", () => open_reservations());
 		if (master.control_type === "Certificate Process") {
 			if (!cycle && card.current_state === "Available" && state.operator.permissions.consume) {
 				add_action($actions, __("Consume / Trigger"), "btn-primary", () => consume_card(false));
@@ -2635,6 +2656,29 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
         dialog.get_field("target_work_order").$input.on("change.cfg-hopper-target",()=>{if(context && dialog.get_value("target_work_order"))load_target(dialog.get_value("target_work_order"));});
         dialog.get_field("action").$input.on("change.cfg-hopper-action",()=>dialog.cfg_selection_changed(dialog.get_value("action")));
         dialog.get_field("hopper_scan").$input.on("change.cfg-hopper-recovery",()=>{if(!context && dialog.get_value("hopper_scan"))load(dialog.get_value("hopper_scan"));});
+    }
+
+    async function open_reservations(command = null) {
+        if (state.active_reservations) return typeof command === 'string' ? state.active_reservations.scan(command) : state.active_reservations.focus();
+        if (state.opening_reservations) return;
+        if (!state.operator || !state.session_token) return scanner_command_message(__("Scan your operator QR first."));
+        if (state.active_command_dialog?.$wrapper?.is(":visible") || state.active_material_trace_dialog?.dialog?.$wrapper?.is(":visible") || state.active_certificate_dialog?.dialog?.$wrapper?.is(":visible")) return restore_scanner_focus();
+        const requestedToken = state.session_token, requestedEmployee = state.operator.employee;
+        state.opening_reservations = true;
+        try {
+            await frappe.require('/assets/cfg_kanban/js/reservation_inspection.js');
+            if (state.session_token !== requestedToken || state.operator?.employee !== requestedEmployee) return;
+            state.active_reservations = window.cfg_reservations.open({frappe,
+                token:()=>state.session_token, employee:()=>state.operator?.employee,
+                initialScan:state.context?.card?.name || '', translate:__,
+                notify:message=>frappe.show_alert({message:frappe.utils.escape_html(message),indicator:'orange'}),
+                nonce:()=>frappe.utils.get_random(32),
+                onOpenWork:scan=>load_card(scan),
+                onClose:()=>{state.active_reservations=null;restore_scanner_focus();}});
+            await state.active_reservations?.ready;
+            if (typeof command === 'string') await state.active_reservations?.scan(command);
+        } catch (_) {scanner_command_message(__("Reservations could not open. Refresh the browser and try again."));}
+        finally {state.opening_reservations = false;}
     }
 
     async function open_material_run_recovery() {
@@ -7310,6 +7354,13 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		return "orange";
 	}
 
-	frappe.pages["kanban-operator"].on_page_show = () => restore_operator();
+	frappe.pages["kanban-operator"].on_page_show = async () => {
+        await restore_operator();
+        const owner = frappe.route_options?.cfg_reservation_owner_card;
+        if (owner && state.operator && state.session_token) {
+            delete frappe.route_options.cfg_reservation_owner_card;
+            await load_card(owner);
+        }
+    };
 	load_console();
 };

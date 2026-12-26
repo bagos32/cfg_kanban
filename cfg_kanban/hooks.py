@@ -11,6 +11,7 @@ app_include_js = [
     "/assets/cfg_kanban/js/number_input.js",
     "/assets/cfg_kanban/js/material_table_columns.js",
     "/assets/cfg_kanban/js/certificate_settlements.js",
+    "/assets/cfg_kanban/js/reservation_inspection.js",
     "/assets/cfg_kanban/js/finished_certificate_data.js",
     "/assets/cfg_kanban/js/map_defaults.js",
     "/assets/cfg_kanban/js/cfg_kanban_navigation.js",

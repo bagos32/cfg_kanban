@@ -196,7 +196,7 @@ class ProductionOutputTopupTests(Harness):
         object.__setattr__(doc,'is_new',lambda:doc.name not in self.data.get(doc.doctype,{}))
         return doc
 
-    def get_trace(self,entry):
+    def get_trace(self,entry,for_update=False):
         row=next((r for r in self.data[TRACE].values() if r.stock_entry==entry),None)
         return self.doc(TRACE,row.name) if row else None
     def ensure_trace(self,entry):

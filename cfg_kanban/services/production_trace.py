@@ -530,11 +530,16 @@ def cancel_trace_line(stock_entry, trace_line, operator_session_token=None,
     operator_actor = _authorize_trace_access(
         doc, "write", operator_session_token=operator_session_token, kanban_card=kanban_card
     )
+    return _cancel_trace_line(doc, trace_line, operator_actor)
+
+
+def _cancel_trace_line(doc, trace_line, operator_actor=None, reason=None):
+    """Shared mutation after endpoint-specific authorization and Stock Entry lock."""
     from cfg_kanban.services.output_declarations import protect_trace_line_cancel
     protect_trace_line_cancel(doc.name,trace_line)
     _assert_editable(doc)
-    trace = _get_trace(doc.name)
-    if not trace or trace.status != "Draft":
+    trace = _get_trace(doc.name, for_update=True)
+    if not trace or trace.status != "Draft" or trace.stock_entry != doc.name:
         frappe.throw("No editable Material Trace exists for this Stock Entry")
     line = next((candidate for candidate in trace.lines if candidate.name == trace_line), None)
     if not line or line.status not in ("Reserved", "Pending"):
@@ -552,7 +557,7 @@ def cancel_trace_line(stock_entry, trace_line, operator_session_token=None,
             source_warehouse=line.warehouse,
             reference_doctype="CFG Kanban Material Trace",
             reference_name=trace.name,
-            reason="Production trace line cancelled before ERP submission",
+            reason=reason or "Production trace line cancelled before ERP submission",
         )
         line.reversal_ledger = ledger.name
     line.status = "Cancelled"
@@ -568,7 +573,7 @@ def cancel_trace_line(stock_entry, trace_line, operator_session_token=None,
         qty=line.qty,
         reference_doctype="CFG Kanban Material Trace",
         reference_name=trace.name,
-        notes=f"{line.direction} / {line.item_code} / {line.pending_tag_code or ''}",
+        notes=f"{line.direction} / {line.item_code} / {line.pending_tag_code or ''}" + (f" / {reason}" if reason else ""),
         **_operator_audit(operator_actor),
     )
     return _trace_plan(doc, trace)
@@ -1277,11 +1282,22 @@ def _ensure_trace(doc):
     }).insert(ignore_permissions=True)
 
 
-def _get_trace(stock_entry):
+def _get_trace(stock_entry, for_update=False):
     if not stock_entry:
         return None
     name = frappe.db.get_value("CFG Kanban Material Trace", {"stock_entry": stock_entry}, "name")
-    return frappe.get_doc("CFG Kanban Material Trace", name) if name else None
+    if not name:
+        return None
+    if not for_update:
+        return frappe.get_doc("CFG Kanban Material Trace", name)
+    trace = frappe.get_doc("CFG Kanban Material Trace", name, for_update=True)
+    # Refresh child rows with a current locking read as well. This avoids
+    # overwriting another line's committed cancellation from an older snapshot.
+    trace.set("lines", frappe.db.sql(
+        "select * from `tabCFG Kanban Material Trace Line` where parent=%s order by idx for update",
+        name, as_dict=True,
+    ))
+    return trace
 
 
 def _find_row(doc, row_name):

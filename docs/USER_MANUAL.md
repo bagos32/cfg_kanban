@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.97
+**Guide version:** 2.98
 
-**Updated:** Pending Certificate Settlements and searchable paged History (code verified; site acceptance pending)
+**Updated:** Panel reservation owners, controlled releases and Consume Pending source inspection (code verified; site acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.98 Reservations and Consume Pending:** **Kanban Logistics** scanned tag/bin views and **Kanban Operator** Cards now have **Reservations / Consume Pending**. The shared, read-only provider `cfg_kanban.services.reservation_inspection.inspect` shows current tag reservations, unused Material Draw holds and exact sources of recorded-but-unposted use. It identifies the Work Order, Job Card, Cycle, Material Run, Draw, trace/ERP Draft and native Standard Quantity WIP Bin supply/consumption records where authorized. A Card uses its current Cycle's exact WO, including shared operation cycles; a bin resolves only current Loaded content identities. **Consume Pending Only** filters recorded use; eight rows load per page. Authorized Supervisors with `can_override` and current native or Company-scoped mirrored Stock Entry Write permission can **Review Release → reason → Confirm** to cancel one Draft input trace reservation or invoke the existing whole-Run **Release unused** recovery after reviewing every affected source. Server locks, read/field/Company/operation/warehouse checks, stale-review rejection and stable retry tokens preserve used quantities and audits. No ERP entry is submitted/deleted and no stock balance is reset. Certification and logistics commitments keep their existing workflows. Print `CFG:CMD:RESERVATIONS` and the `RESERVATION_*` commands from Scanner Command Labels; Select 1–10, Enter/Tab, Confirm/Cancel, source/reason entry, pagination and focus restoration remain scanner-operable. [Panel steps, exact fields, tank example and site acceptance](USER_GUIDE_RESERVATIONS.md).
 
 **2.97 Pending Settlements and History:** **Kanban Operator → Certificate Settlements** now opens **Pending Settlements** for the scanned Card. Completed/cancelled Finish Once Runs appear in **History**, with no audit deletion or status backfill. Search by Run, Cycle, Repack or visible output tag; filter inclusively by **Physical Finished From / To**. Each view loads eight rows per server page using physical-finish time and Run ID, so the previous 80-pending/20-history caps no longer limit this browser. **Next Page / Previous Page**, numbered Select 1–10, Confirm and Cancel remain scanner-accessible. Print the new `SETTLEMENT_*` filter/view/page labels from Scanner Help. Current Company, Card, Master, Employee and Supervisor access applies to every page/count. History is read-only; existing pending retry/cancellation and per-Run ERP posting policies are preserved. [Operation, exact API/fields, scanner labels and acceptance](CERTIFICATE_SETTLEMENT_BROWSER.md).
 
