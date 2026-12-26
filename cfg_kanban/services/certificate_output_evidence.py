@@ -6,16 +6,19 @@ are source evidence, never invented ERPNext Serial Number membership for child t
 import frappe
 
 
-def certificate_output_evidence(handling_unit, certificate_set, item_code, stock_uom):
+def certificate_output_evidence(handling_unit, certificate_set, item_code, stock_uom, history_limit=None):
     if not certificate_set or not frappe.db.table_exists("CFG Process Certificate Run"):
         return []
+    limit = min(max(int(history_limit), 1), 50) if history_limit is not None else None
     proofs = frappe.get_all("CFG Process Certificate", filters={
         "handling_unit": handling_unit, "certificate_set": certificate_set},
         fields=["name", "handling_unit", "certificate_type", "certificate_set", "item_code", "stock_uom",
                 "kanban_cycle", "status", "source_reference_doctype", "source_reference_name", "valid_until"],
-        order_by="name asc", limit_page_length=0)
+        order_by="issued_on desc, name desc" if limit else "name asc", limit_page_length=limit*4 if limit else 0)
     documents, runs_by_posting, posted_entries, result = {}, {}, {}, {}
     for proof in proofs:
+        if limit and len(result) >= limit:
+            break
         lineage = []
         root = _certificate_origin(proof, item_code, stock_uom, documents, lineage)
         if not root or root.source_reference_doctype != "Stock Entry" or not root.source_reference_name:
@@ -62,9 +65,13 @@ def certificate_output_evidence(handling_unit, certificate_set, item_code, stock
                 **progress_filters},
                 fields=["name","sequence","printed_expiry","first_output_serial","last_output_serial",
                         "certificate_data_json","good_qty","recorded_on","recorded_by_operator"],
-                order_by="sequence asc, name asc", limit_page_length=0
+                order_by="sequence desc, name desc" if limit else "sequence asc, name asc",
+                limit_page_length=limit+1 if limit else 0
             ) if frappe.db.table_exists("CFG Certificate Process Progress") else []
-            if not any(run.get(field) for field in ("printed_expiry","first_output_serial","last_output_serial")) and not progress:
+            more_reports = bool(limit and len(progress) > limit)
+            if limit:
+                progress = list(reversed(progress[:limit]))
+            if not any(run.get(field) for field in ("printed_expiry","first_output_serial","last_output_serial")) and not progress and not (limit and (group or run).get("certificate_data_json")):
                 continue
             selected = group or run
             result[key] = {
@@ -87,6 +94,9 @@ def certificate_output_evidence(handling_unit, certificate_set, item_code, stock
                     "recorded_by_operator":row.get("recorded_by_operator"),
                 } for row in progress],
             }
+            if limit:
+                result[key]["reports_truncated"] = more_reports
+                result[key]["history_limited"] = True
     return [result[name] for name in sorted(result)]
 
 

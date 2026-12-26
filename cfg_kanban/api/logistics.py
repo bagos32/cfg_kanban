@@ -761,6 +761,9 @@ def lookup_logistics_tag(scan_value, operator_session_token):
                 ("name", "return_case", "return_line", "item_code", "qty", "stock_uom", "batch_no", "expiry_date", "custody_notice")}
         return result
     if identity["identity_type"] != "Handling Unit":
+        if identity["identity_type"] in ("Registered Tag Identity", "Tag Range Candidate"):
+            from cfg_kanban.services.stock_certificate_view import details
+            result["certificate_details"] = details(identity, None, None, profile, _session)
         return result
 
     unit = frappe.get_doc("CFG Kanban Handling Unit", identity["name"])
@@ -787,6 +790,8 @@ def lookup_logistics_tag(scan_value, operator_session_token):
         "expiry_date": unit.expiry_date,
     }
     result["container_status"] = container_status_for_unit(unit)
+    from cfg_kanban.services.stock_certificate_view import details
+    result["certificate_details"] = details(identity, unit, result["container_status"], profile, _session)
     result['finished_output_data'] = dict(expiry_date=str(unit.expiry_date)[:10] if unit.expiry_date else None,fields=[])
     if unit.get('inherited_certificate_data_json') or (unit.tag_kind=='Reusable Container' and unit.reusable_container_role=='Production Output Container'):
         from cfg_kanban.services.finished_certificate_data import scan_summary

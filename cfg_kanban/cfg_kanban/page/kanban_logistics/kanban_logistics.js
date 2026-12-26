@@ -1083,7 +1083,7 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 					<h3>${e(identity.visible_code || identity.name || "-")}</h3>
 					<strong>${e(identity.identity_type || __("Registered identity"))}</strong></div>
 					<button class="btn btn-default close-lookup">${__("Close")}</button></div>
-				${pending_output_notice}${range_detail}<div class="alert alert-warning mt-3 mb-0">${status_message}</div>
+				${pending_output_notice}${globalThis.cfg_finished_certificate_data?.certificatesHTML?.(state.lookup.certificate_details, e, __) || ""}${range_detail}<div class="alert alert-warning mt-3 mb-0">${status_message}</div>
 			</div>`);
 			$lookup.find(".close-lookup").on("click", () => { state.lookup = null; render_lookup(); focus_scanner(); });
 			return;
@@ -1142,6 +1142,7 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 				<div class="cfg-tag-expiry"><small>${__("Expiry")}</small><strong>${e(scanned_expiry || "-")}</strong></div>
 			</div>
 			${globalThis.cfg_finished_certificate_data?.html(state.lookup.finished_output_data,e) || ""}
+			${globalThis.cfg_finished_certificate_data?.certificatesHTML?.(state.lookup.certificate_details,e,__) || ""}
 			${pending_output_notice}${membership_notice}${content_notice}${serial_notice}${retag_actions}
 			<div class="cfg-logistics-last-movement"><small>${__("Last movement")}</small><strong>${movement ? `${e(movement.event_type)} · ${e(display_datetime(movement.posting_datetime))}` : __("No quantity movement recorded")}</strong></div>
 			<div class="cfg-logistics-related"><small>${__("Related Manifests")}</small><div>${manifests || `<span class="text-muted">${__("No Manifest history for this tag")}</span>`}</div></div>

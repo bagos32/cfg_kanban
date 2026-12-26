@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.91
+**Guide version:** 2.92
 
-**Updated:** Same-WO pending certification tag sharing (code verified; site acceptance pending)
+**Updated:** Logistics certificate display and Production operation-panel order (code verified; site acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.92 Certificate display and operation-panel order:** In **Kanban Logistics**, scan a Stock Tag or reusable bin to see **Certificate Details** inline: issued name/code/revision, stored status, validity, configured captured fields and recent report quantities. A bin displays only its current loaded stock identities. Pending certification is explicitly unreleased, including pending additions to an existing tag. Printed expiry remains separate from certificate validity. Native and current Company-scoped mirrored Read permissions govern the additional data; private evidence and media are excluded. On **Kanban Operator**, Production **Job Card Execution Lanes** now follow the main Card details before material, ERP and summary sections. Lane order, controls, hands-free mode, scan commands, CMD handling, focus restoration and refresh safeguards retain their existing behaviour. No new setting or scanner command is required. [Operation and acceptance checks](STOCK_CERTIFICATE_VIEW_AND_OPERATION_ORDER.md).
 
 **2.91 Shared pending certification tags:** Compatible physically finished cycles from the same original production WO can add to one pending output tag. Each keeps its own claims, typed reports, finisher and exact Repack. System-owned `CFG Certificate Output Pool` coordinates the hold; later `CFG Certificate Output` rows retain `output_pool`, `pool_sequence` and `output_tag_mode = Pending Top-up`. Submission follows physical increment order and the saved posting policy. The entire tag stays held until all pending additions settle or are physically reconciled through controlled cancellation. WO, Item, Company, UOM, Batch, certificate revision, shared fields and expiry must match; different per-report boundaries remain separate evidence. Existing commands/focus and native/mirrored authorization apply. Migration changes no live Run. [Setup, exact fields, 103-24 transition and acceptance](CERTIFICATE_PENDING_TAG_SHARING.md).
 

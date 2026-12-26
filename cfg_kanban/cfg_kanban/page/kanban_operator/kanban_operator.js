@@ -1579,6 +1579,11 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 				<div class="col-sm-3"><small>${__("Effective Work Order")}</small><div>${work_order_label}</div></div>
 			</div>${overall_progress}<div class="cfg-card-actions mt-4"></div>
 		</div>`);
+        // Floor work comes directly after the main Card. Only presentation order
+        // changes; lane order, controls, scanner commands and focus keys are kept.
+        const prioritize_operations = master.control_type === "Production" && !service_identity_card;
+        if (prioritize_operations) render_executions(executions || []);
+
         if (master.control_type === "Purchase Replenishment" && cycle) {
             $root.append(`<div class="alert ${cycle.purchase_status === "Purchase Attention Required" ? "alert-warning" : "alert-info"}" data-live-focus="purchase-result">
                 <strong>${e(__("Purchase status"))}: ${e(cycle.purchase_status || cycle.status)}</strong><br>
@@ -1670,7 +1675,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		render_process_tasks(process_tasks || []);
 		render_job_role_coverage(state.context?.job_role_compliance);
 		render_summaries(operation_summaries || []);
-		render_executions(executions || []);
+		if (!prioritize_operations) render_executions(executions || []);
 		render_live_current_action();
 	}
 
