@@ -428,6 +428,11 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
             MATERIAL_RUN_DATA_CAMERA: () => material_run_data_command("camera"),
 			NEXT_MATERIALS: () => page_material_choices("CFG:CMD:NEXT_MATERIALS"),
 			PREVIOUS_MATERIALS: () => page_material_choices("CFG:CMD:PREVIOUS_MATERIALS"),
+            MATERIAL_TABLE_COLUMNS: () => material_table_column_command("open"),
+            COLUMN_SHOW_HIDE: () => material_table_column_command("toggle"),
+            COLUMN_UP: () => material_table_column_command("up"),
+            COLUMN_DOWN: () => material_table_column_command("down"),
+            COLUMN_RESET: () => material_table_column_command("reset"),
             PRODUCTION_SHORT_CLOSE: () => open_production_short_close("CFG:CMD:PRODUCTION_SHORT_CLOSE"),
             SHORT_CLOSE_APPROVE: () => open_production_short_close("CFG:CMD:SHORT_CLOSE_APPROVE"),
             SHORT_CLOSE_REPLAN: () => open_production_short_close("CFG:CMD:SHORT_CLOSE_REPLAN"),
@@ -1160,6 +1165,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			</tbody></table>
 			<p><strong>${__("Card and operation commands")}</strong>: <code>CFG:CMD:ACTIVATE</code>, <code>CFG:CMD:ACCEPT_OWNER</code>, <code>CFG:CMD:TRANSFER_OWNER</code>, <code>CFG:CMD:START</code>, <code>CFG:CMD:REPORT_PROGRESS</code>, <code>CFG:CMD:GO_TO_CURRENT_WORK</code>, <code>CFG:CMD:CLOSE_CYCLE</code>.</p>
 			<p><strong>${__("Production material commands")}</strong>: <code>CFG:CMD:START_MATERIAL_RUN</code>, <code>CFG:CMD:CANCEL_MATERIAL_RUN</code>, <code>CFG:CMD:PREPARE_MATERIALS</code>, <code>CFG:CMD:RECORD_WIP_BIN_USE</code>, <code>CFG:CMD:RECORD_LOOSE_WIP_USE</code>, <code>CFG:CMD:PREPARE_LOOSE_WIP_CONSUMPTION</code>, <code>CFG:SELECT:1</code>, <code>CFG:QTY:MATERIAL:10</code>, <code>CFG:CMD:SCAN_MATERIALS</code>, <code>CFG:CMD:NO_SOURCE</code>, <code>CFG:CMD:FULL_BIN</code>, <code>CFG:CMD:SUBMIT_MATERIALS</code>, <code>CFG:CMD:PREPARE_RECEIPT</code>.</p>
+            <p>${__("Material tables: Table Columns / CFG:CMD:MATERIAL_TABLE_COLUMNS opens personal column choices. Select CFG:SELECT:1 through CFG:SELECT:6; COLUMN_SHOW_HIDE, COLUMN_UP, COLUMN_DOWN and COLUMN_RESET use the CFG:CMD: prefix. Confirm applies the layout; Cancel keeps it unchanged. Item and Actual Qty always stay visible. Preferences belong to this ERP login and Kanban employee on this browser. Manufacture Receipt: select a displayed editable material with CFG:SELECT:n, then CFG:QTY:MATERIAL:n (or +n). NEXT_MATERIALS / PREVIOUS_MATERIALS page ten choices at a time. Recorded Material Run quantities remain controlled by Correct Material Use.")}</p>
 			<p>${__("An unacknowledged Certificate Progress report is saved in this browser. Reopen and scan Confirm to retry the same micro-lot unchanged; Cancel and refresh retain it. Corrections are enabled only after the server confirms rejection. Do not clear browser storage or repeat the micro-lot in another browser.")}</p>
 			<p>${__("Start Material Run enforces warehouse-local FEFO and rejects expired tags. An unrestricted supervisor can scan CFG:CMD:APPROVE_MATERIAL_FEFO_OVERRIDE, select the Work Order context with CFG:SELECT:n, scan a reason, then Confirm. The approval covers the entire Work Order and all later micro-runs/cards; CFG:CMD:REVOKE_MATERIAL_FEFO_OVERRIDE revokes it. Expired material is never allowed. Cancel safely closes either dialog.")}</p>
             <p>${__("Number Input labels: Scanner Help → Print Command Labels → Number Input Values creates Plain Numbers and Add Numbers QR codes. In Start Material Run, 100 sets New Output Boundary; +5 changes 100 to 105 (blank starts at zero). These raw numbers do not change Material Quantity; use CFG:QTY:MATERIAL:n for that. Numeric physical source IDs keep their server lookup priority. Scan CFG:CMD:MATERIAL_RUN_BOUNDARY first to explicitly use a conflicting number as the boundary. Addition to text is refused; existing numbered selection and other pages retain their own rules.")}</p>
@@ -3408,12 +3414,12 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 
 	function material_confirmation_fields(read_only = false) {
 		return [
-			{ fieldname: "item_code", label: __("Item"), fieldtype: "Link", options: "Item", read_only: 1, in_list_view: 1, columns: 3 },
-			{ fieldname: "operation", label: __("Operation"), fieldtype: "Link", options: "Operation", read_only: 1, in_list_view: 1, columns: 2 },
-			{ fieldname: "source_warehouse", label: __("Source Warehouse"), fieldtype: "Link", options: "Warehouse", reqd: 1, read_only: read_only ? 1 : 0, in_list_view: 1, columns: 3 },
-			{ fieldname: "available_qty", label: __("Available"), fieldtype: read_only ? "Data" : "Float", read_only: 1, in_list_view: 1, columns: 2 },
-			{ fieldname: "stock_uom", label: __("Stock UOM"), fieldtype: "Link", options: "UOM", read_only: 1, hidden: 1 },
+			{ fieldname: "item_code", label: __("Item"), fieldtype: "Link", options: "Item", read_only: 1, in_list_view: 1, columns: 2 },
 			{ fieldname: "qty", label: __("Actual Qty"), fieldtype: "Float", reqd: 1, read_only: read_only ? 1 : 0, in_list_view: 1, columns: 2 },
+			{ fieldname: "stock_uom", label: __("Stock UOM"), fieldtype: "Data", read_only: 1, in_list_view: 1, columns: 1 },
+			{ fieldname: "source_warehouse", label: __("Source Warehouse"), fieldtype: "Link", options: "Warehouse", reqd: 1, read_only: read_only ? 1 : 0, in_list_view: 1, columns: 2 },
+			{ fieldname: "available_qty", label: __("Available"), fieldtype: read_only ? "Data" : "Float", read_only: 1, in_list_view: 1, columns: 2 },
+			{ fieldname: "operation", label: __("Operation"), fieldtype: "Link", options: "Operation", read_only: 1, in_list_view: 1, columns: 1 },
 		];
 	}
 
@@ -3518,9 +3524,47 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		bind_confirmation_scanner(dialog, true);
 	}
 
-	function configure_material_confirmation_scanner(dialog) {
+	function configure_material_confirmation_scanner(dialog, receipt = false) {
 		dialog.cfg_material_rows = dialog.get_value("materials") || [];
-		dialog.cfg_material_row_index = 0;
+		dialog.cfg_material_row_index = receipt && dialog.cfg_material_rows.length !== 1 ? null : 0;
+        if (receipt) {
+            dialog.cfg_receipt_materials = true;
+            dialog.cfg_require_prefixed_selection = true;
+            dialog.cfg_material_page = 0;
+            dialog.cfg_numbered_selection_handler = index => {
+                const absolute = dialog.cfg_material_page * 10 + index;
+                if (index < 0 || index >= 10 || !dialog.cfg_material_rows[absolute]) {
+                    return frappe.show_alert({message:__("Select a displayed material row number."),indicator:"orange"});
+                }
+                dialog.cfg_material_row_index = absolute;
+                refresh_material_scanner_guide(dialog);
+            };
+            dialog.cfg_material_page_handler = value => {
+                const page = dialog.cfg_material_page + (String(value).toUpperCase().includes("NEXT_") ? 1 : -1);
+                const next = Math.max(0,Math.min(Math.max(0,Math.ceil(dialog.cfg_material_rows.length/10)-1),page));
+                if (next !== dialog.cfg_material_page) dialog.cfg_material_row_index = null;
+                dialog.cfg_material_page = next;
+                refresh_material_scanner_guide(dialog);
+            };
+            const original = dialog.cfg_raw_scanner_handler;
+            dialog.cfg_raw_scanner_handler = value => {
+                if (["CFG:CMD:NEXT_MATERIALS", "CFG:CMD:PREVIOUS_MATERIALS"].includes(String(value).toUpperCase())) {
+                    return dialog.cfg_material_page_handler(value);
+                }
+                return original?.(value);
+            };
+            dialog.cfg_quantity_handler = (qty, additive = false) => {
+                const row = dialog.cfg_material_rows[dialog.cfg_material_row_index];
+                if (!row) return frappe.show_alert({message:__("Select the material with CFG:SELECT:n before scanning its quantity."),indicator:"orange"});
+                const actual = additive ? Number(row.qty || 0) + qty : qty;
+                if (!Number.isFinite(actual) || actual <= 0) return frappe.show_alert({message:__("Enter a positive actual material quantity."),indicator:"orange"});
+                row.qty = actual;
+                dialog.get_field("materials").grid.refresh();
+                refresh_material_scanner_guide(dialog);
+            };
+        }
+        globalThis.cfg_material_columns?.mount?.({dialog,state,frappe,translate:__,bindScanner:bind_confirmation_scanner,
+            kind:receipt?"manufacture":"materials"});
 		refresh_material_scanner_guide(dialog);
 	}
 
@@ -3529,10 +3573,21 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		if (!field) return;
 		const e = frappe.utils.escape_html;
 		const rows = dialog.cfg_material_rows || [];
+		const offset = dialog.cfg_receipt_materials ? Number(dialog.cfg_material_page || 0)*10 : 0;
+		const visible = dialog.cfg_receipt_materials ? rows.slice(offset,offset+10) : rows;
 		field.$wrapper.html(`<div class="alert alert-success py-2"><strong>${__("Scanner-only quantity entry")}</strong><br>
-			${rows.map((row, index) => `${index + 1}. ${e(row.item_code)} · ${e(row.qty || 0)} ${e(row.stock_uom || "")}${index === dialog.cfg_material_row_index ? ` · <strong>${__("Selected")}</strong>` : ""}`).join("<br>")}<br>
+			${visible.map((row, index) => `${index + 1}. ${e(row.item_code)} · ${e(row.qty || 0)} ${e(row.stock_uom || "")}${offset+index === dialog.cfg_material_row_index ? ` · <strong>${__("Selected")}</strong>` : ""}`).join("<br>")}<br>
+			${dialog.cfg_receipt_materials ? `<small>${__("Only the editable receipt materials are listed. Recorded Material Run quantities keep their existing correction workflow.")}<br>${__("Page")}: ${Math.floor(offset/10)+1}/${Math.max(1,Math.ceil(rows.length/10))} · CFG:CMD:NEXT_MATERIALS / CFG:CMD:PREVIOUS_MATERIALS<br>CFG:CMD:MATERIAL_TABLE_COLUMNS (${__("Table Columns")})</small><br>` : ""}
 			<small>${__("Scan Select Option, then scan Material Quantity. Example: CFG:SELECT:2 then CFG:QTY:MATERIAL:5. Scan Confirm / Submit when finished.")}</small></div>`);
 	}
+
+	function material_table_column_command(action) {
+        const dialog = state.active_command_dialog;
+        if (!dialog?.$wrapper?.is(":visible")) return scanner_command_message(__("Open a material confirmation table before choosing its columns."));
+        if (action === "open" && dialog.cfg_material_columns) return dialog.cfg_material_columns.open();
+        if (action !== "open" && dialog.cfg_material_column_action) return dialog.cfg_material_column_action(action);
+        return scanner_command_message(__("Open Table Columns, select a column, then change its visibility or order."));
+    }
 
 	function receipt_expiry_command(value) {
 		const dialog = state.active_command_dialog;
@@ -3561,6 +3616,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			item_code: row.item_code, operation: row.operation,
 			source_warehouse: direct ? row.source_warehouse : flow.wip_warehouse,
 			available_qty: direct ? row.available_qty : row.wip_available_qty,
+			stock_uom: row.stock_uom,
 			qty: Math.max(0, row.manufacture_pending_qty ??
 				((row.required_qty || 0) - (row.consumed_qty || 0))),
 		})).filter((row) => row.qty > 0.000001);
@@ -3585,6 +3641,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 					description: flow.planned_batch ?
 						__("This Cycle already has a controlled planned Batch.") :
 						__("Enter a Batch number to use/create that exact Batch, or leave blank so ERPNext generates it during submission from the Item Batch settings.") },
+				{ fieldname: "material_scanner_guide", fieldtype: "HTML" },
 				{ fieldname: "materials", fieldtype: "Table", label: __("Actual Input Consumption"),
 					cannot_add_rows: true, cannot_delete_rows: true, in_place_edit: true,
 					fields: material_confirmation_fields(), data },
@@ -3645,6 +3702,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		};
 		dialog.onhide = restore_scanner_focus;
 		dialog.show();
+		configure_material_confirmation_scanner(dialog, true);
 		bind_confirmation_scanner(dialog, true);
 	}
 

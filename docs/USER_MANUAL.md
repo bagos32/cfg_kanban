@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.93
+**Guide version:** 2.94
 
-**Updated:** Reserved Material Run settlement and source/output scan balances (code verified; site acceptance pending)
+**Updated:** Visible actual material quantities and personal table columns (code verified; site acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.94 Material confirmation columns:** **Actual Qty** now appears beside **Item** in the Production material confirmation tables, including **Confirm Manufacture Receipt → Actual Input Consumption**. **Table Columns** lets each operator show/hide optional **Stock UOM, Source Warehouse, Available and Operation**, reorder all six columns and restore the default. Item and Actual Qty stay visible. Choices are saved per ERP login, Kanban Employee and table kind in that browser; they do not change material values, permissions or posting policy. Manufacture Receipt also supports numbered material selection and `CFG:QTY:MATERIAL:n` / `+n`, with ten choices per page. Exact recorded Material Run consumption remains outside the editable table. For the current usage example, enter **80** for **KANBAN_CENDOL_RW1** while keeping the separate **PLS_WR1,5 = 100** evidence. Print **Materials: Table Columns** and the four **Columns:** commands from Scanner Help; Confirm applies a layout and Cancel discards its unsaved changes. [Settings, commands and acceptance](MATERIAL_CONFIRMATION_COLUMNS.md).
 
 **2.93 Reserved consumption and scan balances:** Submitting an existing ERP reservation now checks only its demand on unreserved stock. An older unposted Material Run still holds its quantity; it no longer prevents another Work Order from posting material already reserved on its own trace. Existing native stock/trace authority, idempotency and final-Manufacture exclusion remain in force. Certification source/output scans now display **Stock Balance and Linked Transactions**, and the same view appears when inspecting Stock Tags/bins in Logistics. Posted tag stock, trace/tag reservations, Material Run holds, pending production declarations and pending certified output stay distinct. Confirmed Certification inputs use their original claim/HUT/declaration, even after a physical bin is reused. Extra reads preserve scan commands, focus, staged quantities, retry identities and safe dialog/user switching. [MFG-WO-07216 retry, exact balance definitions and acceptance](MATERIAL_RUN_SETTLEMENT_AND_SCAN_BALANCES.md).
 
