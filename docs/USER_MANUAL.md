@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.95
+**Guide version:** 2.96
 
-**Updated:** Certificate Repack activation with optional inherited expiry (code verified; site acceptance pending)
+**Updated:** Shared pending-tag settlement with native Frappe Documents (code verified; site acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.96 Shared-tag continuation repair:** Shared pending output validation and release now copy locked Frappe Documents through `as_dict()` while retaining support for dictionary query rows. This fixes `TypeError: 'CFGCertificateOutput' object is not iterable` after the first increment posts. Original groups, claims and signed physical evidence remain intact. For **103-25**, the supplied diagnostics show **PCRUN-2026-00027 / MAT-STE-12364** already posted; retry failed **00028** through the existing authorized settlement action after deployment. Its saved **Create Draft for Review** policy still requires office submission of the prepared Repack. Continue **00029–00035** in order; the tag remains held until all pending increments settle. [Exact continuation steps and validation](CERTIFICATE_PENDING_TAG_SHARING.md#continuing-tag-103-25-after-the-document-conversion-failure).
 
 **2.95 Certificate settlement with no expiry:** A certified output may inherit general fields such as `output_serial` without inheriting an expiry date. Repack submission now activates that output with `expiry_date` left blank when neither inherited nor printed expiry is present. When dates exist, the earlier applicable date is retained. Source stock, exact claims, submitted-Repack gating, evidence snapshots and retry accounting keep their existing rules. For the reported `MAT-STE-12363` failure (`ValueError: min() iterable argument is empty`), check the saved document status after updating: retry the same Draft rather than reporting physical work or preparing another Repack. A submitted entry uses the linked Run's existing **Reconcile Submitted Repack** action. [Cause and retry steps](FINISHED_CERTIFICATE_DATA.md#certificate-repack-with-general-fields-and-no-expiry).
 

@@ -21,6 +21,12 @@ def _json(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':'), default=str)
 
 
+def _group_projection(group):
+    """Copy either a locked Frappe Document or a query row without mutating it."""
+    as_dict = getattr(group, 'as_dict', None)
+    return frappe._dict(as_dict() if callable(as_dict) else dict(group))
+
+
 def installed():
     return frappe.db.table_exists(POOL)
 
@@ -269,7 +275,7 @@ def validate_destination(run, group, pool=None):
     if pool.handling_unit:
         if group.handling_unit and group.handling_unit != pool.handling_unit:
             frappe.throw('Shared output HUT differs from the original physical destination')
-        projection = frappe._dict(dict(group))
+        projection = _group_projection(group)
         projection.update(handling_unit=pool.handling_unit, output_tag_mode='Merge Existing',
             output_tag_qty_before=pool.current_qty, output_identity_snapshot=pool.current_identity_json)
         return material._merge_output(run, projection)[0]
@@ -321,7 +327,7 @@ def released(run, group, output, quantity):
     output.reload()
     if (pool.handling_unit and pool.handling_unit != output.name) or abs(flt(output.current_qty)-before-flt(quantity)) > material.model.EPS:
         frappe.throw('Shared tag settlement quantity differs from its exact posted increment')
-    projection = frappe._dict(dict(group))
+    projection = _group_projection(group)
     projection.update(handling_unit=output.name)
     _, snapshot = material._merge_output(run, projection, check_snapshot=False)
     frappe.db.set_value(material.OUTPUT, group.name, 'settlement_qty_before', before)

@@ -172,9 +172,35 @@ increments. Recovery preserves original stock and earlier certificate evidence;
 existing downstream movement/ledger blockers can require further reconciliation.
 No transactional history is deleted or directly edited by this feature.
 
+## Continuing tag 103-25 after the Document conversion failure
+
+Owner-supplied read-only checks for this case found:
+
+- **PCRUN-2026-00027**: Completed / Completed, **MAT-STE-12364** Submitted; its output group is ERP Posted on **HUT-2026-00168**.
+- **PCRUN-2026-00028**: Awaiting ERP Settlement / Failed, no Repack prepared, saved policy **Create Draft for Review**.
+- **00029**: Queued with an older message naming 00027; tag groups **00028–00035** remain Pending in sequence 1–8.
+- The retained error for 00028 is `TypeError: 'CFGCertificateOutput' object is not iterable` in `certificate_output_pool.validate_destination`.
+
+The failure occurs when later settlement validates the already-activated destination. A locked `CFG Certificate Output` is a Frappe Document, while other callers supply dictionary query rows. Internal projections now use the Document's `as_dict()` method when available and otherwise copy the row mapping. Both destination validation and post-submit pool advancement use this conversion. The source group and its signed physical evidence are preserved.
+
+After the owner deploys this repair:
+
+1. Close the existing settlement dialog, refresh the page and open **Finished Certificate Settlements** / `CFG:CMD:CERTIFICATE_SETTLEMENTS` on the original Card.
+2. Select **PCRUN-2026-00028**. An authorized Company/operation-scoped Supervisor with Override enters a detailed reason, for example: `Retry after repairing shared-tag Document conversion; physical work is already recorded.`
+3. Select **Queue Settlement Retry**, or scan Confirm. This authorizes the existing failed increment; it does not record more physical work. Keep its exact source and output claims.
+4. After the worker processes it, reopen the settlement list. Under its saved **Create Draft for Review** policy, 00028 should show **Draft Prepared** and its exact Repack number. Open that linked Stock Entry, review it and submit through the existing authorized ERP interface. The retry button alone does not submit a review-policy Repack.
+5. Successful submission schedules the next physically finished increment. Continue **00029, 00030, ... 00035** in order, submitting each prepared Draft as its saved policy requires. If a later Run is already Failed, review its retained error and use its authorized retry; failed Runs are deliberately not retried automatically. Queued Runs continue through normal worker/sweep scheduling.
+6. Verify every Run/group reaches Completed / ERP Posted and the pool reaches Settled. The whole tag stays blocked while any pending physical addition remains. Confirm final tag quantity equals the original stock plus each submitted increment, with each exact source consumed once.
+
+**00027 / MAT-STE-12364 is already posted.** Preserve it. This recovery uses the existing Supervisor retry and native Repack workflow, without repeating reports, issuing a replacement tag or directly editing statuses/quantities. Reopen the list between actions: a dialog's older waiting message is a snapshot of its last worker attempt.
+
+The regression reproduces the exact native-style TypeError before the fix. Its output Document exposes `as_dict()` and deliberately cannot be iterated as a mapping; existing dictionary-based Doc doubles could not reveal this difference. The continuation tests execute real validation, rollback, audited retry, Draft preparation, ordered submission, release and repeated feedback with explicit ERP adapters.
+
 ## Acceptance and validation
 
-Offline validation on this increment: **633 Python checks passed**, including
+Document-conversion repair based on `6797b2e`: **320 Python checks passed**, including four new Document/query-row continuation regressions. Syntax and whitespace checks passed. Native Bench worker/submission acceptance for the 103-25 recovery remains pending; no live record was changed while preparing the repair.
+
+Original sharing-increment offline validation: **633 Python checks passed**, including
 **39 new sharing scenarios**, and **172 JavaScript checks in 11 suites passed**.
 Python syntax, DocType JSON/field order, JavaScript syntax and code whitespace
 checks also passed. Tests use real CFG
