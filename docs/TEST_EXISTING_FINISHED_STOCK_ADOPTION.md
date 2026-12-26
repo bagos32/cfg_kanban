@@ -98,3 +98,20 @@ Expected:
 
 The test passes only if no action changes ERP actual stock, duplicate retries are idempotent, active
 tags never exceed verified ERP quantity, and Cycle allocation never masquerades as production.
+
+
+## Test E — ERPNext v15 signatures and actual Batch stock
+
+Follow [the v15 compatibility test guide](STOCK_ADOPTION_V15_COMPATIBILITY.md) on
+15.65.1 / Frappe 15.69.2 and a newer v15 supporting `ignore_reserved_stock`.
+Use a normal Stock Adoption operator, actual 45, already tagged 35 and a
+submitted Batch-specific Stock Reservation Entry. Preview must show 10 untagged;
+adopt 10 and verify ERP actual 45, Active tagged 45, original reservations intact
+and zero additional Stock Entries. Include another Batch and Warehouse, over-balance
+and stale confirmation, duplicate retries and unbatched adoption.
+
+Source inspection and 18 offline API/accounting checks pass. Downloaded tagged
+upstream Batch/availability functions were also executed with controlled stock/hold
+stubs to verify that the old supported API deducts reservations. Native dev tests
+are **not run**: no local Bench is installed, and browser access was denied by a
+saved origin permission policy. This is not native acceptance or a recorded stock change.

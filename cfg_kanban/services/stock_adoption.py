@@ -1,3 +1,4 @@
+import inspect
 import json
 
 import frappe
@@ -444,13 +445,57 @@ def _active_tagged_qty(company, warehouse, item_code, batch_no=None, lock=False)
 def _erp_balance(item_code, warehouse, batch_no=None):
     if batch_no:
         from erpnext.stock.doctype.batch.batch import get_batch_qty
-        return flt(get_batch_qty(
-            batch_no=batch_no, warehouse=warehouse, item_code=item_code,
-            posting_date=today(), for_stock_levels=True, ignore_reserved_stock=True,
-        ))
+        args = dict(batch_no=batch_no, warehouse=warehouse, item_code=item_code,
+                    posting_date=today(), for_stock_levels=True)
+        parameters = inspect.signature(get_batch_qty).parameters
+        reserved_parameter = parameters.get("ignore_reserved_stock")
+        if not reserved_parameter or reserved_parameter.kind not in (
+            inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY,
+        ):
+            # ERPNext 15.65.1's get_batch_qty subtracts SRE and POS commitments
+            # even for_stock_levels=True. Use its native pre-reservation ledger
+            # readers; dropping the unsupported keyword alone is not sufficient.
+            return _batch_actual_balance(args)
+
+        args["ignore_reserved_stock"] = True
+        # Report the actual posted balance, including any negative discrepancy,
+        # without a future-dated depletion turning today's stock into zero.
+        for flag in ("do_not_check_future_batches", "consider_negative_batches"):
+            parameter = parameters.get(flag)
+            if parameter and parameter.kind in (
+                inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY,
+            ):
+                args[flag] = True
+        from erpnext.stock.doctype.serial_and_batch_bundle.serial_and_batch_bundle import (
+            get_reserved_batches_for_pos,
+        )
+        # The newer flag skips Stock Reservation Entries, but not pending POS
+        # commitments. Those must not reduce ERP actual stock for identity-only
+        # adoption either. Native ledger readers handle this case without adding
+        # reservations back to a possibly clamped availability result.
+        if get_reserved_batches_for_pos(frappe._dict(args)):
+            return _batch_actual_balance(args)
+        return flt(get_batch_qty(**args))
     return flt(frappe.db.get_value(
         "Bin", {"item_code": item_code, "warehouse": warehouse}, "actual_qty"
     ))
+
+
+def _batch_actual_balance(args):
+    """ERPNext's posted bundle + legacy Batch ledger quantities, before holds.
+
+    Both readers exist in v15.65.1 and v15.93.1 and retain Item/Warehouse/Batch,
+    posting-date and for_stock_levels scope. No Bin total is used for a Batch.
+    This is called only after the existing endpoint's operator/Batch checks.
+    """
+    from erpnext.stock.doctype.serial_and_batch_bundle.serial_and_batch_bundle import (
+        get_available_batches, get_stock_ledgers_batches,
+    )
+    scope = frappe._dict(args)
+    bundled = get_available_batches(scope)
+    legacy = get_stock_ledgers_batches(scope)
+    return sum(flt(row.get("qty")) for row in [*bundled, *legacy.values()]
+        if row.get("batch_no") == args["batch_no"] and row.get("warehouse") == args["warehouse"])
 
 
 def _validate_batch(item_code, batch_no, required):

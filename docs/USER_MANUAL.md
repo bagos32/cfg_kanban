@@ -4990,6 +4990,18 @@ Operator procedure:
 The same retry event cannot create a duplicate adoption. A tag cannot be adopted if it is already
 active, outside an active registered range, or would make active tagged quantity exceed ERP stock.
 
+**ERPNext v15 batch compatibility:** preview and confirmation share
+`cfg_kanban.services.stock_adoption._erp_balance`. It detects the installed
+`get_batch_qty` signature and supplies `ignore_reserved_stock=True` only when supported.
+On older v15 (including 15.65.1), the supported availability API still deducts reservations;
+adoption instead combines ERPNext's posted Bundle and legacy direct-Batch ledger readers
+for the exact Item/Warehouse/Batch and current stock-level scope. ERP reservations do not
+reduce the actual quantity used for tagging and remain intact. Batched adoption never
+uses warehouse-wide `Bin.actual_qty`; the unbatched Bin path is unchanged. Newer calls
+retain supported actual-balance options and use the same posted-ledger fallback for POS
+commitments. No Stock Entry or broader permissions are introduced.
+[Compatibility evidence, 45 / 35 / 10 tests and pending native dev acceptance](STOCK_ADOPTION_V15_COMPATIBILITY.md).
+
 An authorized supervisor may select an eligible Cycle while adopting, or later allocate the adopted
 record through the controlled API. Allocation is limited to a Production Master using **Stock
 Replenishment**, the same Company, Item, Stock UOM and destination Warehouse, an open Cycle without
