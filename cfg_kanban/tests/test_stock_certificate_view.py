@@ -307,6 +307,7 @@ class StockCertificateViewTests(unittest.TestCase):
             'cfg_kanban.services.container_contents':stub('container_contents',container_status_for_unit=lambda unit:membership),
             'cfg_kanban.services.serial_evidence':stub('serial_evidence',active_serials_for_unit=lambda name:[]),
             'cfg_kanban.services.output_declarations':stub('output_declarations',pending_identity=lambda code:None),
+            'cfg_kanban.services.stock_activity':stub('stock_activity',activity=lambda *a,**kw:dict(items=[],notices=[],truncated=False)),
             'cfg_kanban.services.hopper_inventory':stub('hopper_inventory',hopper_snapshot=lambda unit:None)}
         exec(compile(ast.Module(body=[fn],type_ignores=[]),'lookup','exec'),namespace)
         before=copy.deepcopy(self.rows)

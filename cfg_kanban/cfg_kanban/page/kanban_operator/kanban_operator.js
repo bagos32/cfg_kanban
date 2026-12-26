@@ -4085,12 +4085,13 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 				{ fieldname: "selected_qty", label: __("Selected Quantity"), fieldtype: "Float", reqd: 1, default: context.run.planned_qty },
 				{ fieldname: "source_tag", label: __("Source Stock Tag"), fieldtype: "Data", reqd: 1, read_only: 1 },
                 { fieldname: "source_camera", label: __("Camera Scan Source Tag"), fieldtype: "Button",
-                    click: () => open_camera_scanner(async (value) => { await dialog.set_value("source_tag", value); if (shared) await add_certificate_input(dialog); }) },
+                    click: () => open_camera_scanner(async (value) => { await dialog.set_value("source_tag", value); void globalThis.cfg_finished_certificate_data?.inspectCertificateScan?.({dialog,field:"source_tag",scan:value,state,frappe,translate:__}); if (shared) await add_certificate_input(dialog); }) },
                 { fieldname: "selected_inputs", fieldtype: "HTML", hidden: !shared },
                 { fieldname: "add_input", label: __("Add Scanned Material Input"), fieldtype: "Button", hidden: !shared,
                     click: () => add_certificate_input(dialog) },
                 { fieldname: "remove_input", label: __("Remove Selected Input"), fieldtype: "Button", hidden: !shared,
                     click: () => remove_certificate_input(dialog) },
+				{ fieldname: "stock_activity", fieldtype: "HTML" },
 				{ fieldname: "scanner_command", label: __("Scanner Input"), fieldtype: "Data" },
 			],
 			primary_action_label: __("Start"),
@@ -4176,13 +4177,14 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 				{ fieldname: "reject_qty", label: __("Reject Quantity"), fieldtype: "Float", default: 0 },
 				{ fieldname: "output_tag", label: __("New or Compatible Existing Output Tag"), fieldtype: "Data", read_only: 1 },
 				{ fieldname: "output_camera", label: __("Camera Scan Output Tag"), fieldtype: "Button",
-					click: () => open_camera_scanner((value) => dialog.set_value("output_tag", value)) },
+					click: () => open_camera_scanner(async (value) => { await dialog.set_value("output_tag", value); void globalThis.cfg_finished_certificate_data?.inspectCertificateScan?.({dialog,field:"output_tag",scan:value,state,frappe,translate:__}); }) },
 				{ fieldname: "output_batch", label: __("Output Batch"), fieldtype: "Data", depends_on: "eval:" + (context.batch_controlled ? "1" : "0") },
 				{ fieldname: "printed_expiry", label: __("Printed Expiry"), fieldtype: "Date", depends_on: "eval:" + (context.capture_expiry ? "1" : "0") },
 				{ fieldname: "first_output_serial", label: __("First Printed Serial"), fieldtype: "Data", depends_on: "eval:" + (context.capture_serial_boundary ? "1" : "0") },
 				{ fieldname: "last_output_serial", label: __("Last Printed Serial"), fieldtype: "Data", depends_on: "eval:" + (context.capture_serial_boundary ? "1" : "0") },
 				...certificate_capture_fields(context),
 				{ fieldname: "scanner_target", label: __("Next Scan Target"), fieldtype: "Data", read_only: 1, default: __("Output Tag") },
+				{ fieldname: "stock_activity", fieldtype: "HTML" },
 				{ fieldname: "scanner_command", label: __("Scanner Input"), fieldtype: "Data" },
 			],
 			primary_action_label: __("Create ERPNext Repack"),
@@ -4284,13 +4286,14 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 				{ fieldname: "reject_qty", label: __("Partial Reject Quantity"), fieldtype: "Float", default: 0 },
 				{ fieldname: "output_tag", label: __(run.unified_inputs ? "Output Tag for This Group" : "Same Consolidated Output Tag"), fieldtype: "Data", reqd: 1, read_only: 1 },
 				{ fieldname: "output_camera", label: __("Camera Scan Output Tag"), fieldtype: "Button",
-					click: () => open_camera_scanner((value) => dialog.set_value("output_tag", value)) },
+					click: () => open_camera_scanner(async (value) => { await dialog.set_value("output_tag", value); void globalThis.cfg_finished_certificate_data?.inspectCertificateScan?.({dialog,field:"output_tag",scan:value,state,frappe,translate:__}); }) },
 				{ fieldname: "output_batch", label: __("Output Batch"), fieldtype: "Data", depends_on: "eval:" + (context.batch_controlled ? "1" : "0") },
 				{ fieldname: "printed_expiry", label: __("Printed Expiry"), fieldtype: "Date", depends_on: "eval:" + (context.capture_expiry ? "1" : "0") },
 				{ fieldname: "first_output_serial", label: __("First Printed Serial"), fieldtype: "Data", depends_on: "eval:" + (context.capture_serial_boundary ? "1" : "0") },
 				{ fieldname: "last_output_serial", label: __("Last Printed Serial"), fieldtype: "Data", depends_on: "eval:" + (context.capture_serial_boundary ? "1" : "0") },
 				...certificate_capture_fields(context),
 				{ fieldname: "scanner_target", label: __("Next Scan Target"), fieldtype: "Data", read_only: 1, default: __("Output Tag") },
+				{ fieldname: "stock_activity", fieldtype: "HTML" },
 				{ fieldname: "scanner_command", label: __("Scanner Input"), fieldtype: "Data" },
 			],
 			primary_action_label: __("Record Partial Progress"),
@@ -4621,6 +4624,15 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
             if (field.default_value && !dialog.get_value(field.field_key)) dialog.set_value(field.field_key,field.default_value);
         }
 		dialog.show();
+        const stock = dialog.get_field("stock_activity");
+        if (stock) {
+            stock.$wrapper.html(globalThis.cfg_finished_certificate_data?.certificateInputsHTML?.(state.context?.certificate_process,frappe.utils.escape_html,__) || "");
+            for (const row of (state.context?.certificate_process?.input_rows || []).slice(0,20)) {
+                void globalThis.cfg_finished_certificate_data?.inspectCertificateScan?.({dialog,field:"input:"+row.name,inputName:row.name,state,frappe,translate:__});
+            }
+            const output = dialog.get_value("output_tag");
+            if (output) void globalThis.cfg_finished_certificate_data?.inspectCertificateScan?.({dialog,field:"output_tag",scan:output,state,frappe,translate:__});
+        }
 		const status_field = dialog.get_field("scanner_status");
 		if (status_field) status_field.$wrapper.html(
 			`<div class="alert alert-success py-2 mb-2"><strong>${__("Scanner Ready")}</strong><br>${__("Scan a command or physical identity. Focus is restored after success, error, and cancellation.")}</div>`
@@ -4752,6 +4764,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
             return rearm_certificate_scanner(dialog);
         }
 		await dialog.set_value(active.target, value);
+        if (["source_tag","output_tag"].includes(active.target)) void globalThis.cfg_finished_certificate_data?.inspectCertificateScan?.({dialog,field:active.target,scan:value,state,frappe,translate:__});
         if (active.mode === "start" && dialog.cfg_unified_inputs) await add_certificate_input(dialog);
 		if (active.mode === "start") active.target = "source_tag";
 		else if (active.mode === "cancel") active.target = "reason";

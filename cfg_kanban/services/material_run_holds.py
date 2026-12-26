@@ -67,6 +67,10 @@ def assert_movement(event_type, unit_name, deltas, qty, destination_warehouse=No
             frappe.throw('Material Draw adoption does not match its exact held quantity')
         exempt=actor['qty']
     free=max(0,flt(unit.available_qty)-held+exempt)
-    requested=max(-flt(deltas['source_qty_delta']),flt(deltas['source_reserved_delta']))
+    # Available already excludes native reservations. A reserved outflow reduces
+    # current and reserved together, leaving other floor claims untouched. Only
+    # its unreserved portion needs free stock; native balance math checks release.
+    reserved_delta=flt(deltas['source_reserved_delta'])
+    requested=max(0,-flt(deltas['source_qty_delta'])+min(0,reserved_delta),reserved_delta)
     if requested>free+EPS:
         frappe.throw(f'Tag {unit.handling_unit_id} has {held} {unit.stock_uom} held by unposted Material Runs; only {free} remains for another reservation or movement.')

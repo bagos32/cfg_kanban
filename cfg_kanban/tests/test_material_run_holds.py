@@ -1,10 +1,14 @@
 """Operational source holds coexist with native trace reservation and recovery."""
 import ast
+import copy
+import sys
+import types
 from contextlib import contextmanager
 from contextvars import ContextVar
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from cfg_kanban.tests.test_material_actuals_yield import Row,functions,frappe_double
+from cfg_kanban.services.handling_unit_math import event_deltas, apply_balance_delta
 
 
 class TestMaterialRunHolds(unittest.TestCase):
@@ -59,6 +63,113 @@ class TestMaterialRunHolds(unittest.TestCase):
     def test_releasing_reservations_does_not_need_to_consume_operational_holds(self):
         self.ns['assert_movement']('Unreserve','TAG',{'source_qty_delta':0,'source_reserved_delta':-25},25)
         self.f.get_doc.assert_not_called()
+
+    def test_posting_own_reserved_stock_preserves_another_runs_unused_hold(self):
+        self.unit.current_qty=200;self.unit.reserved_qty=100;self.unit.available_qty=100
+        self.draws[:]=[Row(name='OLD',source_warehouse='F02',used_qty=0,remaining_qty=100,material_trace=None),
+            Row(name='OWN',source_warehouse='F02',used_qty=100,remaining_qty=0,material_trace='TRACE')]
+        before=copy.deepcopy(self.draws)
+        for _ in range(2):
+            delta=event_deltas('Production Consume',50,release_reserved=True)
+            self.ns['assert_movement']('Production Consume','TAG',delta,50,
+                reference_doctype='Stock Entry',reference_name='ENTRY')
+            values=apply_balance_delta(self.unit.current_qty,self.unit.reserved_qty,
+                qty_delta=delta['source_qty_delta'],reserved_delta=delta['source_reserved_delta'])
+            self.unit.current_qty,self.unit.reserved_qty,self.unit.available_qty=map(float,values)
+        self.assertEqual((self.unit.current_qty,self.unit.reserved_qty,self.unit.available_qty),(100,0,100))
+        self.assertEqual(self.draws,before)
+        with self.assertRaises(ValueError):self.reserve(1)
+
+    def test_unreserved_consumption_still_cannot_take_another_runs_hold(self):
+        self.unit.current_qty=200;self.unit.reserved_qty=100;self.unit.available_qty=100
+        for event in ('Production Consume','Deliver','Stock Withdrawal','WIP Bin Load','Split','Reconcile Decrease'):
+            with self.subTest(event=event),self.assertRaisesRegex(ValueError,'only 0'):
+                self.ns['assert_movement'](event,'TAG',event_deltas(event,1),1)
+
+    def test_reserved_outflows_do_not_consume_unreserved_floor_claims(self):
+        self.unit.current_qty=200;self.unit.reserved_qty=100;self.unit.available_qty=100
+        for event in ('Production Consume','Deliver','Stock Withdrawal','WIP Bin Load'):
+            with self.subTest(event=event):
+                self.ns['assert_movement'](event,'TAG',event_deltas(event,50,release_reserved=True),50)
+
+    def test_partial_reservation_release_charges_only_the_unreserved_remainder(self):
+        self.unit.current_qty=200;self.unit.reserved_qty=100;self.unit.available_qty=110
+        deltas={'source_qty_delta':-50,'source_reserved_delta':-25}
+        with self.assertRaises(ValueError):self.ns['assert_movement']('Production Consume','TAG',deltas,50)
+        self.unit.available_qty=125
+        self.ns['assert_movement']('Production Consume','TAG',deltas,50)
+
+    def test_consumption_keeps_the_same_draws_unused_carry_forward_protected(self):
+        self.draws[:]=[Row(name='CARRY',source_warehouse='F02',used_qty=50,remaining_qty=50,material_trace='TRACE')]
+        self.unit.current_qty=100;self.unit.reserved_qty=50;self.unit.available_qty=50
+        self.ns['assert_movement']('Production Consume','TAG',event_deltas('Production Consume',50,release_reserved=True),50)
+        with self.assertRaises(ValueError):self.reserve(1)
+
+    def test_nonreserved_free_stock_remains_usable_without_releasing_a_reservation(self):
+        self.unit.current_qty=150;self.unit.reserved_qty=25;self.unit.available_qty=125
+        self.ns['assert_movement']('Production Consume','TAG',event_deltas('Production Consume',25),25)
+        with self.assertRaises(ValueError):
+            self.ns['assert_movement']('Production Consume','TAG',event_deltas('Production Consume',26),26)
+
+
+class TestReservedMaterialRunPosting(unittest.TestCase):
+    """Run the real ledger writer, hold guard and balance math together."""
+    def setUp(self):
+        from cfg_kanban.tests.test_container_repacking import RepackHarness, HU, LEDGER
+        self.h=RepackHarness();self.h.setUp();self.addCleanup(self.h.doCleanups)
+        self.HU,self.LEDGER=HU,LEDGER
+        self.unit=self.h.data[HU]['S']
+        self.unit.update(handling_unit_id='103-20',item_code='PLS_WR1,5',stock_uom='Nos',
+            current_qty=200,reserved_qty=100,available_qty=100)
+        self.draws=[Row(name='KMD-40',source_warehouse='STORE',used_qty=0,remaining_qty=100,material_trace=None),
+            Row(name='KMD-41',source_warehouse='STORE',used_qty=50,remaining_qty=0,material_trace='TRACE'),
+            Row(name='KMD-42',source_warehouse='STORE',used_qty=50,remaining_qty=0,material_trace='TRACE')]
+        original_sql=self.h.frappe.db.sql
+        self.h.frappe.db.sql=lambda query,*a,**kw:copy.deepcopy(self.draws) if 'tabCFG Kanban Operation Material Draw' in query else original_sql(query,*a,**kw)
+        ns=functions('services/material_run_holds.py',['adopting','assert_movement'],dict(
+            frappe=self.h.frappe,flt=lambda x:float(x or 0),ADOPTION=ContextVar('posting_adoption',default=None),EPS=1e-6))
+        module=types.SimpleNamespace(assert_movement=ns['assert_movement'])
+        modules=patch.dict(sys.modules,{'cfg_kanban.services.material_run_holds':module})
+        modules.start();self.addCleanup(modules.stop)
+
+    def consume(self,key,qty=50):
+        return self.h.service.post_quantity_event(event_type='Production Consume',qty=qty,stock_uom='Nos',
+            idempotency_key=key,source_handling_unit='S',reference_doctype='Stock Entry',
+            reference_name='MAT-STE-12361',release_reserved=True)
+
+    def test_two_reserved_lines_post_once_and_other_floor_hold_survives(self):
+        before=copy.deepcopy(self.draws)
+        for key in ('production-consume:TRACE:LINE41','production-consume:TRACE:LINE42'):
+            first=self.consume(key);second=self.consume(key)
+            self.assertEqual(first.name,second.name)
+        self.assertEqual(len(self.h.data[self.LEDGER]),2)
+        self.assertEqual((self.unit.current_qty,self.unit.reserved_qty,self.unit.available_qty),(100,0,100))
+        self.assertEqual(self.draws,before)
+        with self.assertRaisesRegex(ValueError,'held by unposted Material Runs'):
+            self.h.service.post_quantity_event(event_type='Reserve',qty=1,stock_uom='Nos',
+                idempotency_key='UNRELATED',source_handling_unit='S')
+        self.assertEqual(len(self.h.data[self.LEDGER]),2)
+
+    def test_release_reserved_cannot_bypass_the_native_reserved_balance(self):
+        self.unit.reserved_qty=25;self.unit.available_qty=175
+        before=copy.deepcopy(self.unit)
+        with self.assertRaisesRegex(ValueError,'reserved quantity cannot be negative'):self.consume('TOO-LARGE')
+        self.assertEqual(self.unit,before);self.assertFalse(self.h.data[self.LEDGER])
+
+    def test_final_manufacture_excludes_the_two_posted_fifty_unit_lines(self):
+        from cfg_kanban.tests.test_material_run_receipts import TestMaterialRunReceiptActuals
+        for key in ('LINE41','LINE42'):self.consume(key)
+        consumed=-sum(row.source_qty_delta for row in self.h.data[self.LEDGER].values())
+        receipt=TestMaterialRunReceiptActuals();receipt.setUp();self.addCleanup(receipt.doCleanups)
+        receipt.order.qty=100;receipt.order.required_items[0].required_qty=100;receipt.job.for_quantity=100
+        receipt.draws=[Row(receipt.draw,name='D41',used_qty=50,material_trace_line='L41'),
+            Row(receipt.draw,name='D42',used_qty=50,material_trace_line='L42')]
+        receipt.settled_trace.lines=[Row(receipt.settled_line,name='L41',qty=50),Row(receipt.settled_line,name='L42',qty=50)]
+        receipt.posted_qty=consumed;receipt.entry.items[0]=receipt.input(100)
+        receipt.entry.items[-1].qty=receipt.entry.items[-1].transfer_qty=100
+        receipt.reconcile();self.assertEqual(receipt.reconcile(),[])
+        self.assertEqual([row.name for row in receipt.entry.items],['FG'])
+        self.assertEqual(consumed,100);self.assertEqual(self.draws[0].remaining_qty,100)
 
 
 if __name__=='__main__':unittest.main()

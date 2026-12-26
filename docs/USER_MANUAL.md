@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.92
+**Guide version:** 2.93
 
-**Updated:** Logistics certificate display and Production operation-panel order (code verified; site acceptance pending)
+**Updated:** Reserved Material Run settlement and source/output scan balances (code verified; site acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.93 Reserved consumption and scan balances:** Submitting an existing ERP reservation now checks only its demand on unreserved stock. An older unposted Material Run still holds its quantity; it no longer prevents another Work Order from posting material already reserved on its own trace. Existing native stock/trace authority, idempotency and final-Manufacture exclusion remain in force. Certification source/output scans now display **Stock Balance and Linked Transactions**, and the same view appears when inspecting Stock Tags/bins in Logistics. Posted tag stock, trace/tag reservations, Material Run holds, pending production declarations and pending certified output stay distinct. Confirmed Certification inputs use their original claim/HUT/declaration, even after a physical bin is reused. Extra reads preserve scan commands, focus, staged quantities, retry identities and safe dialog/user switching. [MFG-WO-07216 retry, exact balance definitions and acceptance](MATERIAL_RUN_SETTLEMENT_AND_SCAN_BALANCES.md).
 
 **2.92 Certificate display and operation-panel order:** In **Kanban Logistics**, scan a Stock Tag or reusable bin to see **Certificate Details** inline: issued name/code/revision, stored status, validity, configured captured fields and recent report quantities. A bin displays only its current loaded stock identities. Pending certification is explicitly unreleased, including pending additions to an existing tag. Printed expiry remains separate from certificate validity. Native and current Company-scoped mirrored Read permissions govern the additional data; private evidence and media are excluded. On **Kanban Operator**, Production **Job Card Execution Lanes** now follow the main Card details before material, ERP and summary sections. Lane order, controls, hands-free mode, scan commands, CMD handling, focus restoration and refresh safeguards retain their existing behaviour. No new setting or scanner command is required. [Operation and acceptance checks](STOCK_CERTIFICATE_VIEW_AND_OPERATION_ORDER.md).
 

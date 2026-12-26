@@ -30,8 +30,9 @@ PROGRESS_FIELDS = ['name', 'owner', 'output_group', 'certificate_process_run', '
 
 
 class Reader:
-    def __init__(self, profile, session):
+    def __init__(self, profile, session, context=None):
         self.profile, self.session = profile, session
+        self.context = dict(context or {})
         self.metadata, self.roles, self.companies = {}, {}, {}
         self.native = set(frappe.get_roles(session.terminal_user))
         self.assignments = profile.get('erp_bridge_roles') or []
@@ -43,7 +44,7 @@ class Reader:
         if company not in self.roles:
             enabled = frappe.db.exists('CFG Kanban Permission Bridge', {'company': company, 'enabled': 1})
             self.roles[company] = permissions.selected_roles(self.assignments,
-                dict(company=company), self.active, getdate()) if enabled else []
+                dict(self.context, company=company), self.active, getdate()) if enabled else []
         return self.roles[company]
 
     def allowed_company(self, company):

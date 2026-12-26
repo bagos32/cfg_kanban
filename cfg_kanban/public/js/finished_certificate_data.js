@@ -48,6 +48,66 @@
    ${records || (!data.notices?.length?`<p class="text-muted">${t("No certificate data for the current stock contents. Empty bins do not inherit previous fills.")}</p>`:"")}
    ${data.truncated?`<p class="text-warning">${t("This view is limited. Scan an individual contained Stock Tag or use authorized certificate records for earlier history.")}</p>`:""}</section>`;
  }
- const api={html,nativeDialog,fromSnapshot,certificatesHTML};
+ function stockActivityHTML(data,escape,translate=value=>value,compact=false){
+  if(!data)return "";
+  const e=value=>escape(String(value ?? "")),t=value=>e(translate(value));
+  const number=(value,uom)=>value==null?t("Unavailable"):e(value)+" "+e(uom);
+  const erp=row=>row?`${e(row.name)} · ${e(row.purpose || "")} · ${t(row.docstatus===1?"Submitted":row.docstatus===2?"Cancelled":"Draft")}${row.work_order?" · "+e(row.work_order):""}`:"";
+  const records=rows=>(compact?[...(rows || [])].sort((a,b)=>(a.kind==="Material Run claim")-(b.kind==="Material Run claim")).slice(0,4):(rows || [])).map(row=>{
+   const qty=row.kind==="Material Run claim"?`${t("Used")}: ${e(row.used_qty ?? "—")} · ${t("Unused hold")}: ${e(row.remaining_qty ?? "—")}`:
+    row.kind==="Posted tag movement"?`${t("Stock change")}: ${e(row.quantity_delta ?? "—")} · ${t("Reservation change")}: ${e(row.reservation_delta ?? "—")}`:
+    e(row.good_qty ?? row.qty ?? "—")+(row.released_qty?` · ${t("Released")}: ${e(row.released_qty)}`:"");
+   const run=row.run,trace=row.trace,refs=[row.work_order,row.material_run,row.material_trace,row.source_code,row.source_declaration,
+    row.bound_stock_entry,row.stock_entry,row.source_progress,row.reference_doctype,row.reference_name,
+    run?.name,run?.status,run?.repack_stock_entry,trace?.name,trace?.status,trace?.stock_entry].filter(Boolean);
+   const sources=(run?.sources || []).map(source=>{
+    const balance=source.balance;
+    return `<div>${t("Run input")}: ${e(source.source_code)} · ${e(source.status)} · ${t("Claim")}: ${e(Number(source.qty || 0)-Number(source.released_qty || 0))}
+     ${source.source_declaration?" · "+e(source.source_declaration):""}${source.bound_stock_entry?" · "+e(source.bound_stock_entry):""}
+     ${balance?` · ${t(balance.current_qty==null?"Unposted declaration":"Source posted stock")}: ${e(balance.current_qty ?? balance.qty ?? "—")} · ${t("Source reserved")}: ${e(balance.reserved_qty ?? "—")} · ${t("Free after Material Run / declaration claims")}: ${e(balance.free_qty ?? "—")}`:""}</div>`;
+   }).join("");
+   return `<tr><td>${t(row.kind)}<br><small>${e(row.name)} ${e(row.event_type || "")}</small></td><td>${qty}</td><td>${e(row.status || row.posting_datetime || "—")}</td><td>${e([...new Set(refs)].join(" · "))}<br>${erp(row.erp || run?.erp || trace?.erp)}${sources}${run?.sources_limited?`<small>${t("Run input list is limited.")}</small>`:""}</td></tr>`;
+  }).join("");
+  return `<section class="cfg-stock-activity mt-3"><h5>${t("Stock Balance and Linked Transactions")}</h5>
+   ${(data.notices || []).map(message=>`<p class="text-warning">${e(translate(message))}</p>`).join("")}
+   ${(data.items || []).map(item=>`<article class="border rounded p-2 mb-2"><strong>${e(item.code)} · ${e(item.item_code)} · ${e(item.warehouse)}</strong>
+    <div class="row mt-2"><div class="col-sm-4">${t("Posted tag stock")}: <strong>${number(item.posted_qty,item.stock_uom)}</strong></div><div class="col-sm-4">${t("Reserved tag quantity")}: <strong>${number(item.reserved_qty,item.stock_uom)}</strong></div><div class="col-sm-4">${t("Material Run hold")}: <strong>${number(item.material_held,item.stock_uom)}</strong></div></div>
+    <p>${t("Free after quantity holds")}: <strong>${number(item.free_qty,item.stock_uom)}</strong> · ${t("Pending certified output")}: <strong>${number(item.pending_output_qty,item.stock_uom)}</strong>
+    ${item.pending_declared_qty!=null?`<br>${t("Unposted production declaration")}: <strong>${number(item.pending_declared_qty,item.stock_uom)}</strong> · ${t("Claimed for certification")}: <strong>${number(item.pending_claimed_qty,item.stock_uom)}</strong>`:""}</p>
+    ${item.blocked?`<p class="text-warning">${t("Stock remains blocked by pending production/certification or its recorded lifecycle/quality state.")}</p>`:""}
+    ${item.records?.length?`<div class="table-responsive"><table class="table table-sm"><thead><tr><th>${t("Record")}</th><th>${t("Quantity")}</th><th>${t("State / time")}</th><th>${t("Linked production / ERP records")}</th></tr></thead><tbody>${records(item.records)}</tbody></table></div>`:""}
+    ${item.restricted?`<p class="text-warning">${t("Some balances or linked records require Read permission for this Company.")}</p>`:""}</article>`).join("") || `<p class="text-muted">${t("No current stock or pending declaration for this physical identity.")}</p>`}
+   <small class="text-muted">${t("Read-only at scan time. Pending quantities are not ERP stock. Quality and posting gates still apply. Rescan to refresh.")}${compact?" "+t("Recent linked records are shown; inspect the tag in Logistics for more history."):""}</small>
+   ${data.truncated?`<p class="text-warning">${t("History is limited. Inspect an individual stock identity or its authorized records for the full history.")}</p>`:""}</section>`;
+ }
+ function certificateInputsHTML(context,escape,translate=value=>value){
+  const e=value=>escape(String(value ?? "")),t=value=>e(translate(value));
+  const run=context?.run,rows=context?.input_rows || [];
+  if(!run)return "";
+  const left=Math.max(0,Number(run.selected_qty || 0)-Number(run.good_qty || 0)-Number(run.reject_qty || 0));
+  return `<div class="cfg-certificate-source-balance"><strong>${t("Confirmed certification inputs")}</strong><p>${t("Selected")}: ${e(run.selected_qty || 0)} · ${t("Reported good / reject")}: ${e(run.good_qty || 0)} / ${e(run.reject_qty || 0)} · ${t("Remaining to report")}: <strong>${e(left)} ${e(run.stock_uom)}</strong></p>
+   ${rows.map(row=>`<div>${e(row.source_code)} · ${e(row.source_kind)} · ${e(Number(row.qty || 0)-Number(row.released_qty || 0))} ${e(run.stock_uom)} · ${e(row.status)}${row.source_declaration?" · "+e(row.source_declaration):""}${row.bound_stock_entry?" · "+e(row.bound_stock_entry):""}</div>`).join("")}</div>`;
+ }
+ async function inspectCertificateScan({dialog,field,scan,inputName,state,frappe,translate=value=>value}){
+  const wrapper=dialog.get_field("stock_activity")?.$wrapper;
+  const run=state.context?.certificate_process?.run,token=state.session_token;
+  if(!wrapper || !run || (!scan && !inputName))return;
+  const versions=dialog.cfg_stock_versions ||= {},version=versions[field]=(versions[field] || 0)+1;
+  const valid=()=>versions[field]===version && state.session_token===token && state.context?.certificate_process?.run?.name===run.name && state.active_certificate_dialog?.dialog===dialog && dialog.$wrapper.is(":visible");
+  if(!valid())return;
+  dialog.cfg_stock_views ||= {};
+  const render=()=>wrapper.html(certificateInputsHTML(state.context.certificate_process,frappe.utils.escape_html,translate)+
+    Object.values(dialog.cfg_stock_views).join(""));
+  dialog.cfg_stock_views[field]=`<p class="text-muted">${frappe.utils.escape_html(translate("Reading stock balance and linked records…"))}</p>`;render();
+  try{
+   const response=await frappe.call({method:"cfg_kanban.services.stock_activity.inspect_certificate_scan",args:{cycle_name:run.kanban_cycle,scan_value:scan,input_name:inputName,operator_session_token:token},error:()=>{}});
+   if(!valid())return;
+   dialog.cfg_stock_views[field]=stockActivityHTML(response.message,frappe.utils.escape_html,translate,true);render();
+  }catch(_){
+   if(!valid())return;
+   dialog.cfg_stock_views[field]=`<p class="text-warning">${frappe.utils.escape_html(translate("Stock details could not be read. The normal source/output validation still applies; rescan to retry."))}</p>`;render();
+  }
+ }
+ const api={html,nativeDialog,fromSnapshot,certificatesHTML,stockActivityHTML,certificateInputsHTML,inspectCertificateScan};
  if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.cfg_finished_certificate_data=api;
 })(typeof window === "undefined" ? globalThis : window);
