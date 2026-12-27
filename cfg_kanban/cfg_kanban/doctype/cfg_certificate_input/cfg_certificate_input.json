@@ -30,6 +30,7 @@
   "bound_on",
   "binding_fingerprint",
   "source_snapshot_json",
+  "item_barcode_evidence_json",
   "operator",
   "operator_session",
   "terminal_user",
@@ -222,6 +223,14 @@
    "label": "Immutable Source Snapshot",
    "fieldtype": "Long Text",
    "read_only": 1
+  },
+  {
+   "fieldname": "item_barcode_evidence_json",
+   "label": "Accepted Source Item Barcode Evidence",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "operator",

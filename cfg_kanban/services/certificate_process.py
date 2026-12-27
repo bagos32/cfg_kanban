@@ -31,6 +31,10 @@ def release_certificate_process(signal_name):
         return frappe.get_doc("CFG Process Certificate Run", existing)
     from cfg_kanban.services.certificate_data import release_schema
     capture_schema = release_schema(master)
+    from cfg_kanban.services import certificate_item_barcode
+    barcode_policy = certificate_item_barcode.release_policy(
+        master, frappe.get_doc("CFG Kanban Card", signal.kanban_card)
+    )
     item = frappe.db.get_value(
         "Item", master.item_code, ["stock_uom", "has_batch_no"], as_dict=True
     )
@@ -38,6 +42,7 @@ def release_certificate_process(signal_name):
         "doctype": "CFG Process Certificate Run",
         "status": "Ready",
         "certificate_data_schema_json": capture_schema,
+        "item_barcode_policy_json": barcode_policy,
         "kanban_cycle": signal.kanban_cycle,
         "kanban_master": master.name,
         "kanban_card": signal.kanban_card,
@@ -56,7 +61,7 @@ def release_certificate_process(signal_name):
         "unified_inputs": int(master.get("certificate_process_input_mode") == "Stock and Declared Output"),
         "idempotency_key": canonical_key("certificate-process-run", signal.kanban_cycle),
     })
-    if getattr(run,"unified_inputs",0):
+    if getattr(run,"unified_inputs",0) or certificate_item_barcode.required(run):
         from cfg_kanban.services.certificate_inputs import writing
         with writing():run.insert(ignore_permissions=True)
     else:
@@ -97,7 +102,8 @@ def get_certificate_process_context(cycle_name, operator_session_token=None):
         if frappe.db.table_exists("CFG Process Certificate Recovery") else None
     )
     from cfg_kanban.services.certificate_data import schema_for
-    extra = {"capture_schema": schema_for(run, master)}
+    from cfg_kanban.services.certificate_item_barcode import context as barcode_context
+    extra = {"capture_schema": schema_for(run, master), "item_barcode_gate": barcode_context(run)}
     if getattr(run, "unified_inputs", 0):
         from cfg_kanban.services import certificate_inputs
         profile, _ = _require_run_operator(run, operator_session_token)
@@ -133,9 +139,9 @@ def get_certificate_process_context(cycle_name, operator_session_token=None):
     }
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def start_certificate_process(cycle_name, source_scan, qty, event_token,
-                              operator_session_token=None, sources=None):
+                              operator_session_token=None, sources=None, barcode_verification=None):
     profile, session = require_operator(operator_session_token, "start")
     run = _locked_run(cycle_name)
     profile, session = _require_run_operator(run, operator_session_token, "start")
@@ -150,7 +156,21 @@ def start_certificate_process(cycle_name, source_scan, qty, event_token,
     if run.status != "Ready":
         frappe.throw(f"Certificate Process cannot start while it is {run.status}")
     master = frappe.get_doc("CFG Kanban Master", run.kanban_master)
-    unit = _resolve_active_unit(source_scan)
+    from cfg_kanban.services import certificate_item_barcode
+    barcode_evidence = None
+    if certificate_item_barcode.required(run):
+        source = certificate_item_barcode.resolve_legacy_source(run, source_scan, lock=True)
+        unit = source["unit"]
+        barcode_evidence = certificate_item_barcode.validate_verification(
+            run, source, barcode_verification, profile, session
+        )
+        from cfg_kanban.services.certificate_input_model import positive
+        try:
+            qty = positive(qty)
+        except ValueError as error:
+            frappe.throw(str(error))
+    else:
+        unit = _resolve_active_unit(source_scan)
     selected_qty = flt(qty)
     if selected_qty <= 0:
         frappe.throw("Selected quantity must be positive")
@@ -180,6 +200,7 @@ def start_certificate_process(cycle_name, source_scan, qty, event_token,
         "source_batch": unit.batch_no if cint(run.item_batch_controlled) else None,
         "started_on": now_datetime(), "started_by_operator": profile.employee,
         "operator_session": session.name,
+        "item_barcode_evidence_json": json.dumps(barcode_evidence, sort_keys=True, default=str) if barcode_evidence else None,
     })
     cycle = frappe.get_doc("CFG Kanban Cycle", run.kanban_cycle)
     set_cycle_state(cycle, "In Production", event_type="Certificate Process Started",
@@ -212,6 +233,9 @@ def complete_certificate_process(cycle_name, good_qty, reject_qty=0,
         frappe.throw(f"Certificate Process cannot complete while it is {run.status}")
     if run.status == "Awaiting ERP Submission":
         return get_certificate_process_context(cycle_name, operator_session_token)
+    if getattr(run, "item_barcode_policy_json", None):
+        from cfg_kanban.services.certificate_item_barcode import assert_progress_sources
+        assert_progress_sources(run)
     if getattr(run, "certificate_data_schema_json", None) or captured_data:
         from cfg_kanban.services import certificate_data
         capture_values = certificate_data.values_for(run, captured_data, dict(
@@ -382,6 +406,9 @@ def report_certificate_process_progress(
         frappe.throw("Output Batch is not accepted because this Item is not Batch controlled")
     source = certificate_inputs.progress_source(run) if unified else frappe.get_doc("CFG Kanban Handling Unit", run.source_handling_unit)
     allocation = certificate_inputs.allocate_progress(run, good_qty, reject_qty) if unified else []
+    if getattr(run, "item_barcode_policy_json", None):
+        from cfg_kanban.services.certificate_item_barcode import assert_progress_sources
+        assert_progress_sources(run, {row["input"] for row in allocation} if unified else None)
     _validate_retain_evidence(_capture_master(run, master) if getattr(run, "certificate_data_schema_json", None) else master, source)
     resolved_batch = _resolve_output_batch(
         run.item_code, run.source_batch, output_batch, printed_expiry

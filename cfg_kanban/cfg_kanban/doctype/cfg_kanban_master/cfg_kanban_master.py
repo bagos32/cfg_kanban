@@ -30,6 +30,8 @@ def _approved_process_certificate_type(name):
 
 class CFGKanbanMaster(Document):
     def validate(self):
+        from cfg_kanban.services.certificate_item_barcode import validate_master
+        validate_master(self)
         self.automation_policy_source = (
             self.get("automation_policy_source") or MASTER_OVERRIDE
         )

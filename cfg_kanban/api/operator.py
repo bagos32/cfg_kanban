@@ -396,6 +396,7 @@ def _scanner_command_catalog(quantity_steps=None, number_steps=None):
         ]),
         ("Certificate Process", [
             ("Start Certificate Process", "CFG:CMD:START_CERTIFICATE_PROCESS", ""),
+            ("Certificate: Scan Item Barcode", "CFG:CMD:CERTIFICATE_ITEM_BARCODE", "Scan the printed ERPNext pouch/pack/carton barcode, then its exact source Stock Tag or bin. The item identity is not a command label."),
             ("Certificate: Add Scanned Input", "CFG:CMD:ADD_CERTIFICATE_INPUT", ""),
             ("Certificate: Remove Selected Input", "CFG:CMD:REMOVE_CERTIFICATE_INPUT", ""),
             ("Complete Certificate Process", "CFG:CMD:COMPLETE_CERTIFICATE_PROCESS", ""),

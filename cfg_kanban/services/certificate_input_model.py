@@ -29,6 +29,10 @@ def normalise_sources(rows):
         if row.get("source_identity"):
             source["source_identity"] = str(row["source_identity"])
             if len(source["source_identity"]) > 128:raise ValueError("Invalid source identity snapshot")
+        if row.get("barcode_verification"):
+            if not isinstance(row["barcode_verification"], str) or len(row["barcode_verification"]) > 140:
+                raise ValueError("Invalid printed Item Barcode verification reference")
+            source["barcode_verification"] = row["barcode_verification"]
         result.append(source)
     return result
 

@@ -6,6 +6,8 @@ from frappe.utils import flt
 class CFGProcessCertificateRun(Document):
     def validate(self):
         before = self.get_doc_before_save() if not self.is_new() else None
+        from cfg_kanban.services.certificate_item_barcode import validate_run
+        validate_run(self, before)
         if before and self.get("certificate_data_schema_json") != before.get("certificate_data_schema_json"):
             frappe.throw("Released certificate capture schema is immutable")
         if before and self.get("certificate_data_json") != before.get("certificate_data_json"):

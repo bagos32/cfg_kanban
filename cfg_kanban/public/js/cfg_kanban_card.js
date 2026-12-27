@@ -192,6 +192,14 @@ async function refresh_owner_policy_visibility(frm, known_control_type = null) {
 		control_type = response?.message?.control_type;
 	}
 	const supported = Boolean(production_card && control_type === "Production");
+	frm.toggle_display(["certificate_item_barcode_section", "certificate_print_variant", "certificate_item_barcode_allowlist"],
+		production_card && control_type === "Certificate Process");
+	const barcode_setup = frappe.session?.user === "Administrator" ||
+		["System Manager", "Manufacturing Manager", "Stock Manager", "Purchase Manager", "CFG Kanban System Maintenance"]
+			.some(role => (frappe.user_roles || []).includes(role));
+	for (const name of ["certificate_print_variant", "certificate_item_barcode_allowlist"]) {
+		frm.set_df_property(name, "read_only", !barcode_setup);
+	}
 	frm.toggle_display([
 		"job_owner_policy_section", "enforce_job_owner", "owner_job_code",
 		"job_role_requirement_section", "job_role_requirements",

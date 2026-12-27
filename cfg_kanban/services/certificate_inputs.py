@@ -164,11 +164,12 @@ def resolve_source(run, scan, lock=False):
                 physical_container=container.name if container else None)
 
 
-@frappe.whitelist()
-def preview_certificate_input(cycle_name, scan_value, qty, operator_session_token=None):
+@frappe.whitelist(methods=["POST"])
+def preview_certificate_input(cycle_name, scan_value, qty, operator_session_token=None,
+                              barcode_scan_event=None, barcode_verification=None):
     from cfg_kanban.services.certificate_process import _locked_run, _require_run_operator
     run = _locked_run(cycle_name)
-    profile, _ = _require_run_operator(run, operator_session_token, 'start')
+    profile, session = _require_run_operator(run, operator_session_token, 'start')
     assert_scope(run, profile)
     if not enabled(run) or run.status != 'Ready':
         frappe.throw('This Certificate Process is not ready to select shared inputs')
@@ -176,10 +177,12 @@ def preview_certificate_input(cycle_name, scan_value, qty, operator_session_toke
     source = resolve_source(run, scan_value)
     if quantity > source['available'] + model.EPS:
         frappe.throw('Requested quantity exceeds this exact source availability')
+    from cfg_kanban.services.certificate_item_barcode import preview_verification
+    barcode_evidence = preview_verification(run, source, barcode_scan_event, barcode_verification, profile, session)
     return dict(scan_value=scan_value, source_identity=source['source_identity'], source_code=source['code'], source_kind=source['kind'], qty=quantity,
                 expiry_date=str(source['unit'].expiry_date)[:10] if source['unit'] and source['unit'].get('expiry_date') else None,
                 available_qty=source['available'], batch_no=source['batch'], stock_uom=run.stock_uom,
-                source_declaration=source['declaration'].name if source['declaration'] else None)
+                source_declaration=source['declaration'].name if source['declaration'] else None, **barcode_evidence)
 
 
 def start_inputs(run, master, rows, event_token, profile, session):
@@ -211,6 +214,11 @@ def start_inputs(run, master, rows, event_token, profile, session):
         new_identity=(current['kind'],current['declaration'].name if current['declaration'] else current['unit'].name)
         if old_identity!=new_identity:frappe.throw('The source changed during selection; rescan its current identity')
         resolved[row['scan_value']]=current
+    # Check EVERY selected physical lot before creating any claim or reservation.
+    from cfg_kanban.services import certificate_item_barcode
+    barcode_evidence = {row['scan_value']: certificate_item_barcode.validate_verification(
+        run, resolved[row['scan_value']], row.get('barcode_verification'), profile, session
+    ) for row in rows}
     identities, batches, result_sets = set(), set(), set()
     selected = []
     for index, row in enumerate(rows, 1):
@@ -253,6 +261,7 @@ def start_inputs(run, master, rows, event_token, profile, session):
             bound_certificate_set=source['certificate_set'], picked_on=now_datetime(), operator=profile.employee,
             operator_session=session.name, terminal_user=session.terminal_user,
             idempotency_key=canonical_key('certificate-input', run.name, index),
+            item_barcode_evidence_json=_json(barcode_evidence[row['scan_value']]) if barcode_evidence[row['scan_value']] else None,
             source_snapshot_json=_json(source['declaration'].as_dict() if source['declaration'] else source['unit'].as_dict()))
         claim = frappe.get_doc(doc)
         with writing():
@@ -774,7 +783,7 @@ def protect_declaration(declaration):
 def context(run):
     from cfg_kanban.services.certificate_output_pool import display
     return dict(input_rows=[{key: row.get(key) for key in ('name', 'status', 'source_kind', 'source_code', 'source_declaration',
-        'source_handling_unit', 'bound_handling_unit', 'source_batch', 'qty', 'released_qty', 'sequence')} for row in inputs(run)],
+        'source_handling_unit', 'bound_handling_unit', 'source_batch', 'qty', 'released_qty', 'sequence', 'item_barcode_evidence_json')} for row in inputs(run)],
         output_rows=[{key: row.get(key) for key in ('name', 'status', 'tag_code', 'handling_unit', 'output_batch', 'output_tag_mode', 'output_tag_qty_before', 'output_pool', 'pool_sequence')} | display(row) for row in outputs(run)])
 
 

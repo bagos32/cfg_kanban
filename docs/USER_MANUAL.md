@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.98
+**Guide version:** 2.99
 
-**Updated:** Panel reservation owners, controlled releases and Consume Pending source inspection (code verified; site acceptance pending)
+**Updated:** Optional printed Item Barcode gate before Certificate Start (code verified; native site and scanner/kiosk acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**2.99 Printed Item Barcode gate:** Certificate Process Masters can enable **Require Printed Item Barcode Before Start** (`certificate_process_require_item_barcode`, default off). **Item Code Shared by Brands / Print Variants** (`certificate_process_shared_item_code`) requires an explicit Card **Approved Printed Item Barcodes** (`certificate_item_barcode_allowlist`) list; `certificate_print_variant` is a display label. Released Runs freeze the expected Item and rules in `item_barcode_policy_json`. The existing Start dialog checks the printed ERPNext Item Barcode before each exact Stock Tag/bin source, displays **Item Barcode Verified**, and keeps mismatch warnings inline with scanner focus ready. `CFG:CMD:CERTIFICATE_ITEM_BARCODE` re-arms the step; existing quantity, Select 1–10, paging, Confirm/Cancel and Enter/Tab controls remain available. Quantity edits on the same source reuse its proof; changed source/Batch/bin contents invalidate it. Both server start paths check every source before any reservation. Accepted proof is retained in Run/Input `item_barcode_evidence_json` and existing Kanban Events. Pending production remains unposted until its original Manufacture and authorized Repack settle. Work Order operation controls are unchanged. [Setup, exact fields/APIs, scanner steps, scope limits and native acceptance](CERTIFICATE_PRINTED_ITEM_BARCODE.md).
 
 **2.98 Reservations and Consume Pending:** **Kanban Logistics** scanned tag/bin views and **Kanban Operator** Cards now have **Reservations / Consume Pending**. The shared, read-only provider `cfg_kanban.services.reservation_inspection.inspect` shows current tag reservations, unused Material Draw holds and exact sources of recorded-but-unposted use. It identifies the Work Order, Job Card, Cycle, Material Run, Draw, trace/ERP Draft and native Standard Quantity WIP Bin supply/consumption records where authorized. A Card uses its current Cycle's exact WO, including shared operation cycles; a bin resolves only current Loaded content identities. **Consume Pending Only** filters recorded use; eight rows load per page. Authorized Supervisors with `can_override` and current native or Company-scoped mirrored Stock Entry Write permission can **Review Release → reason → Confirm** to cancel one Draft input trace reservation or invoke the existing whole-Run **Release unused** recovery after reviewing every affected source. Server locks, read/field/Company/operation/warehouse checks, stale-review rejection and stable retry tokens preserve used quantities and audits. No ERP entry is submitted/deleted and no stock balance is reset. Certification and logistics commitments keep their existing workflows. Print `CFG:CMD:RESERVATIONS` and the `RESERVATION_*` commands from Scanner Command Labels; Select 1–10, Enter/Tab, Confirm/Cancel, source/reason entry, pagination and focus restoration remain scanner-operable. [Panel steps, exact fields, tank example and site acceptance](USER_GUIDE_RESERVATIONS.md).
 
@@ -5678,6 +5680,51 @@ reversing a top-up revokes only its own issuance, including retained proofs.
 
 Follow [the full acceptance guide](USER_GUIDE_PRODUCTION_OUTPUT_TOPUPS.md).
 
+### Optional printed Item Barcode gate before Certificate Start
+
+In **CFG Kanban Master → No-BOM Certificate Process Runtime**, **Require Printed Item Barcode
+Before Start** (`certificate_process_require_item_barcode`) defaults to off. Register the actual
+pouch/pack/carton codes in **ERPNext Item → Barcodes** first. With the gate enabled, the existing
+Start Certificate Process dialog shows the released expected Item and saved brand/variant where
+available. Scan its printed Item Barcode, set Material Quantity and scan the exact Stock Tag or
+eligible single-fill production bin. Each selected source must display **Item Barcode Verified**
+before Confirm. The printed barcode never selects another Item or changes quantity/UOM.
+
+For several brands/prints sharing one Item code, enable **Item Code Shared by Brands / Print
+Variants** (`certificate_process_shared_item_code`). On each physical Certificate Card, configure
+**Certificate Printed Item Barcode Rules → Approved Printed Item Barcodes**
+(`certificate_item_barcode_allowlist`), one exact registered code per line. **Printed Brand /
+Variant** (`certificate_print_variant`) is an optional label. Missing shared-Item allowlists block
+release; another brand's barcode on that same Item is rejected. ERP Item Barcode records do not
+identify separate per-barcode brands, so the administrator must correctly declare this shared-Item
+case. A nonempty Card list also narrows any enabled gate. Only setup managers may change these rules.
+
+`CFG:CMD:CERTIFICATE_ITEM_BARCODE` re-arms the printed-code step. In shared inputs, select a numbered
+source then use the existing Material Quantity command to edit that lot without rescanning its
+barcode. Use `CFG:CMD:ADD_CERTIFICATE_INPUT` after editing to arm an additional lot;
+`CFG:CMD:CERTIFICATE_ITEM_BARCODE` replaces the selected lot instead. Another lot, changed Batch or reused bin contents requires a fresh check. Correct/unknown/
+wrong-brand results stay in the dialog, with scanner focus restored; no editable barcode field,
+Item picker or Mark Verified button is added. The barcode-enabled Start scanner input accepts Enter and
+Tab terminators; Confirm, Cancel, numbered choices and paging keep their existing command labels.
+
+The released Run's immutable `item_barcode_policy_json` freezes the expected Item, required gate and
+Card allowlist. Later Master/Card edits affect future Runs; historical Runs without the snapshot
+keep their old rules. Single-source Starts store `item_barcode_evidence_json` on **CFG Process
+Certificate Run**; shared Starts store it on every **CFG Certificate Input**. Existing **CFG Kanban
+Event** records retain the accepted barcode, matched Item, exact source/Batch/container identity,
+operator/session/terminal and timestamp. A server-issued proof is bound to one source lot; a
+browser-supplied verified Boolean is never accepted. The single-source and unified Start paths
+validate the whole selection before reservation. Subsequent progress reuses its saved source proof
+and rechecks the physical identity of each lot it uses; changed contents blocks new reporting while
+leaving recorded progress/retries intact. Exact original-declaration Manufacture binding is not a
+new source lot and keeps its check.
+
+This package adds no Work Order operation gate, order-specific packaging relationship or ERP stock
+release. Pending declared output still requires its exact Manufacture binding and authorized Repack
+submission. See [the setup and acceptance guide](CERTIFICATE_PRINTED_ITEM_BARCODE.md), including the
+scanner-only kiosk test and the limitation that physical scanning cannot be distinguished from
+typed keyboard input. Native site/kiosk acceptance is pending.
+
 ### Optional certification from declared output or existing stock
 
 On a Certificate Master, **Certificate Material Inputs**
@@ -5698,7 +5745,9 @@ choosing one Progress, and sets the planned Batch where required.
 Several compatible groups require numbered choice. Source reductions, cancelled runs
 and changed evidence are rechecked for every tranche at posting and certification.
 
-In Start Certificate Process, scan material quantity then the actual mesh or Stock Tag.
+With the optional printed Item Barcode gate off, in Start Certificate Process scan material
+quantity then the actual mesh or Stock Tag. With that gate enabled, check the printed Item Barcode
+for each source first, following the preceding section.
 The server identifies its pending/posted state and exact occupancy. Add inputs in their
 physical use order and Confirm once. `CFG Certificate Input` holds each claim, original
 source snapshot, `released_qty` and later `bound_handling_unit`/`bound_stock_entry`.
@@ -5866,6 +5915,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.99 | 27 December 2026 | Added optional release-snapshotted Certificate printed Item Barcode checks, shared-Item Card allowlists, exact-source audit proofs, all-source pre-reservation validation and scanner-led Start/mismatch/quantity/Confirm/Cancel controls. Historical/off workflows and existing settlement/WO controls retained; native site and kiosk acceptance pending. |
 | 2.79 | 17 December 2026 | Added active-tag production output claims with separate incremental declarations, exact Manufacture trace adoption, movement/certification holds until ERP posting, increment-only receipt reversal and exact certificate posting attribution. Existing separate-tag and QC/WO gates retained; live acceptance pending. |
 | 2.78 | 17 December 2026 | Added compatible active-tag top-ups to the shared Certification Card, canonical/repeated group claims, saved destination snapshots, pending movement holds, source-settlement and native-Repack rechecks, and increment-only recovery. Ordinary production declarations unchanged; offline checks do not replace live acceptance. |
 | 2.77 | 17 December 2026 | Preserved native ERP authority for Dispatch stock reads/preflight/posting when no mirror matches; retained matching-mirror and saved-command ceilings, and used authenticated Session identity for operator browser binding. No direct ERP grants or live stock/session changes; live acceptance pending. |
