@@ -783,18 +783,10 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 			`<button class="frappe-card cfg-logistics-list-row recent-manifest-row" data-name="${e(m.name)}"><div><strong>${e(m.name)}</strong><small>${e(m.manifest_type || __("Movement Manifest"))} · ${e(m.logistics_route)} · ${e(display_datetime(m.modified))}</small></div>
 			<div><span class="indicator-pill ${state_colour(m.state)}">${e(m.state)}</span><small>${format_number(m.total_quantity)} ${__("total quantity")}</small></div></button>`).join("") ||
 			`<div class="text-muted p-3">${__("No recently completed Manifests")}</div>`;
-		const transfer_rows = state.internal_transfers.map((row) => {
-			const from = (row.source_warehouses || []).join(", ") || "-";
-			const to = (row.destination_warehouses || []).join(", ") || "-";
-			const trace_colour = row.trace_status === "Confirmed" ? "green" :
-				row.trace_status === "Draft" ? "orange" : "grey";
-			return `<button class="frappe-card cfg-logistics-list-row internal-transfer-row" data-name="${e(row.name)}">
-				<div><strong>${e(row.name)}</strong><small>${e(row.company)} · ${e(from)} → ${e(to)}</small></div>
-				<div><span class="indicator-pill ${row.docstatus === 1 ? "green" : "orange"}">${e(row.erp_status)}</span>
-				<span class="indicator-pill ${trace_colour}">${e(row.trace_status)}</span>
-				<small>${e(row.item_count)} ${__("rows")} · ${format_number(row.total_quantity)} ${__("total quantity")}</small></div>
-			</button>`;
-		}).join("") || `<div class="text-muted p-4">${__("No Material Transfer Stock Entries are available, or this operator lacks Internal Warehouse Transfer responsibility.")}</div>`;
+		const transfer_rows = internal_transfer_rows(state.internal_transfers.filter((row) => row.docstatus === 0)) ||
+			`<div class="text-muted p-4">${__("No Draft manual Material Transfers are available, or this operator lacks Internal Warehouse Transfer responsibility.")}</div>`;
+		const recent_transfer_rows = internal_transfer_rows(state.internal_transfers.filter((row) => row.docstatus === 1)) ||
+			`<div class="text-muted p-3">${__("No recently submitted manual Material Transfers")}</div>`;
 		const delivery_rows = state.delivery_sessions.map((row) =>
 			`<button class="frappe-card cfg-logistics-list-row delivery-session-row" data-name="${e(row.name)}"><div><strong>${e(row.name)}</strong><small>${e(row.site_name)} · ${e(row.customer)}</small></div>
 			<div><span class="indicator-pill orange">${e(row.state)}</span><small>${e(row.vehicle_reference)} · ${e(row.source_warehouse)}</small></div></button>`
@@ -819,7 +811,8 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 			<section class="cfg-customer-return-list mb-4"><h3>${__("Customer Return Intake")}</h3>
 			<p class="text-muted">${__("Use Direct Customer Return to select a Customer without a Site QR. Returned goods under inspection are physical custody only and are not ERPNext available stock.")}</p>${return_rows}</section>
 			<section class="cfg-internal-transfer-list mb-4"><h3>${__("Manual Material Transfer Fallback")}</h3>
-			<p class="text-muted">${__("For same-Company movements not started by a Transfer Kanban Card: an authorized ERP user prepares the Draft Material Transfer, then physical tags can be traced here. Card-triggered replenishment appears in Open Movement Manifests above.")}</p>${transfer_rows}</section>
+			<p class="text-muted">${__("For same-Company movements prepared manually in ERPNext: scan physical tags against a Draft Material Transfer here. Kanban-controlled transfers appear under Open Movement Manifests or Recently Completed below. ERP posting and manual tag tracing are separate statuses.")}</p>${transfer_rows}
+			<details class="cfg-logistics-recent mt-3"><summary><strong>${__("Recently Submitted Manual Transfers")}</strong> <span class="text-muted">${__("Latest 10")}</span></summary><div class="mt-3">${recent_transfer_rows}</div></details></section>
 			<section class="cfg-logistics-open-list"><h3>${__("Open Movement Manifests")}</h3>${open_rows}</section>
 			<details class="cfg-logistics-recent mt-4"><summary><strong>${__("Recently Completed")}</strong> <span class="text-muted">${__("Latest 10")}</span></summary><div class="mt-3">${recent_rows}</div></details>`);
 		$list.find(".cfg-logistics-list-row").on("click", function () {
@@ -837,6 +830,23 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 		$list.find(".reconciliation-row").off("click").on("click", function () {
 			open_reconciliation($(this).data("name"));
 		});
+	}
+
+	function internal_transfer_rows(rows) {
+		const e = frappe.utils.escape_html;
+		return rows.map((row) => {
+			const from = (row.source_warehouses || []).join(", ") || "-";
+			const to = (row.destination_warehouses || []).join(", ") || "-";
+			const trace_colour = row.trace_status === "Confirmed" ? "green" :
+				row.trace_status === "Draft" ? "orange" : "grey";
+			const trace_label = row.trace ? __("Tag Trace: {0}", [row.trace_status]) : __("No manual tag trace");
+			return `<button class="frappe-card cfg-logistics-list-row internal-transfer-row" data-name="${e(row.name)}">
+				<div><strong>${e(row.name)}</strong><small>${e(row.company)} · ${e(from)} → ${e(to)}</small></div>
+				<div><span class="indicator-pill ${row.docstatus === 1 ? "green" : "orange"}">${e(row.erp_status)}</span>
+				<span class="indicator-pill ${trace_colour}">${e(trace_label)}</span>
+				<small>${e(row.item_count)} ${__("rows")} · ${format_number(row.total_quantity)} ${__("total quantity")}</small></div>
+			</button>`;
+		}).join("");
 	}
 
 	async function internal_transfer_dialog(stock_entry) {
@@ -930,16 +940,22 @@ frappe.pages["kanban-logistics"].on_page_load = function (wrapper) {
 
 	function internal_transfer_summary(plan) {
 		const e = frappe.utils.escape_html;
+		const trace_label = plan.trace ? plan.trace_status : __("No manual tag trace");
+		const erp_status = {0: __("Draft"), 1: __("Submitted"), 2: __("Cancelled")}[plan.docstatus] || __("Unknown");
 		const rows = (plan.rows || []).map((row) => `<tr><td>${e(row.item_code)}</td>
 			<td>${e(row.batch_no || "-")}</td><td>${e(row.warehouse || "-")}</td><td>${e(row.tag_policy)}</td>
 			<td>${e(row.traced_qty)} / ${e(row.stock_qty)} ${e(row.stock_uom)}</td></tr>`).join("");
 		return `<div class="alert alert-info"><strong>${e(plan.stock_entry)}</strong> · ${e(plan.company)} · ${e(plan.purpose)}
 			<a class="btn btn-default btn-xs ml-2" href="/app/stock-entry/${encodeURIComponent(plan.stock_entry)}">${__("Open ERP Stock Entry")}</a><br>
-			${__("Material Trace")}: ${e(plan.trace || __("Not created"))} · ${e(plan.trace_status)}</div>
+			${__("ERP Status")}: ${e(erp_status)}<br>
+			${__("Material Trace")}: ${e(plan.trace || __("Not created"))} · ${e(trace_label)}</div>
 			<div class="table-responsive"><table class="table table-bordered table-sm"><thead><tr>
 			<th>${__("Item")}</th><th>${__("Batch")}</th><th>${__("Source Warehouse")}</th><th>${__("Tag Policy")}</th>
 			<th>${__("Traced / ERP Qty")}</th></tr></thead><tbody>${rows}</tbody></table></div>
-			<p class="text-muted">${__("No Physical Tag rows need no scan. Submit the ERPNext Stock Entry to confirm the same-company Warehouse movement.")}</p>`;
+			<p class="text-muted">${plan.docstatus === 1 ?
+				__("ERP stock movement is already submitted; this view is read-only. Tag tracing is shown separately.") : plan.docstatus !== 0 ?
+				__("This Stock Entry is not Draft; this view is read-only.") :
+				__("No Physical Tag rows need no scan. Submit the ERPNext Stock Entry to confirm the same-company Warehouse movement.")}</p>`;
 	}
 
 	function internal_transfer_lines(plan) {

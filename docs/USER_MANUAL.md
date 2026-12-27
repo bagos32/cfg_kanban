@@ -3104,8 +3104,9 @@ using an intercompany Movement Manifest:
 2. Assign the operator the Kanban Responsibility **Internal Warehouse Transfer** in **CFG Kanban
    Operator Profile → Responsible Roles**. A Supervisor with **View All Service Tasks** can also
    access this assistant.
-3. Open `/app/kanban-logistics`, identify the operator, and find the Draft under **Same-Company
-   Tagged Warehouse Transfers**.
+3. Open `/app/kanban-logistics`, identify the operator, and find the Draft under **Manual Material
+   Transfer Fallback**. Submitted manual entries are in the collapsed **Recently Submitted Manual
+   Transfers** list (latest 10), rather than the Draft work queue.
 4. Select the entry and choose the matching ERP transfer row. Scan the active Handling Unit with the
    fixed scanner or **Scan Tag with Camera**. Quantity zero means the complete physical tag.
 5. Repeat for all tagged rows. Rows whose policy is **No Physical Tag** require no Kanban scan.
@@ -3118,6 +3119,20 @@ activate a detachable child tag for that physical portion before allocation. The
 cannot submit the Stock Entry. Removing a Draft trace line releases its reservation. Cancelling a
 submitted untouched transfer reverses the tag location; later movement or reservations block unsafe
 reversal.
+
+The fallback list excludes Stock Entries linked through `cfg_movement_manifest`, and other entries
+with `cfg_kanban_controlled` enabled. Their owning Kanban workflow manages the movement. Transfer
+Manifests appear under **Open Movement Manifests** or the collapsed **Recently Completed** list
+(latest 10). Older audit records remain available in **CFG Kanban Movement Manifest** and ERPNext
+**Stock Entry**; a display list is not the complete transaction history.
+
+**Submitted** is ERPNext's `Stock Entry.docstatus = 1`. **Tag Trace: Draft / Confirmed / ...** is the
+separate manual `CFG Kanban Material Trace.status`. **No manual tag trace** only means this manual
+trace record does not exist; it is not an ERP posting status or proof that stock is missing. A
+Manifest-controlled transfer can be fully submitted and received without creating a second manual
+Material Trace. Do not repeat a transfer because the earlier panel showed **Not Started** beside
+**Submitted**. Inspect its actual Stock Entry, Movement Manifest and tag movement evidence if the
+saved states disagree. This display correction does not repair or repost any transaction.
 
 ### Scan-any-tag Material Genealogy Explorer
 

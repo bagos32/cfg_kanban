@@ -2235,17 +2235,26 @@ def _price_list_rate(price_list, item_code, uom, batch_no, mode, party):
 
 
 def _internal_transfer_summaries(profile):
+    """List the manual ERP assistant, not transfers owned by a Kanban workflow."""
     responsibilities = _responsibilities(profile)
     if not _can_view_all(profile) and INTERNAL_TRANSFER_RESPONSIBILITY not in responsibilities:
         return []
     fields = ["name", "company", "purpose", "docstatus", "posting_date", "posting_time",
               "modified"]
+    # Manifest transfers maintain their own tag/movement evidence. They do not
+    # need a second manual Material Trace; including them here falsely suggests
+    # that a submitted transfer has not started. Filter before either list limit.
+    manual_scope = {
+        "purpose": "Material Transfer",
+        "cfg_movement_manifest": ["is", "not set"],
+        "cfg_kanban_controlled": 0,
+    }
     drafts = frappe.get_all(
-        "Stock Entry", filters={"purpose": "Material Transfer", "docstatus": 0},
+        "Stock Entry", filters={**manual_scope, "docstatus": 0},
         fields=fields, order_by="modified desc", limit_page_length=50,
     )
     submitted = frappe.get_all(
-        "Stock Entry", filters={"purpose": "Material Transfer", "docstatus": 1},
+        "Stock Entry", filters={**manual_scope, "docstatus": 1},
         fields=fields, order_by="modified desc", limit_page_length=10,
     )
     rows = drafts + submitted
@@ -2281,7 +2290,7 @@ def _internal_transfer_summaries(profile):
         row["total_quantity"] = sum(flt(detail.transfer_qty) for detail in item_rows)
         row["erp_status"] = "Draft" if row.docstatus == 0 else "Submitted"
         row["trace"] = trace.name if trace else None
-        row["trace_status"] = trace.status if trace else "Not Started"
+        row["trace_status"] = trace.status if trace else "No Manual Trace"
         row["can_scan"] = row.docstatus == 0
     return rows
 
