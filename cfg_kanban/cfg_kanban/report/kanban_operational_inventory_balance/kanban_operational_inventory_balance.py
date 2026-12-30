@@ -1,15 +1,17 @@
 import frappe
 from frappe import _
 from frappe.utils import cint, flt
+from cfg_kanban.services.inventory_report_access import authorize, DRAW, MR_FIELDS
 
 
 def execute(filters=None):
-    filters = frappe._dict(filters or {})
-    conditions, values = _conditions(filters)
-    material_run_join = _material_run_join()
+    scope = authorize(filters)
+    filters = scope.filters
+    conditions, values = _conditions(filters, scope)
+    material_run_join = _material_run_join(scope)
     if filters.display_mode == "Tag Detail":
-        data = _tag_detail_data(filters, conditions, values)
-        return _tag_detail_columns(), data, None, None, _tag_detail_summary(data)
+        data = scope.finalize(_tag_detail_columns(), _tag_detail_data(filters, conditions, values, scope))
+        return _tag_detail_columns(), data, scope.message(), None, _tag_detail_summary(data)
 
     columns = _columns()
 
@@ -39,6 +41,7 @@ def execute(filters=None):
             sum(hu.reserved_qty) as reserved_qty,
             sum(hu.available_qty) as available_qty,
             sum(coalesce(mr.remaining_qty, 0)) as material_run_reserved_qty,
+            max(coalesce(mr.read_incomplete, 0)) as _mr_unavailable,
             sum(coalesce(mr.pending_used_qty, 0)) as material_run_pending_consumed_qty,
             sum(greatest(hu.current_qty - coalesce(mr.pending_used_qty, 0), 0)) as operational_qty,
             sum(greatest(hu.available_qty - coalesce(mr.additional_reserved_qty, 0), 0)) as operational_available_qty,
@@ -63,35 +66,22 @@ def execute(filters=None):
         as_dict=True,
     )
     for row in data:
+        _material_visibility(row, scope)
         if row.inventory_control_mode != "ERP Stock" or not row.warehouse:
             row["erp_actual_qty"] = None
             row["all_active_tagged_qty"] = row.total_qty
             row["untagged_erp_qty"] = None
             row["tagged_excess_qty"] = None
             continue
-        erp_qty = flt(frappe.db.get_value(
-            "Bin", {"item_code": row.item_code, "warehouse": row.warehouse}, "actual_qty"
-        ))
-        tagged_qty = flt(frappe.db.sql(
-            """
-            select coalesce(sum(current_qty), 0)
-            from `tabCFG Kanban Handling Unit`
-            where inventory_company=%s and current_warehouse=%s and item_code=%s
-              and tag_kind!='Reusable Container' and identity_state='Active'
-            """,
-            (row.company, row.warehouse, row.item_code),
-        )[0][0])
-        row["erp_actual_qty"] = erp_qty
-        row["all_active_tagged_qty"] = tagged_qty
-        row["untagged_erp_qty"] = max(erp_qty - tagged_qty, 0)
-        row["tagged_excess_qty"] = max(tagged_qty - erp_qty, 0)
-    data.extend(_pending_summary_rows(filters))
-    data.extend(_operation_wip_rows(filters))
-    return columns, data, None, None, _summary(data)
+        _erp_comparison(row, scope)
+    data.extend(_pending_summary_rows(filters, scope))
+    data.extend(_operation_wip_rows(filters, scope))
+    data = scope.finalize(columns, data)
+    return columns, data, scope.message(), None, _summary(data)
 
 
 
-def _material_run_join():
+def _material_run_join(scope):
     """Use the same reservation boundary as Material Run allocation.
 
     Used quantities stay pending until ERP submission. Draft Material Trace already
@@ -100,22 +90,30 @@ def _material_run_join():
     """
     if not frappe.db.table_exists("CFG Kanban Operation Material Draw"):
         return """left join (select null as source_handling_unit, 0 as remaining_qty,
-                  0 as pending_used_qty, 0 as additional_reserved_qty) mr on 1=0"""
-    return """
+                  0 as pending_used_qty, 0 as additional_reserved_qty, 0 as read_incomplete) mr on 1=0"""
+    readable = scope.source(DRAW)
+    if not readable:
+        return """left join (select 0 as remaining_qty, 0 as pending_used_qty,
+                  0 as additional_reserved_qty, 1 as read_incomplete) mr on 1=1"""
+    return f"""
         left join (
             select source_handling_unit,
-                   sum(remaining_qty) as remaining_qty,
-                   sum(used_qty) as pending_used_qty,
-                   sum(case when ifnull(material_trace, '') = '' then (used_qty + remaining_qty)
+                   sum(case when name in ({readable}) then remaining_qty else 0 end) as remaining_qty,
+                   sum(case when name in ({readable}) then used_qty else 0 end) as pending_used_qty,
+                   max(case when name in ({readable}) then 0 else 1 end) as read_incomplete,
+                   sum(case when name not in ({readable}) then 0
+                            when ifnull(material_trace, '') = '' then (used_qty + remaining_qty)
                             else remaining_qty end) as additional_reserved_qty
             from `tabCFG Kanban Operation Material Draw`
             where status in ('Open', 'Partially Used', 'Carry Forward', 'Used')
+              and source_handling_unit in (select hu.name from `tabCFG Kanban Handling Unit` hu
+                  where {' and '.join(scope.posted())})
             group by source_handling_unit
         ) mr on mr.source_handling_unit=hu.name
     """
 
 
-def _conditions(filters):
+def _conditions(filters, scope):
     conditions = [
         "hu.tag_kind != 'Reusable Container'",
         "hu.identity_state = 'Active'",
@@ -123,6 +121,7 @@ def _conditions(filters):
         "coalesce(hu.inventory_company, '') != ''",
         "coalesce(hu.stock_uom, '') != ''",
     ]
+    conditions.extend(scope.posted())
     values = {}
 
     for filter_name, column in (
@@ -144,8 +143,10 @@ def _conditions(filters):
     return conditions, values
 
 
-def _tag_detail_data(filters, conditions, values):
-    material_run_join = _material_run_join()
+def _tag_detail_data(filters, conditions, values, scope):
+    material_run_join = _material_run_join(scope)
+    conditions = list(conditions) + [scope.member('hu.physical_container', 'CFG Kanban Handling Unit', blank=True,
+        extra=('handling_unit_id', 'container_reference', 'short_description'))]
     if not cint(filters.include_zero_balance):
         conditions.append(
             "(abs(hu.current_qty) > 0.000001 or abs(hu.reserved_qty) > 0.000001)"
@@ -193,6 +194,7 @@ def _tag_detail_data(filters, conditions, values):
             hu.reserved_qty,
             hu.available_qty,
             coalesce(mr.remaining_qty, 0) as material_run_reserved_qty,
+            coalesce(mr.read_incomplete, 0) as _mr_unavailable,
             coalesce(mr.pending_used_qty, 0) as material_run_pending_consumed_qty,
             greatest(hu.current_qty - coalesce(mr.pending_used_qty, 0), 0) as operational_qty,
             greatest(hu.available_qty - coalesce(mr.additional_reserved_qty, 0), 0) as operational_available_qty,
@@ -214,8 +216,9 @@ def _tag_detail_data(filters, conditions, values):
         values,
         as_dict=True,
     )
-    pending = _pending_tag_rows(filters)
+    pending = _pending_tag_rows(filters, scope)
     for row in data:
+        _material_visibility(row, scope)
         if row.get('inherited_certificate_data_json'):
             from cfg_kanban.services.finished_certificate_data import summary
             fields = summary(row.inherited_certificate_data_json)['fields']
@@ -239,16 +242,18 @@ def _tag_detail_data(filters, conditions, values):
     if filters.certificate_posting_status:
         wanted = filters.certificate_posting_status
         data = [row for row in data if wanted in (row.certificate_posting_status or "")]
-    data.extend(_operation_wip_rows(filters))
+    data.extend(_operation_wip_rows(filters, scope))
     return data
 
 
-def _pending_summary_rows(filters):
+def _pending_summary_rows(filters, scope):
+    if filters.certificate_posting_status == 'ERP Posted' or filters.quality_state:
+        return []
     if filters.inventory_control_mode == "Operation WIP" or filters.certificate_posting_status == "Operation WIP" or filters.operation_hopper:
         return []
     if not frappe.db.table_exists("CFG Certificate Process Progress"):
         return []
-    conditions, values = _pending_conditions(filters)
+    conditions, values = _pending_conditions(filters, scope)
     return frappe.db.sql(
         f"""
         select
@@ -297,12 +302,14 @@ def _pending_summary_rows(filters):
     )
 
 
-def _pending_tag_rows(filters):
+def _pending_tag_rows(filters, scope):
+    if filters.certificate_posting_status == 'ERP Posted' or filters.quality_state:
+        return []
     if filters.inventory_control_mode == "Operation WIP" or filters.certificate_posting_status == "Operation WIP" or filters.operation_hopper:
         return []
     if not frappe.db.table_exists("CFG Certificate Process Progress"):
         return []
-    conditions, values = _pending_conditions(filters)
+    conditions, values = _pending_conditions(filters, scope)
     return frappe.db.sql(
         f"""
         select
@@ -362,8 +369,9 @@ def _pending_tag_rows(filters):
     )
 
 
-def _pending_conditions(filters):
+def _pending_conditions(filters, scope):
     conditions = ["p.status = 'Recorded'"]
+    conditions.extend(scope.pending())
     values = {}
     for filter_name, column in (
         ("company", "p.company"),
@@ -480,6 +488,8 @@ def _summary(data):
             ("operational_qty", _("Operational Remaining"), "Blue"),
             ("operational_available_qty", _("Operationally Available"), "Green"),
         ):
+            if any(row.get(fieldname) is None for row in data):
+                continue
             summary.append({
                 "value": sum(flt(row.get(fieldname)) for row in data),
                 "label": f"{label} ({uom})",
@@ -516,6 +526,8 @@ def _tag_detail_summary(data):
             ("operational_qty", _("Operational Remaining"), "Blue"),
             ("operational_available_qty", _("Operationally Available"), "Green"),
         ):
+            if any(row.get(fieldname) is None for row in data):
+                continue
             summary.append({
                 "value": sum(flt(row.get(fieldname)) for row in data),
                 "label": f"{label} ({uom})",
@@ -531,11 +543,44 @@ def _tag_detail_summary(data):
     return summary + wip_cards
 
 
-def _operation_wip_rows(filters):
+def _operation_wip_rows(filters, scope):
     if not frappe.db.table_exists("CFG Kanban Operation Hopper Fill"):
         return []
     from cfg_kanban.services.hopper_inventory import report_rows
-    return report_rows(filters)
+    return report_rows(filters, scope=scope)
+
+
+def _material_visibility(row, scope):
+    if row.pop('_mr_unavailable', 0):
+        for name in MR_FIELDS:
+            row[name] = None
+        scope.warnings.add('Material Run figures are unavailable because complete reservation Read access could not be established.')
+
+
+def _erp_comparison(row, scope):
+    for name in ('erp_actual_qty', 'all_active_tagged_qty', 'untagged_erp_qty', 'tagged_excess_qty'):
+        row[name] = None
+    bins = scope.source('Bin')
+    if not bins:
+        return
+    balances = frappe.db.sql('select actual_qty from `tabBin` where item_code=%s and warehouse=%s '
+        'and name in (' + bins + ')', (row.item_code, row.warehouse), as_dict=True)
+    if len(balances) != 1 or balances[0].actual_qty is None:
+        scope.warnings.add('ERP comparison is unavailable because a unique readable Bin balance was not found.')
+        return
+    row.erp_actual_qty = erp_qty = flt(balances[0].actual_qty)
+    comparison = frappe.db.sql('''select coalesce(sum(case when name in (''' + scope.hu_sql + ''') then current_qty else 0 end),0) as qty,
+        sum(case when name in (''' + scope.hu_sql + ''') then 0 else 1 end) as unreadable
+        from `tabCFG Kanban Handling Unit`
+        where inventory_company=%s and current_warehouse=%s and item_code=%s
+          and tag_kind!='Reusable Container' and identity_state='Active' ''',
+        (row.company, row.warehouse, row.item_code), as_dict=True)[0]
+    if comparison.unreadable:
+        scope.warnings.add('Tagged-versus-ERP comparison is unavailable because tag visibility is incomplete.')
+        return
+    row.all_active_tagged_qty = tagged_qty = flt(comparison.qty)
+    row.untagged_erp_qty = max(erp_qty - tagged_qty, 0)
+    row.tagged_excess_qty = max(tagged_qty - erp_qty, 0)
 
 
 def _operation_wip_summary(data):

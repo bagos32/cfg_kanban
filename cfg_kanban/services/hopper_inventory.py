@@ -3,11 +3,13 @@ import frappe
 from frappe.utils import flt
 
 
-def _rows(filters=None):
+def _rows(filters=None, *, scope=None):
     if not frappe.db.table_exists('CFG Kanban Operation Hopper Fill'):
         return []
     filters=frappe._dict(filters or {})
     conditions=["fill.status in ('Filling','Ready','Empty')"]
+    if scope is not None:
+        conditions.extend(scope.wip())
     values={}
     columns={'company':'fill.company','warehouse':'hu.current_warehouse',
              'item_code':"coalesce(nullif(ow.production_item,''),master.item_code)",
@@ -56,12 +58,12 @@ def hopper_snapshot(unit):
     return active[0] if active else None
 
 
-def report_rows(filters):
+def report_rows(filters, *, scope):
     if (filters.get('inventory_control_mode')=='ERP Stock'
             or filters.get('certificate_posting_status') not in (None,'','Operation WIP')
             or filters.get('process_certificate_set')):
         return []
-    rows=_rows(filters)
+    rows=_rows(filters, scope=scope)
     for row in rows:
         row.update(inventory_control_mode='Operation WIP',certificate_posting_status='Operation WIP',
             handling_unit=row.operation_hopper,container_visible_code=row.handling_unit_id,

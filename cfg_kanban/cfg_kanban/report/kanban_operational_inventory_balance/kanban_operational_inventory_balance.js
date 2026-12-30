@@ -22,6 +22,10 @@ frappe.query_reports["Kanban Operational Inventory Balance"] = {
 		{ fieldname: "include_zero_balance", label: __("Include Empty / Zero Balance"), fieldtype: "Check", default: 0 },
 	],
 	onload(report) {
+        report.ignore_prepared_report = true;
+        report.prepared_report = false;
+        report.prepared_report_name = null;
+        if (report.report_doc) report.report_doc.prepared_report = 0;
         if ((frappe.boot?.user?.can_create || []).includes("CFG Kanban Stock Tag Reconciliation")) {
             report.page.add_inner_button(__("Reconcile Stock Tags"), () => frappe.new_doc(
                 "CFG Kanban Stock Tag Reconciliation", {
@@ -49,6 +53,11 @@ frappe.query_reports["Kanban Operational Inventory Balance"] = {
 			});
 	},
 	formatter(value, row, column, data, default_formatter) {
+        if (data && data[column.fieldname] === null && ["erp_actual_qty", "all_active_tagged_qty",
+            "untagged_erp_qty", "tagged_excess_qty", "material_run_reserved_qty",
+            "material_run_pending_consumed_qty", "operational_qty", "operational_available_qty"].includes(column.fieldname)) {
+            return `<span class="text-muted" title="${__("Unavailable or not applicable; review the report permission message.")}">${__("Unavailable")}</span>`;
+        }
 		const rendered = default_formatter(value, row, column, data);
 		if (!["tag_count", "pending_tag_count"].includes(column.fieldname)
 			|| !data || !Number(value)) return rendered;

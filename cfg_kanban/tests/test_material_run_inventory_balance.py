@@ -19,6 +19,27 @@ class AttrDict(dict):
     __setattr__ = dict.__setitem__
 
 
+class AuthorizedInventoryFixture:
+    """Arithmetic fixtures run as an explicitly unrestricted authorized reader.
+
+    Real authorization/negative cases use the actual scope in its dedicated suite.
+    """
+    hu_sql = 'select name from `tabCFG Kanban Handling Unit`'
+
+    def __init__(self, filters):
+        self.filters, self.warnings = AttrDict(filters or {}), set()
+
+    def source(self, doctype, **kwargs):
+        return 'select name from `tab' + doctype + '`'
+
+    def posted(self): return ['1=1']
+    def pending(self): return []
+    def wip(self): return []
+    def member(self, *args, **kwargs): return '1=1'
+    def finalize(self, columns, data): return data
+    def message(self): return ' '.join(sorted(self.warnings)) or None
+
+
 class TestMaterialRunInventoryBalance(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
@@ -41,8 +62,10 @@ class TestMaterialRunInventoryBalance(unittest.TestCase):
         self.db.execute('insert into `tabItem` values ("RAW", "Raw material", 1)')
         self.db.execute('create table `tabCFG Process Certificate Set` (name text, set_name text, member_codes text)')
         self.db.execute('create table `tabCFG Kanban Operation Material Draw` '
-                        '(source_handling_unit text, status text, drawn_qty real, used_qty real, '
+                        '(name integer primary key autoincrement, source_handling_unit text, status text, drawn_qty real, used_qty real, '
                         'remaining_qty real, material_trace text)')
+        self.db.execute('create table `tabBin` (name text,item_code text,warehouse text,actual_qty real)')
+        self.db.execute("insert into `tabBin` values ('BIN','RAW','Raw Store',1000)")
         frappe = types.ModuleType("frappe")
         frappe._dict = AttrDict
         frappe._ = lambda value: value
@@ -54,7 +77,11 @@ class TestMaterialRunInventoryBalance(unittest.TestCase):
         path = ROOT / "cfg_kanban/report/kanban_operational_inventory_balance/kanban_operational_inventory_balance.py"
         spec = importlib.util.spec_from_file_location("inventory_balance_subject", path)
         self.report = importlib.util.module_from_spec(spec)
-        with patch.dict(sys.modules, {"frappe": frappe, "frappe.utils": utils}):
+        access = types.ModuleType('cfg_kanban.services.inventory_report_access')
+        access.authorize = AuthorizedInventoryFixture
+        access.DRAW = 'CFG Kanban Operation Material Draw'
+        access.MR_FIELDS = ('material_run_reserved_qty','material_run_pending_consumed_qty','operational_qty','operational_available_qty')
+        with patch.dict(sys.modules, {"frappe": frappe, "frappe.utils": utils, access.__name__: access}):
             spec.loader.exec_module(self.report)
         self.add_tag()
 
@@ -82,7 +109,8 @@ class TestMaterialRunInventoryBalance(unittest.TestCase):
                         ') values (' + ','.join('?' for _ in row) + ')', tuple(row.values()))
 
     def draw(self, used=0, remaining=100, status='Open', trace=None, tag='TAG-1'):
-        self.db.execute('insert into `tabCFG Kanban Operation Material Draw` values (?,?,?,?,?,?)',
+        self.db.execute('insert into `tabCFG Kanban Operation Material Draw` '
+                        '(source_handling_unit,status,drawn_qty,used_qty,remaining_qty,material_trace) values (?,?,?,?,?,?)',
                         (tag, status, used+remaining, used, remaining, trace))
 
     def result(self, mode='Summary', **filters):

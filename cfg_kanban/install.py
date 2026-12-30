@@ -39,6 +39,8 @@ def after_install():
     _ensure_mobile_indexes()
     _ensure_custody_indexes()
     _ensure_certificate_settlement_indexes()
+    from cfg_kanban.services.inventory_viewer_setup import ensure_viewer
+    ensure_viewer()
 
 
 def after_migrate():

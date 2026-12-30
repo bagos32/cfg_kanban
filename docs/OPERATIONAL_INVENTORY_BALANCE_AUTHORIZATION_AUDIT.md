@@ -1,6 +1,12 @@
 # Operational Inventory Balance — authorization audit and minimum safe plan
 
-**Status: audit and proposal only. Implementation is awaiting review.**
+**Status: historical authorization audit; approved implementation follows below. Native acceptance is pending.**
+
+**Implementation follow-up:** The owner approved this proposal. Guide 3.00 implements the dedicated
+Viewer role, native source scope and fresh-only report/export controls; native acceptance remains
+pending. See [setup and exact implemented behavior](USER_GUIDE_INVENTORY_VIEWER.md) and
+[acceptance record](TEST_INVENTORY_VIEWER.md). The audit and baseline evidence below are retained
+as the historical review; they describe the code before this correction.
 
 Repository reviewed: `09f65c9d1d64d504f4935de54a5c9a18f8cc166c` — Add Certificate Item Barcode verification.
 The current report is **558 lines**, rather than the 546 lines in the request. All its functions,

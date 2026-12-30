@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 2.99
+**Guide version:** 3.00
 
-**Updated:** Optional printed Item Barcode gate before Certificate Start (code verified; native site and scanner/kiosk acceptance pending)
+**Updated:** Inventory Viewer role and fresh-only Operational Inventory Balance authorization (code verified; native site acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**3.00 Inventory Viewer:** **CFG Kanban Inventory Viewer** supplies dedicated native Read plus Handling Unit Report access, with no new stock-document mutation grants or automatic User role assignments. Operational Inventory Balance now applies current native Company/Warehouse/Item/source and field permissions to posted summaries, Tag Detail, pending certificates, Operation WIP, reservation figures and ERP Bin comparisons before aggregation. Summary cards use authorized results. Viewer-only users need explicit Company User Permissions; Warehouse restrictions and native tree descendants remain enforced. Native managers keep their existing permission matrices and authorized scope. Missing/incomplete optional access displays **Unavailable**, not zero. Direct report API, internal native reads and authorized CSV/Excel exports are fresh-only; saved results, files/aliases and deletion paths are guarded while audit records remain stored. The native slow-report timer cannot enable prepared mode for this report. Employee mirrors never grant native report/stock rights; existing Company-scoped bridges and scanner flows are unchanged. [Role matrix, setup and compatibility](USER_GUIDE_INVENTORY_VIEWER.md) · [Native acceptance](TEST_INVENTORY_VIEWER.md).
 
 **2.99 Printed Item Barcode gate:** Certificate Process Masters can enable **Require Printed Item Barcode Before Start** (`certificate_process_require_item_barcode`, default off). **Item Code Shared by Brands / Print Variants** (`certificate_process_shared_item_code`) requires an explicit Card **Approved Printed Item Barcodes** (`certificate_item_barcode_allowlist`) list; `certificate_print_variant` is a display label. Released Runs freeze the expected Item and rules in `item_barcode_policy_json`. The existing Start dialog checks the printed ERPNext Item Barcode before each exact Stock Tag/bin source, displays **Item Barcode Verified**, and keeps mismatch warnings inline with scanner focus ready. `CFG:CMD:CERTIFICATE_ITEM_BARCODE` re-arms the step; existing quantity, Select 1–10, paging, Confirm/Cancel and Enter/Tab controls remain available. Quantity edits on the same source reuse its proof; changed source/Batch/bin contents invalidate it. Both server start paths check every source before any reservation. Accepted proof is retained in Run/Input `item_barcode_evidence_json` and existing Kanban Events. Pending production remains unposted until its original Manufacture and authorized Repack settle. Work Order operation controls are unchanged. [Setup, exact fields/APIs, scanner steps, scope limits and native acceptance](CERTIFICATE_PRINTED_ITEM_BARCODE.md).
 
@@ -5915,6 +5917,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 3.00 | 30 December 2026 | Added dedicated native Inventory Viewer Read/Report policy, authorization-bound Company/Warehouse/source SQL, current-scope summaries and comparisons, fresh-only report/export/internal reads and protected prepared-result/file audit retention. Existing manager matrices and Company-scoped bridges retained; native acceptance pending. |
 | 2.99 | 27 December 2026 | Added optional release-snapshotted Certificate printed Item Barcode checks, shared-Item Card allowlists, exact-source audit proofs, all-source pre-reservation validation and scanner-led Start/mismatch/quantity/Confirm/Cancel controls. Historical/off workflows and existing settlement/WO controls retained; native site and kiosk acceptance pending. |
 | 2.79 | 17 December 2026 | Added active-tag production output claims with separate incremental declarations, exact Manufacture trace adoption, movement/certification holds until ERP posting, increment-only receipt reversal and exact certificate posting attribution. Existing separate-tag and QC/WO gates retained; live acceptance pending. |
 | 2.78 | 17 December 2026 | Added compatible active-tag top-ups to the shared Certification Card, canonical/repeated group claims, saved destination snapshots, pending movement holds, source-settlement and native-Repack rechecks, and increment-only recovery. Ordinary production declarations unchanged; offline checks do not replace live acceptance. |

@@ -219,6 +219,30 @@ before_install = "cfg_kanban.install.before_install"
 after_install = "cfg_kanban.install.after_install"
 after_migrate = "cfg_kanban.install.after_migrate"
 
+# Fresh-only inventory reports. Every other native report/file delegates unchanged.
+override_whitelisted_methods = {
+    'frappe.desk.query_report.run': 'cfg_kanban.services.inventory_report_routes.run',
+    'frappe.desk.query_report.export_query': 'cfg_kanban.services.inventory_report_routes.export_query',
+    'frappe.core.doctype.prepared_report.prepared_report.make_prepared_report': 'cfg_kanban.services.inventory_report_routes.make_prepared_report',
+    'frappe.core.doctype.prepared_report.prepared_report.download_attachment': 'cfg_kanban.services.inventory_report_routes.download_attachment',
+    'frappe.core.doctype.prepared_report.prepared_report.get_reports_in_queued_state': 'cfg_kanban.services.inventory_report_routes.get_reports_in_queued_state',
+}
+override_doctype_class = {
+    'Report': 'cfg_kanban.services.inventory_report_controllers.CFGInventoryReport',
+    'File': 'cfg_kanban.services.inventory_report_controllers.CFGInventoryFile',
+    'Prepared Report': 'cfg_kanban.services.inventory_report_controllers.CFGInventoryPreparedReport',
+}
+has_permission['Prepared Report'] = 'cfg_kanban.services.inventory_report_routes.prepared_has_permission'
+has_permission['File'] = 'cfg_kanban.services.inventory_report_routes.file_has_permission'
+permission_query_conditions['Prepared Report'] = 'cfg_kanban.services.inventory_report_routes.prepared_query_conditions'
+permission_query_conditions['File'] = 'cfg_kanban.services.inventory_report_routes.file_query_conditions'
+doc_events.setdefault('Prepared Report', {})['before_insert'] = 'cfg_kanban.services.inventory_report_routes.protect_prepared'
+doc_events.setdefault('File', {}).update({
+    'before_insert': 'cfg_kanban.services.inventory_report_routes.protect_file',
+    'validate': 'cfg_kanban.services.inventory_report_routes.protect_file',
+})
+doc_events.setdefault('Report', {})['validate'] = 'cfg_kanban.services.inventory_report_routes.protect_report'
+
 # Dedicated browser displays: headers apply to success and error responses.
 after_request = ["cfg_kanban.services.network_display.after_request", "cfg_kanban.services.mobile_identity.after_request"]
 
