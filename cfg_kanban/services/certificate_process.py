@@ -59,6 +59,7 @@ def release_certificate_process(signal_name):
         "output_warehouse": master.destination_warehouse or master.source_warehouse,
         "posting_mode": master.certificate_process_posting_mode,
         "unified_inputs": int(master.get("certificate_process_input_mode") == "Stock and Declared Output"),
+        "output_destination_json": json.dumps({"version": 1, "required": True}) if master.get("certificate_process_input_mode") == "Stock and Declared Output" else None,
         "idempotency_key": canonical_key("certificate-process-run", signal.kanban_cycle),
     })
     if getattr(run,"unified_inputs",0) or certificate_item_barcode.required(run):
@@ -109,6 +110,8 @@ def get_certificate_process_context(cycle_name, operator_session_token=None):
         profile, _ = _require_run_operator(run, operator_session_token)
         certificate_inputs.assert_scope(run, profile)
         extra.update(certificate_inputs.context(run))
+        extra["output_destination_check"] = True
+        extra["output_destination"] = frappe.parse_json(run.get("output_destination_json") or "{}")
     public_run = run.as_dict()
     public_run.pop("settlement_authorization_json", None)
     return {
@@ -141,7 +144,7 @@ def get_certificate_process_context(cycle_name, operator_session_token=None):
 
 @frappe.whitelist(methods=["POST"])
 def start_certificate_process(cycle_name, source_scan, qty, event_token,
-                              operator_session_token=None, sources=None, barcode_verification=None):
+                              operator_session_token=None, sources=None, barcode_verification=None, output_destination=None):
     profile, session = require_operator(operator_session_token, "start")
     run = _locked_run(cycle_name)
     profile, session = _require_run_operator(run, operator_session_token, "start")
@@ -149,7 +152,7 @@ def start_certificate_process(cycle_name, source_scan, qty, event_token,
         from cfg_kanban.services import certificate_inputs
         master = frappe.get_doc("CFG Kanban Master", run.kanban_master)
         certificate_inputs.start_inputs(run, master, sources or [{"scan_value": source_scan, "qty": qty}],
-            event_token, profile, session)
+            event_token, profile, session, output_destination=output_destination)
         return get_certificate_process_context(cycle_name, operator_session_token)
     if run.status == "In Progress":
         return get_certificate_process_context(cycle_name, operator_session_token)
@@ -216,7 +219,7 @@ def complete_certificate_process(cycle_name, good_qty, reject_qty=0,
                                  output_tag_scan=None, output_batch=None,
                                  printed_expiry=None, first_output_serial=None,
                                  last_output_serial=None, event_token=None,
-                                 operator_session_token=None, captured_data=None):
+                                 operator_session_token=None, captured_data=None, destination_acknowledgement=None):
     profile, session = require_operator(operator_session_token, "complete")
     run = _locked_run(cycle_name)
     profile, session = _require_run_operator(run, operator_session_token, "complete")
@@ -227,7 +230,7 @@ def complete_certificate_process(cycle_name, good_qty, reject_qty=0,
         if run.status == "In Progress":
             report_certificate_process_progress(cycle_name, good_qty, reject_qty, output_tag_scan,
                 output_batch, printed_expiry, first_output_serial, last_output_serial,
-                event_token, operator_session_token, captured_data)
+                event_token, operator_session_token, captured_data, destination_acknowledgement)
         return close_consolidated_certificate_process(cycle_name, event_token, operator_session_token)
     if run.status not in ("In Progress", "Awaiting ERP Submission"):
         frappe.throw(f"Certificate Process cannot complete while it is {run.status}")
@@ -313,7 +316,8 @@ def complete_certificate_process(cycle_name, good_qty, reject_qty=0,
 def record_certificate_process_progress(
         cycle_name, good_qty, reject_qty=0, output_tag_scan=None,
         output_batch=None, printed_expiry=None, first_output_serial=None,
-        last_output_serial=None, event_token=None, operator_session_token=None, captured_data=None):
+        last_output_serial=None, event_token=None, operator_session_token=None, captured_data=None,
+        destination_acknowledgement=None):
     """UI outcome envelope: only rolled-back, absent events permit correction.
 
     Unexpected errors propagate and remain ambiguous to the client. Existing-token
@@ -332,7 +336,7 @@ def record_certificate_process_progress(
         context = report_certificate_process_progress(
             cycle_name, good_qty, reject_qty, output_tag_scan, output_batch,
             printed_expiry, first_output_serial, last_output_serial,
-            event_token, operator_session_token, captured_data,
+            event_token, operator_session_token, captured_data, destination_acknowledgement,
         )
     except frappe.ValidationError:
         frappe.db.rollback(save_point=savepoint)
@@ -347,7 +351,8 @@ def record_certificate_process_progress(
 def report_certificate_process_progress(
         cycle_name, good_qty, reject_qty=0, output_tag_scan=None,
         output_batch=None, printed_expiry=None, first_output_serial=None,
-        last_output_serial=None, event_token=None, operator_session_token=None, captured_data=None):
+        last_output_serial=None, event_token=None, operator_session_token=None, captured_data=None,
+        destination_acknowledgement=None):
     profile, session = require_operator(operator_session_token, "complete")
     run = _locked_run(cycle_name)
     profile, session = _require_run_operator(run, operator_session_token, "complete")
@@ -371,6 +376,9 @@ def report_certificate_process_progress(
     )
     if capture_values:
         request_fingerprint = canonical_key(request_fingerprint, certificate_data.model.canonical(capture_values))
+    if destination_acknowledgement:
+        request_fingerprint = canonical_key(request_fingerprint,
+            json.dumps(frappe.parse_json(destination_acknowledgement), sort_keys=True, default=str))
     key = canonical_key("certificate-process-progress", run.name, event_token)
     existing = frappe.db.get_value(
         "CFG Certificate Process Progress", {"idempotency_key": key},
@@ -416,7 +424,7 @@ def report_certificate_process_progress(
     result_set = _result_certificate_set(_capture_master(run, master) if getattr(run, "certificate_data_schema_json", None) else master, run.source_certificate_set)
     if run.result_certificate_set and run.result_certificate_set != result_set.name:
         frappe.throw("Certificate output rules changed after partial progress started")
-    output_identity = certificate_inputs.output_identity(run, output_tag_scan, result_set.name, resolved_batch, printed_expiry, profile, session) if unified else _progress_output_identity(
+    output_identity = certificate_inputs.output_identity(run, output_tag_scan, result_set.name, resolved_batch, printed_expiry, profile, session, destination_acknowledgement) if unified else _progress_output_identity(
         run, source, output_tag_scan, result_set.name, resolved_batch
     )
     if unified:
@@ -873,7 +881,7 @@ def _capture_master(run, master):
     return frozen
 
 
-def _result_certificate_set(master, source_set_name):
+def _result_certificate_set(master, source_set_name, *, create=True):
     source_members = {}
     if source_set_name:
         source_set = frappe.get_doc("CFG Process Certificate Set", source_set_name)
@@ -905,6 +913,8 @@ def _result_certificate_set(master, source_set_name):
     existing = frappe.db.get_value("CFG Process Certificate Set", {"signature_hash": signature}, "name")
     if existing:
         return frappe.get_doc("CFG Process Certificate Set", existing)
+    if not create:
+        return None
     return frappe.get_doc({
         "doctype": "CFG Process Certificate Set", "active": 1,
         "members": [{"certificate_type": name} for name in sorted(members)],

@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 3.03
+**Guide version:** 3.04
 
-**Updated:** Opt-in v15 back-to-back intercompany ordering and non-Batch exact production (native dev acceptance pending)
+**Updated:** Read-only Certification receiving-tag review before Start (native kiosk acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**3.04 Certification receiving-tag review:** In the existing shared **Start Certificate Process** dialog, select sources/quantities, then scan **Certificate Output Tag** (`CFG:CMD:CERTIFICATE_OUTPUT_TAG`) and the intended receiving tag before Start. The first pending top-up onto active stock now compares the incoming and existing original Work Orders through actual declaration/stock genealogy, even when the Certificate Cycle's WO is blank and expiry dates match. A mismatch names the tag, quantity and both WOs. **1. Use Separate Tag** is first; inputs stay selected while the replacement is scanned. **2. Continue With Standalone Top-Up** is available only when permitted and requires an explicit choice. Unknown/mixed genealogy requires a separate tag. Select 1–10, Confirm and Cancel reuse the existing scanner controls; focus is restored after warnings, scans and cancellation. Preview creates no claim, reservation or ERP posting. The acknowledgement is bound to the exact sources/tag/genealogy and rechecked under the destination lock when progress claims output. Existing pool join, Batch, expiry, certificate, exact-source and ERP-settlement gates remain in force. Already recorded claims/history are unchanged. [Operator steps, exact fields/API and dev acceptance](CERTIFICATE_RECEIVING_TAG_REVIEW.md).
 
 **3.03 Back-to-back Order to Make:** An administrator-configured, disabled-by-default policy links a seller SO to one internal PO and manufacturer SO using native ERP authority and durable exact source-line claims. Finance approval, narrow execution User and Company scope are required before enabling. The manufacturer Demand waits for separate approval; **Sales Order Exact Quantity** uses no Batch, existing-FG substitution or cross-order pooling. Native partial Manufacture, exact tags/bins, certification and linked intercompany DN/PR preserve traceability. No route, User assignment, historical replay, production or invoice is created by migration. [Configuration and safeguards](BACK_TO_BACK_ORDER_TO_MAKE.md) · [Dev setup/pilot](USER_GUIDE_BACK_TO_BACK_ORDER_TO_MAKE.md) · [Pending native acceptance](TEST_BACK_TO_BACK_ORDER_TO_MAKE.md).
 

@@ -126,6 +126,14 @@ class Harness(unittest.TestCase):
                 if matches(row,name if isinstance(name,dict) else {'name':name}):row.update(copy.deepcopy(values))
         def sql(query,args=None,as_dict=False):
             dt=query.split('`tab')[1].split('`')[0]
+            if '/* certificate genealogy current */' in query:
+                import re
+                self.assertTrue(query.endswith('for update nowait'))
+                predicates=re.findall(r'`([^`]+)`([=>])%s',query.split(' where ',1)[1])
+                self.assertEqual(len(predicates),len(args))
+                fields=re.findall(r'`([^`]+)`',query.split(' from ',1)[0])
+                filters={field:value if op=='=' else [op,value] for (field,op),value in zip(predicates,args)}
+                return get_all(dt,filters=filters,fields=fields)
             if 'where name=%s for update' in query:
                 name=args[0] if isinstance(args,tuple) else args
                 if getattr(self.local,'transaction',False):
@@ -147,7 +155,7 @@ class Harness(unittest.TestCase):
                 return [Row(qty=row.qty-row.get('released_qty',0)) for row in self.data.get(INPUT,{}).values() if row.source_declaration==args[0] and row.status in args[1:]]
             raise AssertionError(query)
         def parse(value):return json.loads(value) if isinstance(value,str) else value
-        self.frappe=types.ModuleType('frappe');self.frappe.PermissionError=ValueError;self.frappe._dict=Row;self.frappe.parse_json=parse;self.frappe.get_doc=doc;self.frappe.get_all=get_all
+        self.frappe=types.ModuleType('frappe');self.frappe.PermissionError=ValueError;self.frappe.ValidationError=ValueError;self.frappe._dict=Row;self.frappe.parse_json=parse;self.frappe.get_doc=doc;self.frappe.get_all=get_all
         self.frappe.db=types.SimpleNamespace(get_value=get_value,get_all=get_all,set_value=set_value,exists=exists,sql=sql,table_exists=lambda dt:dt in self.data)
         self.frappe.get_meta=lambda dt:Row(has_field=lambda field:True)
         self.frappe.whitelist=lambda *a,**kw:lambda f:f
@@ -215,6 +223,11 @@ class Harness(unittest.TestCase):
         pool_patch.start();self.addCleanup(pool_patch.stop)
         pool_package=patch.multiple(package,certificate_output_pool=self.pool,create=True)
         pool_package.start();self.addCleanup(pool_package.stop)
+        self.destination=load('output_preview')
+        destination_patch=patch.dict(sys.modules,{'cfg_kanban.services.certificate_output_preview':self.destination})
+        destination_patch.start();self.addCleanup(destination_patch.stop)
+        destination_package=patch.multiple(package,certificate_output_preview=self.destination,create=True)
+        destination_package.start();self.addCleanup(destination_package.stop)
         self.capture=load('data')
         capture_patch=patch.dict(sys.modules,{'cfg_kanban.services.certificate_data':self.capture})
         capture_patch.start();self.addCleanup(capture_patch.stop)

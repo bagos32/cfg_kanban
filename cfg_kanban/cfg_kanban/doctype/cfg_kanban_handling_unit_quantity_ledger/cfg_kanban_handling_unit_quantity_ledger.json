@@ -7,7 +7,7 @@
   {"fieldname":"idempotency_key","label":"Idempotency Key","fieldtype":"Data","reqd":1,"unique":1,"read_only":1,"hidden":1},
   {"fieldname":"handling_section","label":"Physical Identities","fieldtype":"Section Break"},
   {"fieldname":"source_handling_unit","label":"Source Handling Unit","fieldtype":"Link","options":"CFG Kanban Handling Unit","read_only":1,"in_list_view":1,"in_standard_filter":1},
-  {"fieldname":"destination_handling_unit","label":"Destination Handling Unit","fieldtype":"Link","options":"CFG Kanban Handling Unit","read_only":1,"in_list_view":1,"in_standard_filter":1},
+  {"fieldname":"destination_handling_unit","search_index":1,"label":"Destination Handling Unit","fieldtype":"Link","options":"CFG Kanban Handling Unit","read_only":1,"in_list_view":1,"in_standard_filter":1},
   {"fieldname":"item_code","label":"Item","fieldtype":"Link","options":"Item","read_only":1,"in_list_view":1,"in_standard_filter":1},
   {"fieldname":"batch_no","label":"Batch","fieldtype":"Link","options":"Batch","read_only":1,"in_standard_filter":1},
   {"fieldname":"quantity_section","label":"Quantity","fieldtype":"Section Break"},

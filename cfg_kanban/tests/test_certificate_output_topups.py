@@ -34,6 +34,12 @@ class CertificateOutputTopupTests(Harness):
         output.canonical_output_code = lambda code: resolve(code).get('visible_code', code)
         self.stock('BIN', 40, tag_kind='Main Stock Tag')
         self.data[HU]['BIN'].process_certificate_set = 'RESULT'
+        # Existing-stock top-up fixtures now prove one original WO on both
+        # sides. Unknown genealogy has its own new rejection regressions.
+        self.data['Work Order']['WO'].update(company='CO', production_item='ITEM')
+        for unit in ('STOCK', 'BIN'):
+            self.add(base.DECL, unit+'-ORIGIN', status='Posted', work_order='WO', handling_unit=unit, qty=1)
+
         self.add('CFG Process Certificate Set', 'RESULT', members=[Row(certificate_type='CERT', revision_snapshot=1)])
         self.snapshot = lambda unit: {field: unit.get(field) for field in
             ('name', 'handling_unit_id', 'item_code', 'stock_uom', 'inventory_company', 'current_warehouse',
@@ -285,6 +291,8 @@ class CertificateOutputTopupTests(Harness):
 
     def test_parallel_runs_have_one_winner_for_one_existing_output_tag(self):
         other = self.add(RUN, 'OTHER', **{k:v for k,v in self.data[RUN]['RUN'].items() if k not in ('doctype','name')})
+        self.start([dict(scan_value='STOCK', qty=50)])
+        self.start([dict(scan_value='STOCK', qty=50)], run=other)
         start = threading.Barrier(2)
         def lock_identity(code):
             self.subject._lock(HU, code)

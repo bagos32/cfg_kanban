@@ -386,7 +386,10 @@ class DeferredTests(Harness):
         self.data['Work Order']['WO'].qty=100
         self.data[HU]['STOCK'].update(current_qty=20,available_qty=20)
         self.stock('BIN',5,tag_kind='Main Stock Tag')
-        self.data[HU]['BIN'].process_certificate_set='RESULT'
+        self.data['Work Order']['WO'].update(company='CO', production_item='ITEM')
+        self.add('Stock Entry','EARLIER-MAN',purpose='Manufacture',docstatus=1,work_order='WO',items=[])
+        self.data[HU]['BIN'].update(process_certificate_set='RESULT',
+            origin_reference_doctype='Stock Entry',origin_reference_name='EARLIER-MAN')
         self.add('CFG Process Certificate Set','RESULT',members=[])
         self.add(RUN,'EARLIER',status='Completed',good_qty=5,repack_stock_entry='EARLIER-REPACK')
         self.add('Stock Entry','EARLIER-REPACK',purpose='Repack',docstatus=1,items=[])

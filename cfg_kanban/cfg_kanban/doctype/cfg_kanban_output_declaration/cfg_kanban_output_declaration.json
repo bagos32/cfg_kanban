@@ -153,6 +153,7 @@
   },
   {
    "fieldname": "handling_unit",
+   "search_index": 1,
    "label": "Posted Stock Tag",
    "fieldtype": "Link",
    "read_only": 1,

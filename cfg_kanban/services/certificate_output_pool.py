@@ -66,12 +66,58 @@ def members(pool):
         'order by pool_sequence,name for update', (pool.root_output, pool.name), as_dict=True)
 
 
-def _source_orders(unit, seen=None):
+class CertificateGenealogyBusyError(frappe.ValidationError):
+    """A current contribution read cannot safely wait behind another writer."""
+
+
+def _genealogy_rows(doctype, filters, fields, current=False):
+    if not current:
+        return frappe.get_all(doctype, filters=filters, fields=fields, order_by='name asc', limit_page_length=0)
+    # A progress request may already have a repeatable-read snapshot before it
+    # obtains the physical tag lock. Use current reads for contribution rows so
+    # a newly posted genealogy increment cannot hide behind that old snapshot.
+    # Do not lock another Certificate Run behind this tag (workers lock Run first).
+    clauses, values = [], []
+    for field, value in filters.items():
+        operator = '='
+        if isinstance(value, (list, tuple)):
+            operator, value = value
+            if operator != '>':
+                frappe.throw('Unsupported genealogy comparison')
+        clauses.append('`'+field+'`'+operator+'%s')
+        values.append(value)
+    try:
+        return frappe.db.sql('select '+','.join('`'+field+'`' for field in fields)+
+            ' from `tab'+doctype+'` where '+' and '.join(clauses)+
+            ' order by name /* certificate genealogy current */ for update nowait', tuple(values), as_dict=True)
+    except Exception as error:
+        # MariaDB/MySQL report NOWAIT contention as 1205/3572. Frappe can wrap
+        # the driver error; keep unrelated database/programming failures intact.
+        cause = error
+        for _ in range(4):
+            args = getattr(cause, 'args', ())
+            if args and args[0] in (1205, 3572):
+                raise CertificateGenealogyBusyError(
+                    'Receiving stock genealogy is being updated. Review the tag again before confirming.') from error
+            nested = args[0] if args and isinstance(args[0], BaseException) else None
+            cause = getattr(cause, '__cause__', None) or nested
+            if cause is None:
+                break
+        raise
+
+
+def _source_orders(unit, seen=None, evidence=None, current=False):
     """Use actual genealogy; never infer a WO from Item or a similar tag."""
     seen = set(seen or ())
     if unit.name in seen or len(seen) >= 32:
         frappe.throw('Source Work Order genealogy is ambiguous; use a separate output tag')
     seen.add(unit.name)
+    if evidence is not None:
+        evidence.append(dict(kind='stock', **{key: unit.get(key) for key in (
+            'name', 'handling_unit_id', 'inventory_company', 'item_code', 'stock_uom', 'current_warehouse',
+            'current_qty', 'reserved_qty', 'identity_state', 'quality_state', 'batch_no', 'expiry_date',
+            'process_certificate_set', 'parent_handling_unit', 'origin_reference_doctype',
+            'origin_reference_name', 'origin_reference_row', 'work_order', 'modified')}))
     # work_order on a Handling Unit is an editable context hint. It cannot be
     # the sole authority for sharing physical material across certification Runs.
     orders = set()
@@ -80,57 +126,71 @@ def _source_orders(unit, seen=None):
         entry = frappe.get_doc('Stock Entry', origin)
         if entry.docstatus != 1:
             frappe.throw('Source stock document is not submitted')
+        if evidence is not None:
+            evidence.append(dict(kind='stock-entry', name=entry.name, docstatus=entry.docstatus,
+                work_order=entry.get('work_order'), modified=entry.get('modified')))
         if entry.get('work_order'):
             orders.add(entry.work_order)
     elif origin and origin_type == material.RUN:
         source_run = frappe.get_doc(material.RUN, origin)
         for claim in material.inputs(source_run):
             if claim.status != 'Cancelled':
-                orders.update(_claim_orders(claim, seen))
+                orders.update(_claim_orders(claim, seen, evidence, current))
     parents = {unit.get('parent_handling_unit')}
     if origin_type == material.HU:
         parents.add(origin)
     for parent in sorted(parents - {None, '', unit.name}):
-        orders.update(_source_orders(frappe.get_doc(material.HU, parent), seen))
+        orders.update(_source_orders(frappe.get_doc(material.HU, parent), seen, evidence, current))
     # A tag's original WO is not proof that later top-ups came from that WO.
     # Include every retained production/certification contribution. Ambiguous
     # mixed-origin stock is deliberately ineligible for this same-WO feature.
-    for row in frappe.get_all(material.DECLARATION, filters={'handling_unit': unit.name, 'status': 'Posted'},
-            fields=['work_order'], limit_page_length=0):
+    for row in _genealogy_rows(material.DECLARATION, {'handling_unit': unit.name, 'status': 'Posted'},
+            ['name', 'work_order'], current):
+        if evidence is not None:
+            evidence.append(dict(row))
         if row.work_order:
             orders.add(row.work_order)
     if frappe.db.table_exists('CFG Kanban Production Output Claim'):
-        for row in frappe.get_all('CFG Kanban Production Output Claim', filters={'stock_tag': unit.name, 'status': 'ERP Posted'},
-                fields=['work_order'], limit_page_length=0):
+        for row in _genealogy_rows('CFG Kanban Production Output Claim', {'stock_tag': unit.name, 'status': 'ERP Posted'},
+                ['name', 'work_order'], current):
+            if evidence is not None:
+                evidence.append(dict(row))
             if row.work_order:
                 orders.add(row.work_order)
-    runs = {row.certificate_process_run for row in frappe.get_all(material.OUTPUT,
-        filters={'handling_unit': unit.name, 'status': 'ERP Posted'}, fields=['certificate_process_run'], limit_page_length=0)}
+    runs = {row.certificate_process_run for row in _genealogy_rows(material.OUTPUT,
+        {'handling_unit': unit.name, 'status': 'ERP Posted'}, ['certificate_process_run'], current)}
     runs.discard(origin if origin_type == material.RUN else None)
     for name in sorted(runs):
         for claim in material.inputs(frappe.get_doc(material.RUN, name)):
             if claim.status != 'Cancelled':
-                orders.update(_claim_orders(claim, seen))
+                orders.update(_claim_orders(claim, seen, evidence, current))
     if frappe.db.table_exists('CFG Kanban Handling Unit Quantity Ledger'):
-        for row in frappe.get_all('CFG Kanban Handling Unit Quantity Ledger',
-                filters={'destination_handling_unit': unit.name, 'destination_qty_delta': ['>', 0]},
-                fields=['source_handling_unit'], limit_page_length=0):
+        for row in _genealogy_rows('CFG Kanban Handling Unit Quantity Ledger',
+                {'destination_handling_unit': unit.name, 'destination_qty_delta': ['>', 0]},
+                ['name', 'source_handling_unit', 'destination_qty_delta', 'reference_doctype', 'reference_name'], current):
+            if evidence is not None:
+                evidence.append(dict(row))
             if row.source_handling_unit and row.source_handling_unit != unit.name:
-                orders.update(_source_orders(frappe.get_doc(material.HU, row.source_handling_unit), seen))
+                orders.update(_source_orders(frappe.get_doc(material.HU, row.source_handling_unit), seen, evidence, current))
     if unit.get('work_order') and orders and unit.work_order not in orders:
         frappe.throw('Tag Work Order differs from its actual stock genealogy; reconcile first')
     return orders
 
 
-def _claim_orders(claim, seen=None):
+def _claim_orders(claim, seen=None, evidence=None, current=False):
     if claim.source_declaration:
         declaration = frappe.get_doc(material.DECLARATION, claim.source_declaration)
+        if evidence is not None:
+            evidence.append(dict(kind='declaration', **{key: declaration.get(key) for key in (
+                'name', 'work_order', 'company', 'item_code', 'stock_uom', 'warehouse', 'qty',
+                'planned_batch', 'source_progress', 'source_material_run', 'physical_container',
+                'tag_code', 'container_code', 'bundle_increments_json', 'output_certificate_data_json')}))
         return {declaration.work_order} - {None, ''}
     name = claim.source_handling_unit or claim.bound_handling_unit
     if not name:
         return set()
     unit = frappe.get_doc(material.HU, name)
-    orders = _source_orders(unit, seen)
+    orders = _source_orders(unit, seen, evidence, current)
     snapshot = frappe.parse_json(claim.source_snapshot_json or '{}')
     if snapshot.get('work_order') and snapshot['work_order'] not in orders:
         frappe.throw('Source Work Order differs from its captured genealogy; reconcile first')
@@ -175,7 +235,7 @@ def _assert_scope(pool, run, result_set, batch, expiry):
             'Batch, certificate revision, shared inherited fields and expiry; use a separate output tag')
 
 
-def join(run, code, result_set, batch, expiry, prior, profile=None, session=None):
+def join(run, code, result_set, batch, expiry, prior, profile=None, session=None, destination_review=None):
     """Called only under the existing canonical identity lock, before any report."""
     if not installed():
         frappe.throw('This output tag is claimed by another certification work. Migrate CFG Kanban before sharing it')
@@ -240,7 +300,8 @@ def join(run, code, result_set, batch, expiry, prior, profile=None, session=None
         output_pool=pool.name, pool_sequence=sequence, output_tag_mode=MODE,
         result_certificate_set=result_set, output_batch=batch, printed_expiry=expiry,
         handling_unit=pool.handling_unit, output_tag_qty_before=pool.current_qty,
-        output_identity_snapshot=pool.current_identity_json))
+        output_identity_snapshot=pool.current_identity_json,
+        destination_acknowledgement_json=_json(destination_review) if destination_review else None))
     from frappe.utils import now_datetime
     group.claimed_on = now_datetime()
     validate_destination(run, group, pool)

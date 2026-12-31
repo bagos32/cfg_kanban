@@ -492,7 +492,11 @@ class PendingPoolTests(deferred_tests.DeferredTests):
     def test_existing_destination_with_unknown_or_different_wo_cannot_be_pooled(self):
         self.stock('OUT',40,tag_kind='Main Stock Tag',work_order='OTHER-WO')
         self.data[HU]['OUT'].process_certificate_set='RESULT'
-        self.physical();self.next_run()
+        # Reproduce an already-recorded pre-upgrade standalone claim. New first
+        # claims reject this unverified destination before it gets this far.
+        with patch.object(self.destination, 'accept_claim', return_value=None):
+            self.physical()
+        self.next_run()
         with self.assertRaisesRegex(ValueError,'Existing destination stock'):self.report_for('SECOND')
         self.assertFalse(self.data[POOL])
 

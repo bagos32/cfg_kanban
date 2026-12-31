@@ -425,7 +425,7 @@ def _scanner_command_catalog(quantity_steps=None, number_steps=None):
             ("Certificate Settlement: Scan Supervisor Reason", "CFG:CMD:CERTIFICATE_SETTLEMENT_REASON", ""),
             ("Submit Certificate Repack", "CFG:CMD:SUBMIT_CERTIFICATE_PROCESS", ""),
             ("Cancel Certificate Process", "CFG:CMD:CANCEL_CERTIFICATE_PROCESS", ""),
-            ("Certificate: Scan Output Tag Next", "CFG:CMD:CERTIFICATE_OUTPUT_TAG", ""),
+            ("Certificate: Scan Output Tag Next", "CFG:CMD:CERTIFICATE_OUTPUT_TAG", "Before shared Start, review the intended receiving tag against selected source Work Orders. Select 1 uses a separate tag; Select 2 explicitly accepts a permitted standalone top-up. Confirm applies the choice; Confirm again starts. Also selects output during progress. Cancel keeps sources unchanged."),
             ("Certificate: Scan Batch Next", "CFG:CMD:CERTIFICATE_BATCH", ""),
             ("Certificate: Select Data Field", "CFG:CMD:CERTIFICATE_DATA", ""),
             ("Receipt: Review and Verify Inherited Certificate Fields", "CFG:CMD:RECEIPT_VERIFY_BINDINGS", ""),

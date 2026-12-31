@@ -185,13 +185,15 @@ def preview_certificate_input(cycle_name, scan_value, qty, operator_session_toke
                 source_declaration=source['declaration'].name if source['declaration'] else None, **barcode_evidence)
 
 
-def start_inputs(run, master, rows, event_token, profile, session):
+def start_inputs(run, master, rows, event_token, profile, session, output_destination=None):
     from cfg_kanban.services import certificate_process as process
     assert_scope(run, profile)
     if not isinstance(event_token, str) or not event_token.strip():
         frappe.throw('A stable Start token is required')
     rows = _checked(model.normalise_sources, frappe.parse_json(rows) if isinstance(rows, str) else rows)
     fingerprint = canonical_key('certificate-shared-inputs', rows)
+    if output_destination:
+        fingerprint = canonical_key(fingerprint, frappe.parse_json(output_destination))
     if run.status != 'Ready':
         if run.start_fingerprint == fingerprint and run.status not in ('Cancelled', 'Exception'):
             return
@@ -248,6 +250,8 @@ def start_inputs(run, master, rows, event_token, profile, session):
         frappe.throw('One certification work requires compatible source Batches and resulting Certificate Sets. Do not pool incompatible sources')
     if len(selected) > 1 and any(value.action == 'Retain' for value in master.certificate_output_rules):
         frappe.throw('Retain rules require one exact source certificate identity in this work')
+    from cfg_kanban.services.certificate_output_preview import accept_start
+    destination_review = accept_start(run, rows, resolved, output_destination, profile, session)
     for index, row, source, result_set in selected:
         doc = dict(doctype=INPUT, status='Reserved' if source['unit'] else 'Pending ERP',
             certificate_process_run=run.name, company=run.company, item_code=run.item_code, stock_uom=run.stock_uom,
@@ -275,6 +279,8 @@ def start_inputs(run, master, rows, event_token, profile, session):
                operator=profile.employee, operator_session=session.name,
                payload={'source_kind': source['kind'], 'source_declaration': claim.source_declaration,
                         'source_handling_unit': claim.source_handling_unit})
+    if destination_review:
+        run.db_set('output_destination_json', _json(destination_review))
     run.db_set(dict(status='In Progress', selected_qty=total, source_batch=next(iter(batches)) or None,
         source_handling_unit=selected[0][2]['unit'].name if selected[0][2]['unit'] else None,
         source_certificate_set=selected[0][2]['certificate_set'], result_certificate_set=next(iter(result_sets)),
@@ -463,7 +469,7 @@ def _validate_outputs(run):
             certificate_group_data(run, group)
 
 
-def output_identity(run, scan, result_set, batch, expiry, profile=None, session=None):
+def output_identity(run, scan, result_set, batch, expiry, profile=None, session=None, destination_acknowledgement=None):
     from cfg_kanban.services import certificate_process as process
     from cfg_kanban.services.output_declarations import canonical_output_code, reservation, lock_identity
     code = canonical_output_code(scan)
@@ -475,8 +481,12 @@ def output_identity(run, scan, result_set, batch, expiry, profile=None, session=
     own = [row for row in rows if row.certificate_process_run == run.name]
     if len(own) > 1:
         frappe.throw('This Run has ambiguous output claims; reconcile before continuing')
+    destination_review = None
     if rows and not own:
-        group = pool.join(run, code, result_set, batch, expiry, rows, profile=profile, session=session)
+        if destination_acknowledgement or run.get('output_destination_json'):
+            from cfg_kanban.services.certificate_output_preview import accept_claim
+            destination_review = accept_claim(run, code, destination_acknowledgement)
+        group = pool.join(run, code, result_set, batch, expiry, rows, profile=profile, session=session, destination_review=destination_review)
         return _output_identity(group)
     existing = own[0].name if own else None
     if existing:
@@ -501,7 +511,8 @@ def output_identity(run, scan, result_set, batch, expiry, profile=None, session=
         group = frappe.get_doc(dict(doctype=OUTPUT, status='Pending', certificate_process_run=run.name,
             company=run.company, tag_code=code, active_tag_key=key, result_certificate_set=result_set,
             output_batch=batch, printed_expiry=expiry, claimed_on=now_datetime(),
-            output_tag_mode='Merge Existing' if destination else 'New Tag', handling_unit=destination))
+            output_tag_mode='Merge Existing' if destination else 'New Tag', handling_unit=destination,
+            destination_acknowledgement_json=_json(destination_review) if destination_review else None))
         if destination:
             unit, snapshot = _merge_output(run, group, check_snapshot=False)
             group.output_tag_qty_before = flt(unit.current_qty)
@@ -510,6 +521,9 @@ def output_identity(run, scan, result_set, batch, expiry, profile=None, session=
             process._validate_pending_unused_output_tag(code)
             if identity.get('issued_company') and identity['issued_company']!=run.company:
                 frappe.throw('Output tag was issued to another Company')
+        from cfg_kanban.services.certificate_output_preview import accept_claim
+        destination_review = accept_claim(run, code, destination_acknowledgement)
+        group.destination_acknowledgement_json = _json(destination_review) if destination_review else None
         with writing():
             group.insert(ignore_permissions=True)
     return _output_identity(group)

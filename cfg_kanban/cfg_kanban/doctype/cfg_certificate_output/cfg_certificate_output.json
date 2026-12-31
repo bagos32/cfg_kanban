@@ -24,7 +24,8 @@
   "certificate_data_json",
   "output_pool",
   "pool_sequence",
-  "settlement_qty_before"
+  "settlement_qty_before",
+  "destination_acknowledgement_json"
  ],
  "fields": [
   {
@@ -174,6 +175,14 @@
    "label": "ERP Quantity Before This Settlement",
    "fieldtype": "Float",
    "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "destination_acknowledgement_json",
+   "label": "Receiving Tag Review Evidence",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "hidden": 1,
    "no_copy": 1
   }
  ],
