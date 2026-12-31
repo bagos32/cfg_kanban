@@ -12,3 +12,16 @@
 .cfg-custody-panel article { border-bottom: 1px solid var(--border-color); padding: .5rem; }
 .cfg-custody-dialog .modal-dialog,.cfg-custody-confirmation .modal-dialog { width: 96vw; max-width: 1100px; }
 .cfg-custody-choices { background: var(--subtle-fg); padding: .7rem; margin: .4rem 0; }
+
+
+// Read-only genealogy uses the existing Page; protected facts stay in the provider.
+.cfg-genealogy-scanner, .cfg-genealogy-result > .frappe-card,
+.cfg-genealogy-columns > .frappe-card { padding: 16px; margin-bottom: 14px; }
+.cfg-genealogy-scan-row, .genealogy-paging { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cfg-genealogy-scan-row input { flex: 1 1 220px; }
+.cfg-genealogy-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 14px 0; }
+.cfg-genealogy-facts strong, .cfg-genealogy-facts small { display: block; overflow-wrap: anywhere; }
+.cfg-genealogy-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.cfg-genealogy-result .open-unit { margin: 4px; white-space: normal; text-align: left; }
+.cfg-genealogy-table td { max-width: 340px; overflow-wrap: anywhere; }
+@media (max-width: 700px) { .cfg-genealogy-columns { grid-template-columns: 1fr; } }

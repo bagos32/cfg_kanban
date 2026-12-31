@@ -43,7 +43,7 @@
   const trip=panel==='driver'?lastTrip(context):null;
   root.frappe.set_route(panel==='driver'?'kanban-driver-route':'kanban-logistics',...(trip?[trip]:[]));
  }
- function command(raw,context){const text=String(raw||'').trim().toUpperCase();if(!text.startsWith('CFG:CMD:'))return false;const name=text.slice(8);if(!NAV[name])return false;navigate(name==='DRIVER_ROUTE'?'driver':'logistics',context);return true;}
+ function command(raw,context){const text=String(raw||'').trim().toUpperCase();if(!text.startsWith('CFG:CMD:'))return false;const name=text.slice(8);if(['GENEALOGY','GENEALOGY_REFRESH','GENEALOGY_PRINT','GENEALOGY_TAGS','GENEALOGY_SECTIONS','GENEALOGY_NEXT','GENEALOGY_PREVIOUS'].includes(name)){root.frappe.route_options={cfg_genealogy_command:text};root.frappe.set_route('material-genealogy');return true;}if(!NAV[name])return false;navigate(name==='DRIVER_ROUTE'?'driver':'logistics',context);return true;}
  function switchHTML(panel){return `<nav class="cfg-panel-switch" data-panel="${esc(panel)}" aria-label="Field panels"><span class="cfg-panel-slider" aria-hidden="true"></span><button type="button" data-cfg-panel="driver" aria-pressed="${panel==='driver'}">Driver Route</button><button type="button" data-cfg-panel="logistics" aria-pressed="${panel==='logistics'}">Logistics</button></nav>`;}
  function mountSwitch(page,panel,context){
   const title=page.get_title_area?.()||page.$title_area||page.wrapper?.find?.('.title-area');

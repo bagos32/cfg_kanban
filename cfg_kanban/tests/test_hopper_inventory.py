@@ -98,6 +98,13 @@ class TestHopperInventory(unittest.TestCase):
         containers.container_status_for_unit=lambda doc:{'mode':'container','current_contents':[],
             'content_summary':{'tag_count':0,'item_codes':[],'by_uom':[]}}
         serials=types.ModuleType('cfg_kanban.services.serial_evidence');serials.active_serials_for_unit=lambda name:[]
+        # This test covers WIP API wiring, not authorization. The genealogy access
+        # suite exercises the real Employee/native guard separately.
+        access=types.ModuleType('cfg_kanban.services.genealogy_access')
+        access.assert_logistics_stock_read=lambda *args:AttrDict(terminal=False,native_roles=set())
+        access.Reader=Mock();access.QUALIFYING=set();access.MANAGERS=set()
+        certificate=types.ModuleType('cfg_kanban.services.stock_certificate_view');certificate.details=lambda *args:None
+        activity=types.ModuleType('cfg_kanban.services.stock_activity');activity.activity=lambda *args:None
         frappe.get_doc=lambda *args:unit;frappe.get_all=lambda *args,**kwargs:[]
         actual_sql=frappe.db.sql
         frappe.db.sql=lambda query,*args,**kwargs:[] if 'Handling Unit Quantity Ledger' in query else actual_sql(query,*args,**kwargs)
@@ -108,7 +115,8 @@ class TestHopperInventory(unittest.TestCase):
                 'resolve_logistics_scan':lambda scan:{'identity_type':'Handling Unit','name':'HU-1'},
                 '_can_view_all':lambda profile:True,'can_stock_retag':lambda profile:False,
                 '_authorized_route_names':lambda profile:[],})
-            with patch.dict(sys.modules,{containers.__name__:containers,serials.__name__:serials}):
+            with patch.dict(sys.modules,{containers.__name__:containers,serials.__name__:serials,
+                    access.__name__:access,certificate.__name__:certificate,activity.__name__:activity}):
                 return ns['lookup_logistics_tag']('HOPPER_3','SESSION')
         finally:
             frappe.db.sql=actual_sql

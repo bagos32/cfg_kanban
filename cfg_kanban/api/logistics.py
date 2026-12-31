@@ -744,9 +744,6 @@ def lookup_logistics_tag(scan_value, operator_session_token):
     if not identity:
         frappe.throw("The scanned logistics identity was not found")
     result = {"identity": identity, "handling_unit": None, "manifests": []}
-    if frappe.db.table_exists("CFG Kanban Output Declaration"):
-        from cfg_kanban.services.output_declarations import pending_identity
-        result["pending_output_declaration"]=pending_identity(identity.get("visible_code") or scan_value)
     if identity["identity_type"] == "Customer Scan Point":
         from cfg_kanban.services.customer_delivery import customer_delivery_context
         result["customer_site"] = customer_delivery_context(scan_value, profile)
@@ -762,6 +759,10 @@ def lookup_logistics_tag(scan_value, operator_session_token):
         return result
     if identity["identity_type"] != "Handling Unit":
         if identity["identity_type"] in ("Registered Tag Identity", "Tag Range Candidate"):
+            from cfg_kanban.services.genealogy_access import Reader, logistics_pending_output
+            result["pending_output_declaration"] = logistics_pending_output(
+                identity.get("visible_code") or scan_value,
+                Reader(profile=profile, session=_session, genealogy=False))
             from cfg_kanban.services.stock_certificate_view import details
             result["certificate_details"] = details(identity, None, None, profile, _session)
             from cfg_kanban.services.stock_activity import activity
@@ -769,6 +770,19 @@ def lookup_logistics_tag(scan_value, operator_session_token):
         return result
 
     unit = frappe.get_doc("CFG Kanban Handling Unit", identity["name"])
+    from cfg_kanban.services.genealogy_access import assert_logistics_stock_read, Reader, QUALIFYING, MANAGERS
+    stock_reader = assert_logistics_stock_read(unit, profile, _session)
+    result["can_view_genealogy"] = False
+    if stock_reader.terminal:
+        gene_reader = Reader(profile=profile, session=_session)
+        result["can_view_genealogy"] = gene_reader.unit(unit)
+    elif stock_reader.native_roles.intersection(QUALIFYING) and (
+            stock_reader.user == "Administrator" or stock_reader.native_roles.intersection(MANAGERS) or stock_reader.companies):
+        result["can_view_genealogy"] = Reader().unit(unit)
+    if frappe.db.table_exists("CFG Kanban Output Declaration"):
+        from cfg_kanban.services.genealogy_access import logistics_pending_output
+        result["pending_output_declaration"] = logistics_pending_output(
+            identity.get("visible_code") or scan_value, stock_reader)
     from cfg_kanban.services.container_contents import container_status_for_unit
     result["handling_unit"] = {
         "name": unit.name,

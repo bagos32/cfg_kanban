@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 3.00
+**Guide version:** 3.01
 
-**Updated:** Inventory Viewer role and fresh-only Operational Inventory Balance authorization (code verified; native site acceptance pending)
+**Updated:** Native and Employee-bound Full Material Genealogy (code verified; native site and scanner acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**3.01 Full Material Genealogy:** Personal native **CFG Kanban Stock User** and active Company-scoped Employee mirrors can investigate and print authorized Stock Tags on the existing Explorer. The additive migration grants only approved source Read; no ERP transaction rights or User role assignments. **Kanban Terminal** always requires its Employee session, current qualifying mirror, **CFG Kanban Permission Bridge → Allow Material Genealogy** (`allow_material_genealogy`, default off) and executor Read; broad terminal native roles cannot supply missing Employee authority. Explicit Company/Warehouse/Item/tag/source/field checks apply to every scan, linked root, page and fresh fixed print. Foreign segments remain opaque, non-clickable boundaries. WO/Job Card/material-use, Manufacture/Repack, certificate set/revision/increment/report, expiry, container/serial, manifest/delivery and movement evidence are separately labelled and paged. No pending claim implies released stock. The browser clears revoked/changed/expired investigations and rejects late operator responses. Existing scanner controls remain available with the printable `GENEALOGY*` command group. [Setup and exact permission matrix](FULL_MATERIAL_GENEALOGY.md) · [Acceptance record](TEST_FULL_MATERIAL_GENEALOGY.md).
 
 **3.00 Inventory Viewer:** **CFG Kanban Inventory Viewer** supplies dedicated native Read plus Handling Unit Report access, with no new stock-document mutation grants or automatic User role assignments. Operational Inventory Balance now applies current native Company/Warehouse/Item/source and field permissions to posted summaries, Tag Detail, pending certificates, Operation WIP, reservation figures and ERP Bin comparisons before aggregation. Summary cards use authorized results. Viewer-only users need explicit Company User Permissions; Warehouse restrictions and native tree descendants remain enforced. Native managers keep their existing permission matrices and authorized scope. Missing/incomplete optional access displays **Unavailable**, not zero. Direct report API, internal native reads and authorized CSV/Excel exports are fresh-only; saved results, files/aliases and deletion paths are guarded while audit records remain stored. The native slow-report timer cannot enable prepared mode for this report. Employee mirrors never grant native report/stock rights; existing Company-scoped bridges and scanner flows are unchanged. [Role matrix, setup and compatibility](USER_GUIDE_INVENTORY_VIEWER.md) · [Native acceptance](TEST_INVENTORY_VIEWER.md).
 
@@ -3140,34 +3142,34 @@ saved states disagree. This display correction does not repair or repost any tra
 
 ### Scan-any-tag Material Genealogy Explorer
 
-Open **CFG Kanban → Material Genealogy Explorer** or `/app/material-genealogy`. This is a read-only
-supervisor, stock, and manufacturing investigation page; it never reserves, moves, consumes, or
-creates ERP stock.
+Open **CFG Kanban → Material Genealogy Explorer** or `/app/material-genealogy`. Personal native
+**CFG Kanban Stock User** needs approved source Read and explicit Company User Permissions;
+existing native managers retain their authorized scope. A login carrying **Kanban Terminal**
+always needs an active Employee session, a current Company-scoped qualifying mirror and that
+Company bridge's **Allow Material Genealogy**. Native terminal roles never replace Employee scope.
+See [Full Genealogy setup and permission matrix](FULL_MATERIAL_GENEALOGY.md).
 
-1. Scan or enter any activated **Preprinted Tag / Handling Unit ID**. A mobile device can select
-   **Scan with Camera**. An unused registered/range-covered tag is recognized but correctly reports
-   that no material genealogy exists before activation.
-2. The blue focus block shows the exact current Item, Batch, Company, Warehouse/custodian,
-   quantity, availability, lifecycle, and immutable ERP origin.
-3. **Upstream Materials** follows confirmed production inputs, tag splits/replacements, and other
-   source-to-destination physical-identity relationships. **Downstream Products** follows the same
-   evidence forward. Selecting a related tag makes it the new focus.
-4. **Confirmed Lineage Relationships** states the transformation/split type and its Stock Entry or
-   other reference. Reversed traces remain visible as reversed audit history rather than being
-   silently removed.
-5. **Movement Manifest History** shows intercompany handovers and links to their Delivery Note and
-   Purchase Receipt. **Chronological Quantity and Movement Evidence** shows the immutable ledger
-   events for every displayed lineage tag.
-6. Select **Print Trace Report** for an A4 `CFG Kanban Genealogy Report`. The report explicitly
-   identifies its evidence as **Exact Handling Unit** and repeats the ERP references.
+1. Scan an authorized Stock Tag, internal HUT ID or UUID; camera scanning is available. The root is
+   checked before traversal. An unused identity reports no activated material history.
+2. Review Item, Batch, Company, location, packed date, quantities, expiry, inherited attributes and
+   recorded origin. Missing values say **Unavailable**. Foreign segments have opaque restricted
+   placeholders, with no navigable hidden tag identities.
+3. Follow authorized upstream/downstream tags. The same provider shows exact trace and recorded
+   WO/Job Card links, material Draws, certificate sets/revisions/claims/increments/reports,
+   Manufacture/Repack, container/serial membership, manifests, delivery and movement history.
+   Reported use, WO-scope relationships, pending claims and submitted stock have different labels.
+4. Page histories (50 source rows) and related tags (100 authorized tags). Limits are explicit;
+   follow another authorized tag when the bounded graph reaches 20 generations/1,000 private nodes.
+5. Select **Print Trace Report** for fresh fixed authorized HTML. Stock Entry/WO/Job Card references
+   are reference-only unless a personal User currently has native target-document Read. Terminals
+   remain inside the read-only Explorer. Native printview does not delegate Employee access.
 
-The same explorer is available from an activated **CFG Kanban Handling Unit → Kanban Actions →
-Explore Material Genealogy** and from **Full Genealogy** after a read-only Logistics-panel tag
-lookup. The explorer follows a maximum of 20 generations and 100 Handling Units per request. If the
-safe display limit is reached, it warns the user to continue from a related tag rather than hiding
-the limitation. Untagged stock remains traceable through native ERPNext Item, Batch, Stock Entry,
-Work Order, Purchase Receipt, and Delivery Note records; it cannot appear as exact Handling Unit
-evidence.
+The investigation never reserves, moves, consumes, posts or modifies stock. `CFG:CMD:GENEALOGY`
+opens it from the field/production scanners. `GENEALOGY_TAGS` / `GENEALOGY_SECTIONS`, numbered
+Select 1–10, `GENEALOGY_NEXT` / `GENEALOGY_PREVIOUS`, `GENEALOGY_REFRESH` and `GENEALOGY_PRINT`
+use the same controls (each action prefixed `CFG:CMD:`). Enter/Tab, camera, Cancel and return to
+Logistics remain available. Operator changes/denial clear prior data; snapshots expire after
+60 seconds and each read/print rechecks scope. [Native/kiosk acceptance](TEST_FULL_MATERIAL_GENEALOGY.md).
 
 ### Reusable containers with one or many Stock Tags
 
@@ -5917,6 +5919,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 3.01 | 31 December 2026 | Added native/Employee-bound Full Genealogy source Read, default-off Company genealogy bridge, strict terminal identity and per-source/field scope, restricted foreign segments, expanded exact production/certificate/expiry evidence, bounded paging and fresh fixed printing. Scanner catalogue, focus, revocation/race guards and regression coverage included; native acceptance pending. |
 | 3.00 | 30 December 2026 | Added dedicated native Inventory Viewer Read/Report policy, authorization-bound Company/Warehouse/source SQL, current-scope summaries and comparisons, fresh-only report/export/internal reads and protected prepared-result/file audit retention. Existing manager matrices and Company-scoped bridges retained; native acceptance pending. |
 | 2.99 | 27 December 2026 | Added optional release-snapshotted Certificate printed Item Barcode checks, shared-Item Card allowlists, exact-source audit proofs, all-source pre-reservation validation and scanner-led Start/mismatch/quantity/Confirm/Cancel controls. Historical/off workflows and existing settlement/WO controls retained; native site and kiosk acceptance pending. |
 | 2.79 | 17 December 2026 | Added active-tag production output claims with separate incremental declarations, exact Manufacture trace adoption, movement/certification holds until ERP posting, increment-only receipt reversal and exact certificate posting attribution. Existing separate-tag and QC/WO gates retained; live acceptance pending. |

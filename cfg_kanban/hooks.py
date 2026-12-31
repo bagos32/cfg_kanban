@@ -100,6 +100,7 @@ jinja = {
         "cfg_kanban.services.printing.get_code128_svg",
         "cfg_kanban.services.media.get_print_media",
         "cfg_kanban.services.genealogy.get_genealogy_print_context",
+        "cfg_kanban.services.genealogy.get_genealogy_print_html",
     ]
 }
 
@@ -244,7 +245,7 @@ doc_events.setdefault('File', {}).update({
 doc_events.setdefault('Report', {})['validate'] = 'cfg_kanban.services.inventory_report_routes.protect_report'
 
 # Dedicated browser displays: headers apply to success and error responses.
-after_request = ["cfg_kanban.services.network_display.after_request", "cfg_kanban.services.mobile_identity.after_request"]
+after_request = ["cfg_kanban.services.network_display.after_request", "cfg_kanban.services.mobile_identity.after_request", "cfg_kanban.services.genealogy.after_request"]
 
 # Dedicated bridge identities cannot be used for interactive or API access.
 auth_hooks = ["cfg_kanban.services.permission_bridge.deny_execution_user_http"]

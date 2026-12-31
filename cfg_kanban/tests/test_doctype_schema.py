@@ -274,7 +274,8 @@ class TestDocTypeSchema(TestCase):
             "material_genealogy.json"
         ).read_text())
         self.assertEqual(page["name"], "material-genealogy")
-        self.assertEqual({"Manufacturing Manager", "Stock Manager", "System Manager"},
+        self.assertEqual({"Manufacturing Manager", "Stock Manager", "System Manager",
+                          "CFG Kanban Stock User", "Kanban Terminal"},
                          {row["role"] for row in page["roles"]})
 
         print_format = json.loads((
@@ -283,13 +284,14 @@ class TestDocTypeSchema(TestCase):
         ).read_text())
         self.assertEqual(print_format["doc_type"], "CFG Kanban Handling Unit")
         self.assertEqual(print_format["name"], "CFG Kanban Genealogy Report")
-        self.assertIn("get_genealogy_print_context", print_format["html"])
-        self.assertIn("Exact Handling Unit", print_format["html"])
+        self.assertIn("get_genealogy_print_html", print_format["html"])
+        renderer = (APP_ROOT / "services" / "genealogy_printing.py").read_text()
+        self.assertIn("Exact Handling Unit", renderer)
 
         service = (APP_ROOT / "services" / "genealogy.py").read_text()
         self.assertIn("def get_handling_unit_genealogy", service)
-        self.assertIn('"evidence_level": "Exact Handling Unit"', service)
-        self.assertIn("MAX_GRAPH_NODES = 100", service)
+        self.assertIn("evidence_level='Exact Handling Unit'", service)
+        self.assertIn("MAX_NODES = 1000", (APP_ROOT / "services" / "genealogy_graph.py").read_text())
         self.assertNotIn("post_quantity_event", service)
 
         page_source = (
@@ -298,11 +300,12 @@ class TestDocTypeSchema(TestCase):
         ).read_text()
         self.assertIn("Scan Any Physical Stock Tag", page_source)
         self.assertIn("Print Trace Report", page_source)
-        self.assertIn("Reusable Container Episodes", page_source)
-        self.assertIn('frappe.pages["material-genealogy"].on_page_show', page_source)
+        self.assertIn("Reusable Container Episodes", renderer)
+        self.assertIn("frappe.pages['material-genealogy'].on_page_show", page_source)
         self.assertIn("cfg_kanban_sync_genealogy_route", page_source)
-        self.assertIn("request_serial !== state.request_serial", page_source)
-        self.assertIn("state.pending_scan === value", page_source)
+        client = (APP_ROOT / "public" / "js" / "genealogy_client.js").read_text()
+        self.assertIn("version===serial&&expected===identity()", client)
+        self.assertIn("options.active()", client)
 
     def test_reusable_container_contents_are_immutable_physical_memberships(self):
         schema = json.loads((
@@ -1266,8 +1269,8 @@ class TestDocTypeSchema(TestCase):
         genealogy_panel = (APP_ROOT / "cfg_kanban" / "page" / "material_genealogy" /
                            "material_genealogy.js").read_text()
         self.assertIn("def assert_container_not_in_open_delivery", container_service)
-        self.assertIn('"delivery_allocations": _delivery_allocation_history', genealogy)
-        self.assertIn("Customer Delivery Allocation History", genealogy_panel)
+        self.assertIn('delivery_allocations=self.deliveries()', (APP_ROOT / 'services' / 'genealogy_evidence.py').read_text())
+        self.assertIn("Customer Delivery Allocation History", (APP_ROOT / "services" / "genealogy_printing.py").read_text())
 
         gateway = (APP_ROOT / "integrations" / "erp_gateway.py").read_text()
         feedback = (APP_ROOT / "integrations" / "logistics_feedback.py").read_text()

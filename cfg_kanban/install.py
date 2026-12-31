@@ -41,6 +41,8 @@ def after_install():
     _ensure_certificate_settlement_indexes()
     from cfg_kanban.services.inventory_viewer_setup import ensure_viewer
     ensure_viewer()
+    from cfg_kanban.services.genealogy_setup import ensure_genealogy
+    ensure_genealogy()
 
 
 def after_migrate():

@@ -184,6 +184,15 @@ def _scanner_command_catalog(quantity_steps=None, number_steps=None):
             ("Camera Scan", "CFG:CMD:CAMERA_CARD", "F4"),
             ("End Operator Session", "CFG:CMD:END_SESSION", "F8"),
         ]),
+        ("Read-only Material Genealogy", [
+            ("Open Full Material Genealogy", "CFG:CMD:GENEALOGY", ""),
+            ("Genealogy: Refresh", "CFG:CMD:GENEALOGY_REFRESH", ""),
+            ("Genealogy: Print Fresh Trace", "CFG:CMD:GENEALOGY_PRINT", ""),
+            ("Genealogy: Choose Linked Tag", "CFG:CMD:GENEALOGY_TAGS", ""),
+            ("Genealogy: Choose History Section", "CFG:CMD:GENEALOGY_SECTIONS", ""),
+            ("Genealogy: Next Page", "CFG:CMD:GENEALOGY_NEXT", ""),
+            ("Genealogy: Previous Page", "CFG:CMD:GENEALOGY_PREVIOUS", ""),
+        ]),
         ("Card and Operation", [
             ("Activate / Consume Card", "CFG:CMD:ACTIVATE", ""),
             ("Accept Cycle Ownership", "CFG:CMD:ACCEPT_OWNER", ""),

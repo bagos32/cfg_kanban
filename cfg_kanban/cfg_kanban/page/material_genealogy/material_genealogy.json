@@ -5,9 +5,21 @@
  "name": "material-genealogy",
  "page_name": "material-genealogy",
  "roles": [
-  {"role":"Manufacturing Manager"},
-  {"role":"Stock Manager"},
-  {"role":"System Manager"}
+  {
+   "role": "Manufacturing Manager"
+  },
+  {
+   "role": "Stock Manager"
+  },
+  {
+   "role": "System Manager"
+  },
+  {
+   "role": "CFG Kanban Stock User"
+  },
+  {
+   "role": "Kanban Terminal"
+  }
  ],
  "standard": "Yes",
  "system_page": 0,
