@@ -1,9 +1,12 @@
 {
  "doctype": "DocType", "name": "CFG Kanban Demand", "module": "CFG Kanban",
  "autoname": "KDM-.YYYY.-.#####", "track_changes": 1,
- "field_order": ["demand_type", "production_policy", "sales_order", "sales_order_item_row", "customer", "kanban_master", "item_code", "destination_warehouse", "threshold_source", "target_stock_qty", "sales_order_qty", "delivered_qty", "outstanding_qty", "master_tolerance_pct", "po_allows_extra_qty", "po_tolerance_pct", "effective_tolerance_pct", "maximum_authorized_qty", "projected_available_qty", "open_kanban_qty", "open_proposal_qty", "net_shortage_qty", "kanban_qty", "recommended_card_count", "recommended_qty", "actual_accepted_qty", "excess_qty", "excess_acceptance_status", "po_tolerance_reference", "planned_batch", "allocated_card_count", "status", "delivery_date", "evaluated_on", "approved_on", "approved_by", "signal", "cycle", "idempotency_key", "allocations", "notes", "error_message"],
+ "field_order": ["company", "b2b_order", "source_claim", "demand_type", "production_policy", "sales_order", "sales_order_item_row", "customer", "kanban_master", "item_code", "destination_warehouse", "threshold_source", "target_stock_qty", "sales_order_qty", "delivered_qty", "outstanding_qty", "master_tolerance_pct", "po_allows_extra_qty", "po_tolerance_pct", "effective_tolerance_pct", "maximum_authorized_qty", "projected_available_qty", "open_kanban_qty", "open_proposal_qty", "net_shortage_qty", "kanban_qty", "recommended_card_count", "recommended_qty", "actual_accepted_qty", "excess_qty", "excess_acceptance_status", "po_tolerance_reference", "planned_batch", "allocated_card_count", "status", "delivery_date", "evaluated_on", "approved_on", "approved_by", "signal", "cycle", "idempotency_key", "allocations", "notes", "error_message"],
  "fields": [
-  {"fieldname":"demand_type","label":"Demand Type","fieldtype":"Select","options":"Stock Replenishment\nCustomer Make-to-Order","read_only":1},
+  {"fieldname":"company","label":"Company","fieldtype":"Link","options":"Company","read_only":1,"in_list_view":1,"in_standard_filter":1},
+  {"fieldname":"b2b_order","label":"B2B Order","fieldtype":"Link","options":"CFG Kanban B2B Order","read_only":1},
+  {"fieldname":"source_claim","label":"Source Claim","fieldtype":"Data","read_only":1,"unique":1},
+  {"fieldname":"demand_type","label":"Demand Type","fieldtype":"Select","options":"Stock Replenishment\nCustomer Make-to-Order\nSales Order Exact Quantity","read_only":1},
   {"fieldname":"production_policy","label":"Production Policy","fieldtype":"Data","read_only":1},
   {"fieldname":"sales_order","label":"Sales Order","fieldtype":"Link","options":"Sales Order","reqd":1},
   {"fieldname":"sales_order_item_row","label":"Sales Order Item Row","fieldtype":"Data","reqd":1},

@@ -1730,6 +1730,9 @@ def _resolve_failed_dispatch_exceptions(manifest, reason):
 
 
 def _validate_dispatch_unit(unit, manifest, expected_container=None, allowed_reserved_qty=0):
+    if manifest.manifest_type == 'Intercompany Handover':
+        from cfg_kanban.services.exact_sales_identity import dispatch_fields
+        dispatch_fields(manifest, frappe._dict(handling_unit=unit.name, item_code=unit.item_code))
     from cfg_kanban.services.container_contents import (
         active_container_membership,
         assert_not_loaded_in_container,
@@ -2228,6 +2231,8 @@ def _update_non_stock_containers(manifest, warehouse, in_transit):
 
 
 def _priced_line(manifest, row, mode):
+    from cfg_kanban.services.exact_sales_identity import committed_rate
+    frozen_rate = committed_rate(manifest, row, mode)
     price_list = manifest.selling_price_list if mode == "selling" else manifest.buying_price_list
     party = manifest.internal_customer if mode == "selling" else manifest.internal_supplier
     return {
@@ -2237,7 +2242,7 @@ def _priced_line(manifest, row, mode):
         "batch_no": row.batch_no,
         "uom": row.stock_uom,
         "qty": row.dispatch_qty,
-        "rate": _price_list_rate(price_list, row.item_code, row.stock_uom, row.batch_no,
+        "rate": frozen_rate if frozen_rate is not None else _price_list_rate(price_list, row.item_code, row.stock_uom, row.batch_no,
                                  mode, party),
     }
 

@@ -136,7 +136,7 @@ def _check_stock(unit, scope, certificate_qty=None):
             frappe.throw('The existing tag stock document is no longer submitted')
     old_cycle = unit.get('kanban_cycle') or (frappe.db.get_value('Work Order', unit.work_order, 'cfg_kanban_cycle') if unit.get('work_order') else None)
     for cycle in {scope.get('kanban_cycle'), old_cycle} - {None, ''}:
-        if frappe.db.get_value('CFG Kanban Cycle', cycle, 'production_policy') == 'Customer Make-to-Order':
+        if frappe.db.get_value('CFG Kanban Cycle', cycle, 'production_policy') in ('Customer Make-to-Order', 'Sales Order Exact Quantity'):
             if unit.get('work_order') != scope.get('work_order'):
                 frappe.throw('Customer make-to-order stock must keep its original Work Order; use a separate output tag')
     snapshot = _snapshot(unit)

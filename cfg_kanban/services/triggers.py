@@ -93,7 +93,11 @@ def consume_card(card_name, *, device_id=None, event_token=None, trusted_operato
 def create_work_order_command(signal_name):
     signal = frappe.get_doc("CFG Kanban Signal", signal_name)
     master = frappe.get_doc("CFG Kanban Master", signal.kanban_master)
-    assert_release_permissions(master, frappe.get_doc("CFG Kanban Cycle", signal.kanban_cycle))
+    release_cycle = frappe.get_doc("CFG Kanban Cycle", signal.kanban_cycle)
+    if master.get('production_policy') == 'Sales Order Exact Quantity' and (
+            release_cycle.get('production_policy') != 'Sales Order Exact Quantity' or not release_cycle.get('sales_demand')):
+        frappe.throw('Exact production requires authorized Sales Demand release; operation Cards must select the existing Work Order')
+    assert_release_permissions(master, release_cycle)
     if signal.kanban_card:
         card = frappe.get_doc("CFG Kanban Card", signal.kanban_card)
         if card.current_state == "Signal Created":

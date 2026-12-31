@@ -14,6 +14,8 @@ class CFGKanbanCycle(Document):
                 self.certificate_bindings_json = snapshot(master)
 
     def validate(self):
+        from cfg_kanban.services.exact_sales_production import protect_cycle
+        protect_cycle(self)
         before_data = None if self.is_new() else self.get_doc_before_save()
         if before_data and self.get("certificate_bindings_json") != before_data.get("certificate_bindings_json"):
             frappe.throw("Cycle certificate binding snapshot is immutable")

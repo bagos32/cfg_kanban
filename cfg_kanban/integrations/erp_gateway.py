@@ -20,6 +20,9 @@ def handler(command_type):
 
 def execute_command(command_name):
     command = frappe.get_doc("CFG ERP Command", command_name)
+    if command.get('b2b_order'):
+        frappe.db.sql('select name from `tabCFG ERP Command` where name=%s for update', command_name)
+        command.reload()
     if command.status == "Completed" and command.target_document:
         result = frappe.get_doc(command.target_doctype, command.target_document)
         result.check_permission("read")
@@ -73,6 +76,11 @@ def create_work_order(command, payload):
         "cfg_production_origin": "SALES ORDER" if cycle.get("sales_order") else "KANBAN",
         "cfg_sales_order": cycle.get("sales_order"), "cfg_planned_batch": cycle.batch_no,
     })
+    if cycle.get('production_policy') == 'Sales Order Exact Quantity':
+        work_order.cfg_sales_order_item_row = cycle.sales_order_item_row
+        for field, value in [('sales_order', cycle.sales_order), ('sales_order_item', cycle.sales_order_item_row)]:
+            if work_order.meta.has_field(field):
+                work_order.set(field, value)
     work_order.get_items_and_operations_from_bom()
     if not work_order.required_items:
         frappe.throw(f"BOM {work_order.bom_no} did not provide any required material rows")
@@ -295,6 +303,7 @@ def build_intercompany_delivery_note(manifest, payload, command=None, validate_r
             "cfg_handling_unit": row["handling_unit"],
             "cfg_manifest_line": row["manifest_line"],
             **_manifest_stock_identity_fields(row, "Delivery Note Item"),
+            **_b2b_manifest_order_fields(manifest, row, selling=True),
         } for row in payload["items"]],
     })
     delivery_note.set_missing_values()
@@ -1101,6 +1110,7 @@ def _intercompany_purchase_receipt_items(payload):
             "cfg_handling_unit": row["handling_unit"],
             "cfg_manifest_line": row["manifest_line"],
             **_manifest_stock_identity_fields(row, "Purchase Receipt Item"),
+            **_b2b_manifest_order_fields(frappe.get_doc("CFG Kanban Movement Manifest", payload["manifest"]) if payload.get("manifest") else None, row, selling=False),
         })
     return items
 
@@ -1815,3 +1825,35 @@ def create_stock_entry(command, payload):
 def create_driver_sales_invoice(command, payload):
     from cfg_kanban.services.mobile_invoicing import execute
     return execute(command, payload)
+
+
+@handler('Create B2B Purchase Order')
+def create_b2b_purchase_order(command, payload):
+    from cfg_kanban.services.order_to_make_native import purchase_order
+    return purchase_order(command, payload)
+
+
+@handler('Create B2B Sales Order')
+def create_b2b_sales_order(command, payload):
+    from cfg_kanban.services.order_to_make_native import sales_order
+    return sales_order(command, payload)
+
+
+def _b2b_manifest_order_fields(manifest, row, *, selling):
+    # Older non-B2B command fixtures/records need no order-field adapter.
+    if not manifest or not manifest.get('lines'):
+        return {}
+    from cfg_kanban.services.exact_sales_identity import dispatch_fields
+    # ERP payload rows use handling_unit; resolve only app-owned original Manifest lines.
+    original = next((line for line in manifest.lines if line.name == row.get('manifest_line')), None)
+    if not original:
+        return {}
+    fields = dispatch_fields(manifest, original)
+    allowed = ('against_sales_order', 'so_detail') if selling else ('purchase_order', 'purchase_order_item')
+    result = {key: fields[key] for key in allowed if key in fields}
+    if result:
+        doctype = 'Sales Order Item' if selling else 'Purchase Order Item'
+        detail = result['so_detail'] if selling else result['purchase_order_item']
+        price = frappe.db.get_value(doctype, detail, ['rate', 'price_list_rate'], as_dict=True)
+        result.update(rate=price.rate, price_list_rate=price.price_list_rate)
+    return result

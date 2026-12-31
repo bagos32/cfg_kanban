@@ -16,6 +16,11 @@ def after_install():
     from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
     fields_by_doctype = _custom_fields()
+    from cfg_kanban.services.order_to_make_setup import validate_existing
+    validate_existing()
+    from cfg_kanban.services.order_to_make_setup import fields as order_fields
+    for doctype, additions in order_fields().items():
+        fields_by_doctype.setdefault(doctype, []).extend(additions)
     # The site's custom Credit Note app is optional; create no DocType or hard dependency.
     if frappe.db.exists("DocType", "Credit Note"):
         fields_by_doctype["Credit Note"] = [
@@ -43,6 +48,8 @@ def after_install():
     ensure_viewer()
     from cfg_kanban.services.genealogy_setup import ensure_genealogy
     ensure_genealogy()
+    from cfg_kanban.services.order_to_make_setup import indexes as order_indexes
+    order_indexes()
 
 
 def after_migrate():
@@ -396,7 +403,7 @@ def _custom_fields():
             {"fieldname": "demand_scope", "label": "Demand Scope", "fieldtype": "Select", "options": "General\nCustomer\nSales Territory\nProduction Line", "default": "General", "reqd": 1, "insert_after": "minimum_stock_override", "module": "CFG Kanban"},
             {"fieldname": "demand_scope_value", "label": "Demand Scope Value", "fieldtype": "Data", "depends_on": "eval:doc.demand_scope!='General'", "mandatory_depends_on": "eval:doc.demand_scope!='General'", "description": "Enter the exact Customer, Territory, or Sales Order Kanban Production Line value.", "insert_after": "demand_scope", "module": "CFG Kanban"},
             {"fieldname": "master_priority", "label": "Master Priority", "fieldtype": "Int", "default": "10", "description": "Higher number wins when scopes overlap.", "insert_after": "demand_scope_value", "module": "CFG Kanban"},
-            {"fieldname": "production_policy", "label": "Production Policy", "fieldtype": "Select", "options": "Stock Replenishment\nCustomer Make-to-Order", "default": "Stock Replenishment", "reqd": 1, "insert_after": "master_priority", "module": "CFG Kanban"},
+            {"fieldname": "production_policy", "label": "Production Policy", "fieldtype": "Select", "options": "Stock Replenishment\nCustomer Make-to-Order\nSales Order Exact Quantity", "default": "Stock Replenishment", "reqd": 1, "insert_after": "master_priority", "module": "CFG Kanban"},
             {"fieldname": "mto_extra_tolerance_pct", "label": "MTO Extra Production Tolerance %", "fieldtype": "Percent", "depends_on": "eval:doc.production_policy=='Customer Make-to-Order'", "insert_after": "production_policy", "module": "CFG Kanban"},
             {"fieldname": "mto_plan_to_maximum", "label": "Plan Work Order to Maximum Permitted Qty", "fieldtype": "Check", "default": "1", "depends_on": "eval:doc.production_policy=='Customer Make-to-Order'", "insert_after": "mto_extra_tolerance_pct", "module": "CFG Kanban"},
             {"fieldname": "mto_batch_policy", "label": "MTO Batch Policy", "fieldtype": "Select", "options": "One Batch per Sales Order Line", "default": "One Batch per Sales Order Line", "depends_on": "eval:doc.production_policy=='Customer Make-to-Order'", "insert_after": "mto_plan_to_maximum", "module": "CFG Kanban"},

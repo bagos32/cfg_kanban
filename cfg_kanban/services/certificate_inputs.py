@@ -203,6 +203,8 @@ def start_inputs(run, master, rows, event_token, profile, session):
         frappe.throw('Selected quantities must fit this Card quantity and partial-quantity policy')
     # Lock canonical source identities in deterministic order, regardless of UI order.
     previews = {row['scan_value']: resolve_source(run,row['scan_value']) for row in rows}
+    from cfg_kanban.services.exact_sales_identity import validate_previews
+    validate_previews(previews.values())
     def order_key(row):
         source=previews[row['scan_value']]
         return (source['kind'],source['declaration'].name if source['declaration'] else source['unit'].name)
@@ -367,6 +369,8 @@ def allocate_progress(run, good, reject):
 
 
 def _merge_output(run, group, *, check_snapshot=True):
+    from cfg_kanban.services.exact_sales_identity import certification_destination
+    certification_destination(run, group.get('handling_unit'))
     """Lock the exact existing destination; a top-up never replaces its stock history."""
     from cfg_kanban.services.logistics_stock_identity import (
         identity_snapshot, _expiry, certificate_requirement_covered,
@@ -428,6 +432,8 @@ def has_inherited_data(run):
 
 
 def validate_inherited_progress(run, group_name, allocations):
+    from cfg_kanban.services.exact_sales_identity import certification_inputs
+    certification_inputs(run)
     if not has_inherited_data(run):return
     from cfg_kanban.services.finished_certificate_data import certificate_group_data
     group=frappe.get_doc(OUTPUT,group_name)

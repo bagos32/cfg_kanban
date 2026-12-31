@@ -76,9 +76,27 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Core and Production Setup",
-   "link_count": 4,
+   "link_count": 6,
    "onboard": 0,
    "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Back-to-Back Order Requests",
+   "link_to": "CFG Kanban B2B Order",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Intercompany Order Policies",
+   "link_to": "CFG Kanban Intercompany Order Policy",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
   },
   {
    "hidden": 0,

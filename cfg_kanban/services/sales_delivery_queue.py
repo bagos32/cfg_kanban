@@ -119,16 +119,16 @@ def _production(profile, orders, user, dependencies):
         cycle = cycle_map.get(row.cfg_kanban_cycle)
         if cycle and order and line and (order,line)!=(cycle.sales_order,cycle.sales_order_item_row):
             continue
-        if cycle and cycle.production_policy != 'Customer Make-to-Order':
+        if cycle and cycle.production_policy not in ('Customer Make-to-Order', 'Sales Order Exact Quantity'):
             continue
         if not (order and line):
-            if not cycle or cycle.production_policy != 'Customer Make-to-Order' or cycle.work_order != row.name:
+            if not cycle or cycle.production_policy not in ('Customer Make-to-Order', 'Sales Order Exact Quantity') or cycle.work_order != row.name:
                 continue
             order, line = cycle.sales_order, cycle.sales_order_item_row
         if order in orders and line:
             result.setdefault((order, line, row.production_item, row.stock_uom), []).append(row)
     controlled = {(r.sales_order, r.sales_order_item_row) for r in cycles if r.sales_order_item_row}
-    mto = {(r.sales_order, r.sales_order_item_row) for r in cycles if r.sales_order_item_row and r.production_policy == 'Customer Make-to-Order'}
+    mto = {(r.sales_order, r.sales_order_item_row) for r in cycles if r.sales_order_item_row and r.production_policy in ('Customer Make-to-Order', 'Sales Order Exact Quantity')}
     return result, controlled, mto
 
 

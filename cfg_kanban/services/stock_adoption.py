@@ -282,7 +282,7 @@ def _allocate(adoption_name, cycle_name, reason, profile, session):
     master = frappe.get_doc("CFG Kanban Master", cycle.kanban_master)
     if master.control_type != "Production":
         frappe.throw(_("Existing finished stock can be allocated only to a Production Cycle"))
-    if master.get("production_policy") == "Customer Make-to-Order":
+    if master.get("production_policy") in ("Customer Make-to-Order", "Sales Order Exact Quantity"):
         frappe.throw(_("Customer Make-to-Order policy prohibits existing-stock allocation"))
     if cycle.work_order:
         frappe.throw(
@@ -378,7 +378,7 @@ def _eligible_cycles(company, warehouse, item_code, profile):
         )
         if not master or master.control_type != "Production":
             continue
-        if master.production_policy == "Customer Make-to-Order":
+        if master.production_policy in ("Customer Make-to-Order", "Sales Order Exact Quantity"):
             continue
         destination = row.destination_warehouse or master.destination_warehouse
         if destination != warehouse:

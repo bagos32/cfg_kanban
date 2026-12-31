@@ -327,6 +327,12 @@ def post_quantity_event(*, event_type, qty, stock_uom, idempotency_key,
     updates = _calculate_updates(handling_units, source_handling_unit,
                                  destination_handling_unit, deltas)
 
+    has_exact_schema = getattr(frappe.db, 'has_column', None)
+    if (destination_handling_unit and deltas['destination_qty_delta'] > 0
+            and callable(has_exact_schema) and has_exact_schema('CFG Kanban Handling Unit', 'exact_sales_claim')):
+        from cfg_kanban.services.exact_sales_identity import propagate
+        propagate(source_handling_unit, destination_handling_unit, deltas, reference_doctype, reference_name)
+
     ledger = frappe.get_doc({
         "doctype": "CFG Kanban Handling Unit Quantity Ledger",
         "event_type": event_type,

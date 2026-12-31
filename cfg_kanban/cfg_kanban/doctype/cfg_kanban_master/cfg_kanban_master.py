@@ -636,15 +636,21 @@ class CFGKanbanMaster(Document):
         scope = self.get("demand_scope") or "General"
         if scope != "General" and not self.get("demand_scope_value"):
             frappe.throw("Demand Scope Value is required for a non-General demand scope")
-        if self.get("threshold_source") == "Kanban Override" and flt(self.get("minimum_stock_override")) <= 0:
+        if self.get("production_policy") != "Sales Order Exact Quantity" and self.get("threshold_source") == "Kanban Override" and flt(self.get("minimum_stock_override")) <= 0:
             frappe.throw("Minimum Stock Override must be greater than zero")
+        if self.get("production_policy") == "Sales Order Exact Quantity":
+            if self.control_type != 'Production' or scope != 'Customer':
+                frappe.throw('Sales Order Exact Quantity requires a Production Master scoped to the internal Customer')
+            flags = frappe.db.get_value('Item', self.item_code, ['has_batch_no','has_serial_no'], as_dict=True)
+            if flags.has_batch_no or flags.has_serial_no or flt(self.get('mto_extra_tolerance_pct')):
+                frappe.throw('Exact-quantity pilot is non-Batch/non-Serial with zero extra tolerance')
         if self.get("production_policy") == "Customer Make-to-Order":
             if scope != "Customer":
                 frappe.throw("Customer Make-to-Order Masters must use Customer demand scope")
             if flt(self.get("mto_extra_tolerance_pct")) < 0:
                 frappe.throw("MTO Extra Production Tolerance cannot be negative")
         matches = frappe.get_all("CFG Kanban Master", filters={
-            "active": 1, "enable_sales_order_trigger": 1, "item_code": self.item_code,
+            "active": 1, "enable_sales_order_trigger": 1, "item_code": self.item_code, "company": self.company, "control_type": "Production",
             "destination_warehouse": self.destination_warehouse,
         }, fields=["name", "demand_scope", "demand_scope_value"])
         duplicate = next((row.name for row in matches

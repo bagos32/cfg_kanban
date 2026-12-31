@@ -13,6 +13,7 @@
   "movement_manifest",
   "delivery_session",
   "return_case",
+  "b2b_order",
   "status",
   "target_doctype",
   "target_document",
@@ -34,7 +35,7 @@
    "fieldname": "command_type",
    "label": "Command Type",
    "fieldtype": "Select",
-   "options": "Create Work Order\nSubmit Work Order\nCreate Material Request\nCreate Purchase Order\nCreate Purchase Receipt\nCreate Intercompany Delivery Note\nCreate Intercompany Purchase Receipt\nCreate Internal Transfer Dispatch\nCreate Internal Transfer Receipt\nCreate Kanban Stock Withdrawal\nCreate Customer Delivery Note\nCreate Correction Return Delivery Note\nCreate Customer Credit Return\nCreate Customer Return Material Receipt\nStart Job Card\nPause Job Card\nResume Job Card\nUpdate Job Card\nComplete Job Card\nCreate Production Material Transfer\nCreate Production Material Consumption\nCreate Production Manufacture Receipt\nSubmit Production Stock Entry\nCreate Stock Entry\nCancel Signal and Rollback\nCreate Driver Sales Invoice",
+   "options": "Create Work Order\nSubmit Work Order\nCreate Material Request\nCreate Purchase Order\nCreate Purchase Receipt\nCreate Intercompany Delivery Note\nCreate Intercompany Purchase Receipt\nCreate Internal Transfer Dispatch\nCreate Internal Transfer Receipt\nCreate Kanban Stock Withdrawal\nCreate Customer Delivery Note\nCreate Correction Return Delivery Note\nCreate Customer Credit Return\nCreate Customer Return Material Receipt\nStart Job Card\nPause Job Card\nResume Job Card\nUpdate Job Card\nComplete Job Card\nCreate Production Material Transfer\nCreate Production Material Consumption\nCreate Production Manufacture Receipt\nSubmit Production Stock Entry\nCreate Stock Entry\nCancel Signal and Rollback\nCreate Driver Sales Invoice\nCreate B2B Purchase Order\nCreate B2B Sales Order",
    "reqd": 1,
    "in_list_view": 1,
    "in_standard_filter": 1
@@ -191,6 +192,13 @@
    "fieldtype": "Check",
    "read_only": 1,
    "in_standard_filter": 1
+  },
+  {
+   "fieldname": "b2b_order",
+   "label": "B2B Order",
+   "fieldtype": "Link",
+   "options": "CFG Kanban B2B Order",
+   "read_only": 1
   }
  ],
  "permissions": [

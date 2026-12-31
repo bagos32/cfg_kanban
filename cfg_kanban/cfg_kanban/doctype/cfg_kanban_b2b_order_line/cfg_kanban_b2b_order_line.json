@@ -1,0 +1,111 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban B2B Order Line",
+ "module": "CFG Kanban",
+ "track_changes": 1,
+ "field_order": [
+  "claim_key",
+  "source_line",
+  "item_code",
+  "stock_uom",
+  "source_qty",
+  "source_uom",
+  "conversion_factor",
+  "qty",
+  "delivery_date",
+  "production_master",
+  "purchase_order_item",
+  "sales_order_item",
+  "sales_demand"
+ ],
+ "fields": [
+  {
+   "fieldname": "claim_key",
+   "label": "Claim Key",
+   "fieldtype": "Data",
+   "unique": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_line",
+   "label": "Source Line",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "item_code",
+   "label": "Item Code",
+   "fieldtype": "Link",
+   "options": "Item",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "stock_uom",
+   "label": "Stock Uom",
+   "fieldtype": "Link",
+   "options": "UOM",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_qty",
+   "label": "Source Qty",
+   "fieldtype": "Float",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_uom",
+   "label": "Source Uom",
+   "fieldtype": "Link",
+   "options": "UOM",
+   "read_only": 1
+  },
+  {
+   "fieldname": "conversion_factor",
+   "label": "Conversion Factor",
+   "fieldtype": "Float",
+   "read_only": 1
+  },
+  {
+   "fieldname": "qty",
+   "label": "Qty",
+   "fieldtype": "Float",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "delivery_date",
+   "label": "Delivery Date",
+   "fieldtype": "Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "production_master",
+   "label": "Production Master",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Master",
+   "read_only": 1
+  },
+  {
+   "fieldname": "purchase_order_item",
+   "label": "Purchase Order Item",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sales_order_item",
+   "label": "Sales Order Item",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sales_demand",
+   "label": "Sales Demand",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Demand",
+   "read_only": 1
+  }
+ ],
+ "istable": 1
+}

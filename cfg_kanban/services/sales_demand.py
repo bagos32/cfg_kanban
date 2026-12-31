@@ -6,6 +6,7 @@ from cfg_kanban.services.events import record
 from cfg_kanban.services.idempotency import canonical_key, insert_once
 from cfg_kanban.services.triggers import create_work_order_command
 from cfg_kanban.services.demand_math import calculate_mto_plan, calculate_recommendation
+from cfg_kanban.services.exact_sales_production import demand_action
 
 
 OPEN_CYCLE_STATES = ("New", "Signalled", "Released", "In Production", "Packing In Progress",
@@ -16,8 +17,18 @@ def evaluate_sales_order(sales_order):
     if not frappe.db.exists("DocType", "CFG Kanban Demand"):
         return []
     sales_order = frappe.get_doc("Sales Order", sales_order) if isinstance(sales_order, str) else sales_order
+    from cfg_kanban.services.order_to_make_access import require_native
+    require_native(sales_order, 'read')
+    if sales_order.docstatus != 1 or sales_order.status in ('Closed', 'Cancelled', 'On Hold'):
+        return []
     results = []
     for item in sales_order.items:
+        if sales_order.get('cfg_b2b_origin') == 'Manufacturer Target':
+            from cfg_kanban.services.exact_sales_production import master_for, evaluate
+            results.append(evaluate(sales_order, item, master_for(sales_order, item)))
+            continue
+        if item.get('cfg_fulfilment_mode') == 'Order to Make':
+            continue
         master = _select_master(item.item_code,
             item.get("warehouse") or sales_order.get("set_warehouse"), sales_order)
         if not master:
@@ -33,8 +44,10 @@ def evaluate_order(sales_order):
 
 
 def _select_master(item_code, warehouse=None, order=None):
+    if not order or not order.get('company'):
+        return None
     masters = frappe.get_all("CFG Kanban Master", filters={"item_code": item_code, "active": 1,
-        "enable_sales_order_trigger": 1}, fields=["name", "destination_warehouse",
+        "company": order.company, "control_type": "Production", "enable_sales_order_trigger": 1}, fields=["name", "destination_warehouse",
         "demand_scope", "demand_scope_value", "master_priority"])
     exact = [row for row in masters if warehouse and row.destination_warehouse == warehouse]
     candidates = exact if warehouse else masters
@@ -73,7 +86,10 @@ def _scope_specificity(master):
 
 
 def _evaluate_item(order, item, master):
-    outstanding = max(0, flt(item.qty) - flt(item.delivered_qty))
+    from cfg_kanban.services.order_to_make_model import stock_quantity
+    outstanding = stock_quantity(item, outstanding=True)
+    if master.production_policy == 'Sales Order Exact Quantity':
+        frappe.throw('Use the approved B2B source claim for exact-quantity production')
     if (master.production_policy or "Stock Replenishment") == "Customer Make-to-Order":
         return _evaluate_mto_item(order, item, master, outstanding)
     projected = flt(frappe.db.get_value("Bin", {"item_code": item.item_code,
@@ -104,7 +120,7 @@ def _evaluate_item(order, item, master):
     error = (f"No ERPNext warehouse reorder level exists for {master.item_code} / "
              f"{master.destination_warehouse}") if missing_threshold else None
     demand, created = insert_once(frappe.get_doc({
-        "doctype": "CFG Kanban Demand", "sales_order": order.name,
+        "doctype": "CFG Kanban Demand", "company": order.company, "sales_order": order.name,
         "sales_order_item_row": item.name, "customer": order.customer,
         "kanban_master": master.name, "item_code": item.item_code,
         "destination_warehouse": master.destination_warehouse,
@@ -117,7 +133,7 @@ def _evaluate_item(order, item, master):
         "status": status, "delivery_date": item.delivery_date,
         "evaluated_on": now_datetime(),
         "notes": note, "error_message": error,
-    }), key)
+    }), key, ignore_permissions=True)
     if not created and demand.status not in ("Released", "Cancelled"):
         demand.db_set({"sales_order_qty": item.qty, "delivered_qty": item.delivered_qty,
             "outstanding_qty": outstanding, "projected_available_qty": projected,
@@ -142,7 +158,7 @@ def _evaluate_mto_item(order, item, master, outstanding):
         cint(master.mto_plan_to_maximum))
     status = "Waiting Approval" if outstanding > 0 else "No Action"
     values = {
-        "demand_type": "Customer Make-to-Order", "production_policy": "Customer Make-to-Order",
+        "company": order.company, "demand_type": "Customer Make-to-Order", "production_policy": "Customer Make-to-Order",
         "sales_order": order.name, "sales_order_item_row": item.name, "customer": order.customer,
         "kanban_master": master.name, "item_code": item.item_code,
         "destination_warehouse": master.destination_warehouse,
@@ -158,7 +174,7 @@ def _evaluate_mto_item(order, item, master, outstanding):
         "status": status, "delivery_date": item.delivery_date, "evaluated_on": now_datetime(),
         "notes": "Dedicated MTO cycle; existing stock and order consolidation are prohibited.",
     }
-    demand, created = insert_once(frappe.get_doc({"doctype": "CFG Kanban Demand", **values}), key)
+    demand, created = insert_once(frappe.get_doc({"doctype": "CFG Kanban Demand", **values}), key, ignore_permissions=True)
     if not created and demand.status not in ("Released", "Cancelled"):
         demand.db_set(values, update_modified=True)
     return {"demand": demand.name, "status": demand.status, "created": created}
@@ -175,16 +191,27 @@ def _get_target_stock(master):
 
 
 @frappe.whitelist()
+@demand_action
 def approve_demand(demand_name):
     frappe.only_for(("Manufacturing Manager", "System Manager"))
+    frappe.db.sql('select name from `tabCFG Kanban Demand` where name=%s for update', demand_name)
     demand = frappe.get_doc("CFG Kanban Demand", demand_name)
+    from cfg_kanban.services.order_to_make_access import demand_company, require_company, require_native
+    require_company(demand_company(demand), 'CFG Kanban Demand')
+    source_order = frappe.get_doc('Sales Order', demand.sales_order)
+    require_native(source_order, 'read')
+    if source_order.docstatus != 1 or source_order.status in ('Closed','Cancelled','On Hold'):
+        frappe.throw('Demand release requires its original submitted open Sales Order')
+    if demand.get('production_policy') == 'Sales Order Exact Quantity':
+        from cfg_kanban.services.exact_sales_production import validate_release
+        validate_release(demand)
     if demand.status == "Released":
         return {"demand": demand.name, "signal": demand.signal, "cycle": demand.cycle,
                 "duplicate": True}
     is_mto = demand.production_policy == "Customer Make-to-Order"
     if demand.status != "Waiting Approval" or demand.recommended_qty <= 0:
         frappe.throw(f"Demand cannot be approved while it is {demand.status}")
-    cards = [] if is_mto else _reserve_cards(demand)
+    cards = [] if is_mto or demand.production_policy == "Sales Order Exact Quantity" else _reserve_cards(demand)
     if cards is None:
         return {"demand": demand.name, "blocked": True, "message": demand.error_message,
                 "required_cards": demand.recommended_card_count}
@@ -207,7 +234,7 @@ def approve_demand(demand_name):
         "requested_qty": demand.recommended_qty, "stock_uom": master.stock_uom,
         "status": "Validated", "priority": master.default_priority,
         "automation_level": "Approval", "requested_on": now_datetime(),
-        "validated_on": now_datetime()}), signal_key)
+        "validated_on": now_datetime()}), signal_key, ignore_permissions=True)
     cycle.db_set("signal", signal.name)
     demand.signal, demand.cycle = signal.name, cycle.name
     demand.planned_batch = batch.name if batch else None
@@ -219,6 +246,9 @@ def approve_demand(demand_name):
     record("Sales Demand Released", cycle=cycle.name, qty=demand.recommended_qty,
            reference_doctype=demand.doctype, reference_name=demand.name,
            notes=f"Sales Order {demand.sales_order}", system_generated=False)
+    if demand.get('b2b_order'):
+        from cfg_kanban.services.order_to_make import _queue
+        _queue(demand.b2b_order)
     return {"demand": demand.name, "signal": signal.name, "cycle": cycle.name,
             "work_order": result.name, "batch": batch.name if batch else None,
             "duplicate": False}
@@ -234,7 +264,11 @@ def _reserve_cards(demand):
             f"Required {demand.recommended_card_count} cards; only {len(cards)} are available"})
         _create_exception(demand, "Insufficient available Kanban cards for confirmed sales demand")
         return None
-    for card in cards:
+    for card in sorted(cards, key=lambda row: row.name):
+        frappe.db.sql('select name from `tabCFG Kanban Card` where name=%s for update', card.name)
+        current = frappe.get_doc('CFG Kanban Card', card.name)
+        if current.current_state != 'Available' or current.active_cycle or current.reserved_for_demand:
+            frappe.throw('A selected Card was allocated concurrently; evaluate the existing Demand again')
         frappe.db.set_value("CFG Kanban Card", card.name, "reserved_for_demand", demand.name)
         demand.append("allocations", {"kanban_card": card.name,
             "allocated_qty": card.kanban_qty or demand.kanban_qty, "status": "Reserved"})

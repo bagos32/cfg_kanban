@@ -444,6 +444,10 @@ def on_stock_entry_submit(doc, method=None):
     cycle = frappe.get_doc("CFG Kanban Cycle", cycle_name)
     record("Stock Entry Submitted", cycle=cycle.name, card=cycle.kanban_card,
            reference_doctype=doc.doctype, reference_name=doc.name)
+    from cfg_kanban.services.exact_sales_production import owner_cycle, update_output
+    exact_owner = owner_cycle(doc)
+    if exact_owner:
+        update_output(exact_owner)
     if cycle.status == "Completed":
         return
     if doc.stock_entry_type == "Manufacture":
@@ -862,12 +866,20 @@ def validate_stock_entry(doc, method=None):
     if doc.get("cfg_return_case"):
         from cfg_kanban.integrations.return_stock_feedback import validate
         validate(doc)
+    from cfg_kanban.services.exact_sales_production import owner_cycle, validate_manufacture
+    exact_owner = owner_cycle(doc)
+    if exact_owner:
+        from cfg_kanban.services.process_tasks import assert_gate_open as assert_owner_gate
+        assert_owner_gate(exact_owner.name, 'Before FG Release')
+        validate_manufacture(doc, exact_owner)
     cycle_name = _cycle(doc)
     if not cycle_name or doc.stock_entry_type != "Manufacture":
         return
     cycle = frappe.get_doc("CFG Kanban Cycle", cycle_name)
     from cfg_kanban.services.process_tasks import assert_gate_open
     assert_gate_open(cycle.name, "Before FG Release")
+    if exact_owner:
+        return
     if cycle.get("production_policy") != "Customer Make-to-Order":
         return
     demand = frappe.get_doc("CFG Kanban Demand", cycle.sales_demand)
@@ -886,6 +898,10 @@ def validate_stock_entry(doc, method=None):
 
 
 def _update_mto_output(doc, cycle):
+    if cycle.get('production_policy') == 'Sales Order Exact Quantity':
+        from cfg_kanban.services.exact_sales_production import update_output
+        update_output(cycle)
+        return
     if cycle.get("production_policy") != "Customer Make-to-Order":
         return
     demand = frappe.get_doc("CFG Kanban Demand", cycle.sales_demand)
@@ -941,6 +957,12 @@ def on_stock_entry_cancel(doc, method=None):
     if doc.get("cfg_return_case"):
         from cfg_kanban.integrations.return_stock_feedback import on_cancel
         on_cancel(doc)
+    cycle_name = _cycle(doc)
+    if cycle_name:
+        from cfg_kanban.services.exact_sales_production import owner_cycle, update_output
+        owner = owner_cycle(doc)
+        if owner:
+            update_output(owner)
     _block(doc, "Stock Entry Cancelled")
 
 

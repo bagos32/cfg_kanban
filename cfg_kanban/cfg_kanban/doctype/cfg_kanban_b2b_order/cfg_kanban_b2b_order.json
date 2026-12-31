@@ -1,0 +1,212 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban B2B Order",
+ "module": "CFG Kanban",
+ "track_changes": 1,
+ "field_order": [
+  "company",
+  "manufacturing_company",
+  "source_sales_order",
+  "source_key",
+  "policy",
+  "policy_revision",
+  "status",
+  "source_user",
+  "execution_user",
+  "purchase_order",
+  "sales_order",
+  "predecessor",
+  "source_snapshot",
+  "policy_snapshot",
+  "items",
+  "attempts",
+  "last_attempt_on",
+  "next_attempt_on",
+  "last_error",
+  "resolution_reason",
+  "idempotency_key",
+  "target_snapshot"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "manufacturing_company",
+   "label": "Manufacturing Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "read_only": 1,
+   "ignore_user_permissions": 1
+  },
+  {
+   "fieldname": "source_sales_order",
+   "label": "Source Sales Order",
+   "fieldtype": "Link",
+   "options": "Sales Order",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "source_key",
+   "label": "Source Key",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "policy",
+   "label": "Policy",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Intercompany Order Policy",
+   "read_only": 1
+  },
+  {
+   "fieldname": "policy_revision",
+   "label": "Policy Revision",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "Status",
+   "fieldtype": "Select",
+   "options": "Pending\nPending Setup\nQueued\nRunning\nDemand Pending\nDemand Waiting Approval\nProduction Released\nFailed\nNeeds Reconciliation\nCancelled",
+   "default": "Pending",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "source_user",
+   "label": "Source User",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1,
+   "ignore_user_permissions": 1
+  },
+  {
+   "fieldname": "execution_user",
+   "label": "Execution User",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1,
+   "ignore_user_permissions": 1
+  },
+  {
+   "fieldname": "purchase_order",
+   "label": "Purchase Order",
+   "fieldtype": "Link",
+   "options": "Purchase Order",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sales_order",
+   "label": "Sales Order",
+   "fieldtype": "Link",
+   "options": "Sales Order",
+   "read_only": 1
+  },
+  {
+   "fieldname": "predecessor",
+   "label": "Predecessor",
+   "fieldtype": "Link",
+   "options": "CFG Kanban B2B Order",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_snapshot",
+   "label": "Source Snapshot",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "policy_snapshot",
+   "label": "Policy Snapshot",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "items",
+   "label": "Items",
+   "fieldtype": "Table",
+   "options": "CFG Kanban B2B Order Line",
+   "read_only": 1
+  },
+  {
+   "fieldname": "attempts",
+   "label": "Attempts",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "last_attempt_on",
+   "label": "Last Attempt On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "next_attempt_on",
+   "label": "Next Attempt On",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_error",
+   "label": "Last Error",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "resolution_reason",
+   "label": "Resolution Reason",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "idempotency_key",
+   "label": "Idempotency Key",
+   "fieldtype": "Data",
+   "unique": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "target_snapshot",
+   "label": "Target Contract Snapshot",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1
+  }
+ ],
+ "autoname": "B2B-.#####",
+ "search_fields": "source_sales_order,purchase_order,sales_order,policy",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "submit": 0,
+   "cancel": 0,
+   "amend": 0,
+   "report": 1,
+   "export": 0,
+   "print": 0,
+   "email": 0,
+   "import": 0,
+   "share": 0,
+   "select": 0
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

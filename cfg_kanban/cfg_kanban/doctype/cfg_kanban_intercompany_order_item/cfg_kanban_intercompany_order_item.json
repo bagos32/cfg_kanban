@@ -1,0 +1,47 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Intercompany Order Item",
+ "module": "CFG Kanban",
+ "track_changes": 1,
+ "field_order": [
+  "item_code",
+  "manufacturing_item",
+  "stock_uom",
+  "production_master"
+ ],
+ "fields": [
+  {
+   "fieldname": "item_code",
+   "label": "Item Code",
+   "fieldtype": "Link",
+   "options": "Item",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "manufacturing_item",
+   "label": "Manufacturing Item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "stock_uom",
+   "label": "Stock Uom",
+   "fieldtype": "Link",
+   "options": "UOM",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "production_master",
+   "label": "Production Master",
+   "fieldtype": "Link",
+   "options": "CFG Kanban Master",
+   "reqd": 1,
+   "in_list_view": 1
+  }
+ ],
+ "istable": 1
+}

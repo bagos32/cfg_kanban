@@ -1,0 +1,158 @@
+{
+ "doctype": "DocType",
+ "name": "CFG Kanban Intercompany Order Policy",
+ "module": "CFG Kanban",
+ "track_changes": 1,
+ "field_order": [
+  "policy_name",
+  "enabled",
+  "revision",
+  "source_company",
+  "manufacturing_company",
+  "internal_supplier",
+  "internal_customer",
+  "execution_user",
+  "finance_approved",
+  "finance_approval_reference",
+  "price_list",
+  "currency",
+  "buying_taxes",
+  "selling_taxes",
+  "receiving_warehouse",
+  "manufacturing_warehouse",
+  "items"
+ ],
+ "fields": [
+  {
+   "fieldname": "policy_name",
+   "label": "Policy Name",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "enabled",
+   "label": "Enabled",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Enable only after finance approval and dev acceptance."
+  },
+  {
+   "fieldname": "revision",
+   "label": "Revision",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "default": "1"
+  },
+  {
+   "fieldname": "source_company",
+   "label": "Source Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "manufacturing_company",
+   "label": "Manufacturing Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "internal_supplier",
+   "label": "Internal Supplier",
+   "fieldtype": "Link",
+   "options": "Supplier"
+  },
+  {
+   "fieldname": "internal_customer",
+   "label": "Internal Customer",
+   "fieldtype": "Link",
+   "options": "Customer"
+  },
+  {
+   "fieldname": "execution_user",
+   "label": "Execution User",
+   "fieldtype": "Link",
+   "options": "User",
+   "description": "Dedicated non-Administrator native ERP user; never a shared terminal."
+  },
+  {
+   "fieldname": "finance_approved",
+   "label": "Finance Approved",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "finance_approval_reference",
+   "label": "Finance Approval Reference",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "price_list",
+   "label": "Price List",
+   "fieldtype": "Link",
+   "options": "Price List"
+  },
+  {
+   "fieldname": "currency",
+   "label": "Currency",
+   "fieldtype": "Link",
+   "options": "Currency"
+  },
+  {
+   "fieldname": "buying_taxes",
+   "label": "Buying Taxes",
+   "fieldtype": "Link",
+   "options": "Purchase Taxes and Charges Template"
+  },
+  {
+   "fieldname": "selling_taxes",
+   "label": "Selling Taxes",
+   "fieldtype": "Link",
+   "options": "Sales Taxes and Charges Template"
+  },
+  {
+   "fieldname": "receiving_warehouse",
+   "label": "Receiving Warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse"
+  },
+  {
+   "fieldname": "manufacturing_warehouse",
+   "label": "Manufacturing Warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse"
+  },
+  {
+   "fieldname": "items",
+   "label": "Items",
+   "fieldtype": "Table",
+   "options": "CFG Kanban Intercompany Order Item",
+   "reqd": 1
+  }
+ ],
+ "autoname": "field:policy_name",
+ "title_field": "policy_name",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 0,
+   "submit": 0,
+   "cancel": 0,
+   "amend": 0,
+   "report": 1,
+   "export": 0,
+   "print": 0,
+   "email": 0,
+   "import": 0,
+   "share": 0,
+   "select": 0
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

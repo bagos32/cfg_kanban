@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 3.02
+**Guide version:** 3.03
 
-**Updated:** Explicit read-only permission migration grants and preservation-guard recovery (native retry acceptance pending)
+**Updated:** Opt-in v15 back-to-back intercompany ordering and non-Batch exact production (native dev acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**3.03 Back-to-back Order to Make:** An administrator-configured, disabled-by-default policy links a seller SO to one internal PO and manufacturer SO using native ERP authority and durable exact source-line claims. Finance approval, narrow execution User and Company scope are required before enabling. The manufacturer Demand waits for separate approval; **Sales Order Exact Quantity** uses no Batch, existing-FG substitution or cross-order pooling. Native partial Manufacture, exact tags/bins, certification and linked intercompany DN/PR preserve traceability. No route, User assignment, historical replay, production or invoice is created by migration. [Configuration and safeguards](BACK_TO_BACK_ORDER_TO_MAKE.md) · [Dev setup/pilot](USER_GUIDE_BACK_TO_BACK_ORDER_TO_MAKE.md) · [Pending native acceptance](TEST_BACK_TO_BACK_ORDER_TO_MAKE.md).
 
 **3.02 Read-only permission migration correction:** Genealogy and Inventory Viewer setup now create new permission rows with every right explicitly set, avoiding native `Custom DocPerm` defaults such as `export=1`. Existing non-owner level-0 rows receive only the approved Read/Report additions, without normalizing other roles or changing owner/higher-level rules. The original preservation checks remain enabled. Genealogy setup uses its own savepoint and restores its Role/permission changes on failure; the error identifies the affected DocType. This fixes the installation path without assigning broad stock roles, changing Employee mirrors or changing stock. Native framework helper/default regressions supplement the original adapters. [Cause, safe retry and validation](FULL_MATERIAL_GENEALOGY.md#migration-stopped-at-the-permission-preservation-check).
 

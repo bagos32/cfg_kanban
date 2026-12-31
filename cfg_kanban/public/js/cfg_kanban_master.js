@@ -94,7 +94,7 @@ frappe.ui.form.on("CFG Kanban Master", {
 	minimum_order_qty: refresh_purchase_uom,
 	purchase_order_multiple: refresh_purchase_uom,
 	production_policy(frm) {
-		const mto = frm.doc.production_policy === "Customer Make-to-Order";
+		const mto = ["Customer Make-to-Order", "Sales Order Exact Quantity"].includes(frm.doc.production_policy);
 		if (mto && frm.doc.demand_scope !== "Customer") frm.set_value("demand_scope", "Customer");
 		frm.set_df_property("threshold_source", "read_only", mto);
 		if (mto) frm.set_value("threshold_source", "ERPNext Warehouse Reorder Level");

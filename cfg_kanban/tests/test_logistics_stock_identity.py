@@ -375,7 +375,8 @@ class TestLogisticsStockIdentity(unittest.TestCase):
         self.capture()
         namespace=self._actual_function('integrations/erp_gateway.py',[
             '_manifest_stock_identity_fields','_tag_stock_identity_fields','build_intercompany_delivery_note',
-            '_intercompany_purchase_receipt_items','build_customer_delivery_note','build_withdrawal_stock_entry'],
+            '_intercompany_purchase_receipt_items','build_customer_delivery_note','build_withdrawal_stock_entry',
+            '_b2b_manifest_order_fields'],
             {'frappe':self.frappe,'now_datetime':lambda:datetime.datetime(2026,11,12),
              'apply_required_erp_inputs':Mock(),'get_required_erp_inputs':Mock(return_value=[])})
         payload={'company':'TEST','customer':'CUSTOMER','warehouse':'Raw Store','price_list':'Prices',

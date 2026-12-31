@@ -323,3 +323,35 @@ for _short_dt, _short_events in {
         _short_existing = doc_events.setdefault(_short_dt, {}).get(_short_event, [])
         doc_events[_short_dt][_short_event] = ([_short_existing] if isinstance(_short_existing, str) else list(_short_existing)) + [
             'cfg_kanban.services.production_short_close.validate_native']
+
+
+# Approved B2B ordering is opt-in and runs only after seller submission commits.
+for _order_dt, _order_event, _order_hook in [
+    ('Sales Order','validate','cfg_kanban.services.order_to_make.validate_sales_order'),
+    ('Purchase Order','on_cancel','cfg_kanban.services.order_to_make.on_change'),
+    ('Purchase Order','on_update_after_submit','cfg_kanban.services.order_to_make.on_change')]:
+    _old_order = doc_events.setdefault(_order_dt, {}).get(_order_event, [])
+    doc_events[_order_dt][_order_event] = ([_old_order] if isinstance(_old_order, str) else list(_old_order)) + [_order_hook]
+for _order_dt, _permission_hook, _query_hook in [
+    ('CFG Kanban Demand','demand_permission','demand_query'),
+    ('CFG Kanban B2B Order','request_permission','request_query'),
+    ('CFG Kanban Intercompany Order Policy','policy_permission','policy_query')]:
+    _old_order = has_permission.get(_order_dt, [])
+    has_permission[_order_dt] = ([_old_order] if isinstance(_old_order, str) else list(_old_order)) + ['cfg_kanban.services.order_to_make_access.'+_permission_hook]
+    _old_order = permission_query_conditions.get(_order_dt, [])
+    permission_query_conditions[_order_dt] = ([_old_order] if isinstance(_old_order, str) else list(_old_order)) + ['cfg_kanban.services.order_to_make_access.'+_query_hook]
+scheduler_events['cron'].setdefault('*/5 * * * *', []).append('cfg_kanban.services.order_to_make.sweep')
+
+for _order_dt in ('Sales Order','Purchase Order'):
+    _old_order=doc_events.setdefault(_order_dt,{}).get('validate',[])
+    doc_events[_order_dt]['validate']=([_old_order] if isinstance(_old_order,str) else list(_old_order))+['cfg_kanban.services.order_to_make.protect_native']
+_old_order=doc_events.setdefault('CFG Kanban Handling Unit',{}).get('validate',[])
+doc_events['CFG Kanban Handling Unit']['validate']=([_old_order] if isinstance(_old_order,str) else list(_old_order))+['cfg_kanban.services.exact_sales_identity.validate_tag']
+
+_old_order=doc_events.setdefault('Customer',{}).get('validate',[])
+doc_events['Customer']['validate']=([_old_order] if isinstance(_old_order,str) else list(_old_order))+['cfg_kanban.services.order_to_make.protect_customer']
+
+_old_order=doc_events.setdefault('Work Order',{}).get('validate',[])
+doc_events['Work Order']['validate']=([_old_order] if isinstance(_old_order,str) else list(_old_order))+['cfg_kanban.services.exact_sales_production.protect_work_order']
+
+doctype_js['Customer'] = 'public/js/customer_order_to_make.js'
