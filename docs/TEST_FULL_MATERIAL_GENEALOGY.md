@@ -100,3 +100,44 @@ the same pre-existing missing Supervisor namespace. The old backend schema case
 expects the prior direct `api.operator.approve_signal` literal rather than the current signal
 client. These are recorded baseline issues, not a claim that the entire repository suite is green.
 Native build checks requiring installed Frappe/esbuild are explicitly skipped, not passed.
+
+
+## Permission migration correction — 31 December 2026
+
+The reported migration failed in `genealogy_setup.ensure_genealogy` at its preservation guard.
+The original test double supplied only Read for a newly added permission, whereas pinned Frappe
+v15.69.2 `Custom DocPerm` defaults also enable Export. This correction does not remove the guard.
+
+New `read_permission_fixture.py` executes the actual pinned v15 `setup_custom_perms`,
+`copy_perms`, `add_permission` and `update_permission_property` bodies with isolated permission
+persistence, Query Builder and validation-boundary adapters. The fixture defaults come directly
+from the pinned framework metadata. Test fixtures include source/license attribution and never
+fetch code at runtime. They are not a full installed Bench or live-site acceptance test.
+
+`test_genealogy_setup.py` now checks:
+
+- The old native add helper creates Export=1 and changes the protected signature.
+- The corrected path explicitly enables only Read on new Genealogy rows.
+- Existing matrices, mutations, owner and higher-level rights remain unchanged.
+- A native existing-row update changes only the exact intended Read; whole-matrix validation is
+  not invoked. Inventory Viewer Read/Report uses the same explicit flag path.
+- Repeated setup is idempotent with no duplicate rows or repeat writes.
+- Adversarial metadata defaults cannot activate additional rights on a new row.
+- An unintended late flag change or insert/update hook failure triggers rollback of all grants
+  and the newly created Role in this Genealogy invocation, retaining the guard and prior data.
+
+Inventory Viewer setup tests use the shared helper and continue verifying no new generic Export,
+transaction permissions or User role assignments, other-role preservation and fresh-only report
+controls. Existing unrelated rights are not automatically revoked by this correction.
+
+Native acceptance remains pending: run the corrected migration on `site1.local`, retain the
+installed Frappe revision, compare effective permission rows before/after, confirm a retry makes
+no further rights changes, then repeat native/mirrored genealogy view/print tests. No live stock
+or permission edits were performed by development.
+
+
+Correction verification: **15 targeted installer checks passed**. The selected wider backend suite
+executed 448 cases: **445 passed, 3 native-only checks skipped**, with the same documented
+pre-existing Supervisor schema literal test excluded. The native migration on the reported
+server has not been rerun by development. No frontend or runtime genealogy authorization policy
+was changed by this correction.

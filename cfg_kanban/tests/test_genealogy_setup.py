@@ -1,57 +1,81 @@
-"""Actual additive setup with native permission-utility adapters; not Bench acceptance."""
+"""Actual installer against pinned native v15 helpers and metadata-default adapters."""
 from copy import deepcopy
-import sys
-from types import ModuleType
 from unittest import TestCase
-from unittest.mock import patch
-from cfg_kanban.tests.genealogy_fixture import Fixture, Meta, Row, ROLE
+
+from cfg_kanban.tests.genealogy_fixture import Row, ROLE
+from cfg_kanban.tests.read_permission_fixture import NativeReadPermissionFixture
 
 
 class TestGenealogySetup(TestCase):
     def setUp(self):
-        self.fx=Fixture();self.addCleanup(self.fx.close);self.f=self.fx.f;self.setup=self.fx.load('genealogy_setup')
-        self.roles=set();self.custom={};self.calls=[]
-        self.standard={dt:deepcopy(self.fx.meta[dt].permissions) for dt in self.setup.READ_TYPES}
-        for rows in self.standard.values():rows[:]=[row for row in rows if row.role!=ROLE]
-        self.standard['Item'].append(Row(role=ROLE,permlevel=0,read=0,create=1,write=1,export=1))
-        self.standard['Item'].append(Row(role='Other Role',permlevel=1,read=1,write=1))
-        self.standard['Item'].append(Row(role=ROLE,permlevel=1,read=1,write=0))
-        self.standard['Item'].append(Row(role=ROLE,permlevel=0,if_owner=1,read=1,write=0))
-        self.original=deepcopy(self.standard)
-        self.f.get_meta=lambda dt,**kwargs:Row(permissions=self.custom.get(dt,self.standard[dt]))
-        self.f.clear_cache=lambda **kwargs:None
-        self.f.db.exists=lambda dt,name: name in self.roles if dt=='Role' else name in self.standard if dt=='DocType' else False
-        self.f.db.get_value=self.value;self.f.get_doc=self.doc
-        module=ModuleType('frappe.permissions');module.add_permission=self.add;module.update_permission_property=self.update
-        self.patching=patch.dict(sys.modules,{'frappe.permissions':module});self.patching.start();self.addCleanup(self.patching.stop)
-    def value(self,dt,filters,field,**kwargs):
-        self.assertEqual(dt,'Custom DocPerm')
-        return 'MATCH' if any(all(row.get(k)==v for k,v in filters.items() if k!='parent') for row in self.custom.get(filters['parent'],[])) else None
-    def doc(self,values):
-        self.assertEqual(values['doctype'],'Role');self.assertEqual(values['role_name'],ROLE)
-        doc=Row(values);doc.insert=lambda **kwargs:self.roles.add(ROLE) or doc;return doc
-    def add(self,dt,role,ptype):
-        self.calls.append(('add',dt,role,ptype));rows=self.custom.setdefault(dt,deepcopy(self.standard[dt]))
-        if not any(r.role==role and not r.get('permlevel') and not r.get('if_owner') for r in rows):rows.append(Row(role=role,permlevel=0,if_owner=0,read=1))
-    def update(self,dt,role,level,right,value):
-        self.calls.append(('update',dt,role,right,value))
-        for row in self.custom[dt]:
-            if row.role==role and int(row.get('permlevel') or 0)==level:row[right]=value
-    def test_adds_only_read_no_transaction_or_user_assignment_and_retains_existing_stock_rights(self):
-        self.setup.ensure_genealogy();self.assertEqual(self.roles,{ROLE})
-        self.assertEqual(len(self.custom),len(self.setup.READ_TYPES))
-        for dt,rows in self.custom.items():
-            stock=next(r for r in rows if r.role==ROLE);self.assertEqual(stock.read,1)
-            for right in self.setup.OTHER_RIGHTS:self.assertEqual(stock.get(right) or 0,next((r.get(right) or 0 for r in self.original[dt] if r.role==ROLE),0))
-            self.assertEqual([dict(r) for r in rows if r.role!=ROLE],[dict(r) for r in self.original[dt] if r.role!=ROLE])
-        self.assertTrue(all(dt not in self.custom for dt in ('Stock Entry','Work Order','Job Card','User','Employee','File','Has Role')))
-        self.assertEqual(next(r for r in self.custom['Item'] if r.role==ROLE).write,1)
-    def test_repeated_migration_is_idempotent_and_preserves_other_roles(self):
-        self.setup.ensure_genealogy();once=deepcopy(self.custom);self.setup.ensure_genealogy();self.assertEqual(once,self.custom)
-        self.assertTrue(all(c[3]=='read' for c in self.calls))
-    def test_unexpected_native_utility_mutation_fails_the_migration_guard(self):
-        original=self.update
-        def unsafe(dt,role,level,right,value):
-            original(dt,role,level,right,value);self.custom[dt][0]['create']=1
-        sys.modules['frappe.permissions'].update_permission_property=unsafe
-        with self.assertRaisesRegex(ValueError,'protected permission'):self.setup.ensure_genealogy()
+        self.env=NativeReadPermissionFixture();self.addCleanup(self.env.close)
+        self.setup=self.env.setup
+    def test_native_add_helper_reproduces_export_default_that_triggers_old_guard(self):
+        dt='CFG Kanban Handling Unit'
+        before=self.setup.signature(self.env.f.get_meta(dt),exclude_stock_read=True)
+        self.env.native.add_permission(dt,ROLE,ptype='read')
+        added=next(r for r in self.env.custom[dt] if r.role==ROLE)
+        self.assertEqual(added['export'],1)
+        self.assertNotEqual(before,self.setup.signature(self.env.f.get_meta(dt),exclude_stock_read=True))
+    def test_fixed_setup_explicitly_adds_only_read_and_preserves_existing_matrices(self):
+        self.setup.ensure_genealogy();self.assertEqual(self.env.roles,{ROLE})
+        for dt,rows in self.env.custom.items():
+            original=self.env.original[dt]
+            self.assertEqual(self.setup.signature(Row(permissions=rows),exclude_stock_read=True),
+                self.setup.signature(Row(permissions=original),exclude_stock_read=True))
+            nonowner=next(r for r in rows if r.role==ROLE and not r.get('permlevel') and not r.get('if_owner'))
+            self.assertEqual(nonowner.read,1)
+            if dt!='Item':self.assertTrue(all(not nonowner.get(right) for right in self.setup.OTHER_RIGHTS))
+        stock=[r for r in self.env.custom['Item'] if r.role==ROLE]
+        self.assertEqual([(r.permlevel,r.if_owner,r.write) for r in stock],[(0,0,1),(1,0,0),(0,1,1)])
+        self.assertEqual(self.env.validations,[])
+        self.assertFalse(set(self.env.custom).intersection(('Stock Entry','Work Order','Job Card','Employee','User','File')))
+    def test_already_customized_matrix_and_effective_grants_are_idempotent(self):
+        self.env.custom['Item']=[Row(name='EXISTING',role=ROLE,permlevel=0,if_owner=0,read=1,write=1),
+            Row(name='OTHER',role='Existing Job Role',permlevel=0,if_owner=0,read=1,create=1)]
+        self.env.roles.add(ROLE)
+        self.setup.ensure_genealogy();once=deepcopy(self.env.custom);writes=len(self.env.writes)
+        self.setup.ensure_genealogy();self.assertEqual(self.env.custom,once);self.assertEqual(len(self.env.writes),writes)
+        self.assertEqual(self.env.custom['Item'][1].role,'Existing Job Role')
+    def test_existing_row_update_touches_read_only_and_never_owner_or_higher_level(self):
+        self.setup.ensure_genealogy()
+        updates=[w for w in self.env.writes if w[2]!='insert']
+        self.assertEqual(updates,[('Item',ROLE,'read',1)])
+        self.assertEqual(self.env.validations,[])
+    def test_adversarial_metadata_defaults_cannot_enable_unrequested_rights(self):
+        self.env.defaults={key:1 for key in self.env.defaults}
+        self.setup.ensure_genealogy()
+        unit=next(r for r in self.env.custom['CFG Kanban Handling Unit'] if r.role==ROLE)
+        self.assertEqual(unit.if_owner,0);self.assertEqual(unit.permlevel,0)
+        self.assertTrue(all(not unit.get(key) for key in self.setup.OTHER_RIGHTS))
+    def test_guard_stays_enabled_and_rolls_back_the_whole_feature_on_late_mutation(self):
+        before=deepcopy((self.env.custom,self.env.roles))
+        def corrupt(row):
+            if row.parent=='Company' and row.role==ROLE:row.write=1
+        self.env.on_insert=corrupt
+        with self.assertRaisesRegex(ValueError,'Company.*protected permission'):self.setup.ensure_genealogy()
+        self.assertEqual((self.env.custom,self.env.roles),before)
+        self.assertIn({},self.env.cache_clears)
+    def test_foreign_hook_failure_restores_prior_permissions_and_new_role(self):
+        def fail(row):raise RuntimeError('Injected native insert failure')
+        self.env.on_insert=fail
+        with self.assertRaisesRegex(RuntimeError,'Injected native'):self.setup.ensure_genealogy()
+        self.assertEqual(self.env.custom,{});self.assertEqual(self.env.roles,set())
+
+    def test_report_only_addition_also_uses_explicit_native_defaults(self):
+        dt='CFG Kanban Handling Unit';role='CFG Kanban Inventory Viewer'
+        self.env.roles.add(role)
+        # Use a source whose effective matrix does not already contain Viewer.
+        self.env.standard[dt]=[r for r in self.env.standard[dt] if r.role!=role]
+        self.env.helper.ensure_read_permission(dt,role,report=True)
+        row=next(r for r in self.env.custom[dt] if r.role==role)
+        self.assertEqual((row.read,row.report),(1,1))
+        self.assertTrue(all(not row.get(right) for right in self.setup.OTHER_RIGHTS if right!='report'))
+        self.assertEqual(self.env.validations,[])
+    def test_existing_row_hook_cannot_change_another_right_during_read_update(self):
+        before=deepcopy((self.env.custom,self.env.roles))
+        def corrupt(row):
+            if row.parent=='Item' and row.role==ROLE:row.share=1
+        self.env.on_update=corrupt
+        with self.assertRaisesRegex(ValueError,'Item.*protected permission'):self.setup.ensure_genealogy()
+        self.assertEqual((self.env.custom,self.env.roles),before)

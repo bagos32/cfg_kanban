@@ -4,6 +4,7 @@ import json
 import frappe
 
 from cfg_kanban.services.genealogy_access import STOCK_ROLE, READ_TYPES
+from cfg_kanban.services.read_permission_setup import ensure_read_permission
 
 OTHER_RIGHTS = ('select', 'write', 'create', 'submit', 'cancel', 'delete', 'amend', 'report',
                 'export', 'print', 'email', 'import', 'share')
@@ -25,20 +26,30 @@ def signature(meta, *, exclude_stock_read=False):
 
 
 def ensure_genealogy():
-    if not frappe.db.exists('Role', STOCK_ROLE):
-        frappe.get_doc({'doctype': 'Role', 'role_name': STOCK_ROLE, 'desk_access': 1}).insert(ignore_permissions=True)
-    from frappe.permissions import add_permission, update_permission_property
-    for doctype in READ_TYPES:
-        if not frappe.db.exists('DocType', doctype):
-            continue
-        before = signature(frappe.get_meta(doctype, cached=False), exclude_stock_read=True)
-        existing = frappe.db.get_value('Custom DocPerm',
-            {'parent': doctype, 'role': STOCK_ROLE, 'permlevel': 0, 'if_owner': 0}, 'name')
-        if not existing:
-            add_permission(doctype, STOCK_ROLE, ptype='read')
-        update_permission_property(doctype, STOCK_ROLE, 0, 'read', 1)
-        frappe.clear_cache(doctype=doctype)
-        if signature(frappe.get_meta(doctype, cached=False), exclude_stock_read=True) != before:
-            frappe.throw('Genealogy setup changed an existing protected permission. Roll back migration and review the role matrix.')
-    # Page sync adds the two shell roles without removing existing Page Custom Roles.
+    point = 'cfg_genealogy_permissions'
+    touched = []
+    frappe.db.savepoint(point)
+    try:
+        if not frappe.db.exists('Role', STOCK_ROLE):
+            frappe.get_doc({'doctype': 'Role', 'role_name': STOCK_ROLE, 'desk_access': 1}).insert(ignore_permissions=True)
+        for doctype in READ_TYPES:
+            if not frappe.db.exists('DocType', doctype):
+                continue
+            before = signature(frappe.get_meta(doctype, cached=False), exclude_stock_read=True)
+            touched.append(doctype)
+            ensure_read_permission(doctype, STOCK_ROLE)
+            frappe.clear_cache(doctype=doctype)
+            if signature(frappe.get_meta(doctype, cached=False), exclude_stock_read=True) != before:
+                frappe.throw('Genealogy setup stopped for ' + doctype +
+                    ': an existing protected permission changed. Review this DocType role matrix.')
+    except Exception:
+        # Restore this installer's own Role/Custom DocPerm changes, including
+        # earlier source types. Never commit, reset permissions or disable the guard.
+        frappe.db.rollback(save_point=point)
+        for doctype in touched:
+            frappe.clear_cache(doctype=doctype)
+        frappe.clear_cache()
+        raise
+    frappe.clear_cache()
+    # Page sync adds shell roles without removing existing Page Custom Roles.
     # No native ERP transaction, credential, File, User or Employee permission is granted.

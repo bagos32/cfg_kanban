@@ -215,3 +215,46 @@ All data methods use `cfg_kanban.services.genealogy` and current operator/native
 The existing Jinja `get_genealogy_print_context` and new `get_genealogy_print_html` use the same
 root/provider checks; neither accepts an Employee token through a native print URL. There is no
 arbitrary genealogy export, mutation, source-table or role parameter.
+
+
+## Migration stopped at the permission-preservation check
+
+The original installer used native `add_permission(..., ptype='read')`. Frappe v15's
+[Custom DocPerm metadata](https://github.com/frappe/frappe/blob/v15.69.2/frappe/core/doctype/custom_docperm/custom_docperm.json)
+sets **Export's default to 1**. A newly created row that specifies only Read can therefore contain
+an unrequested Export grant. The feature's before/after matrix guard correctly refuses that row.
+The original offline setup adapter omitted this default and did not reproduce the installation
+failure. The new regression executes the pinned native helpers with their actual Check defaults.
+
+The corrected shared `read_permission_setup.ensure_read_permission` is used by Genealogy and
+Inventory Viewer. For a missing target row it explicitly sets every permission flag, enabling
+only the intended Read (and Handling Unit Report for Inventory Viewer). For an existing target
+it uses the native exact-row update with `validate=False, if_owner=0`, adding only the requested
+right. The native default validator can normalize the whole DocType matrix; this additive
+installer deliberately leaves other roles, owner rules and higher levels unchanged. No blanket
+permission reset or role replication is performed. Existing granted rights, including existing
+Export grants, are retained; this correction does not revoke rights from an existing role.
+
+The preservation guard is still enforced. Genealogy setup establishes a transaction savepoint
+before creating its Role/grants. Any insertion failure or protected-right change rolls back this
+setup's changes across all affected source types and clears their permission caches. Errors now
+identify the affected DocType. Schema synchronization and other applications' prior migrations
+are not undone by that feature savepoint. The installer does not commit or post stock.
+
+**Safe retry for the reported server failure:**
+
+1. Commit/push the correction, then update the affected app checkout through the normal manual
+   workflow. Do not comment out the guard, reset role permissions or grant broad ERP stock roles.
+2. Rerun `bench --site site1.local migrate` from `~/frappe-bench`. Keep the full output if it fails.
+   The supplied `&&` deployment sequence stops at a failed migration, so later build/cache/restart
+   commands may not have executed.
+3. After migration succeeds, complete the normal app build, site cache clear and restart.
+4. Compare the existing role matrix and test the native/mirrored genealogy paths. Company bridge
+   flags remain at their saved values. Stock, Work Orders and Employee assignments are unchanged.
+5. If the corrected guard still stops, send its **DocType-specific** error. That indicates another
+   matrix change or installed customization requiring review; do not bypass the check.
+
+The original generic exception does not identify the exact live DocType/row, so the offline
+reproduction is not a claim to have inspected the server's retained permissions. Migrate can
+commit earlier stages independently. No live permission rollback, restore or schema change was
+executed from this development session; the corrected installer is idempotent for existing rows.

@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 3.01
+**Guide version:** 3.02
 
-**Updated:** Native and Employee-bound Full Material Genealogy (code verified; native site and scanner acceptance pending)
+**Updated:** Explicit read-only permission migration grants and preservation-guard recovery (native retry acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**3.02 Read-only permission migration correction:** Genealogy and Inventory Viewer setup now create new permission rows with every right explicitly set, avoiding native `Custom DocPerm` defaults such as `export=1`. Existing non-owner level-0 rows receive only the approved Read/Report additions, without normalizing other roles or changing owner/higher-level rules. The original preservation checks remain enabled. Genealogy setup uses its own savepoint and restores its Role/permission changes on failure; the error identifies the affected DocType. This fixes the installation path without assigning broad stock roles, changing Employee mirrors or changing stock. Native framework helper/default regressions supplement the original adapters. [Cause, safe retry and validation](FULL_MATERIAL_GENEALOGY.md#migration-stopped-at-the-permission-preservation-check).
 
 **3.01 Full Material Genealogy:** Personal native **CFG Kanban Stock User** and active Company-scoped Employee mirrors can investigate and print authorized Stock Tags on the existing Explorer. The additive migration grants only approved source Read; no ERP transaction rights or User role assignments. **Kanban Terminal** always requires its Employee session, current qualifying mirror, **CFG Kanban Permission Bridge → Allow Material Genealogy** (`allow_material_genealogy`, default off) and executor Read; broad terminal native roles cannot supply missing Employee authority. Explicit Company/Warehouse/Item/tag/source/field checks apply to every scan, linked root, page and fresh fixed print. Foreign segments remain opaque, non-clickable boundaries. WO/Job Card/material-use, Manufacture/Repack, certificate set/revision/increment/report, expiry, container/serial, manifest/delivery and movement evidence are separately labelled and paged. No pending claim implies released stock. The browser clears revoked/changed/expired investigations and rejects late operator responses. Existing scanner controls remain available with the printable `GENEALOGY*` command group. [Setup and exact permission matrix](FULL_MATERIAL_GENEALOGY.md) · [Acceptance record](TEST_FULL_MATERIAL_GENEALOGY.md).
 
@@ -5919,6 +5921,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 3.02 | 31 December 2026 | Corrected Genealogy/Inventory Viewer read-only grants to explicitly zero unrequested rights, update only exact existing non-owner rows without whole-matrix normalization, retain preservation guards and roll back failed Genealogy setup to its own savepoint. Added pinned Frappe helper/default and rollback regressions; native migration retry pending. |
 | 3.01 | 31 December 2026 | Added native/Employee-bound Full Genealogy source Read, default-off Company genealogy bridge, strict terminal identity and per-source/field scope, restricted foreign segments, expanded exact production/certificate/expiry evidence, bounded paging and fresh fixed printing. Scanner catalogue, focus, revocation/race guards and regression coverage included; native acceptance pending. |
 | 3.00 | 30 December 2026 | Added dedicated native Inventory Viewer Read/Report policy, authorization-bound Company/Warehouse/source SQL, current-scope summaries and comparisons, fresh-only report/export/internal reads and protected prepared-result/file audit retention. Existing manager matrices and Company-scoped bridges retained; native acceptance pending. |
 | 2.99 | 27 December 2026 | Added optional release-snapshotted Certificate printed Item Barcode checks, shared-Item Card allowlists, exact-source audit proofs, all-source pre-reservation validation and scanner-led Start/mismatch/quantity/Confirm/Cancel controls. Historical/off workflows and existing settlement/WO controls retained; native site and kiosk acceptance pending. |

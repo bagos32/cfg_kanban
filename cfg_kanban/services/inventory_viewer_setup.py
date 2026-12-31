@@ -4,6 +4,7 @@ import json
 import frappe
 from cfg_kanban.services.inventory_report_access import REPORT, VIEWER, HU, FIELDS
 from cfg_kanban.services import inventory_report_routes as routes
+from cfg_kanban.services.read_permission_setup import ensure_read_permission
 
 CONTROLLERS = {
     'Report': 'cfg_kanban.services.inventory_report_controllers.CFGInventoryReport',
@@ -44,18 +45,11 @@ def ensure_viewer():
                              'Review its role matrix before installing this read-only policy.')
     if not frappe.db.exists('Role', VIEWER):
         frappe.get_doc({'doctype': 'Role', 'role_name': VIEWER, 'desk_access': 1}).insert(ignore_permissions=True)
-    from frappe.permissions import add_permission, update_permission_property
     for doctype in FIELDS:
         if not frappe.db.exists('DocType', doctype):
             continue
         before = _signature(frappe.get_meta(doctype, cached=False))
-        existing = frappe.db.get_value('Custom DocPerm',
-            {'parent': doctype, 'role': VIEWER, 'permlevel': 0, 'if_owner': 0}, 'name')
-        if not existing:
-            add_permission(doctype, VIEWER, ptype='read')
-        update_permission_property(doctype, VIEWER, 0, 'read', 1)
-        if doctype == HU:
-            update_permission_property(doctype, VIEWER, 0, 'report', 1)
+        ensure_read_permission(doctype, VIEWER, report=doctype == HU)
         frappe.clear_cache(doctype=doctype)
         if _signature(frappe.get_meta(doctype, cached=False)) != before:
             frappe.throw('Inventory Viewer setup changed another role matrix; migration must be rolled back and reviewed.')
@@ -72,6 +66,7 @@ def ensure_viewer():
             custom.append('roles', {'role': VIEWER})
             custom.save(ignore_permissions=True)
     _secure_legacy_results()
+    frappe.clear_cache()
 
 
 def _secure_legacy_results():

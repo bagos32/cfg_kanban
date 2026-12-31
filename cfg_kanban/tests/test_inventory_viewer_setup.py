@@ -12,6 +12,9 @@ class TestInventoryViewerSetup(unittest.TestCase):
     def setUp(self):
         self.env=route_fixture.TestInventoryReportRoutes();self.env.setUp();self.addCleanup(self.env.doCleanups)
         self.fx,self.f,self.routes=self.env.fx,self.env.f,self.env.routes
+        helper=self.fx.load('cfg_kanban.services.read_permission_setup','services/read_permission_setup.py')
+        self.helper_patch=patch.dict(sys.modules,{'cfg_kanban.services.read_permission_setup':helper})
+        self.helper_patch.start();self.addCleanup(self.helper_patch.stop)
         self.setup=self.fx.load('inventory_setup_subject','services/inventory_viewer_setup.py')
         self.roles=set();self.custom={};self.calls=[];self.comments=[]
         self.standard={dt:[AttrDict(role='Stock Manager',permlevel=0,read=1,write=1,create=1)] for dt in self.fx.access.FIELDS}
@@ -33,7 +36,7 @@ class TestInventoryViewerSetup(unittest.TestCase):
         self.original_get_value=self.f.db.get_value
         self.f.db.get_value=self.get_value
         self.f.db.set_value=lambda dt,name,key,value,**kwargs:self.fx.documents[name].__setitem__(key,value)
-        self.f.permissions.add_permission=self.add_permission
+        self.f.permissions.setup_custom_perms=self.copy_permissions
         self.f.permissions.update_permission_property=self.update_permission
         self.perms=patch.dict(sys.modules,{'frappe.permissions':self.f.permissions});self.perms.start();self.addCleanup(self.perms.stop)
         self.fx.documents[self.fx.access.REPORT]=AttrDict(report_type='Script Report',reference_report=None,prepared_report=0)
@@ -43,7 +46,7 @@ class TestInventoryViewerSetup(unittest.TestCase):
     def get_all(self,doctype,filters=None,fields=None,pluck=None,**kwargs):
         if doctype in ('DocPerm','Custom DocPerm'):
             source=self.standard if doctype=='DocPerm' else self.custom
-            return [AttrDict(parent=dt,**dict(row)) for dt,rows in source.items() for row in rows if row.role==filters['role']]
+            return [AttrDict(dict(row),parent=dt) for dt,rows in source.items() for row in rows if row.role==filters['role']]
         if doctype=='Custom Role':return ['CUSTOM-ROLE']
         if doctype=='Report':return [AttrDict(name=name,prepared_report=row.prepared_report) for name,row in self.fx.documents.items()]
         if doctype=='File':
@@ -53,9 +56,15 @@ class TestInventoryViewerSetup(unittest.TestCase):
 
     def get_doc(self,doctype,name=None):
         if isinstance(doctype,dict):
-            self.assertEqual(doctype['doctype'],'Role')
-            doc=AttrDict(doctype);doc.insert=lambda **kwargs:self.roles.add(doc.role_name) or doc
-            return doc
+            if doctype['doctype']=='Role':
+                doc=AttrDict(doctype);doc.insert=lambda **kwargs:self.roles.add(doc.role_name) or doc
+                return doc
+            self.assertEqual(doctype['doctype'],'Custom DocPerm')
+            doc=AttrDict(export=1,read=1);doc.update(doctype)
+            def insert(**kwargs):
+                row=AttrDict({key:value for key,value in doc.items() if not callable(value)})
+                self.custom[doc.parent].append(row);return doc
+            doc.insert=insert;return doc
         if doctype=='Report':return self.root
         if doctype=='Custom Role':return self.custom_role
         if doctype=='File':return self.fx.files[name]
@@ -63,17 +72,18 @@ class TestInventoryViewerSetup(unittest.TestCase):
 
     def get_value(self,doctype,name,fields,**kwargs):
         if doctype=='Custom DocPerm':
-            return 'EXISTS' if any(r.role==name['role'] for r in self.custom.get(name['parent'],[])) else None
+            row=next((r for r in self.custom.get(name['parent'],[]) if all(r.get(k,0)==v for k,v in name.items() if k!='parent')),None)
+            if not row:return None
+            return AttrDict({key:row.get(key) for key in fields}) if kwargs.get('as_dict') else 'EXISTS'
         return self.original_get_value(doctype,name,fields,**kwargs)
 
-    def add_permission(self,doctype,role,ptype):
-        self.calls.append(('add',doctype,role,ptype))
-        if doctype not in self.custom:self.custom[doctype]=copy.deepcopy(self.standard[doctype])
-        if not any(row.role==role for row in self.custom[doctype]):self.custom[doctype].append(AttrDict(role=role,read=1,permlevel=0))
+    def copy_permissions(self,doctype):
+        if not self.custom.get(doctype):self.custom[doctype]=copy.deepcopy(self.standard[doctype])
 
-    def update_permission(self,doctype,role,level,right,value):
+    def update_permission(self,doctype,role,level,right,value,*,validate=True,if_owner=0):
+        self.assertFalse(validate);self.assertEqual(if_owner,0)
         self.calls.append(('update',doctype,role,right,value))
-        next(row for row in self.custom[doctype] if row.role==role)[right]=value
+        next(row for row in self.custom[doctype] if row.role==role and not row.get('permlevel') and not row.get('if_owner'))[right]=value
 
     def test_role_grants_only_read_and_hu_report_and_never_stock_entry_or_user_roles(self):
         self.setup.ensure_viewer()
