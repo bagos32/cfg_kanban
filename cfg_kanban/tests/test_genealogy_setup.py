@@ -2,7 +2,7 @@
 from copy import deepcopy
 from unittest import TestCase
 
-from cfg_kanban.tests.genealogy_fixture import Row, ROLE
+from cfg_kanban.tests.genealogy_fixture import Row, ROLE, DRIVER_ROLE
 from cfg_kanban.tests.read_permission_fixture import NativeReadPermissionFixture
 
 
@@ -18,14 +18,17 @@ class TestGenealogySetup(TestCase):
         self.assertEqual(added['export'],1)
         self.assertNotEqual(before,self.setup.signature(self.env.f.get_meta(dt),exclude_stock_read=True))
     def test_fixed_setup_explicitly_adds_only_read_and_preserves_existing_matrices(self):
-        self.setup.ensure_genealogy();self.assertEqual(self.env.roles,{ROLE})
+        self.setup.ensure_genealogy();self.assertEqual(self.env.roles,set(self.setup.READ_ROLES))
         for dt,rows in self.env.custom.items():
             original=self.env.original[dt]
-            self.assertEqual(self.setup.signature(Row(permissions=rows),exclude_stock_read=True),
-                self.setup.signature(Row(permissions=original),exclude_stock_read=True))
+            self.assertEqual(self.setup.signature(Row(permissions=rows),exclude_feature_read=True),
+                self.setup.signature(Row(permissions=original),exclude_feature_read=True))
             nonowner=next(r for r in rows if r.role==ROLE and not r.get('permlevel') and not r.get('if_owner'))
             self.assertEqual(nonowner.read,1)
             if dt!='Item':self.assertTrue(all(not nonowner.get(right) for right in self.setup.OTHER_RIGHTS))
+            driver=next(r for r in rows if r.role=='CFG Driver Route Operator' and not r.get('permlevel') and not r.get('if_owner'))
+            self.assertEqual(driver.read,1)
+            self.assertTrue(all(not driver.get(right) for right in self.setup.OTHER_RIGHTS))
         stock=[r for r in self.env.custom['Item'] if r.role==ROLE]
         self.assertEqual([(r.permlevel,r.if_owner,r.write) for r in stock],[(0,0,1),(1,0,0),(0,1,1)])
         self.assertEqual(self.env.validations,[])
@@ -79,3 +82,65 @@ class TestGenealogySetup(TestCase):
         self.env.on_update=corrupt
         with self.assertRaisesRegex(ValueError,'Item.*protected permission'):self.setup.ensure_genealogy()
         self.assertEqual((self.env.custom,self.env.roles),before)
+
+    def test_existing_driver_mutation_owner_and_higher_level_rights_are_preserved(self):
+        driver_rows = [
+            Row(role=DRIVER_ROLE, permlevel=0, if_owner=0, read=0, create=1, write=1, submit=1,
+                cancel=1, delete=1, report=1, export=1),
+            Row(role=DRIVER_ROLE, permlevel=1, if_owner=0, read=1, write=1),
+            Row(role=DRIVER_ROLE, permlevel=0, if_owner=1, read=1, write=1),
+        ]
+        self.env.standard['Item'] += deepcopy(driver_rows)
+        self.env.roles.add(DRIVER_ROLE)
+        before = self.setup.signature(self.env.f.get_meta('Item'), exclude_feature_read=True)
+        self.setup.ensure_genealogy()
+        after = self.env.f.get_meta('Item')
+        self.assertEqual(before, self.setup.signature(after, exclude_feature_read=True))
+        actual = [row for row in after.permissions if row.role == DRIVER_ROLE]
+        self.assertEqual(len(actual), 3)
+        for original, saved in zip(driver_rows, actual):
+            for field in ('permlevel', 'if_owner', *self.setup.OTHER_RIGHTS):
+                self.assertEqual(original.get(field) or 0, saved.get(field) or 0, field)
+        self.assertEqual(actual[0].read, 1)
+        self.assertIn(('Item', DRIVER_ROLE, 'read', 1), self.env.writes)
+        self.assertEqual(self.env.validations, [])
+
+    def test_driver_read_insertion_cannot_leak_an_extra_right_and_rolls_back_all_types(self):
+        before = deepcopy((self.env.custom, self.env.roles))
+        def corrupt(row):
+            if row.parent == 'Company' and row.role == DRIVER_ROLE:
+                row.export = 1
+        self.env.on_insert = corrupt
+        with self.assertRaisesRegex(ValueError, 'Company.*protected permission'):
+            self.setup.ensure_genealogy()
+        self.assertEqual((self.env.custom, self.env.roles), before)
+
+    def test_existing_driver_read_update_cannot_modify_other_permissions(self):
+        self.env.standard['Item'].append(Row(role=DRIVER_ROLE, permlevel=0, if_owner=0, read=0))
+        before = deepcopy((self.env.custom, self.env.roles))
+        def corrupt(row):
+            if row.parent == 'Item' and row.role == DRIVER_ROLE:
+                row.submit = 1
+        self.env.on_update = corrupt
+        with self.assertRaisesRegex(ValueError, 'Item.*protected permission'):
+            self.setup.ensure_genealogy()
+        self.assertEqual((self.env.custom, self.env.roles), before)
+
+    def test_custom_page_roles_append_driver_only_and_preserve_existing_members(self):
+        self.env.page_roles['Custom Genealogy'] = [Row(role='Custom Viewer'), Row(role='Kanban Terminal')]
+        self.setup.ensure_genealogy()
+        self.assertEqual([row.role for row in self.env.page_roles['Custom Genealogy']],
+                         ['Custom Viewer', 'Kanban Terminal', DRIVER_ROLE])
+        once = deepcopy((self.env.page_roles, self.env.writes))
+        self.setup.ensure_genealogy()
+        self.assertEqual((self.env.page_roles, self.env.writes), once)
+
+    def test_page_save_failure_rolls_back_source_grants_and_keeps_existing_page_roles(self):
+        self.env.page_roles['Custom Genealogy'] = [Row(role='Custom Viewer')]
+        before = deepcopy((self.env.custom, self.env.roles, self.env.page_roles))
+        def fail(page):
+            raise RuntimeError('Injected Page role save failure')
+        self.env.on_page_save = fail
+        with self.assertRaisesRegex(RuntimeError, 'Page role save'):
+            self.setup.ensure_genealogy()
+        self.assertEqual((self.env.custom, self.env.roles, self.env.page_roles), before)

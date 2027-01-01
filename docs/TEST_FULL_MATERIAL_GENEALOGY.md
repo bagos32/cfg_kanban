@@ -32,10 +32,10 @@ native permission-utility adapters.
 
 The existing Hopper API fixture now supplies explicit read/section adapters for its WIP-only
 wiring test. It continues using the actual WIP SQL query; actual genealogy authorization is tested
-separately above. Existing schema tests now assert the approved five Page roles, shared fixed
+separately above. Original schema tests asserted the original five approved Page roles, shared fixed
 print renderer and current evidence provider rather than removed private helper names.
 
-**Latest offline results:** 36 focused backend checks and 16 focused client/command checks passed.
+**Original package offline results:** 36 focused backend checks and 16 focused client/command checks passed.
 The selected broader backend run passed 439 cases with 3 native field-permission checks skipped
 and the single verified baseline schema failure excluded (442 executed). JSON/Python/JavaScript
 syntax validation and reviewed-change whitespace checks passed before application.
@@ -141,3 +141,66 @@ executed 448 cases: **445 passed, 3 native-only checks skipped**, with the same 
 pre-existing Supervisor schema literal test excluded. The native migration on the reported
 server has not been rerun by development. No frontend or runtime genealogy authorization policy
 was changed by this correction.
+
+
+## Driver Full Genealogy and shared master Read — 31 December 2026
+
+Approved extension: native and Company-scoped mirrored **CFG Driver Route Operator** can view
+Full Genealogy and use its fresh fixed print. **HR Manager alone does not qualify.** This is a
+read capability; no Stock Entry mutation, tag update or stock adjustment right is introduced.
+
+The original mirrored Reader omitted authenticated **All / Desk User** common-master Read,
+which could reject an otherwise authorized tag where, for example, UOM Read came from All.
+The corrected Reader adds only the login's enabled baseline Read roles after a current scoped
+mirror matches. It still independently checks executor document/field Read, qualifying genealogy
+role, bridge capability, Company/Warehouse/Item/Batch/tag ceilings and valid Employee session.
+Terminal Stock/Manager business roles cannot supply missing Employee rights.
+
+The additive installer now supplies Read for both approved Stock/Driver source matrices. New rows
+explicitly zero unrequested flags; existing mutations, owner and higher-level permissions remain
+unchanged. Custom Page overrides append Driver only and retain existing members. The whole feature
+savepoint also restores Page membership on failure. It assigns no role to a User or Employee.
+
+`test_logistics_stock_read_access.py` executes the actual Reader and Logistics lookup with isolated
+native/SQLite adapters. Optional certificate/activity displays are separate adapters. Coverage
+includes Driver native/mirrored root and print, exact production/certificate evidence, HR-only
+denial, terminal-without-Employee denial, dated/disabled/context-limited mirrors, independent
+executor/field/Company/Warehouse/User Permission checks, fresh revocation and no business writes.
+The reported STK0188 shape is tested as registration only, never activated stock, with a foreign
+issued Company denied. Existing certificate-projection tests explicitly isolate their authorized
+root; real lookup/root security is exercised in the new integration tests.
+
+Installer regressions include Driver mutation/owner/higher-level preservation, idempotence,
+protection against leaked Export/Submit flags, rollback of late failures and preservation of
+custom Page roles. Schema coverage expects six Page roles including Driver. Existing UI tests
+exercise Employee-bound API arguments, race/revocation clearing, fresh printing, field navigation,
+Enter/Tab, numbered choices, camera, Cancel and focus contracts; no frontend controls were changed.
+
+**Latest focused results:** 143 backend checks, one Page/schema check and 38 UI/scanner checks
+passed. These are offline tests, not native migration, browser hardware or production acceptance.
+Existing broader baseline findings above remain historical and were not rerun as an all-suite claim.
+
+Run the focused checks from the checkout:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest cfg_kanban.tests.test_logistics_stock_read_access cfg_kanban.tests.test_genealogy_access cfg_kanban.tests.test_genealogy_evidence cfg_kanban.tests.test_genealogy_dates cfg_kanban.tests.test_genealogy_setup cfg_kanban.tests.test_stock_certificate_view cfg_kanban.tests.test_inventory_viewer_setup cfg_kanban.tests.test_inventory_report_access cfg_kanban.tests.test_inventory_report_routes cfg_kanban.tests.test_doctype_schema.TestDocTypeSchema.test_material_genealogy_explorer_is_read_only_and_printable
+node --test cfg_kanban/tests/test_genealogy_client.cjs cfg_kanban/tests/test_stock_certificate_view_ui.cjs cfg_kanban/tests/test_field_ui.cjs
+```
+
+### Native Driver acceptance — pending
+
+Record the deployed Git revision, ERPNext/Frappe versions and before/after effective matrices.
+Use controlled dev identities/stock; do not change production stock to test viewing.
+
+| Check | Required result | Result/evidence |
+|---|---|---|
+| Native Driver | Driver with Company A and source Read opens/prints A without Stock User/Manager or HR; B denied | Pending |
+| Mirrored Driver | Kanban Terminal plus active Employee with Driver A mirror and enabled A genealogy bridge opens/prints A; no native Driver grant on the terminal required | Pending |
+| HR isolation | HR-only native User and HR-only Employee mirror cannot obtain genealogy, even on a terminal with native Driver/manager roles | Pending |
+| Company/context limits | Foreign Company/root/print/direct API denied; Warehouse/Item/Batch/tag/field constraints and unknown narrow scope remain enforced | Pending |
+| Shared master Read | Actual All/Desk User UOM Read works with a qualifying mirror; missing mirror/executor Read still denies | Pending |
+| Page override | Existing custom Page members remain; Driver is appended once and repeat migration adds no rows | Pending |
+| Effective permission matrix | Only approved source Read is added; existing Stock/Driver mutations unchanged; no new Stock Entry rights, User role assignments or HU Write | Pending |
+| Reported Employee | HR-EMP-00044 on saba@fzd.alz-group.com reidentifies after hard refresh; current Wasilah Driver mirror works; HR mirror needs no change | Pending |
+| Unused label | STK0188 shows permitted registration only; no HUT/stock/genealogy is fabricated or activated | Pending |
+| Scanner and revocation | Actual kiosk scan, Full Genealogy, linked-tag navigation, paging, print, Cancel and operator switch keep focus and current permissions | Pending |

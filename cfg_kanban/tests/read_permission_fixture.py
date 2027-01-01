@@ -14,10 +14,11 @@ class NativeReadPermissionFixture:
     def __init__(self):
         self.fx=Fixture();self.f=self.fx.f
         self.roles=set();self.custom={};self.writes=[];self.validations=[];self.snapshots={};self.cache_clears=[]
+        self.page_roles={};self.on_page_save=None
         self.on_insert=None;self.on_update=None;self.sequence=0
         self.helper=self.fx.load('read_permission_setup');self.setup=self.fx.load('genealogy_setup')
         self.standard={dt:deepcopy(self.fx.meta[dt].permissions) for dt in self.setup.READ_TYPES}
-        for rows in self.standard.values():rows[:]=[row for row in rows if row.role!=ROLE]
+        for rows in self.standard.values():rows[:]=[row for row in rows if row.role not in self.setup.READ_ROLES]
         self.standard['Item'] += [Row(role=ROLE,permlevel=0,read=0,create=1,write=1,export=1),
             Row(role=ROLE,permlevel=1,read=1,write=0),Row(role=ROLE,permlevel=0,if_owner=1,read=1,write=1)]
         self.original=deepcopy(self.standard)
@@ -48,6 +49,9 @@ class NativeReadPermissionFixture:
         if dt=='Custom DocPerm':return bool(self.custom.get(scope['parent']))
         raise AssertionError(dt)
     def all(self,dt,filters=None,fields=None,**kwargs):
+        if dt=='Custom Role':
+            assert filters=={'page':'material-genealogy'}
+            return list(self.page_roles)
         assert dt=='DocPerm',dt
         return [Row(dict.fromkeys(self.helper.RIGHTS,0),permlevel=0,if_owner=0,
             parent=filters['parent'],parenttype='DocType',parentfield='permissions') | dict(row)
@@ -58,7 +62,17 @@ class NativeReadPermissionFixture:
         if not row:return None
         if as_dict:return Row({k:row.get(k) for k in fields})
         return row.get(fields)
-    def doc(self,values):
+    def doc(self,values,name=None):
+        if values=='Custom Role':
+            data=Row(name=name,roles=deepcopy(self.page_roles[name]))
+            data.append=lambda field,row:data[field].append(Row(row))
+            def save(**kwargs):
+                if self.on_page_save:self.on_page_save(data)
+                self.page_roles[name]=deepcopy(data.roles)
+                self.writes.append(('Custom Role',name,'roles',tuple(row.role for row in data.roles)))
+                return data
+            data.save=save
+            return data
         assert isinstance(values,dict),values
         dt=values['doctype'];assert dt in ('Role','Custom DocPerm'),dt
         data=Row(self.defaults if dt=='Custom DocPerm' else {})
@@ -87,5 +101,5 @@ class NativeReadPermissionFixture:
                             row[self.right]=self.value;f.writes.append((dt,row.role,self.right,self.value))
                             if f.on_update:f.on_update(row)
         return Query()
-    def savepoint(self,point):self.snapshots[point]=deepcopy((self.custom,self.roles))
-    def rollback(self,save_point):self.custom,self.roles=deepcopy(self.snapshots[save_point])
+    def savepoint(self,point):self.snapshots[point]=deepcopy((self.custom,self.roles,self.page_roles))
+    def rollback(self,save_point):self.custom,self.roles,self.page_roles=deepcopy(self.snapshots[save_point])

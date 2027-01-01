@@ -1,19 +1,20 @@
-"""Add only approved genealogy Read; preserve every existing mutation permission."""
+"""Add Stock User/Driver genealogy Read; preserve existing mutation permissions."""
 import json
 
 import frappe
 
-from cfg_kanban.services.genealogy_access import STOCK_ROLE, READ_TYPES
+from cfg_kanban.services.genealogy_access import STOCK_ROLE, DRIVER_ROLE, READ_ROLES, READ_TYPES
 from cfg_kanban.services.read_permission_setup import ensure_read_permission
 
 OTHER_RIGHTS = ('select', 'write', 'create', 'submit', 'cancel', 'delete', 'amend', 'report',
                 'export', 'print', 'email', 'import', 'share')
 
 
-def signature(meta, *, exclude_stock_read=False):
+def signature(meta, *, exclude_stock_read=False, exclude_feature_read=False):
     result = []
+    approved = READ_ROLES if exclude_feature_read else ({STOCK_ROLE} if exclude_stock_read else set())
     for row in meta.permissions:
-        if exclude_stock_read and row.role == STOCK_ROLE and not row.get('permlevel') and not row.get('if_owner'):
+        if row.role in approved and not row.get('permlevel') and not row.get('if_owner'):
             # An absent read-only row and an explicit zero row are equivalent
             # for the protected rights. Other role/level/ownership rows are exact.
             if not any(row.get(key) for key in OTHER_RIGHTS):
@@ -30,18 +31,28 @@ def ensure_genealogy():
     touched = []
     frappe.db.savepoint(point)
     try:
-        if not frappe.db.exists('Role', STOCK_ROLE):
-            frappe.get_doc({'doctype': 'Role', 'role_name': STOCK_ROLE, 'desk_access': 1}).insert(ignore_permissions=True)
+        for role in sorted(READ_ROLES):
+            if not frappe.db.exists('Role', role):
+                frappe.get_doc({'doctype': 'Role', 'role_name': role, 'desk_access': 1}).insert(ignore_permissions=True)
         for doctype in READ_TYPES:
             if not frappe.db.exists('DocType', doctype):
                 continue
-            before = signature(frappe.get_meta(doctype, cached=False), exclude_stock_read=True)
+            before = signature(frappe.get_meta(doctype, cached=False), exclude_feature_read=True)
             touched.append(doctype)
-            ensure_read_permission(doctype, STOCK_ROLE)
+            for role in sorted(READ_ROLES):
+                ensure_read_permission(doctype, role)
             frappe.clear_cache(doctype=doctype)
-            if signature(frappe.get_meta(doctype, cached=False), exclude_stock_read=True) != before:
+            if signature(frappe.get_meta(doctype, cached=False), exclude_feature_read=True) != before:
                 frappe.throw('Genealogy setup stopped for ' + doctype +
                     ': an existing protected permission changed. Review this DocType role matrix.')
+        # A site's Custom Role list replaces the Page's standard shell roles.
+        # Add only the approved Driver member; retain all existing custom members.
+        for name in frappe.get_all('Custom Role', filters={'page': 'material-genealogy'},
+                                   pluck='name', limit_page_length=0):
+            page = frappe.get_doc('Custom Role', name)
+            if not any(row.role == DRIVER_ROLE for row in page.roles):
+                page.append('roles', {'role': DRIVER_ROLE})
+                page.save(ignore_permissions=True)
     except Exception:
         # Restore this installer's own Role/Custom DocPerm changes, including
         # earlier source types. Never commit, reset permissions or disable the guard.
@@ -51,5 +62,5 @@ def ensure_genealogy():
         frappe.clear_cache()
         raise
     frappe.clear_cache()
-    # Page sync adds shell roles without removing existing Page Custom Roles.
+    # Page shell membership never replaces the Reader's current authority checks.
     # No native ERP transaction, credential, File, User or Employee permission is granted.

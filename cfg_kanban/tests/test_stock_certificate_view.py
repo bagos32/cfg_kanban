@@ -303,7 +303,15 @@ class StockCertificateViewTests(unittest.TestCase):
             _responsibilities=lambda profile:set(),_can_view_all=lambda profile:False)
         sql=self.frappe.db.sql
         self.frappe.db.sql=lambda query,*a,**kw:sql(query,*a,**kw) if 'row_number() over' in query else []
+        # Root authorization is exercised with the real provider in
+        # test_logistics_stock_read_access. Isolate this certificate projection
+        # adapter from importing an unrelated native Frappe model stack.
+        root_reader=Row(terminal=False,native_roles=set(),user='terminal',companies=set())
         modules={'cfg_kanban.services.stock_certificate_view':self.service,
+            'cfg_kanban.services.genealogy_access':stub('genealogy_access',
+                assert_logistics_stock_read=lambda unit,profile,session:root_reader,
+                Reader=lambda **kwargs:root_reader,QUALIFYING=set(),MANAGERS=set(),
+                logistics_pending_output=lambda *args:None),
             'cfg_kanban.services.container_contents':stub('container_contents',container_status_for_unit=lambda unit:membership),
             'cfg_kanban.services.serial_evidence':stub('serial_evidence',active_serials_for_unit=lambda name:[]),
             'cfg_kanban.services.output_declarations':stub('output_declarations',pending_identity=lambda code:None),

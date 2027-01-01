@@ -11,8 +11,11 @@ from cfg_kanban.services import permission_bridge_model as permissions
 
 HU = 'CFG Kanban Handling Unit'
 STOCK_ROLE = 'CFG Kanban Stock User'
+DRIVER_ROLE = 'CFG Driver Route Operator'
+READ_ROLES = frozenset((STOCK_ROLE, DRIVER_ROLE))
 MANAGERS = frozenset(('Manufacturing Manager', 'Stock Manager', 'System Manager'))
-QUALIFYING = MANAGERS | {STOCK_ROLE}
+QUALIFYING = MANAGERS | READ_ROLES
+BASE_READ_ROLES = frozenset(('All', 'Desk User'))
 BRIDGE = 'CFG Kanban Permission Bridge'
 STANDARD = frozenset(('name', 'owner', 'creation', 'modified', 'docstatus', 'doctype'))
 COMPANY_FIELDS = ('company', 'inventory_company', 'selling_company')
@@ -61,12 +64,12 @@ class Reader:
                 deny('Scan a current active Employee operator QR for genealogy.')
         elif genealogy:
             if self.user != 'Administrator' and not self.native_roles.intersection(QUALIFYING):
-                deny('Material Genealogy requires CFG Kanban Stock User or existing native manager access.')
+                deny('Material Genealogy requires CFG Kanban Stock User, CFG Driver Route Operator or existing native manager access.')
         self.up = frappe.permissions.get_user_permissions(self.user)
         self.companies = self.allowed_values('Company', HU)
         if (genealogy and not self.terminal and self.user != 'Administrator'
                 and not self.native_roles.intersection(MANAGERS) and not self.companies):
-            deny('Configure explicit Company User Permissions for this genealogy Stock User.')
+            deny('Configure explicit Company User Permissions for this genealogy user.')
         self.metadata, self.documents, self.fields, self.setups, self.role_cache = {}, {}, {}, {}, {}
         self.notices = set()
         self.assignments = self.profile.get('erp_bridge_roles') or [] if self.profile else []
@@ -153,17 +156,28 @@ class Reader:
             setup = self.setup(company)
             if not (set(roles).intersection(QUALIFYING) and setup and setup.get('allow_material_genealogy')):
                 return None, None
-            return setup.execution_user, roles
+            return setup.execution_user, self.mirrored_read_roles(roles)
         # Existing logistics native reads remain Employee-Company bounded. A
         # configured matching mirror is never supplemented by terminal stock roles.
         roles = self.selected(company, context)
         if roles:
             setup = self.setup(company)
-            return (setup.execution_user, roles) if setup else (None, None)
+            return (setup.execution_user, self.mirrored_read_roles(roles)) if setup else (None, None)
         if self.terminal and self.assignments:
             return None, None
         from cfg_kanban.services.adhoc_tasks import company_allowed
         return (self.user, None) if company_allowed(self.profile, company) else (None, None)
+
+    def mirrored_read_roles(self, roles):
+        """Keep authenticated baseline Read, never terminal business authority.
+
+        Frappe grants common master Read through All/Desk User. Both are native
+        login entitlements, not assignable mirror roles. Add them only AFTER a
+        current scoped mirror is selected; they cannot qualify genealogy, fill
+        a missing Company mapping, or supply native Stock/Manager roles. The
+        private executor's own document/field Read remains an independent gate.
+        """
+        return sorted(set(roles) | (self.native_roles & BASE_READ_ROLES))
 
     def permitted_fields(self, doctype, user, parenttype=None):
         key = (doctype, user, parenttype)
@@ -255,6 +269,8 @@ class Reader:
             master = self.doc(dt, value)
             good = good and bool(master and self.readable(dt, master, unit.inventory_company, context))
         if required and not good:
+            if not self.genealogy:
+                deny('This stock identity is unavailable or outside your current Logistics read permissions.')
             deny()
         return bool(good)
 

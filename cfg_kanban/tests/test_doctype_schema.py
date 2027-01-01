@@ -275,7 +275,7 @@ class TestDocTypeSchema(TestCase):
         ).read_text())
         self.assertEqual(page["name"], "material-genealogy")
         self.assertEqual({"Manufacturing Manager", "Stock Manager", "System Manager",
-                          "CFG Kanban Stock User", "Kanban Terminal"},
+                          "CFG Kanban Stock User", "CFG Driver Route Operator", "Kanban Terminal"},
                          {row["role"] for row in page["roles"]})
 
         print_format = json.loads((

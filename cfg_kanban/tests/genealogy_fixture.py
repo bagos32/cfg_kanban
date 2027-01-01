@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 ROLE = 'CFG Kanban Stock User'
+DRIVER_ROLE = 'CFG Driver Route Operator'
 
 
 class Row(dict):
@@ -96,13 +97,15 @@ class Fixture:
             self.meta[dt]=Meta(dict(name=dt,fields=[dict(fieldname=key,fieldtype='Data') for key in fields],
                 permissions=[dict(role='Stock Manager',read=1)]))
         for dt in ('Company','Warehouse','Item','UOM','Batch'):
-            self.meta[dt].permissions.append(Row(role=ROLE,read=1))
+            for role in (ROLE, DRIVER_ROLE):
+                self.meta[dt].permissions.append(Row(role=role,read=1))
         role_read=['CFG Kanban Handling Unit','CFG Kanban Handling Unit Quantity Ledger','CFG Kanban Material Trace',
           'CFG Kanban Container Content','CFG Kanban Handling Unit Serial','CFG Kanban Movement Manifest','CFG Kanban Delivery Allocation',
           'CFG Kanban Delivery Session','CFG Process Certificate Set','CFG Process Certificate Type','CFG Process Certificate','CFG Process Certificate Run',
           'CFG Certificate Input','CFG Certificate Output','CFG Certificate Process Progress','CFG Kanban Process Execution',
           'CFG Kanban Operation Material Run','CFG Kanban Operation Material Draw','CFG Kanban Operation Progress','CFG Kanban Output Declaration']
-        for dt in role_read:self.meta[dt].permissions.append(Row(role=ROLE,read=1,permlevel=0))
+        for dt in role_read:
+            for role in (ROLE, DRIVER_ROLE):self.meta[dt].permissions.append(Row(role=role,read=1,permlevel=0))
         for dt,meta in self.meta.items():
             columns={'name','owner','creation','modified','docstatus','parent','parenttype','parentfield'}|{f.fieldname for f in meta.fields}
             self.db.execute('create table `tab'+dt+'` ('+','.join('`'+k+'` text' for k in sorted(columns))+')')
@@ -191,7 +194,7 @@ class Fixture:
             p.role in roles and p.get('read') and int(p.get('permlevel') or 0)==int(f.get('permlevel') or 0) for p in perms))]
 
     def _seed(self):
-        for role in (ROLE,'Stock Manager','Kanban Terminal','All','Desk User'):self.put('Role',role,disabled=0)
+        for role in (ROLE,DRIVER_ROLE,'Stock Manager','Kanban Terminal','All','Desk User'):self.put('Role',role,disabled=0)
         for user in ('stock-a','manager','terminal','executor'):self.put('User',user,enabled=1,user_type='System User')
         for company in ('A','B','C'):
             self.put('Company',company);self.put('Warehouse','WH-'+company,company=company)

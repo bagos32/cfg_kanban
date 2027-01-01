@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 3.04
+**Guide version:** 3.05
 
-**Updated:** Read-only Certification receiving-tag review before Start (native kiosk acceptance pending)
+**Updated:** Company-scoped Full Genealogy for Driver Route Operators (native/kiosk acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**3.05 Driver genealogy access:** **CFG Driver Route Operator** now qualifies for read-only Full Genealogy and fresh fixed printing through personal native Company permissions or an active Company-scoped Employee mirror. **HR Manager alone does not qualify.** Shared terminals still require an authenticated Employee, a current qualifying mirror, the Company's enabled **Allow Material Genealogy** bridge and private executor Read. Migration adds only missing approved source Read, preserves existing role mutation rights and grants no User roles or stock transaction permissions. Authenticated All/Desk User common-master Read is retained only after a mirror matches; it cannot replace missing Company authority. Existing Company/Warehouse/Item/Batch/tag/field restrictions, foreign-segment masking and hands-free controls remain in force. An unused printed label has registration only, not stock genealogy. [Permission matrix and HR-EMP-00044 setup](FULL_MATERIAL_GENEALOGY.md#driver-only-setup-for-hr-emp-00044).
 
 **3.04 Certification receiving-tag review:** In the existing shared **Start Certificate Process** dialog, select sources/quantities, then scan **Certificate Output Tag** (`CFG:CMD:CERTIFICATE_OUTPUT_TAG`) and the intended receiving tag before Start. The first pending top-up onto active stock now compares the incoming and existing original Work Orders through actual declaration/stock genealogy, even when the Certificate Cycle's WO is blank and expiry dates match. A mismatch names the tag, quantity and both WOs. **1. Use Separate Tag** is first; inputs stay selected while the replacement is scanned. **2. Continue With Standalone Top-Up** is available only when permitted and requires an explicit choice. Unknown/mixed genealogy requires a separate tag. Select 1–10, Confirm and Cancel reuse the existing scanner controls; focus is restored after warnings, scans and cancellation. Preview creates no claim, reservation or ERP posting. The acknowledgement is bound to the exact sources/tag/genealogy and rechecked under the destination lock when progress claims output. Existing pool join, Batch, expiry, certificate, exact-source and ERP-settlement gates remain in force. Already recorded claims/history are unchanged. [Operator steps, exact fields/API and dev acceptance](CERTIFICATE_RECEIVING_TAG_REVIEW.md).
 
@@ -3149,8 +3151,9 @@ saved states disagree. This display correction does not repair or repost any tra
 ### Scan-any-tag Material Genealogy Explorer
 
 Open **CFG Kanban → Material Genealogy Explorer** or `/app/material-genealogy`. Personal native
-**CFG Kanban Stock User** needs approved source Read and explicit Company User Permissions;
-existing native managers retain their authorized scope. A login carrying **Kanban Terminal**
+**CFG Kanban Stock User** or **CFG Driver Route Operator** needs approved source Read and explicit
+Company User Permissions. HR Manager alone does not qualify. Existing native managers retain
+their authorized scope. A login carrying **Kanban Terminal**
 always needs an active Employee session, a current Company-scoped qualifying mirror and that
 Company bridge's **Allow Material Genealogy**. Native terminal roles never replace Employee scope.
 See [Full Genealogy setup and permission matrix](FULL_MATERIAL_GENEALOGY.md).
@@ -5925,6 +5928,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 3.05 | 31 December 2026 | Added native/Company-mirrored Driver Route Operator eligibility for read-only Full Genealogy/print, preserving terminal Employee binding, Company/source/field ceilings, existing role matrices and scanner controls. HR alone remains unqualified. Retained authenticated baseline master Read after scoped mirror selection and added Driver/HR/installer regressions; native acceptance pending. |
 | 3.02 | 31 December 2026 | Corrected Genealogy/Inventory Viewer read-only grants to explicitly zero unrequested rights, update only exact existing non-owner rows without whole-matrix normalization, retain preservation guards and roll back failed Genealogy setup to its own savepoint. Added pinned Frappe helper/default and rollback regressions; native migration retry pending. |
 | 3.01 | 31 December 2026 | Added native/Employee-bound Full Genealogy source Read, default-off Company genealogy bridge, strict terminal identity and per-source/field scope, restricted foreign segments, expanded exact production/certificate/expiry evidence, bounded paging and fresh fixed printing. Scanner catalogue, focus, revocation/race guards and regression coverage included; native acceptance pending. |
 | 3.00 | 30 December 2026 | Added dedicated native Inventory Viewer Read/Report policy, authorization-bound Company/Warehouse/source SQL, current-scope summaries and comparisons, fresh-only report/export/internal reads and protected prepared-result/file audit retention. Existing manager matrices and Company-scoped bridges retained; native acceptance pending. |

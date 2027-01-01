@@ -18,6 +18,9 @@
    "role": "CFG Kanban Stock User"
   },
   {
+   "role": "CFG Driver Route Operator"
+  },
+  {
    "role": "Kanban Terminal"
   }
  ],

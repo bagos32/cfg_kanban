@@ -1,4 +1,4 @@
-# Full Material Genealogy — native and Employee-bound Stock Users
+# Full Material Genealogy — native and Employee-bound Stock Users and Drivers
 
 Implemented 31 December 2026. Native ERPNext/Frappe v15 and kiosk acceptance remain pending;
 o live permissions, sessions, stock or ERP records were changed during development.
@@ -13,14 +13,16 @@ findings and permission matrix. This package adds no stock transaction authority
 | Identity | Data/print access | Scope |
 |---|---|---|
 | Personal native `CFG Kanban Stock User` | Current native Handling Unit and source Read, plus explicit Company User Permissions | Company allowances intersected with Warehouse, Item, Batch, tag, document and field restrictions |
+| Personal native `CFG Driver Route Operator` | Same read-only genealogy and fresh fixed print, with native source Read and explicit Company User Permissions | Same Company, Warehouse, Item, Batch, tag, document and field ceilings; no Stock User assignment needed |
 | Personal native Manufacturing Manager, Stock Manager, System Manager / Administrator | Existing native Read and scope retained | A genuinely unrestricted manager stays unrestricted; restricted managers remain restricted |
 | Any login carrying `Kanban Terminal` | Active Employee-bound operator session, current qualifying Company mirror, enabled genealogy bridge and executor Read | Selected Employee roles only, intersected with terminal ceilings and current source permissions |
 | Terminal without an Employee session, or expired/revoked/wrong-browser session | Page shell only; no genealogy or print | No native-role fallback, even if the terminal also has native manager roles |
 | Supervisor / `can_override` without qualifying roles | No automatic genealogy entitlement | Supervisor authority alone is insufficient |
-| Inventory Viewer alone / unrelated role / Guest | No new entitlement | Inventory report access remains a separate feature |
+| HR Manager alone / Inventory Viewer alone / unrelated role / Guest | No new entitlement | HR and inventory report authority remain separate from genealogy |
 
-A qualifying mirror is `CFG Kanban Stock User`, or the existing Manufacturing Manager,
-Stock Manager or System Manager membership allowed by the matrix. Effective dates and optional
+A qualifying mirror is `CFG Kanban Stock User`, `CFG Driver Route Operator`, or the existing
+Manufacturing Manager, Stock Manager or System Manager membership allowed by the matrix. HR Manager
+does not qualify. Effective dates and optional
 Operation/Workstation/Responsibility restrictions apply. Unknown context does not satisfy a narrow
 mapping. Profile operation/workstation constraints also apply; ordinary warehouse stock often has
 no current production Operation, so an operation-only mapping may legitimately deny that tag.
@@ -33,8 +35,9 @@ it does not switch `frappe.session.user` or impersonate the browser user.
 
 ## 2. What migration grants
 
-The install/migrate hook `genealogy_setup.ensure_genealogy` creates the role if absent, then adds
-only missing, non-owner, level-0 **Read** for these sources:
+The install/migrate hook `genealogy_setup.ensure_genealogy` creates either approved role if absent,
+then adds only missing, non-owner, level-0 **Read** for `CFG Kanban Stock User` and
+`CFG Driver Route Operator` on these sources:
 
 - CFG Kanban Handling Unit; Handling Unit Quantity Ledger; Material Trace (its child lines inherit
   parent/Table-field authorization); Container Content; Handling Unit Serial.
@@ -48,7 +51,7 @@ only missing, non-owner, level-0 **Read** for these sources:
 All abbreviated names above retain their `CFG Kanban`, `CFG Process` or `CFG Certificate` prefixes
 as written. The exact list is `genealogy_access.READ_TYPES`.
 
-The hook preserves other roles and existing Stock User mutation permissions, ownership rows and
+The hook preserves other roles and existing Stock User/Driver mutation permissions, ownership rows and
 higher permission levels. A before/after guard rejects unexpected changes to protected rights.
 It assigns no User roles or User Permissions. It grants no Work Order, Job Card, Stock Entry,
 Purchase Receipt, Delivery Note, Employee, User, Operator Session or File access; no Create, Write,
@@ -56,23 +59,26 @@ Submit, Cancel, Delete, Amend, Share, Import, Export, Report or generic Print is
 
 **Native Read is native document Read, not a report-only mask.** Existing site changes and custom
 level-0 fields remain governed by the site's native permissions. This package does not convert an
-already powerful `CFG Kanban Stock User` into a globally read-only role. Review the site's effective
+already powerful Stock User or Driver role into a globally read-only role. Review the site's effective
 matrix and custom fields before granting it to a personal User. The genealogy DTO itself excludes
 rates/valuation, settlement authorization, credential/device fields, private evidence URLs,
 unnecessary personnel and free-text notes, and raw nested proof JSON.
 
-The Page gains `CFG Kanban Stock User` and `Kanban Terminal` alongside the existing three manager
-roles. Page Custom Role entries are retained. Page shell access is not business-data authority.
+The Page includes `CFG Kanban Stock User`, `CFG Driver Route Operator` and `Kanban Terminal`
+alongside the existing three manager roles. If a site has a Page Custom Role override, migration
+appends Driver without removing existing members or adding unrelated roles. Page shell access is
+not business-data authority.
 No permission is added to the terminal by the migration.
 
 ## 3. Configure native access
 
 1. After the user performs the normal app migration/build, sign in as Administrator.
-2. On a personal ERP User, assign **CFG Kanban Stock User**. Do not use this native-only setup for a
+2. On a personal ERP User, assign its approved **CFG Kanban Stock User** or
+   **CFG Driver Route Operator** role. Do not use this native-only setup for a
    login carrying Kanban Terminal.
 3. In **User Permission**, approve each Company that User may investigate. A global Company
    permission or one applicable to **CFG Kanban Handling Unit** supplies the root ceiling. A personal
-   Stock User without an explicit Company allowance is refused; this does not change unrestricted
+   Stock User or Driver without an explicit Company allowance is refused; this does not change unrestricted
    legacy manager behavior.
 4. Keep applicable Warehouse, Item, Batch, Handling Unit and source-document restrictions. Native
    descendant Warehouse permissions continue through Frappe's resolved User Permission values.
@@ -83,7 +89,8 @@ No permission is added to the terminal by the migration.
 
 1. On the shared ERP login retain **Kanban Terminal** and its approved Company/Warehouse ceilings.
 2. Open the Employee's active **CFG Kanban Operator Profile**. In **Mirrored ERP Roles** /
-   `erp_bridge_roles`, assign enabled **CFG Kanban Stock User** for the exact Company and valid dates.
+   `erp_bridge_roles`, assign enabled **CFG Kanban Stock User** or **CFG Driver Route Operator** for
+   the exact Company and valid dates.
    Add another row only for another explicitly approved Company. The role's current effective
    level-0 Read matrix applies; a copied role with a different name is not automatically qualifying.
 3. Open that Company's **CFG Kanban Permission Bridge**. Set **Enabled**, retain its approved private
@@ -103,6 +110,28 @@ legitimate Logistics roles retain their separate eligibility; they need no genea
 to perform their ordinary authorized actions. A terminal with configured mirrors cannot use broad
 native terminal stock roles to fill an unmapped/expired mirror scope. Pending declaration views
 are preserved after checking the declaration's actual Company/Warehouse and Read authorization.
+
+Common-master Read inherited from the authenticated login's enabled **All** / **Desk User** roles
+is retained after a current Company/context mirror has matched. These baseline roles do not qualify
+genealogy, replace a missing/expired Company assignment or add terminal Stock/Manager authority.
+The private executor must independently have native document/field Read. This applies to the shared
+Logistics stock-read guard as well as Full Genealogy; an ordinary stock-read denial now identifies
+Logistics read permissions separately from the stricter genealogy capability.
+
+### Driver-only setup for HR-EMP-00044
+
+The supplied production diagnostics show ERP login `saba@fzd.alz-group.com`, a current
+`CFG Driver Route Operator` mirror for **Wasilah FZD Trading Sdn Bhd**, and an enabled Wasilah
+genealogy bridge. Her `HR Manager` mirror is not a genealogy entitlement and needs no change.
+After the user deploys/migrates the code, completes the usual build/cache/restart and hard-refreshes
+the browser, scan her operator QR again and test an activated Wasilah tag. No Stock User assignment
+or new transaction permission is needed solely for genealogy. Check the current mirror dates,
+Company/context restrictions and private executor Read if the new guard still refuses a tag.
+
+`STK0188` resolved to an **Unmaterialized Tag Range Candidate** issued to Wasilah, with no Handling
+Unit. An authorized read must show registration only, with no stock quantity or fabricated history.
+Do not activate it just to fix viewing. Use an existing activated tag to verify actual genealogy
+and printing, then test a foreign Company root and an HR-only Employee as negative cases.
 
 ## 5. Operator workflow and interpretation
 
