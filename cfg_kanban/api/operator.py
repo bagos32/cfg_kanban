@@ -209,6 +209,12 @@ def _scanner_command_catalog(quantity_steps=None, number_steps=None):
             ("Material Run: Details Top", "CFG:CMD:SCROLL_TOP", ""),
             ("Material Run: Details Bottom", "CFG:CMD:SCROLL_BOTTOM", ""),
         ]),
+        ("Report Progress Operation Checks", [
+            ("Progress: Choose Operation Check", "CFG:CMD:PROGRESS_CHECKS", ""),
+            ("Progress: Choose Material Use", "CFG:CMD:PROGRESS_MATERIALS", ""),
+            ("Progress: Selected Check Yes", "CFG:CMD:PROGRESS_YES", ""),
+            ("Progress: Selected Check No", "CFG:CMD:PROGRESS_NO", ""),
+        ]),
         ("Production Material and WIP", [
             ("Start Material Run / Configured Hopper", "CFG:CMD:START_MATERIAL_RUN", ""),
             ("Material Run: Scan Output Boundary Next", "CFG:CMD:MATERIAL_RUN_BOUNDARY", ""),

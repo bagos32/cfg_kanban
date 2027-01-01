@@ -37,11 +37,15 @@ the required labels through the existing command-label workflow:
 | `CFG:CMD:SCROLL_TOP` | Return to the beginning of details |
 | `CFG:CMD:SCROLL_BOTTOM` | Go to the end of details |
 
-These commands work from the popup scanner and the global Operator scanner route. They only
-move the current Material Run's details viewport. They do not select a material, set a quantity,
+These commands work from the popup scanner and the global Operator scanner route. They also
+work in the foreground Production/Process **Report Progress** popup, using the same printed labels.
+They only move the current supported popup's details viewport. They do not select a material, set a quantity,
 disarm boundary capture, clear an error, reserve a tag, confirm a run or make an ERP request.
-They are refused outside the open Material Run. **Next/Previous Material Choices** retain
+They are refused outside an open Material Run or Report Progress. **Next/Previous Material Choices** retain
 their existing material-choice paging behaviour.
+
+Report Progress has its own Good/Reject totals and operation-check scanner controls;
+see [Report Progress operator steps](REPORT_PROGRESS_SCAN_COACH.md).
 
 Scanner focus uses `preventScroll` and preserves the current details position. It does not
 steal focus from a newer/topmost dialog or rearm an old Employee/Card context. Enter and Tab

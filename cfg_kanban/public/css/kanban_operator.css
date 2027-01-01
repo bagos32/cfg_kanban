@@ -93,6 +93,16 @@
 .cfg-material-run-coach-modal .cfg-run-coach-scanner .help-box { display: none; }
 .cfg-material-run-coach-modal .cfg-run-coach-scanner input { min-height: 40px; font-size: 16px; }
 .cfg-material-run-coach-modal .standard-actions { margin-left: auto; }
+.cfg-progress-coach-totals {
+	grid-column: 1 / -1;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 24px;
+	font-size: 13px;
+}
+.cfg-progress-coach-totals > span { display: inline-flex; align-items: baseline; gap: 8px; }
+.cfg-progress-coach-totals b { font-size: 22px; font-variant-numeric: tabular-nums; line-height: 1.1; }
 @media (max-width: 600px) {
 	.cfg-material-run-coach { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 8px 12px; }
 	.cfg-material-run-coach section { height: 128px; padding: 8px 10px; }

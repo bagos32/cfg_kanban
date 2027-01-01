@@ -98,7 +98,7 @@ async function runTests(root = path.resolve(__dirname, '../..'), panelOverride) 
             get_value:()=>h.rows,
             get_field:name=>name==='actual_materials'?{grid:{refresh:()=>h.refresh++}}:{$wrapper:{html:value=>{h.guide=value;}}}
         }};
-        const source=panel.slice(panel.indexOf('\tfunction refresh_progress_material_guide('),panel.indexOf('\tfunction apply_scanned_quantity('));
+        const source=panel.slice(panel.indexOf('\tfunction refresh_progress_material_guide('),panel.indexOf('\tasync function apply_scanned_quantity('));
         h.scan=new Function('frappe','__','focus_progress_scanner',source+'\nreturn handle_progress_material_quantity;')(
             {utils:{escape_html:value=>value},msgprint:message=>h.messages.push(message)},value=>value,()=>h.focus++);
         return h;

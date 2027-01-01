@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 3.06
+**Guide version:** 3.07
 
-**Updated:** Fixed Material Run scan guidance and expanded, scanner-scrollable details (native acceptance pending)
+**Updated:** Fixed Report Progress guidance for Production and Process Cards (native acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**3.07 Report Progress scan guidance:** Production and Process Cards now share the approved fixed **Latest validation result / Next action** layout, with visible Good/Reject totals and scanner dock. Supporting quantities, notes, material use and operation checks stay expanded below. The existing `SCROLL_UP/DOWN/TOP/BOTTOM` labels scroll these details too. Good/Reject increments, explicit material choice, stock UOM and zero-for-BOM behaviour retain their existing rules. New `PROGRESS_CHECKS`, `PROGRESS_MATERIALS`, `PROGRESS_YES` and `PROGRESS_NO` labels make configured visible/editable checks scanner-operable, with numbered/paged Select values and ISO date input. Required, conditional and read-only rules still apply; no report is auto-approved. Server denials remain red with complete messages and entered values retained; unknown submission outcomes require refreshing/checking recorded progress rather than automatic resubmission. Existing progress/WIP/ERP gates and permissions remain authoritative. [Operator steps, exact commands and native acceptance](REPORT_PROGRESS_SCAN_COACH.md).
 
 **3.06 Material Run scan guidance:** **Start Material Run** keeps **Latest validation result**, **Next action** and its original scanner dock visible. Large symbols accompany green captured/checked, amber checking and red rejected/missing states. Supporting fields, the complete red/green checklist and full diagnostic text remain expanded below; no arrow or extra click is required. Print **Material Run Details Scrolling** labels: `CFG:CMD:SCROLL_DOWN`, `CFG:CMD:SCROLL_UP`, `CFG:CMD:SCROLL_TOP`, `CFG:CMD:SCROLL_BOTTOM`. They scroll details without changing selected inputs, quantities, armed boundary capture, CMD data or retry tokens. Scanner refocusing does not move the viewport. All original CMD/number/source-first/Hopper/choice/Confirm/Cancel rules and exact server checks remain in force; Start Operation remains separate. [Operator guidance, command scope and native checks](MATERIAL_RUN_SCAN_COACH.md).
 
@@ -5930,6 +5932,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 3.07 | 31 December 2026 | Applied fixed scan guidance, Good/Reject totals and expanded scrollable details to Production/Process Report Progress; added scanner operation-check entry while preserving configured field rules, material-use semantics, backend validation and operator scope. Native acceptance pending. |
 | 3.06 | 31 December 2026 | Added fixed Material Run next-action/result cues and scanner dock, expanded scrollable details with four printable scanner scroll commands, stable focus and persistent inline results. Existing input/validation/retry/operation-start rules retained; native scanner acceptance pending. |
 | 3.05 | 31 December 2026 | Added native/Company-mirrored Driver Route Operator eligibility for read-only Full Genealogy/print, preserving terminal Employee binding, Company/source/field ceilings, existing role matrices and scanner controls. HR alone remains unqualified. Retained authenticated baseline master Read after scoped mirror selection and added Driver/HR/installer regressions; native acceptance pending. |
 | 3.02 | 31 December 2026 | Corrected Genealogy/Inventory Viewer read-only grants to explicitly zero unrequested rights, update only exact existing non-owner rows without whole-matrix normalization, retain preservation guards and roll back failed Genealogy setup to its own savepoint. Added pinned Frappe helper/default and rollback regressions; native migration retry pending. |

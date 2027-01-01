@@ -347,8 +347,8 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			return handle_crew_dialog_scan(crew_dialog, value);
 		}
 		const progress = state.active_progress_dialog;
-		if (progress?.dialog?.$wrapper?.is(":visible") && (/^CFG:SELECT:/i.test(value) || /^CFG:QTY:MATERIAL:/i.test(value) || /^CFG:CMD:(NEXT|PREVIOUS)_MATERIALS$/i.test(value))) {
-			return handle_progress_material_quantity(progress, value);
+		if (progress?.dialog?.$wrapper?.is(":visible") && progress_is_foreground(progress) && progress_scan_is_local(progress,value)) {
+			return handle_progress_scan(progress, value);
 		}
 		const certificate_dialog = state.active_certificate_dialog?.dialog;
 		if (certificate_dialog?.$wrapper?.is(":visible")) {
@@ -399,9 +399,11 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		const command = value.startsWith("CFG:CMD:") ? value.slice(8) : "";
 		if (!command && !value.startsWith("CFG:QTY:")) return false;
 		if (/^SCROLL_(UP|DOWN|TOP|BOTTOM)$/.test(command)) {
+			const progress=state.active_progress_dialog;
+			if (progress?.dialog?.$wrapper?.is(":visible") && progress_is_foreground(progress)) return handle_progress_scan(progress,value);
 			if (number_dialog?.cfg_material_run_dialog && number_dialog.$wrapper?.is(":visible")) {
 				await handle_confirmation_scanner_value(number_dialog, value);
-			} else scanner_command_message(__("Open Start Material Run before scrolling its details."));
+			} else scanner_command_message(__("Open Start Material Run or Report Progress before scrolling its details."));
 			return true;
 		}
 
@@ -431,6 +433,10 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			REQUEST_CORRECTION: open_context_correction_request,
 			START: () => run_context_execution_action("start"),
 			REPORT_PROGRESS: () => run_context_execution_action("report_progress"),
+			PROGRESS_CHECKS: () => progress_check_command("CFG:CMD:PROGRESS_CHECKS"),
+			PROGRESS_MATERIALS: () => progress_check_command("CFG:CMD:PROGRESS_MATERIALS"),
+			PROGRESS_YES: () => progress_check_command("CFG:CMD:PROGRESS_YES"),
+			PROGRESS_NO: () => progress_check_command("CFG:CMD:PROGRESS_NO"),
 			GO_TO_CURRENT_WORK: go_to_current_work,
 			CLOSE_CYCLE: close_context_runtime_cycle,
 			START_MATERIAL_RUN: open_material_run_dialog,
@@ -725,7 +731,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 	}
 
 	function capture_scan_behind_message(event) {
-		if (!$('.modal:visible').length || state.active_progress_dialog) return false;
+		if (!$('.modal:visible').length) return false;
 		if ($(event.target).is("input, textarea, select") &&
 			$(event.target).closest(".modal:visible").length) return false;
 		const now = Date.now();
@@ -749,6 +755,10 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			if (state.active_output_declaration) { state.active_output_declaration.scan(value);return true; }
 			const active_dialog = state.active_command_dialog;
 			const $top_modal = $(".modal:visible").last();
+			const progress=state.active_progress_dialog;
+			if (progress?.dialog?.$wrapper?.is(":visible") && $top_modal.is(progress.dialog.$wrapper)) {
+				progress_scan_input(progress,value);return true;
+			}
 			if (active_dialog && active_dialog.$wrapper &&
 				active_dialog.$wrapper.is(":visible") && $top_modal.is(active_dialog.$wrapper)) {
 				const pending = handle_confirmation_scanner_value(active_dialog, value);
@@ -1211,6 +1221,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
             <p>${__("Card → Material Run Scan Commands: Normal Flow preserves existing scanning. Normal and CMD also accepts the same compound bag QR as Certification, using the approved Certificate Type identifiers and configured boundary/expiry fields. CMD: data fills reviewed fields; scans without CMD: follow normal source, quantity, hopper and boundary rules. Scan CFG:CMD:MATERIAL_RUN_DATA for guidance, MATERIAL_RUN_DATA_CAMERA for the camera, or MATERIAL_RUN_DATA_CLEAR to remove a mistaken label. All actions use CFG:CMD:. A data QR never replaces the physical source tag or changes its certificate. Confirm records the run; Cancel restores focus.")}</p>
 			<p>${__("Start Material Run shows an ordered Ready to confirm checklist: new output boundary when required, destination Hopper if configured, previous-operation Hopper input, then each configured material quantity and physical source. Red rows show missing/invalid evidence; green rows show checked quantities and sources. Recognized physical sources may be scanned out of order and map by Item. A source-first scan waits for quantity. CFG:SELECT:n selects a material; NEXT_MATERIALS/PREVIOUS_MATERIALS page choices. CFG:CMD:MATERIAL_RUN_BOUNDARY explicitly captures the new output boundary next; incoming source boundaries never replace it. Touch uses Apply Quantity and Read Scan. Confirm rechecks stock, FEFO and input certificates; Cancel returns scanner focus.")}</p>
 			<p>${__("Start Material Run keeps Next action, Latest validation result and the scanner dock visible. All details stay expanded below; scan CFG:CMD:SCROLL_DOWN, CFG:CMD:SCROLL_UP, CFG:CMD:SCROLL_TOP or CFG:CMD:SCROLL_BOTTOM to scroll only those details. These view commands retain quantities, material selection, CMD/boundary capture and the latest result; they never post or confirm. Green means captured/checked for final revalidation, amber means checking and red means rejected or missing input. Full error text remains in the details.")}</p>
+			<p>${__("Production and Process Card Report Progress keeps Good/Reject totals, Latest validation result, Next action and the scanner dock visible. Other fields stay expanded below; the same SCROLL_UP/DOWN/TOP/BOTTOM labels scroll details without changing the report. Existing Good/Reject and Material Quantity labels retain their meaning. CFG:CMD:PROGRESS_CHECKS lists editable, visible operation checks; scan Select 1–10 and the value, or PROGRESS_YES / PROGRESS_NO for a selected checkbox. Next/Previous Material Choices page checks or Select values while choosing a check. CFG:CMD:PROGRESS_MATERIALS returns to actual material selection (0 keeps BOM use). Conditional, required and read-only rules still apply. Confirm submits once after required checks; server rejection stays inline with full text below. If the report outcome is unknown, Cancel, refresh the Card and check recorded progress before reporting again.")}</p>
             <p>${__("Supervisor short close: scan the exact Production Card, then CFG:CMD:PRODUCTION_SHORT_CLOSE. Select a numbered action, scan CFG:QTY:GOOD:n and a reason, then Confirm. Approve, Replan and Finalize have separate command labels. Finalize requires normal ERP Manufacture, material settlement and QC. Cancel retains an unacknowledged request; Confirm checks the same request. The original WO target is kept; missing output is never reported as loss.")}</p>
 			<p>${__("Work Order yield/quantity exceptions: scan CFG:CMD:APPROVE_WO_YIELD or CFG:CMD:REVOKE_WO_YIELD, choose context, scan reason and Confirm. Corrections: CFG:CMD:CORRECT_MATERIAL_USE, choose operation then allocation with CFG:SELECT:n, scan CFG:QTY:MATERIAL:n and a reason, then Confirm. Cancel is safe. Submitted ERP records require controlled recovery. For certificate-controlled material, prepare Start Material Run with Quantity, source tag and Confirm while Ready, then Start Operation. Both input gate stages are checked before each run and again at progress. Progress actual material quantities use each component stock UOM. Lists use ten numbered choices per page; CFG:CMD:NEXT_MATERIALS and CFG:CMD:PREVIOUS_MATERIALS change pages.")}</p>
 			<p>${__("Compound certificate data QR")}: <code>CMD:DATE:2027-06-30CMD:BOUNDARY:001234</code> (${__("or use && between segments; identifiers follow the released certificate schema")}). <code>CFG:CMD:CERTIFICATE_DATA</code> ${__("opens numbered configured fields; Camera Scan Certificate Data uses the same validator. Invalid scans keep previous values. Scan Confirm to record, Cancel to close.")} <code>CFG:CMD:RECEIPT_VERIFY_BINDINGS</code> ${__("reviews and confirms certified input mappings before manufacture; required Automatic bindings cannot be bypassed.")}</p>
@@ -1429,12 +1440,14 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		const page = active.material_page || 0;
 		const guide = active.dialog.get_field("material_choices_guide");
 		if (guide) guide.$wrapper.html(`<div class="alert alert-info">${__("Select a material on this page with CFG:SELECT:n, then scan Material Quantity in its stock UOM. NEXT_MATERIALS / PREVIOUS_MATERIALS change pages.")} (${page+1}/${Math.max(1,Math.ceil(rows.length/10))})<br>${rows.slice(page*10,page*10+10).map((item,index) => `${index+1}. ${frappe.utils.escape_html(item.item_code)} (${frappe.utils.escape_html(item.stock_uom)})`).join("<br>")}</div>`);
+		active.refresh?.();
 	}
 
 	function handle_progress_material_quantity(active, value) {
 		const rows = active.dialog.get_value("actual_materials") || [];
 		const page_command = /^CFG:CMD:(NEXT|PREVIOUS)_MATERIALS$/i.exec(value);
 		if (page_command) {
+			active.scan_mode="materials";
 			active.material_page = Math.max(0,Math.min(Math.max(0,Math.ceil(rows.length/10)-1),(active.material_page || 0)+(page_command[1].toUpperCase() === "NEXT" ? 1 : -1)));
 			active.material_index = null;
 			refresh_progress_material_guide(active);
@@ -1443,34 +1456,43 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		const selected = /^CFG:SELECT:([1-9]|10)$/i.exec(value);
 		if (selected) {
 			const index = (active.material_page || 0)*10 + Number(selected[1])-1;
-			if (!rows[index]) return frappe.msgprint(__("That material number is not available."));
+			if (!rows[index]) return active.set_feedback ? active.set_feedback("error",__("Material not selected"),__("That material number is not available.")) : frappe.msgprint(__("That material number is not available."));
 			active.material_index = index;
+			active.scan_mode="materials";
+			active.set_feedback?.("info",__("Material selected"),`${rows[index].item_code} · ${rows[index].stock_uom}`);
 		} else {
 			const quantity = /^CFG:QTY:MATERIAL:([+]?\d+(?:\.\d+)?)$/i.exec(value);
 			const row = active.material_index === null ? null : rows[active.material_index];
-			if (!quantity || !row) return frappe.msgprint(__("Select the exact material with CFG:SELECT:n before scanning Material Quantity."));
-			row.qty = quantity[1].startsWith("+") ? Number(row.qty || 0)+Number(quantity[1]) : Number(quantity[1]);
+			if (!quantity || !row) return active.set_feedback ? active.set_feedback("error",__("Material not selected"),__("Select the exact material with CFG:SELECT:n before scanning Material Quantity.")) : frappe.msgprint(__("Select the exact material with CFG:SELECT:n before scanning Material Quantity."));
+			const next = quantity[1].startsWith("+") ? Number(row.qty || 0)+Number(quantity[1]) : Number(quantity[1]);
+			if (!Number.isFinite(next)) return active.set_feedback ? active.set_feedback("error",__("Invalid material quantity"),__("Scan a finite quantity.")) : frappe.msgprint(__("Scan a finite quantity."));
+			row.qty = next;
 			active.dialog.get_field("actual_materials").grid.refresh();
+			active.scan_mode="normal";
+			active.set_feedback?.("success",__("Material quantity captured"),`${row.item_code} · ${row.qty} ${row.stock_uom}`);
 		}
 		focus_progress_scanner();
 	}
 
-	function apply_scanned_quantity(value) {
+	async function apply_scanned_quantity(value) {
 		const active = state.active_progress_dialog;
 		if (!active || !active.dialog || !active.dialog.$wrapper.is(":visible")) {
 			set_scanner_message(__("Quantity command ignored: open Report Progress first"), "orange");
 			focus_scanner();
 			return;
 		}
+		if ((active.same_owner && !active.same_owner()) || active.submitting || active.uncertain) return;
 		const match = /^CFG:QTY:(GOOD|REJECT):([+-]?\d+(?:\.\d+)?)$/i.exec(value);
 		if (!match) {
 			frappe.show_alert({ message: __("Invalid quantity scan"), indicator: "red" });
+			active.set_feedback?.("error",__("Invalid quantity scan"),value);
 			return focus_progress_scanner();
 		}
 		const fieldname = match[1].toUpperCase() === "GOOD" ? "good_qty" : "reject_qty";
 		const field = active.dialog.get_field(fieldname);
 		if (!field || field.df.read_only) {
 			frappe.show_alert({ message: __("You are not authorized to change this quantity"), indicator: "red" });
+			active.set_feedback?.("error",__("Quantity not changed"),__("You are not authorized to change this quantity"));
 			return focus_progress_scanner();
 		}
 		const instruction = match[2];
@@ -1478,7 +1500,10 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		const next = instruction.startsWith("+") || instruction.startsWith("-")
 			? current + Number(instruction)
 			: Number(instruction);
-		active.dialog.set_value(fieldname, Math.max(0, next));
+		if (!Number.isFinite(next)) {active.set_feedback?.("error",__("Invalid quantity scan"),__("Scan a finite quantity."));return focus_progress_scanner();}
+		await active.dialog.set_value(fieldname, Math.max(0, next));
+		active.quantity_touched=true;
+		active.set_feedback?.("success",__("Quantity captured"),`${match[1]} · ${Math.max(0,next)}`);
 		frappe.show_alert({ message: __("{0} quantity: {1}", [match[1], Math.max(0, next)]), indicator: "green" });
 		focus_progress_scanner();
 	}
@@ -1489,7 +1514,17 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			set_scanner_message(__("Nothing is ready to submit"), "orange");
 			return focus_scanner();
 		}
+		if ((active.same_owner && !active.same_owner()) || active.submitting || active.uncertain) return active.submit_promise;
+		if (active.definitions) {
+			const issues=progress_check_issues(active);
+			const good=active.dialog.get_value("good_qty"), reject=active.dialog.get_value("reject_qty");
+			if (good === null || good === undefined || good === "" || !Number.isFinite(Number(good)) || Number(good)<0 || !Number.isFinite(Number(reject || 0)) || Number(reject || 0)<0) {
+				progress_feedback(active,"error",__("Check progress quantity"),__("Enter finite, non-negative Good and Reject quantities."));return focus_progress_scanner();
+			}
+			if (issues.length) {progress_feedback(active,"error",__("Complete operation checks"),issues[0].message);return focus_progress_scanner();}
+		}
 		active.dialog.get_primary_btn().trigger("click");
+		return active.submit_promise;
 	}
 
 	function cancel_active_dialog() {
@@ -1502,8 +1537,10 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		const active = state.active_progress_dialog;
 		if (!active || !active.dialog) return;
 		window.setTimeout(() => {
-			active.dialog.set_value("scanner_command", "");
-			active.dialog.get_field("scanner_command").set_focus();
+			if (state.active_progress_dialog !== active || !active.dialog.$wrapper.is(":visible") || (active.same_owner && !active.same_owner())) return;
+			if (active.coach) return active.coach.focus();
+			const field=active.dialog.get_field("scanner_command"), input=field.$input?.[0];
+			if (input) input.focus({preventScroll:true});else field.set_focus();
 		}, 50);
 	}
 
@@ -7399,15 +7436,223 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		await load_card(state.context.card.qr_code);
 	}
 
+	function progress_feedback(active, tone, title, detail = "") {
+		active.feedback = {tone,title,detail:String(detail || "")};
+		active.refresh?.();
+	}
+
+	function progress_visible_checks(active) {
+		const values = Object.fromEntries((active.definitions || []).map(item=>["dynamic_"+item.field_key,active.dialog.get_value("dynamic_"+item.field_key)]));
+		return visible_dynamic_definitions(active.definitions || [], values);
+	}
+
+	function progress_check_issues(active) {
+		return progress_visible_checks(active).flatMap(definition=>{
+			const value = active.dialog.get_value("dynamic_"+definition.field_key), blank = value === null || value === undefined || value === "";
+			let message = "";
+			if (Number(definition.mandatory) && (blank || (definition.field_type === "Check" && !Number(value)))) message = __("{0} is required",[definition.label]);
+			else if (!blank && ["Int","Float"].includes(definition.field_type)) {
+				const numeric = Number(value);
+				if (!Number.isFinite(numeric) || (definition.min_value != null && definition.min_value !== "" && numeric < Number(definition.min_value)) || (definition.max_value != null && definition.max_value !== "" && numeric > Number(definition.max_value))) message = definition.validation_message || __("Check {0}",[definition.label]);
+			} else if (!blank && definition.field_type === "Select" && definition.options && !String(definition.options).split(/\r?\n/).includes(String(value))) message = definition.validation_message || __("Check {0}",[definition.label]);
+			return message ? [{definition,message}] : [];
+		});
+	}
+
+	function progress_coach_state(active) {
+		const good = active.dialog.get_value("good_qty"), reject = active.dialog.get_value("reject_qty");
+		const issues = progress_check_issues(active), totals = {good:good ?? "",reject:reject ?? 0};
+		const feedback = active.feedback || {tone:"info",title:__("Ready to report"),detail:active.row.operation};
+		let next = {kind:"confirm",title:__("Scan Confirm"),detail:__("Required checks, material use and ERP rules are rechecked on submission.")};
+		if (active.submitting) return {feedback:{tone:"checking",title:__("Validating progress"),detail:__("Wait for the confirmed result.")},next:{kind:"wait",title:__("Wait for result"),detail:active.row.operation},ready:false,totals};
+		if (active.uncertain) return {feedback,next:{kind:"cancel",title:__("Cancel and refresh Card"),detail:__("Check recorded progress before reporting again.")},ready:false,totals};
+		if (active.capture_field) {
+			const definition = progress_visible_checks(active).find(item=>item.field_key === active.capture_field);
+			if (definition) next = {kind:definition.field_type === "Select" ? "choice" : "quantity",title:definition.field_type === "Check" ? __("Scan Yes or No") : definition.field_type === "Select" ? __("Select check value") : __("Scan check value"),detail:definition.label};
+		} else if (active.scan_mode === "checks") next = {kind:"choice",title:__("Select operation check"),detail:__("Scan a numbered Select label.")};
+		else if (active.scan_mode === "materials") {
+			const material = (active.dialog.get_value("actual_materials") || [])[active.material_index];
+			next = material ? {kind:"quantity",title:__("Scan material quantity"),detail:`${material.item_code} · ${material.stock_uom}`} : {kind:"choice",title:__("Select material"),detail:__("Scan a numbered Select label.")};
+		} else if (!active.quantity_touched && !(Number(good) > 0 || Number(reject) > 0)) next = {kind:"quantity",title:__("Scan progress quantity"),detail:__("Use Good / Reject quantity labels.")};
+		else if (good === null || good === undefined || good === "" || !Number.isFinite(Number(good)) || Number(good) < 0 || !Number.isFinite(Number(reject || 0)) || Number(reject || 0) < 0) next = {kind:"quantity",title:__("Check progress quantity"),detail:__("Good and Reject quantities must be finite and non-negative.")};
+		else if (issues.length) next = {kind:"choice",title:__("Complete operation check"),detail:issues[0].definition.label + " · CFG:CMD:PROGRESS_CHECKS"};
+		return {feedback,next,totals,ready:next.kind === "confirm"};
+	}
+
+	function refresh_progress_coach(active) {
+		if (!active || !active.dialog) return;
+		active.refresh_visibility?.();
+		if (active.capture_field && !progress_visible_checks(active).some(item=>item.field_key === active.capture_field)) active.capture_field = null;
+		const view = progress_coach_state(active);
+		active.coach?.render(view);
+		const e = frappe.utils.escape_html, status = active.dialog.get_field("progress_validation");
+		const detail = active.feedback?.tone === "error" ? `<div class="alert alert-danger">${e(active.feedback.title)}<br>${e(active.feedback.detail)}</div>` : "";
+		if (status && active.detail_html !== detail) {status.$wrapper.html(detail);active.detail_html=detail;}
+		const guide = active.dialog.get_field("progress_check_guide");
+		if (!guide) return;
+		let choices = [], heading = "";
+		if (active.scan_mode === "checks" && active.capture_field) {
+			const definition = progress_visible_checks(active).find(item=>item.field_key === active.capture_field);
+			if (definition?.field_type === "Select") {heading=definition.label;choices=String(definition.options || "").split(/\r?\n/).filter(Boolean).slice((active.option_page || 0)*10,(active.option_page || 0)*10+10);}
+			else if (definition?.field_type === "Check") {heading=definition.label;choices=[__("Yes — CFG:CMD:PROGRESS_YES"),__("No — CFG:CMD:PROGRESS_NO")];}
+			else if (definition) heading = definition.label + " · " + (["Date","Datetime"].includes(definition.field_type) ? __("Scan ISO date/time") : __("Scan the field value"));
+		} else if (active.scan_mode === "checks") {
+			heading=__("Operation checks — scan Select 1–10; Next/Previous Material Choices page this list.");
+			choices=progress_visible_checks(active).filter(item=>!Number(item.read_only)).slice((active.check_page || 0)*10,(active.check_page || 0)*10+10).map(item=>item.label);
+		}
+		const html = heading ? `<div class="alert alert-info"><strong>${e(heading)}</strong>${choices.map((label,index)=>`<br>${index+1}. ${e(label)}`).join("")}</div>` : "";
+		if (active.check_html !== html) {guide.$wrapper.html(html);active.check_html=html;}
+	}
+
+	function mount_progress_coach(active, same_owner) {
+		const controller = mount_material_run_coach(active.dialog, same_owner);
+		if (!controller) return null;
+		const modal = active.dialog.$wrapper[0], coach = modal.querySelector(".cfg-material-run-coach"), doc = modal.ownerDocument;
+		modal.classList.add("cfg-report-progress-coach-modal");
+		const totals = doc.createElement("div");totals.className="cfg-progress-coach-totals";
+		for (const [key,label] of [["good",__("Good")],["reject",__("Reject")]]) {
+			const item=doc.createElement("span"), name=doc.createElement("span"), value=doc.createElement("b");
+			name.textContent=label;value.dataset.quantity=key;item.append(name,value);totals.append(item);
+		}
+		coach.prepend(totals);
+		return {focus:controller.focus,scroll:controller.scroll,destroy:controller.destroy,render(view) {
+			controller.render(view);
+			for (const key of ["good","reject"]) totals.querySelector(`[data-quantity="${key}"]`).textContent=String(view.totals[key] === "" ? "—" : view.totals[key]);
+		}};
+	}
+
+	function progress_scan_value(definition, raw) {
+		const value=String(raw).trim();
+		if (definition.field_type === "Check") {
+			if (/^(1|yes|true)$/i.test(value)) return 1;
+			if (/^(0|no|false)$/i.test(value)) return 0;
+			throw new Error(__("Scan Yes or No for this check."));
+		}
+		if (["Int","Float"].includes(definition.field_type)) {
+			const numeric=Number(value);
+			if (!value || !Number.isFinite(numeric) || (definition.field_type === "Int" && !Number.isInteger(numeric))) throw new Error(__("Scan a finite number for this check."));
+			return numeric;
+		}
+		if (["Date","Datetime"].includes(definition.field_type)) {
+			const match=/^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(value);
+			const date=match && new Date(match[1]+"T00:00:00Z");
+			if (!match || !Number.isFinite(date.getTime()) || date.toISOString().slice(0,10) !== match[1] || (definition.field_type === "Date" && match[2]) || (definition.field_type === "Datetime" && (!match[2] || Number(match[2])>23 || Number(match[3])>59 || Number(match[4] || 0)>59))) throw new Error(__("Scan an ISO date (YYYY-MM-DD) or date/time required by this field."));
+			return definition.field_type === "Date" ? match[1] : `${match[1]} ${match[2]}:${match[3]}:${match[4] || "00"}`;
+		}
+		if (definition.field_type === "Select" && !String(definition.options || "").split(/\r?\n/).includes(value)) throw new Error(__("Choose a listed value for this check."));
+		return value;
+	}
+
+	async function handle_progress_check_scan(active, value) {
+		const definitions=progress_visible_checks(active).filter(item=>!Number(item.read_only));
+		const selected=/^CFG:SELECT:([1-9]|10)$/i.exec(value), page=/^CFG:CMD:(NEXT|PREVIOUS)_MATERIALS$/i.exec(value);
+		let definition=definitions.find(item=>item.field_key === active.capture_field), entered=value;
+		if (page) {
+			const key=definition?.field_type === "Select" ? "option_page" : "check_page";
+			const count=key === "option_page" ? String(definition.options || "").split(/\r?\n/).filter(Boolean).length : definitions.length;
+			active[key]=Math.max(0,Math.min(Math.max(0,Math.ceil(count/10)-1),(active[key] || 0)+(page[1].toUpperCase() === "NEXT" ? 1 : -1)));
+			if (key === "check_page") active.capture_field=null;
+			return active.refresh?.();
+		}
+		if (!definition) {
+			if (!selected) throw new Error(__("Select the exact operation check before scanning its value."));
+			definition=definitions[(active.check_page || 0)*10+Number(selected[1])-1];
+			if (!definition) throw new Error(__("That operation check is not available."));
+			active.capture_field=definition.field_key;active.option_page=0;
+			return progress_feedback(active,"info",__("Operation check selected"),definition.label);
+		}
+		if (selected) {
+			if (definition.field_type === "Select") entered=String(definition.options || "").split(/\r?\n/).filter(Boolean)[(active.option_page || 0)*10+Number(selected[1])-1];
+			else if (definition.field_type === "Check" && Number(selected[1])<=2) entered=Number(selected[1]) === 1 ? "1" : "0";
+			else throw new Error(__("Scan this check's value, or reopen Operation Checks to choose another field."));
+			if (entered === undefined) throw new Error(__("That check value is not available."));
+		}
+		if (value.toUpperCase() === "CFG:CMD:PROGRESS_YES" || value.toUpperCase() === "CFG:CMD:PROGRESS_NO") {
+			if (definition.field_type !== "Check") throw new Error(__("Yes / No applies only to the selected checkbox."));
+			entered=value.toUpperCase().endsWith("_YES") ? "1" : "0";
+		}
+		const field=active.dialog.get_field("dynamic_"+definition.field_key);
+		if (!field || field.df.read_only) throw new Error(__("This operation check is read-only."));
+		await active.dialog.set_value("dynamic_"+definition.field_key,progress_scan_value(definition,entered));
+		active.capture_field=null;active.scan_mode="normal";
+		const issue=progress_check_issues(active).find(item=>item.definition.field_key === definition.field_key);
+		progress_feedback(active,issue ? "error" : "success",issue ? __("Check needs correction") : __("Check value captured"),issue?.message || definition.label);
+	}
+
+	function progress_check_command(command) {
+		const active=state.active_progress_dialog;
+		if (!active?.dialog?.$wrapper?.is(":visible")) return scanner_command_message(__("Open Report Progress before scanning operation-check commands."));
+		return handle_progress_scan(active,command);
+	}
+
+	function progress_scan_is_local(active,value) {
+		return /^CFG:SELECT:|^CFG:QTY:(GOOD|REJECT|MATERIAL):|^CFG:CMD:(CONFIRM|CANCEL|DISMISS|SCROLL_(UP|DOWN|TOP|BOTTOM)|PROGRESS_(CHECKS|MATERIALS|YES|NO)|(NEXT|PREVIOUS)_MATERIALS)$/i.test(value) || (Boolean(active.capture_field) && !/^CFG:(CMD|QTY):/i.test(value));
+	}
+
+	function progress_is_foreground(active) {
+		const modal=active.dialog.$wrapper?.[0];
+		if (!modal?.ownerDocument) return true;
+		return Array.from(modal.ownerDocument.querySelectorAll(".modal")).filter(element=>element.getClientRects().length).at(-1) === modal;
+	}
+
+	function progress_scan_input(active,raw) {
+		if (!progress_is_foreground(active)) return;
+		const value=String(raw || "").trim();
+		if (progress_scan_is_local(active,value)) return handle_progress_scan(active,value);
+		active.dialog.get_field("scanner_command").$input?.val("");
+		active.dialog.set_value("scanner_command","");
+		return process_scan(value);
+	}
+
+	function handle_progress_scan(active, raw) {
+		if (!progress_is_foreground(active)) return Promise.resolve();
+		const field=active.dialog.get_field("scanner_command"), value=String(raw || "").trim(), command=value.toUpperCase();
+		field.$input?.val("");
+		active.dialog.set_value("scanner_command","");
+		if (state.active_progress_dialog !== active || !active.dialog.$wrapper.is(":visible")) return Promise.resolve();
+		if (active.same_owner && !active.same_owner()) {active.dialog.hide();return Promise.resolve();}
+		if (["CFG:CMD:CANCEL","CFG:CMD:DISMISS"].includes(command)) {active.dialog.hide();return Promise.resolve();}
+		const scrolling=/^CFG:CMD:SCROLL_(UP|DOWN|TOP|BOTTOM)$/.exec(command);
+		if (scrolling) {active.coach?.scroll(scrolling[1].toLowerCase());focus_progress_scanner();return Promise.resolve();}
+		const next=(active.scan_queue || Promise.resolve()).catch(()=>{}).then(async()=>{
+			if (state.active_progress_dialog !== active || !active.dialog.$wrapper.is(":visible")) return;
+			if (active.same_owner && !active.same_owner()) {active.dialog.hide();return;}
+			if (!value) return;
+			if (active.submitting || active.uncertain) return;
+			if (command === "CFG:CMD:CONFIRM") return submit_active_progress();
+			if (command === "CFG:CMD:PROGRESS_CHECKS") {
+				active.capture_field=null;active.check_page=0;
+				if (!progress_visible_checks(active).some(item=>!Number(item.read_only))) {active.scan_mode="normal";return progress_feedback(active,"info",__("No editable operation checks"),__("Read-only and hidden checks are not scanner-editable."));}
+				active.scan_mode="checks";return active.refresh?.();
+			}
+			if (command === "CFG:CMD:PROGRESS_MATERIALS") {active.scan_mode="materials";active.capture_field=null;return refresh_progress_material_guide(active);}
+			if (/^CFG:QTY:(GOOD|REJECT):/.test(command)) {active.scan_mode="normal";active.capture_field=null;return apply_scanned_quantity(command);}
+			if (/^CFG:QTY:MATERIAL:/.test(command)) {active.scan_mode="normal";active.capture_field=null;return handle_progress_material_quantity(active,command);}
+			if (active.scan_mode === "checks") return handle_progress_check_scan(active,value);
+			if (/^CFG:SELECT:|^CFG:CMD:(NEXT|PREVIOUS)_MATERIALS$/.test(command)) return handle_progress_material_quantity(active,command);
+			throw new Error(__("Use a progress quantity label, choose an Operation Check, or scan Confirm / Cancel."));
+		}).catch(error=>{progress_feedback(active,"error",__("Scan rejected"),material_run_error_message(error));}).finally(()=>{active.refresh?.();focus_progress_scanner();});
+		active.scan_queue=next;return next;
+	}
+
 	async function progress_dialog(row) {
+		const existing = state.active_progress_dialog;
+		if (existing?.row?.name === row.name && existing.dialog.$wrapper.is(":visible") && (!existing.same_owner || existing.same_owner())) return focus_progress_scanner();
+		const owner = {token:state.session_token,employee:state.operator?.employee,card:state.context?.card?.name,
+			cycle:state.context?.cycle?.name,user:frappe.session?.user,route:frappe.get_route?.().join("/"),qr:state.context?.card?.qr_code || state.context?.card?.card_number};
+		const same_scope = () => owner.token === state.session_token && owner.employee === state.operator?.employee && owner.card === state.context?.card?.name && owner.cycle === state.context?.cycle?.name && owner.user === frappe.session?.user && owner.route === frappe.get_route?.().join("/");
+		const opening = state.progress_open_request = (state.progress_open_request || 0)+1;
 		const response = await frappe.call({ method: "cfg_kanban.api.operator.get_execution_form",
 			args: { execution_name: row.name, capture_on: "Progress",
 				operator_session_token: state.session_token } });
+		if (opening !== state.progress_open_request || !same_scope()) return;
+		state.active_progress_dialog?.dialog.hide();
 		const definitions = response.message.fields || [];
 		const material_choices = response.message.material_choices || [];
 		const fields = [
 			{ fieldname: "scanner_command", label: __("Scanner Command"), fieldtype: "Data",
 				description: __("Scan quantity command cards here; no keypad is required.") },
+			{ fieldname: "progress_validation", fieldtype: "HTML" },
 			{ fieldtype: "HTML", options: `<div class="alert alert-info py-2">
 				<strong>${__("Hands-free examples")}</strong>: <code>CFG:QTY:GOOD:+1</code> ·
 				<code>CFG:QTY:REJECT:+1</code> · <code>CFG:CMD:CONFIRM</code> · <code>CFG:CMD:CANCEL</code>
@@ -7424,49 +7669,86 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 						{ fieldname: "stock_uom", fieldtype: "Data", label: __("Stock UOM"), read_only: 1, in_list_view: 1 },
 						{ fieldname: "qty", fieldtype: "Float", label: __("Actual Used Qty (0 = BOM)"), in_list_view: 1 } ], data: material_choices }
 			] : []),
+			{ fieldname: "progress_check_guide", fieldtype: "HTML" },
 			{ fieldtype: "Section Break", label: __("Operation Checks") },
 			...definitions.map(dialog_field),
 		];
+		let active;
 		const dialog = new frappe.ui.Dialog({
 			title: __("Report Progress: {0}", [row.operation]), fields,
 			primary_action_label: __("Submit Progress"),
-			primary_action: async (values) => {
+			primary_action: (values) => {
+				if (active.submitting || active.uncertain || !active.same_owner()) return active.submit_promise;
+				const issues = progress_check_issues(active);
+				if (issues.length) {progress_feedback(active,"error",__("Complete operation checks"),issues[0].message);focus_progress_scanner();return;}
 				const dynamic_values = visible_dynamic_definitions(definitions, values).map((definition) => ({
 					field_key: definition.field_key, label: definition.label,
 					field_type: definition.field_type, value: values[`dynamic_${definition.field_key}`], unit: definition.unit,
 				}));
-				const submitted = await frappe.call({ method: "cfg_kanban.api.operator.submit_progress", args: {
-					execution_name: row.name, good_qty: values.good_qty, reject_qty: values.reject_qty,
-					material_usage: Object.fromEntries((values.actual_materials || []).filter(item => Number(item.qty) > 0).map(item => [item.rule_row,Number(item.qty)])),
-					notes: values.notes, values: dynamic_values, event_token: frappe.utils.get_random(16),
-					operator_session_token: state.session_token,
-				}, freeze: true });
-				dialog.hide();
-				const deferred = submitted.message?.erp_result?.auto_submit_deferred;
-				frappe.show_alert({ message: deferred
-					? __("Progress recorded. Job Card auto-submit is waiting for the WIP-bin prerequisite.")
-					: __("Progress recorded"), indicator: deferred ? "blue" : "green" }, 7);
-				await load_card(state.context.card.qr_code);
+				active.submitting=true;active.freeze(true);active.refresh();
+				active.submit_promise=(async()=>{
+					let submitted;
+					try {
+						submitted = await frappe.call({ method: "cfg_kanban.api.operator.submit_progress", args: {
+							execution_name: row.name, good_qty: values.good_qty, reject_qty: values.reject_qty,
+							material_usage: Object.fromEntries((values.actual_materials || []).filter(item => Number(item.qty) > 0).map(item => [item.rule_row,Number(item.qty)])),
+							notes: values.notes, values: dynamic_values, event_token: frappe.utils.get_random(16),
+							operator_session_token: owner.token,
+						}, silent:true, freeze:true });
+					} catch(error) {
+						active.uncertain=!(error?.exc_type || error?.responseJSON?.exc_type);
+						progress_feedback(active,"error",active.uncertain ? __("Report outcome not confirmed") : __("Progress rejected"),material_run_error_message(error));
+					} finally {
+						active.submitting=false;
+						if (!active.uncertain) active.freeze(false);
+						if (dialog.$wrapper.is(":visible")) {active.refresh();focus_progress_scanner();}
+					}
+					if (!submitted) return;
+					const current=active.same_owner();dialog.hide();if (!current) return;
+					const deferred = submitted.message?.erp_result?.auto_submit_deferred;
+					frappe.show_alert({ message: deferred
+						? __("Progress recorded. Job Card auto-submit is waiting for the WIP-bin prerequisite.")
+						: __("Progress recorded"), indicator: deferred ? "blue" : "green" }, 7);
+					await load_card(owner.qr);
+				})();
+				return active.submit_promise;
 			},
 		});
-		state.active_progress_dialog = { dialog, row, material_page: 0, material_index: material_choices.length === 1 ? 0 : null };
+		active = {dialog,row,definitions,material_page:0,material_index:material_choices.length === 1 ? 0 : null,
+			scan_mode:"normal",quantity_touched:false,scan_queue:Promise.resolve(),submitting:false,uncertain:false};
+		state.active_progress_dialog=active;
+		active.same_owner = () => state.active_progress_dialog === active && same_scope();
+		active.refresh = () => refresh_progress_coach(active);
+		active.set_feedback = (tone,title,detail) => progress_feedback(active,tone,title,detail);
+		const editable_fields=fields.filter(field=>field.fieldname && field.fieldname !== "scanner_command" && !["HTML","Button"].includes(field.fieldtype))
+			.map(field=>({fieldname:field.fieldname,read_only:field.read_only || 0}));
+		active.freeze = frozen => {
+			for (const field of editable_fields) dialog.set_df_property(field.fieldname,"read_only",frozen ? 1 : (field.read_only || 0));
+			dialog.get_primary_btn().prop?.("disabled",frozen);
+		};
 		dialog.onhide = () => {
-			if (state.active_progress_dialog && state.active_progress_dialog.dialog === dialog) {
-				state.active_progress_dialog = null;
-			}
+			active.coach?.destroy();
+			if (state.active_progress_dialog === active) state.active_progress_dialog=null;
 			focus_scanner();
 		};
 		dialog.show();
-		configure_dynamic_visibility(dialog, definitions);
-		refresh_progress_material_guide(state.active_progress_dialog);
+		active.coach=mount_progress_coach(active,active.same_owner);
+		active.refresh_visibility=configure_dynamic_visibility(dialog, definitions);
+		refresh_progress_material_guide(active);
 		const command_field = dialog.get_field("scanner_command");
 		command_field.$input.attr({ autocomplete: "off", inputmode: "none" });
 		command_field.$input.on("keydown.cfg_progress_scanner", (event) => {
 			if (event.key !== "Enter" && event.key !== "Tab") return;
 			event.preventDefault();
-			process_scan(command_field.$input.val());
+			progress_scan_input(active,command_field.$input.val());
 		});
-		focus_progress_scanner();
+		dialog.$wrapper.on("change.cfg_progress_coach", "[data-fieldname] :input", event=>{
+			if (active.submitting || active.uncertain || !active.same_owner()) return;
+			const fieldname=event.target.closest("[data-fieldname]")?.dataset.fieldname;
+			if (["good_qty","reject_qty"].includes(fieldname)) {active.quantity_touched=true;progress_feedback(active,"info",__("Quantity entered"),dialog.get_value(fieldname));}
+			active.refresh();
+		});
+		active.refresh();focus_progress_scanner();
 	}
 
 	function dialog_field(definition) {
@@ -7479,7 +7761,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 	}
 
 	function configure_dynamic_visibility(dialog, definitions) {
-		if (!definitions.length) return;
+		if (!definitions.length) return () => {};
 		const refresh = () => {
 			const values = {};
 			definitions.forEach((definition) => {
@@ -7502,6 +7784,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			refresh,
 		);
 		refresh();
+		return refresh;
 	}
 
 	function visible_dynamic_definitions(definitions, dialog_values) {
