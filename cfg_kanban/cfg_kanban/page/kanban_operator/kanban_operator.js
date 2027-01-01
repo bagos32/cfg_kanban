@@ -398,6 +398,12 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
         }
 		const command = value.startsWith("CFG:CMD:") ? value.slice(8) : "";
 		if (!command && !value.startsWith("CFG:QTY:")) return false;
+		if (/^SCROLL_(UP|DOWN|TOP|BOTTOM)$/.test(command)) {
+			if (number_dialog?.cfg_material_run_dialog && number_dialog.$wrapper?.is(":visible")) {
+				await handle_confirmation_scanner_value(number_dialog, value);
+			} else scanner_command_message(__("Open Start Material Run before scrolling its details."));
+			return true;
+		}
 
 		if (value.startsWith("CFG:QTY:")) {
 			const active_dialog = state.active_command_dialog;
@@ -745,7 +751,8 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			const $top_modal = $(".modal:visible").last();
 			if (active_dialog && active_dialog.$wrapper &&
 				active_dialog.$wrapper.is(":visible") && $top_modal.is(active_dialog.$wrapper)) {
-				handle_confirmation_scanner_value(active_dialog, value);
+				const pending = handle_confirmation_scanner_value(active_dialog, value);
+				if (active_dialog.cfg_material_run_dialog) pending.catch(() => { active_dialog.cfg_focus_scanner?.(); });
 				return true;
 			}
 			const trace_dialog = state.active_material_trace_dialog?.dialog;
@@ -794,6 +801,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			if ($top_modal.length) {
 				const command_dialog = state.active_command_dialog;
 				if (command_dialog?.$wrapper && $top_modal.is(command_dialog.$wrapper)) {
+					if (command_dialog.cfg_focus_scanner) return command_dialog.cfg_focus_scanner();
 					return command_dialog.get_field("scanner_command")?.set_focus();
 				}
 				const progress_dialog = state.active_progress_dialog?.dialog;
@@ -1202,6 +1210,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
             <p>${__("Number Input labels: Scanner Help → Print Command Labels → Number Input Values creates Plain Numbers and Add Numbers QR codes. In Start Material Run, 100 sets New Output Boundary; +5 changes 100 to 105 (blank starts at zero). These raw numbers do not change Material Quantity; use CFG:QTY:MATERIAL:n for that. Numeric physical source IDs keep their server lookup priority. Scan CFG:CMD:MATERIAL_RUN_BOUNDARY first to explicitly use a conflicting number as the boundary. Addition to text is refused; existing numbered selection and other pages retain their own rules.")}</p>
             <p>${__("Card → Material Run Scan Commands: Normal Flow preserves existing scanning. Normal and CMD also accepts the same compound bag QR as Certification, using the approved Certificate Type identifiers and configured boundary/expiry fields. CMD: data fills reviewed fields; scans without CMD: follow normal source, quantity, hopper and boundary rules. Scan CFG:CMD:MATERIAL_RUN_DATA for guidance, MATERIAL_RUN_DATA_CAMERA for the camera, or MATERIAL_RUN_DATA_CLEAR to remove a mistaken label. All actions use CFG:CMD:. A data QR never replaces the physical source tag or changes its certificate. Confirm records the run; Cancel restores focus.")}</p>
 			<p>${__("Start Material Run shows an ordered Ready to confirm checklist: new output boundary when required, destination Hopper if configured, previous-operation Hopper input, then each configured material quantity and physical source. Red rows show missing/invalid evidence; green rows show checked quantities and sources. Recognized physical sources may be scanned out of order and map by Item. A source-first scan waits for quantity. CFG:SELECT:n selects a material; NEXT_MATERIALS/PREVIOUS_MATERIALS page choices. CFG:CMD:MATERIAL_RUN_BOUNDARY explicitly captures the new output boundary next; incoming source boundaries never replace it. Touch uses Apply Quantity and Read Scan. Confirm rechecks stock, FEFO and input certificates; Cancel returns scanner focus.")}</p>
+			<p>${__("Start Material Run keeps Next action, Latest validation result and the scanner dock visible. All details stay expanded below; scan CFG:CMD:SCROLL_DOWN, CFG:CMD:SCROLL_UP, CFG:CMD:SCROLL_TOP or CFG:CMD:SCROLL_BOTTOM to scroll only those details. These view commands retain quantities, material selection, CMD/boundary capture and the latest result; they never post or confirm. Green means captured/checked for final revalidation, amber means checking and red means rejected or missing input. Full error text remains in the details.")}</p>
             <p>${__("Supervisor short close: scan the exact Production Card, then CFG:CMD:PRODUCTION_SHORT_CLOSE. Select a numbered action, scan CFG:QTY:GOOD:n and a reason, then Confirm. Approve, Replan and Finalize have separate command labels. Finalize requires normal ERP Manufacture, material settlement and QC. Cancel retains an unacknowledged request; Confirm checks the same request. The original WO target is kept; missing output is never reported as loss.")}</p>
 			<p>${__("Work Order yield/quantity exceptions: scan CFG:CMD:APPROVE_WO_YIELD or CFG:CMD:REVOKE_WO_YIELD, choose context, scan reason and Confirm. Corrections: CFG:CMD:CORRECT_MATERIAL_USE, choose operation then allocation with CFG:SELECT:n, scan CFG:QTY:MATERIAL:n and a reason, then Confirm. Cancel is safe. Submitted ERP records require controlled recovery. For certificate-controlled material, prepare Start Material Run with Quantity, source tag and Confirm while Ready, then Start Operation. Both input gate stages are checked before each run and again at progress. Progress actual material quantities use each component stock UOM. Lists use ten numbered choices per page; CFG:CMD:NEXT_MATERIALS and CFG:CMD:PREVIOUS_MATERIALS change pages.")}</p>
 			<p>${__("Compound certificate data QR")}: <code>CMD:DATE:2027-06-30CMD:BOUNDARY:001234</code> (${__("or use && between segments; identifiers follow the released certificate schema")}). <code>CFG:CMD:CERTIFICATE_DATA</code> ${__("opens numbered configured fields; Camera Scan Certificate Data uses the same validator. Invalid scans keep previous values. Scan Confirm to record, Cancel to close.")} <code>CFG:CMD:RECEIPT_VERIFY_BINDINGS</code> ${__("reviews and confirms certified input mappings before manufacture; required Automatic bindings cannot be bypassed.")}</p>
@@ -2870,7 +2879,11 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		const context = () => contexts[dialog.get_value("execution_name")];
 		const owner_session = state.session_token, owner_employee = state.operator?.employee, owner_card = state.context.card.name;
 		const same_owner = () => state.session_token === owner_session && state.operator?.employee === owner_employee && state.context?.card?.name === owner_card;
-		const focus = () => { if (dialog.$wrapper.is(":visible")) window.setTimeout(() => dialog.get_field("scanner_command").set_focus(), 80); };
+		const focus = () => { if (dialog.$wrapper.is(":visible")) window.setTimeout(() => {
+			if (!dialog.$wrapper.is(":visible") || !same_owner()) return;
+			if (dialog.cfg_material_run_coach) return dialog.cfg_material_run_coach.focus();
+			dialog.get_field("scanner_command").set_focus();
+		}, 80); };
 		const refresh = () => refresh_material_run_guide(dialog, context(), options);
 		const lock = () => { dialog.cfg_selection_locked = true; dialog.set_df_property("execution_name", "read_only", 1); };
 		const editable = () => {
@@ -2880,12 +2893,22 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			}
 			return true;
 		};
+		const reject_scan = message => {
+			dialog.cfg_material_scan_error = String(message);
+			material_run_feedback(dialog, "error", __("Scan rejected"), message);refresh();
+			throw new Error(message);
+		};
 		const enqueue = task => {
 			const next = queue.catch(() => {}).then(async () => {
 				if (!dialog.$wrapper.is(":visible") || !same_owner() || !editable()) return;
+				dialog.cfg_material_run_checking = true;refresh();
 				try { return await task(); }
-				catch (error) { dialog.cfg_material_scan_error = material_run_error_message(error); throw error; }
-				finally { refresh(); focus(); }
+				catch (error) {
+					dialog.cfg_material_scan_error = material_run_error_message(error);
+					material_run_feedback(dialog, "error", __("Scan rejected"), dialog.cfg_material_scan_error);
+					throw error;
+				}
+				finally { dialog.cfg_material_run_checking = false;refresh();focus(); }
 			});
 			queue = next;
 			return next;
@@ -2913,19 +2936,24 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			if (dialog.cfg_material_run_submitting || !dialog.$wrapper.is(":visible") || !same_owner()) return;
 			const current = context();
 			if (!current || current.open_run) {
+				material_run_feedback(dialog, "info", current?.open_run ? __("Run already open") : __("Select operation"), current?.open_run?.name || "");refresh();
 				frappe.show_alert({message:current?.open_run ? __("Material Run {0} is already open.",[current.open_run.name]) : __("Select the exact operation first."),indicator:"orange"});return focus();
 			}
 			const readiness = material_run_readiness(dialog, current);
-			if (!readiness.ready && !dialog.cfg_material_run_pending_request) { frappe.show_alert({message:__("Complete every red checklist row before confirming."),indicator:"orange"});return focus(); }
+			if (!readiness.ready && !dialog.cfg_material_run_pending_request) {
+				material_run_feedback(dialog, "error", __("More input needed"), __("Complete every red checklist row before confirming."));refresh();
+				frappe.show_alert({message:__("Complete every red checklist row before confirming."),indicator:"orange"});return focus();
+			}
 			const args = {execution_name:dialog.get_value("execution_name"),output_serial_boundary:dialog.get_value("output_serial_boundary"),
 				material_draws:JSON.stringify(dialog.cfg_material_draws || []),hopper_scan:dialog.cfg_hopper_scan || null,
 				event_token:dialog.cfg_material_run_event_token,operator_session_token:state.session_token};
             const data = data_values();
             if (data && Object.keys(data.values).length) Object.assign(args,{material_run_data:JSON.stringify(data),printed_expiry:dialog.get_value("printed_expiry") || null,kanban_card:owner_card});
-			if (dialog.cfg_material_run_pending_request && JSON.stringify(args) !== JSON.stringify(dialog.cfg_material_run_pending_request)) return frappe.throw(__("Retry the original confirmation data or Cancel and reload to reconcile the run."));
+			if (dialog.cfg_material_run_pending_request && JSON.stringify(args) !== JSON.stringify(dialog.cfg_material_run_pending_request)) return reject_scan(__("Retry the original confirmation data or Cancel and reload to reconcile the run."));
 			dialog.cfg_material_run_pending_request = args;dialog.cfg_material_run_submitting = true;
+			refresh();
 			try {
-				const response = await frappe.call({method:"cfg_kanban.services.operation_material_runs.start_scanner_run",args,freeze:true,freeze_message:__("Opening Material Run...")});
+				const response = await frappe.call({method:"cfg_kanban.services.operation_material_runs.start_scanner_run",args,silent:true,freeze:true,freeze_message:__("Opening Material Run...")});
 				dialog.hide();
 				frappe.show_alert({message:response.message.already_open ? __("Material Run {0} was already open",[response.message.name]) : current.execution_status === "Ready" ? __("Material Run {0} prepared. Start Operation before physical work.",[response.message.name]) : __("Material Run {0} started; input certificates checked",[response.message.name]),indicator:"green"},7);
 				await load_card(state.context.card.qr_code || state.context.card.card_number);
@@ -2934,11 +2962,13 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 				// retains its exact token/payload until replay or Card reload reconciles it.
 				if (error?.exc_type || error?.responseJSON?.exc_type) dialog.cfg_material_run_pending_request = null;
 				dialog.cfg_material_scan_error = material_run_error_message(error);
+				material_run_feedback(dialog, "error", __("Confirmation not completed"), dialog.cfg_material_scan_error);
 				throw error;
 			} finally { dialog.cfg_material_run_submitting = false; refresh(); focus(); }
 		}});
         dialog.cfg_accept_number_scans = true;
         dialog.cfg_material_run_dialog = true;
+		dialog.cfg_focus_scanner = focus;
 		dialog.cfg_material_sources = {};
 		dialog.cfg_material_draws = [];
 		dialog.cfg_pending_material_qty = 0;
@@ -2963,12 +2993,13 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
             return {schema_hash:schema.schema_hash,values};
         };
         const data_action = async action => {
-            if (!context()?.data_scan_schema) return frappe.throw(__("Enable Normal and CMD in this Card's Material Run Scan Commands settings, then reopen this form."));
+            if (!context()?.data_scan_schema) return reject_scan(__("Enable Normal and CMD in this Card's Material Run Scan Commands settings, then reopen this form."));
             if (action === "clear") {
                 dialog.cfg_run_data_values = {};
                 await dialog.set_value("printed_expiry","");
                 await dialog.set_value("output_serial_boundary","");
                 dialog.cfg_capture_boundary = false;dialog.cfg_material_scan_error = "";
+				material_run_feedback(dialog, "info", __("Bag data cleared"), __("Selected material sources are kept."));
                 return;
             }
             if (action === "camera") return open_camera_scanner(value=>{
@@ -2976,6 +3007,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
                 return dialog.cfg_raw_scanner_handler(value);
             });
             frappe.show_alert({message:__("Scan the same CMD: bag data label used by Certification. Plain scans still follow the normal flow."),indicator:"green"});
+			material_run_feedback(dialog, "info", __("Ready for bag label"), __("Normal scans and CMD data keep their existing flow."));
         };
         dialog.cfg_material_run_data_handler = action => enqueue(()=>data_action(action));
 		const sync_draws = () => {
@@ -2989,10 +3021,11 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			row.validated = false;row.error = "";sync_draws();refresh();
 			if (!(row.qty > 0) || !row.scan_value) return;
 			try {
-				const preview = supplied && Number(supplied.qty) === row.qty ? supplied : (await frappe.call({method:"cfg_kanban.services.operation_material_runs.preview_material_draw",args:{execution_name:dialog.get_value("execution_name"),scan_value:row.scan_value,quantity:row.qty,operator_session_token:state.session_token},freeze:true,freeze_message:__("Checking source material...")})).message;
+				const preview = supplied && Number(supplied.qty) === row.qty ? supplied : (await frappe.call({method:"cfg_kanban.services.operation_material_runs.preview_material_draw",args:{execution_name:dialog.get_value("execution_name"),scan_value:row.scan_value,quantity:row.qty,operator_session_token:state.session_token},silent:true,freeze:true,freeze_message:__("Checking source material...")})).message;
 				if (generation !== dialog.cfg_material_run_generation || !dialog.$wrapper.is(":visible") || !same_owner()) return;
-				if (preview.rule_row !== rule.rule_row) frappe.throw(__("The source item changed; scan its current tag again."));
+				if (preview.rule_row !== rule.rule_row) reject_scan(__("The source item changed; scan its current tag again."));
 				row.preview = preview;row.validated = true;dialog.cfg_material_scan_error = "";
+				material_run_feedback(dialog, "success", __("Source and quantity checked"), `${rule.item_code} · ${row.qty} ${rule.stock_uom} · ${preview.physical_container_code || preview.source_visible_code || row.scan_value}`);
 				if (preview.material_rotation?.rotation_override) frappe.show_alert({message:__("Using active full Work Order FEFO override {0}",[preview.material_rotation.rotation_override]),indicator:"orange"},8);
 			} catch (error) { row.error = material_run_error_message(error);throw error; }
 			finally { sync_draws(); }
@@ -3001,6 +3034,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			const rule = (context()?.material_rules || []).find(row => row.rule_row === rule_row);
 			if (!rule) return;
 			dialog.cfg_active_material_rule = rule_row;lock();
+			material_run_feedback(dialog, "info", __("Material selected"), rule.item_code);
 			const row = state_for(rule);
 			if (dialog.cfg_pending_material_qty > 0) {
 				row.qty = dialog.cfg_pending_material_qty;dialog.cfg_pending_material_qty = 0;
@@ -3021,6 +3055,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			dialog.cfg_hopper_scan = null;dialog.cfg_hopper_preview = null;dialog.cfg_hopper_error = "";dialog.cfg_active_material_rule = null;
 			dialog.cfg_material_scan_error = "";dialog.cfg_capture_boundary = false;dialog.cfg_selection_locked = false;dialog.cfg_material_page = 0;
 			dialog.cfg_run_data_values = {};
+			material_run_feedback(dialog, "info", __("Ready to scan"), contexts[name]?.operation || __("Select the exact operation."));
 			await dialog.set_value("output_serial_boundary","");await dialog.set_value("material_quantity",0);
             await dialog.set_value("printed_expiry","");
             dialog.set_df_property("printed_expiry","hidden",!contexts[name]?.data_scan_schema?.expiry_field);
@@ -3042,7 +3077,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		dialog.cfg_selection_changed = load_context;
 		dialog.cfg_quantity_handler = (qty, additive = false) => enqueue(async () => {
 			const current = context();if (!current || current.open_run) return;
-			qty = Number(qty);if (!Number.isFinite(qty) || qty < 0) return frappe.throw(__("Scan a finite positive material quantity."));
+			qty = Number(qty);if (!Number.isFinite(qty) || qty < 0) return reject_scan(__("Scan a finite positive material quantity."));
 			const rule = (current.material_rules || []).find(row => row.rule_row === dialog.cfg_active_material_rule);
 			lock();dialog.cfg_material_scan_error = "";
 			if (rule) {
@@ -3050,9 +3085,11 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 				await dialog.set_value("material_quantity",row.qty);
 				await validate_row(rule,row);
 				if (row.validated) dialog.cfg_active_material_rule = null;
+				else material_run_feedback(dialog, "success", __("Quantity captured"), `${rule.item_code} · ${row.qty} ${rule.stock_uom}`);
 			} else {
 				dialog.cfg_pending_material_qty = additive ? Number(dialog.cfg_pending_material_qty || 0)+qty : qty;
 				await dialog.set_value("material_quantity",dialog.cfg_pending_material_qty);
+				material_run_feedback(dialog, "success", __("Quantity captured"), String(dialog.cfg_pending_material_qty));
 			}
 		});
 		dialog.cfg_boundary_capture_handler = () => {
@@ -3072,58 +3109,159 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 
 			const generation = dialog.cfg_material_run_generation, quantity_before = dialog.get_value("material_quantity");
 			const classified = (await frappe.call({method:"cfg_kanban.services.operation_material_runs.identify_material_run_scan",args:{execution_name:dialog.get_value("execution_name"),scan_value:value,quantity:Number(dialog.cfg_pending_material_qty || 0),capture_boundary:dialog.cfg_capture_boundary ? 1 : 0,operator_session_token:owner_session,
-                ...(/^CMD:/i.test(value) ? {kanban_card:owner_card,staged_data:JSON.stringify(data_values() || {})} : {})},freeze:true,freeze_message:__("Checking scanned identity...")})).message;
+                ...(/^CMD:/i.test(value) ? {kanban_card:owner_card,staged_data:JSON.stringify(data_values() || {})} : {})},silent:true,freeze:true,freeze_message:__("Checking scanned identity...")})).message;
 			if (generation !== dialog.cfg_material_run_generation || !dialog.$wrapper.is(":visible") || !same_owner()) return;
             if (classified.scan_type === "Data") {
-                if (!current.data_scan_schema || classified.schema_hash !== current.data_scan_schema.schema_hash) return frappe.throw(__("The Card's CMD settings changed; reopen this form and rescan."));
+                if (!current.data_scan_schema || classified.schema_hash !== current.data_scan_schema.schema_hash) return reject_scan(__("The Card's CMD settings changed; reopen this form and rescan."));
                 const updates = {};
                 if (classified.boundary !== null && classified.boundary !== undefined) updates.output_serial_boundary = classified.boundary;
                 if (classified.printed_expiry) updates.printed_expiry = classified.printed_expiry;
                 await dialog.set_values(updates);
                 dialog.cfg_run_data_values = classified.values;dialog.cfg_capture_boundary = false;
+				material_run_feedback(dialog, "success", __("Bag label captured"), [classified.boundary, classified.printed_expiry].filter(value=>value!==null && value!==undefined && value!=="").join(" · "));
                 frappe.show_alert({message:__("Bag label data filled. Review boundary and expiry, scan the actual material source, then Confirm."),indicator:"green"});
 			} else if (classified.scan_type === "Boundary") {
-                if (current.boundary_mode === "None" && !current.boundary_required) return frappe.throw(__("This operation is not configured to capture an output boundary."));
-                if (value.startsWith("+") && !number) return frappe.throw(__("Scan a valid +number, such as +5."));
-				if (dialog.get_value("output_serial_boundary") && !dialog.cfg_capture_boundary && !number) return frappe.throw(__("The output boundary is already set. Use Scan Output Boundary Next to replace it."));
+                if (current.boundary_mode === "None" && !current.boundary_required) return reject_scan(__("This operation is not configured to capture an output boundary."));
+                if (value.startsWith("+") && !number) return reject_scan(__("Scan a valid +number, such as +5."));
+				if (dialog.get_value("output_serial_boundary") && !dialog.cfg_capture_boundary && !number) return reject_scan(__("The output boundary is already set. Use Scan Output Boundary Next to replace it."));
                 let boundary = classified.boundary;
                 if (number) {
                     try { boundary = window.CFGNumberInput.apply(dialog.get_value("output_serial_boundary"), value); }
-                    catch (error) { return frappe.throw(__(error.message)); }
+                    catch (error) { return reject_scan(__(error.message)); }
                 }
                 lock();
 				await dialog.set_value("output_serial_boundary",boundary);dialog.cfg_capture_boundary = false;
+				material_run_feedback(dialog, "success", __("Output boundary captured"), String(boundary));
 			} else if (classified.scan_type === "Hopper") {
 				const before = dialog.cfg_hopper_preview, after = classified.preview;
 				if (dialog.cfg_hopper_scan && ((before?.handling_unit && after.handling_unit && before.handling_unit !== after.handling_unit) || (dialog.cfg_hopper_scan !== value && !(before?.handling_unit && before.handling_unit === after.handling_unit)) || (before?.hopper_fill && after.hopper_fill && before.hopper_fill !== after.hopper_fill))) {
 					dialog.cfg_hopper_error = __("This run already has a different Hopper or fill. Cancel and rescan before changing it.");
-					return frappe.throw(dialog.cfg_hopper_error);
+					return reject_scan(dialog.cfg_hopper_error);
 				}
 				dialog.cfg_hopper_scan = value;dialog.cfg_hopper_preview = after;dialog.cfg_hopper_error = "";
+				material_run_feedback(dialog, "success", __("Hopper checked"), after.visible_code || value);
 			} else if (classified.scan_type === "Material") {
 				const preview = classified.preview;
 				const rule = (current.material_rules || []).find(row => row.rule_row === preview.rule_row);
-				if (!rule) return frappe.throw(__("The scanned item does not match this operation's configured materials."));
+				if (!rule) return reject_scan(__("The scanned item does not match this operation's configured materials."));
 				const row = state_for(rule);
-				if (row.scan_value && ((row.preview?.source_handling_unit && preview.source_handling_unit && row.preview.source_handling_unit !== preview.source_handling_unit) || (row.scan_value !== value && !(row.preview?.source_handling_unit && row.preview.source_handling_unit === preview.source_handling_unit)))) return frappe.throw(__("This item already has a different source in this Material Run. Cancel and rescan to replace it before confirmation; use the next Material Run when the physical source changes."));
+				if (row.scan_value && ((row.preview?.source_handling_unit && preview.source_handling_unit && row.preview.source_handling_unit !== preview.source_handling_unit) || (row.scan_value !== value && !(row.preview?.source_handling_unit && row.preview.source_handling_unit === preview.source_handling_unit)))) return reject_scan(__("This item already has a different source in this Material Run. Cancel and rescan to replace it before confirmation; use the next Material Run when the physical source changes."));
 				row.scan_value = value;row.preview = preview;row.error = "";
 				if (dialog.cfg_pending_material_qty > 0) {row.qty = dialog.cfg_pending_material_qty;dialog.cfg_pending_material_qty = 0;}
 				dialog.cfg_active_material_rule = rule.rule_row;
 				await validate_row(rule,row,preview);
 				if (row.validated) dialog.cfg_active_material_rule = null;
+				else material_run_feedback(dialog, "success", __("Source captured"), `${rule.item_code} · ${preview.physical_container_code || preview.source_visible_code || value}`);
 				if (dialog.get_value("material_quantity") === quantity_before) await dialog.set_value("material_quantity",row.qty || 0);
-			} else return frappe.throw(__("The scanned identity could not be matched safely."));
+			} else return reject_scan(__("The scanned identity could not be matched safely."));
 			lock();dialog.cfg_material_scan_error = "";
 			if (String(dialog.get_value("material_source_scan") || "").trim() === value) await dialog.set_value("material_source_scan","");
 		});
 		dialog.show();
-		dialog.get_field("output_serial_boundary").$input.on("change.cfg_run_boundary",()=>{if(!editable())return;lock();dialog.cfg_material_scan_error="";refresh();});
-        dialog.get_field("printed_expiry").$wrapper.on("change.cfg_run_data","input",()=>{if(!editable())return;lock();dialog.cfg_material_scan_error="";refresh();});
+		dialog.cfg_material_run_coach = mount_material_run_coach(dialog, same_owner);
+		dialog.get_field("output_serial_boundary").$input.on("change.cfg_run_boundary",()=>{if(!editable())return;lock();dialog.cfg_material_scan_error="";material_run_feedback(dialog,"info",__("Output boundary entered"),dialog.get_value("output_serial_boundary"));refresh();});
+        dialog.get_field("printed_expiry").$wrapper.on("change.cfg_run_data","input",()=>{if(!editable())return;lock();dialog.cfg_material_scan_error="";material_run_feedback(dialog,"info",__("Expiry entered"),dialog.get_value("printed_expiry"));refresh();});
 		if (candidates.length > 1) dialog.get_field("execution_name").$input.on("change.cfg_material_run",()=>{if(!dialog.cfg_selection_locked)load_context(dialog.get_value("execution_name"));});
 		bind_confirmation_scanner(dialog,true,values,"execution_name");
+		const previous_hide = dialog.onhide;
+		dialog.onhide = () => { dialog.cfg_material_run_coach?.destroy();if (previous_hide) previous_hide(); };
 		if (candidates.length === 1) {await load_context(values[0]);if(selectedResource)await dialog.cfg_raw_scanner_handler(selectedResource);}
-		else dialog.get_field("material_run_guide").$wrapper.html(`<div class="alert alert-info">${__("Select the exact operation using CFG:SELECT:1 through CFG:SELECT:10.")}<br>${options.map(frappe.utils.escape_html).join("<br>")}</div>`);
+		else { dialog.get_field("material_run_guide").$wrapper.html(`<div class="alert alert-info">${__("Select the exact operation using CFG:SELECT:1 through CFG:SELECT:10.")}<br>${options.map(frappe.utils.escape_html).join("<br>")}</div>`);refresh(); }
 		focus();
+	}
+
+	function material_run_feedback(dialog, tone, title, detail = "") {
+		dialog.cfg_material_run_feedback = {tone, title, detail: String(detail || "")};
+	}
+
+	function material_run_coach_state(dialog, context) {
+		const feedback = dialog.cfg_material_run_feedback || {tone:"info",title:__("Ready to scan"),detail:""};
+		let next = {kind:"choice",title:__("Select operation"),detail:__("Scan a numbered Select label.")};
+		if (!context) return {feedback,next,ready:false};
+		const status = material_run_readiness(dialog, context), rules = context.material_rules || [];
+		const active = rules.find(rule=>rule.rule_row === dialog.cfg_active_material_rule);
+		const active_source = active && dialog.cfg_material_sources?.[active.rule_row];
+		const row = status.rows.find(item=>!item.ready);
+		const pending_rule = row?.rule_row && rules.find(rule=>rule.rule_row === row.rule_row);
+		const quantity_next = rule => ({kind:"quantity",title:__("Scan material quantity"),detail:`${rule.item_code} · ${rule.stock_uom}`});
+		const source_next = rule => ({kind:"tag",title:__("Scan source tag"),detail:rule ? `${rule.item_code} · ${rule.stock_uom}` : __("The source Item identifies its material row.")});
+		if (context.open_run) next = {kind:"cancel",title:__("Scan Cancel to return"),detail:context.open_run.name || ""};
+		else if (dialog.cfg_material_run_pending_request) next = {kind:"confirm",title:__("Retry original Confirm"),detail:__("Keep the original data until its outcome is reconciled.")};
+		else if (dialog.cfg_capture_boundary) next = {kind:"boundary",title:__("Scan output boundary"),detail:__("Plain number sets; +number adds.")};
+		else if (active) next = !active_source?.validated && Number(active_source?.qty || 0) > 0 ? source_next(active) : quantity_next(active);
+		else if (dialog.cfg_pending_material_qty > 0) next = source_next(null);
+		else if (row?.kind === "boundary") next = {kind:"boundary",title:__("Scan output boundary"),detail:__("A configured CMD bag label can fill its mapped fields.")};
+		else if (row?.kind === "hopper") next = {kind:"hopper",title:context.hopper_mode === "Fill Hopper" ? __("Scan destination Hopper") : __("Scan source Hopper"),detail:row.label};
+		else if (pending_rule) {
+			const source = dialog.cfg_material_sources?.[pending_rule.rule_row];
+			next = Number(source?.qty || 0) > 0 ? source_next(pending_rule) : quantity_next(pending_rule);
+		} else next = {kind:"confirm",title:__("Scan Confirm"),detail:__("Final stock, FEFO and certificate checks still apply.")};
+		if (dialog.cfg_material_run_checking || dialog.cfg_material_run_submitting) return {
+			feedback:{tone:"checking",title:__("Checking scanned evidence"),detail:__("Wait for the validation result.")},
+			next:{kind:"wait",title:__("Wait for check"),detail:context.operation || ""},ready:false};
+		return {feedback,next,ready:status.ready};
+	}
+
+	function mount_material_run_coach(dialog, same_owner) {
+		const modal = dialog.$wrapper?.[0] || dialog.$wrapper?.get?.(0);
+		const content = modal?.querySelector?.(".modal-content"), body = modal?.querySelector?.(".modal-body");
+		const footer = modal?.querySelector?.(".modal-footer"), scanner = dialog.get_field("scanner_command");
+		const dock = scanner?.$wrapper?.[0], input = scanner?.$input?.[0];
+		if (!content || !body || !footer || !dock || !input) return null;
+		const doc = modal.ownerDocument, coach = doc.createElement("div");
+		coach.className = "cfg-material-run-coach";
+		coach.innerHTML = `<section class="cfg-run-coach-result" role="status" aria-live="polite" aria-atomic="true">
+			<span class="cfg-run-coach-mark" aria-hidden="true"></span><div><small></small><strong></strong><p></p></div>
+			</section><section class="cfg-run-coach-next" aria-live="polite" aria-atomic="true">
+			<span class="cfg-run-coach-icon" aria-hidden="true"></span><div><small></small><strong></strong><p></p></div></section>`;
+		coach.querySelector(".cfg-run-coach-result small").textContent = __("Latest validation result");
+		coach.querySelector(".cfg-run-coach-next small").textContent = __("Next action");
+		content.insertBefore(coach, body);
+		const heading = doc.createElement("p");heading.className = "cfg-run-coach-details-heading";
+		heading.textContent = __("Full details — scroll below, or scan Scroll Down / Up / Top / Bottom. All fields remain expanded.");
+		body.prepend(heading);
+		if (scanner.df.description) {
+			const instructions = doc.createElement("p");instructions.className = "text-muted small";
+			instructions.textContent = scanner.df.description;body.append(instructions);
+		}
+		dock.classList.add("cfg-run-coach-scanner");footer.prepend(dock);
+		modal.classList.add("cfg-material-run-coach-modal");
+		const icons = {
+			choice:'<path d="M7 8h10M7 16h10M7 24h10M24 7v18M21 10l3-3 3 3"/>',
+			quantity:'<path d="M4 5h10v10H4zM19 5h10v10H19zM11 20h10v10H11z"/>',
+			tag:'<path d="M3 4h13l15 15-12 12L3 15Z"/><circle cx="10" cy="11" r="2"/><path d="m17 16 6 6m-9-3 6 6"/>',
+			boundary:'<path d="M4 8h25v17H4zM9 8v6M15 8v9M21 8v6M26 8v9"/>',
+			hopper:'<path d="M4 5h26L20 20v9h-6v-9ZM8 11h18"/>',
+			confirm:'<path d="m5 16 8 8L29 7"/>',
+			wait:'<circle cx="17" cy="17" r="13"/><path d="M17 8v10l7 4"/>',
+			cancel:'<path d="m7 7 20 20M27 7 7 27"/>'};
+		let alive = true, signature = "";
+		const topmost = () => Array.from(doc.querySelectorAll(".modal")).filter(element=>element.getClientRects().length).at(-1);
+		const focus = () => {
+			if (!alive || !same_owner() || !modal.getClientRects().length || (topmost() && topmost() !== modal)) return;
+			const scroll = [body, modal, doc.scrollingElement].filter(Boolean).map(element=>[element,element.scrollTop,element.scrollLeft]);
+			try { input.focus({preventScroll:true}); } catch (_) { input.focus(); }
+			for (const [element,top,left] of scroll) {element.scrollTop=top;element.scrollLeft=left;}
+		};
+		const scroll = direction => {
+			if (!alive || !same_owner() || !modal.getClientRects().length || (topmost() && topmost() !== modal)) return;
+			const amount = Math.max(64, Math.floor(body.clientHeight * .75));
+			const top = direction === "top" ? 0 : direction === "bottom" ? body.scrollHeight : body.scrollTop + (direction === "up" ? -amount : amount);
+			body.scrollTop = Math.max(0, Math.min(body.scrollHeight - body.clientHeight, top));focus();
+		};
+		dialog.cfg_material_run_scroll = scroll;
+		return {focus,scroll,render(view) {
+			if (!alive || signature === JSON.stringify(view)) return;
+			signature = JSON.stringify(view);
+			const result = coach.querySelector(".cfg-run-coach-result"), next = coach.querySelector(".cfg-run-coach-next");
+			result.dataset.tone = view.feedback.tone;
+			result.querySelector(".cfg-run-coach-mark").textContent = {success:"✓",error:"×",checking:"◷",info:"○"}[view.feedback.tone] || "○";
+			result.querySelector("strong").textContent = view.feedback.title;
+			result.querySelector("p").textContent = view.feedback.detail;
+			next.querySelector("strong").textContent = view.next.title;next.querySelector("p").textContent = view.next.detail;
+			next.querySelector(".cfg-run-coach-icon").innerHTML = `<svg viewBox="0 0 34 34" aria-hidden="true">${icons[view.next.kind] || icons.tag}</svg>`;
+			next.dataset.ready = String(view.ready);
+		},destroy() {alive=false;dialog.cfg_material_run_scroll=null;}};
 	}
 
 	function material_run_error_message(error) {
@@ -3164,6 +3302,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 	}
 
 	function refresh_material_run_guide(dialog, context, options) {
+		dialog.cfg_material_run_coach?.render(material_run_coach_state(dialog, context));
 		if (!context) return;
 		const e=frappe.utils.escape_html, status=material_run_readiness(dialog,context), rules=context.material_rules || [];
 		for (const name of ["output_serial_boundary","printed_expiry","material_quantity","material_source_scan"]) {
@@ -3781,13 +3920,15 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			if (event.key !== "Enter" && event.key !== "Tab") return;
 			event.preventDefault();
 			const command = String(field.$input.val() || "").trim();
-			handle_confirmation_scanner_value(dialog, command);
+			const pending = handle_confirmation_scanner_value(dialog, command);
+			if (dialog.cfg_material_run_dialog) pending.catch(() => { dialog.cfg_focus_scanner?.(); });
 		});
-		if (focus_now) window.setTimeout(() => field.set_focus(), 100);
+		if (focus_now) window.setTimeout(() => dialog.cfg_focus_scanner ? dialog.cfg_focus_scanner() : field.set_focus(), 100);
 	}
 
 	async function handle_confirmation_scanner_value(dialog, raw_command) {
 		const field = dialog.get_field("scanner_command");
+		const focus = () => dialog.cfg_focus_scanner ? dialog.cfg_focus_scanner() : field.set_focus();
 		const raw_value = String(raw_command || "").trim();
 		const command = raw_value.toUpperCase();
 		// Wedge input reaches the DOM before ControlData's debounced model update.
@@ -3795,18 +3936,24 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		// visible. Clear synchronously so the next label cannot append to it.
 		if (field.$input) field.$input.val("");
 		await dialog.set_value("scanner_command", "");
+		const scroll = command.match(/^CFG:CMD:SCROLL_(UP|DOWN|TOP|BOTTOM)$/);
+		if (scroll && dialog.cfg_material_run_dialog) {
+			dialog.cfg_material_run_scroll?.(scroll[1].toLowerCase());
+			if (dialog.$wrapper.is(":visible")) window.setTimeout(focus, 80);
+			return;
+		}
 		const selection_values = dialog.cfg_scanner_selection_values || [];
 		const selection_field = dialog.cfg_scanner_selection_field;
 		const selection = command.match(/^CFG:SELECT:(\d+)$/) ||
 			(dialog.cfg_require_prefixed_selection ? null : command.match(/^(\d+)$/));
         if (selection && typeof dialog.cfg_numbered_selection_handler === "function") {
             try { await dialog.cfg_numbered_selection_handler(Number(selection[1]) - 1); }
-            finally { if (dialog.$wrapper.is(":visible")) window.setTimeout(() => field.set_focus(), 80); }
+            finally { if (dialog.$wrapper.is(":visible")) window.setTimeout(() => focus(), 80); }
             return;
         }
 		if (selection && dialog.cfg_selection_locked) {
 			frappe.show_alert({ message: __("The operation context is locked after physical evidence is scanned. Cancel and restart to change it."), indicator: "orange" });
-			return window.setTimeout(() => field.set_focus(), 80);
+			return window.setTimeout(() => focus(), 80);
 		}
 		if (selection && dialog.cfg_material_rows) {
 			const index = Number(selection[1]) - 1;
@@ -3814,31 +3961,31 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 				dialog.cfg_material_row_index = index;
 				refresh_material_scanner_guide(dialog);
 				frappe.show_alert({ message: __("Material row {0} selected. Scan its Material Quantity.", [index + 1]), indicator: "blue" });
-				return window.setTimeout(() => field.set_focus(), 80);
+				return window.setTimeout(() => focus(), 80);
 			}
 			frappe.show_alert({ message: __("That material row number is not available."), indicator: "orange" });
-			return window.setTimeout(() => field.set_focus(), 80);
+			return window.setTimeout(() => focus(), 80);
 		}
 		const material_qty = command.match(/^CFG:QTY:MATERIAL:([+]?\d+(?:\.\d+)?)$/);
 		if (command === "CFG:CMD:FULL_BIN" && typeof dialog.cfg_quantity_handler === "function") {
 			await dialog.cfg_quantity_handler(0);
-			return window.setTimeout(() => field.set_focus(), 80);
+			return window.setTimeout(() => focus(), 80);
 		}
 		if (material_qty && typeof dialog.cfg_quantity_handler === "function") {
 			const instruction = material_qty[1];
 			await dialog.cfg_quantity_handler(Number(instruction), instruction.startsWith("+"));
-			return window.setTimeout(() => field.set_focus(), 80);
+			return window.setTimeout(() => focus(), 80);
 		}
 		if (material_qty && dialog.cfg_material_rows) {
 			const row = dialog.cfg_material_rows[dialog.cfg_material_row_index || 0];
-			if (!row) return window.setTimeout(() => field.set_focus(), 80);
+			if (!row) return window.setTimeout(() => focus(), 80);
 			const instruction = material_qty[1];
 			const current = Number(row.qty || 0);
 			row.qty = instruction.startsWith("+") ? current + Number(instruction) : Number(instruction);
 			dialog.get_field("materials").grid.refresh();
 			refresh_material_scanner_guide(dialog);
 			frappe.show_alert({ message: __("{0} material quantity: {1}", [row.item_code, row.qty]), indicator: "green" });
-			return window.setTimeout(() => field.set_focus(), 80);
+			return window.setTimeout(() => focus(), 80);
 		}
 		if (selection && selection_field) {
 			const index = Number(selection[1]) - 1;
@@ -3852,10 +3999,10 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 						__("Operator selected eligible option {0} using the scanner", [index + 1]));
 				}
 				frappe.show_alert({ message: __("Option {0} selected. Scan Confirm / Submit to continue.", [index + 1]), indicator: "blue" });
-				return window.setTimeout(() => field.set_focus(), 80);
+				return window.setTimeout(() => focus(), 80);
 			}
 			frappe.show_alert({ message: __("That numbered option is not available."), indicator: "orange" });
-			return window.setTimeout(() => field.set_focus(), 80);
+			return window.setTimeout(() => focus(), 80);
 		}
 		if (command === "CFG:CMD:CONFIRM") {
 			dialog.cfg_scanner_confirmed = true;
@@ -3866,12 +4013,12 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			try {
 				await dialog.cfg_raw_scanner_handler(raw_value);
 			} finally {
-				if (dialog.$wrapper.is(":visible")) window.setTimeout(() => field.set_focus(), 80);
+				if (dialog.$wrapper.is(":visible")) window.setTimeout(() => focus(), 80);
 			}
 			return;
 		}
 		frappe.show_alert({ message: __("Scan Confirm / Submit or Cancel"), indicator: "orange" });
-		window.setTimeout(() => field.set_focus(), 80);
+		window.setTimeout(() => focus(), 80);
 	}
 
 	function scanner_selection_dialog(title, choices, primary_label, on_confirm) {

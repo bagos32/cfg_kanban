@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 3.05
+**Guide version:** 3.06
 
-**Updated:** Company-scoped Full Genealogy for Driver Route Operators (native/kiosk acceptance pending)
+**Updated:** Fixed Material Run scan guidance and expanded, scanner-scrollable details (native acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**3.06 Material Run scan guidance:** **Start Material Run** keeps **Latest validation result**, **Next action** and its original scanner dock visible. Large symbols accompany green captured/checked, amber checking and red rejected/missing states. Supporting fields, the complete red/green checklist and full diagnostic text remain expanded below; no arrow or extra click is required. Print **Material Run Details Scrolling** labels: `CFG:CMD:SCROLL_DOWN`, `CFG:CMD:SCROLL_UP`, `CFG:CMD:SCROLL_TOP`, `CFG:CMD:SCROLL_BOTTOM`. They scroll details without changing selected inputs, quantities, armed boundary capture, CMD data or retry tokens. Scanner refocusing does not move the viewport. All original CMD/number/source-first/Hopper/choice/Confirm/Cancel rules and exact server checks remain in force; Start Operation remains separate. [Operator guidance, command scope and native checks](MATERIAL_RUN_SCAN_COACH.md).
 
 **3.05 Driver genealogy access:** **CFG Driver Route Operator** now qualifies for read-only Full Genealogy and fresh fixed printing through personal native Company permissions or an active Company-scoped Employee mirror. **HR Manager alone does not qualify.** Shared terminals still require an authenticated Employee, a current qualifying mirror, the Company's enabled **Allow Material Genealogy** bridge and private executor Read. Migration adds only missing approved source Read, preserves existing role mutation rights and grants no User roles or stock transaction permissions. Authenticated All/Desk User common-master Read is retained only after a mirror matches; it cannot replace missing Company authority. Existing Company/Warehouse/Item/Batch/tag/field restrictions, foreign-segment masking and hands-free controls remain in force. An unused printed label has registration only, not stock genealogy. [Permission matrix and HR-EMP-00044 setup](FULL_MATERIAL_GENEALOGY.md#driver-only-setup-for-hr-emp-00044).
 
@@ -5928,6 +5930,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 3.06 | 31 December 2026 | Added fixed Material Run next-action/result cues and scanner dock, expanded scrollable details with four printable scanner scroll commands, stable focus and persistent inline results. Existing input/validation/retry/operation-start rules retained; native scanner acceptance pending. |
 | 3.05 | 31 December 2026 | Added native/Company-mirrored Driver Route Operator eligibility for read-only Full Genealogy/print, preserving terminal Employee binding, Company/source/field ceilings, existing role matrices and scanner controls. HR alone remains unqualified. Retained authenticated baseline master Read after scoped mirror selection and added Driver/HR/installer regressions; native acceptance pending. |
 | 3.02 | 31 December 2026 | Corrected Genealogy/Inventory Viewer read-only grants to explicitly zero unrequested rights, update only exact existing non-owner rows without whole-matrix normalization, retain preservation guards and roll back failed Genealogy setup to its own savepoint. Added pinned Frappe helper/default and rollback regressions; native migration retry pending. |
 | 3.01 | 31 December 2026 | Added native/Employee-bound Full Genealogy source Read, default-off Company genealogy bridge, strict terminal identity and per-source/field scope, restricted foreign segments, expanded exact production/certificate/expiry evidence, bounded paging and fresh fixed printing. Scanner catalogue, focus, revocation/race guards and regression coverage included; native acceptance pending. |

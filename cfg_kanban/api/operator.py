@@ -203,6 +203,12 @@ def _scanner_command_catalog(quantity_steps=None, number_steps=None):
             ("Go to Current Work", "CFG:CMD:GO_TO_CURRENT_WORK", ""),
             ("Close Operation Cycle", "CFG:CMD:CLOSE_CYCLE", ""),
         ]),
+        ("Material Run Details Scrolling", [
+            ("Material Run: Scroll Details Down", "CFG:CMD:SCROLL_DOWN", ""),
+            ("Material Run: Scroll Details Up", "CFG:CMD:SCROLL_UP", ""),
+            ("Material Run: Details Top", "CFG:CMD:SCROLL_TOP", ""),
+            ("Material Run: Details Bottom", "CFG:CMD:SCROLL_BOTTOM", ""),
+        ]),
         ("Production Material and WIP", [
             ("Start Material Run / Configured Hopper", "CFG:CMD:START_MATERIAL_RUN", ""),
             ("Material Run: Scan Output Boundary Next", "CFG:CMD:MATERIAL_RUN_BOUNDARY", ""),
