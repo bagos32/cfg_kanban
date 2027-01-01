@@ -11,6 +11,7 @@ const panel=await fs.readFile(path.join(repo,'cfg_kanban/cfg_kanban/page/kanban_
 function fragment(name){const found=new RegExp('^([ \t]+)(?:async )?function '+name+'\\(','m').exec(panel);if(!found)throw Error('Missing '+name);const rest=panel.slice(found.index),next=new RegExp('\\n'+found[1]+'(?:async )?function ').exec(rest.slice(found[0].length));return next?rest.slice(0,found[0].length+next.index):rest;}
 const code=['open_certificate_process_start','render_certificate_inputs','add_certificate_input','remove_certificate_input',
  'certificate_progress_key','read_certificate_progress','save_certificate_progress','certificate_progress_values','lock_certificate_progress_fields',
+ 'certificate_progress_current','certificate_progress_foreground','certificate_progress_notice','certificate_progress_coach_state','mount_certificate_progress_coach','mount_progress_coach','mount_material_run_coach','material_run_error_message',
  'open_certificate_process_progress','activate_certificate_dialog','rearm_certificate_scanner','handle_certificate_dialog_scan'].map(fragment).join('\n');
 // Share the existing real-DOM Frappe/jQuery test adapter rather than copying it.
 const numberFixture=await fs.readFile(path.join(repo,'cfg_kanban/tests/fixtures/number_qr_browser.html'),'utf8');

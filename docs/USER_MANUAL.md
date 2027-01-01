@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 3.07
+**Guide version:** 3.08
 
-**Updated:** Fixed Report Progress guidance for Production and Process Cards (native acceptance pending)
+**Updated:** Fixed Certificate Progress scanner guidance (native acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**3.08 Certificate Progress scan guidance:** **Report Certificate Progress** now uses the same fixed **Latest validation result / Next action**, visible micro-lot Good/Reject totals and scanner dock. All certificate fields, receiving-tag choices, balances and full diagnostics stay expanded below. The existing four SCROLL labels, configured compound CMD labels, certificate field selection and quantity/Confirm/Cancel controls retain their meaning. Saved-request locking, correlated rejection and exact retry across Cancel/reopen or reauthentication are preserved. Physical progress remains pending ERP; source Manufacture and submitted Repack still control certified stock release. [Operator steps and native acceptance](CERTIFICATE_PROGRESS_SCAN_COACH.md).
 
 **3.07 Report Progress scan guidance:** Production and Process Cards now share the approved fixed **Latest validation result / Next action** layout, with visible Good/Reject totals and scanner dock. Supporting quantities, notes, material use and operation checks stay expanded below. The existing `SCROLL_UP/DOWN/TOP/BOTTOM` labels scroll these details too. Good/Reject increments, explicit material choice, stock UOM and zero-for-BOM behaviour retain their existing rules. New `PROGRESS_CHECKS`, `PROGRESS_MATERIALS`, `PROGRESS_YES` and `PROGRESS_NO` labels make configured visible/editable checks scanner-operable, with numbered/paged Select values and ISO date input. Required, conditional and read-only rules still apply; no report is auto-approved. Server denials remain red with complete messages and entered values retained; unknown submission outcomes require refreshing/checking recorded progress rather than automatic resubmission. Existing progress/WIP/ERP gates and permissions remain authoritative. [Operator steps, exact commands and native acceptance](REPORT_PROGRESS_SCAN_COACH.md).
 
@@ -5932,6 +5934,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 3.08 | 1 January 2027 | Applied fixed scan guidance, micro-lot totals and expanded scrollable details to Certificate Progress, preserving receiving-tag review, released certificate data, durable exact retry and ERP settlement gates. Native acceptance pending. |
 | 3.07 | 31 December 2026 | Applied fixed scan guidance, Good/Reject totals and expanded scrollable details to Production/Process Report Progress; added scanner operation-check entry while preserving configured field rules, material-use semantics, backend validation and operator scope. Native acceptance pending. |
 | 3.06 | 31 December 2026 | Added fixed Material Run next-action/result cues and scanner dock, expanded scrollable details with four printable scanner scroll commands, stable focus and persistent inline results. Existing input/validation/retry/operation-start rules retained; native scanner acceptance pending. |
 | 3.05 | 31 December 2026 | Added native/Company-mirrored Driver Route Operator eligibility for read-only Full Genealogy/print, preserving terminal Employee binding, Company/source/field ceilings, existing role matrices and scanner controls. HR alone remains unqualified. Retained authenticated baseline master Read after scoped mirror selection and added Driver/HR/installer regressions; native acceptance pending. |

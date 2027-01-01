@@ -399,11 +399,13 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		const command = value.startsWith("CFG:CMD:") ? value.slice(8) : "";
 		if (!command && !value.startsWith("CFG:QTY:")) return false;
 		if (/^SCROLL_(UP|DOWN|TOP|BOTTOM)$/.test(command)) {
+			const certificate=state.active_certificate_dialog;
+			if (certificate?.mode === "progress" && certificate.dialog.cfg_certificate_coach && certificate_progress_foreground(certificate.dialog)) return handle_certificate_dialog_scan(certificate.dialog,value);
 			const progress=state.active_progress_dialog;
 			if (progress?.dialog?.$wrapper?.is(":visible") && progress_is_foreground(progress)) return handle_progress_scan(progress,value);
 			if (number_dialog?.cfg_material_run_dialog && number_dialog.$wrapper?.is(":visible")) {
 				await handle_confirmation_scanner_value(number_dialog, value);
-			} else scanner_command_message(__("Open Start Material Run or Report Progress before scrolling its details."));
+			} else scanner_command_message(__("Open Start Material Run, Report Progress or Report Certificate Progress before scrolling its details."));
 			return true;
 		}
 
@@ -755,6 +757,10 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			if (state.active_output_declaration) { state.active_output_declaration.scan(value);return true; }
 			const active_dialog = state.active_command_dialog;
 			const $top_modal = $(".modal:visible").last();
+			const certificate=state.active_certificate_dialog;
+			if (certificate?.mode === "progress" && certificate.dialog.cfg_certificate_coach && $top_modal.is(certificate.dialog.$wrapper)) {
+				certificate.dialog.get_field("scanner_command").$input.val(value).trigger("change");return true;
+			}
 			const progress=state.active_progress_dialog;
 			if (progress?.dialog?.$wrapper?.is(":visible") && $top_modal.is(progress.dialog.$wrapper)) {
 				progress_scan_input(progress,value);return true;
@@ -1221,6 +1227,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
             <p>${__("Card → Material Run Scan Commands: Normal Flow preserves existing scanning. Normal and CMD also accepts the same compound bag QR as Certification, using the approved Certificate Type identifiers and configured boundary/expiry fields. CMD: data fills reviewed fields; scans without CMD: follow normal source, quantity, hopper and boundary rules. Scan CFG:CMD:MATERIAL_RUN_DATA for guidance, MATERIAL_RUN_DATA_CAMERA for the camera, or MATERIAL_RUN_DATA_CLEAR to remove a mistaken label. All actions use CFG:CMD:. A data QR never replaces the physical source tag or changes its certificate. Confirm records the run; Cancel restores focus.")}</p>
 			<p>${__("Start Material Run shows an ordered Ready to confirm checklist: new output boundary when required, destination Hopper if configured, previous-operation Hopper input, then each configured material quantity and physical source. Red rows show missing/invalid evidence; green rows show checked quantities and sources. Recognized physical sources may be scanned out of order and map by Item. A source-first scan waits for quantity. CFG:SELECT:n selects a material; NEXT_MATERIALS/PREVIOUS_MATERIALS page choices. CFG:CMD:MATERIAL_RUN_BOUNDARY explicitly captures the new output boundary next; incoming source boundaries never replace it. Touch uses Apply Quantity and Read Scan. Confirm rechecks stock, FEFO and input certificates; Cancel returns scanner focus.")}</p>
 			<p>${__("Start Material Run keeps Next action, Latest validation result and the scanner dock visible. All details stay expanded below; scan CFG:CMD:SCROLL_DOWN, CFG:CMD:SCROLL_UP, CFG:CMD:SCROLL_TOP or CFG:CMD:SCROLL_BOTTOM to scroll only those details. These view commands retain quantities, material selection, CMD/boundary capture and the latest result; they never post or confirm. Green means captured/checked for final revalidation, amber means checking and red means rejected or missing input. Full error text remains in the details.")}</p>
+			<p>${__("Report Certificate Progress keeps this micro-lot's Good/Reject totals, Latest validation result, Next action and scanner visible. All certificate fields, source/output balances, receiving-tag choices and full diagnostics stay expanded below; the same SCROLL_UP/DOWN/TOP/BOTTOM labels scroll only details. Reuse Certificate Output Tag, Certificate Data, numbered field selection, Good/Reject quantities, configured CMD bag labels, Confirm and Cancel. A receiving-tag warning requires an explicit choice. If acknowledgement is lost, Confirm retries the original saved micro-lot unchanged; Cancel/reopen and refresh retain it. Corrections unlock only after confirmed rejection. Physical progress does not release certified stock; exact source Manufacture and submitted Repack remain authoritative.")}</p>
 			<p>${__("Production and Process Card Report Progress keeps Good/Reject totals, Latest validation result, Next action and the scanner dock visible. Other fields stay expanded below; the same SCROLL_UP/DOWN/TOP/BOTTOM labels scroll details without changing the report. Existing Good/Reject and Material Quantity labels retain their meaning. CFG:CMD:PROGRESS_CHECKS lists editable, visible operation checks; scan Select 1–10 and the value, or PROGRESS_YES / PROGRESS_NO for a selected checkbox. Next/Previous Material Choices page checks or Select values while choosing a check. CFG:CMD:PROGRESS_MATERIALS returns to actual material selection (0 keeps BOM use). Conditional, required and read-only rules still apply. Confirm submits once after required checks; server rejection stays inline with full text below. If the report outcome is unknown, Cancel, refresh the Card and check recorded progress before reporting again.")}</p>
             <p>${__("Supervisor short close: scan the exact Production Card, then CFG:CMD:PRODUCTION_SHORT_CLOSE. Select a numbered action, scan CFG:QTY:GOOD:n and a reason, then Confirm. Approve, Replan and Finalize have separate command labels. Finalize requires normal ERP Manufacture, material settlement and QC. Cancel retains an unacknowledged request; Confirm checks the same request. The original WO target is kept; missing output is never reported as loss.")}</p>
 			<p>${__("Work Order yield/quantity exceptions: scan CFG:CMD:APPROVE_WO_YIELD or CFG:CMD:REVOKE_WO_YIELD, choose context, scan reason and Confirm. Corrections: CFG:CMD:CORRECT_MATERIAL_USE, choose operation then allocation with CFG:SELECT:n, scan CFG:QTY:MATERIAL:n and a reason, then Confirm. Cancel is safe. Submitted ERP records require controlled recovery. For certificate-controlled material, prepare Start Material Run with Quantity, source tag and Confirm while Ready, then Start Operation. Both input gate stages are checked before each run and again at progress. Progress actual material quantities use each component stock UOM. Lists use ten numbered choices per page; CFG:CMD:NEXT_MATERIALS and CFG:CMD:PREVIOUS_MATERIALS change pages.")}</p>
@@ -4607,6 +4614,80 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		dialog.set_df_property("output_camera", "hidden", locked ? 1 : 0);
 	}
 
+	function certificate_progress_current(dialog) {
+		const owner = dialog.cfg_progress_owner;
+		if (!owner) return true;
+		const card = state.context?.card;
+		return state.operator?.employee === owner.employee && frappe.session?.user === owner.user &&
+			(card?.name || card?.qr_code || card?.card_number) === owner.card &&
+			state.context?.certificate_process?.run?.name === owner.run &&
+			state.context?.certificate_process?.run?.kanban_cycle === owner.cycle &&
+			(typeof frappe.get_route !== "function" || JSON.stringify(frappe.get_route()) === owner.route);
+	}
+
+	function certificate_progress_foreground(dialog) {
+		if (state.active_certificate_dialog?.dialog !== dialog || !dialog.$wrapper?.is(":visible")) return false;
+		const modal = dialog.$wrapper[0], doc = modal?.ownerDocument;
+		if (!doc?.querySelectorAll) return true;
+		const top = Array.from(doc.querySelectorAll(".modal")).filter(element=>element.getClientRects().length).at(-1);
+		return !top || top === modal;
+	}
+
+	function certificate_progress_notice(dialog, tone, title, detail) {
+		dialog.cfg_progress_feedback = {tone,title,detail:String(detail || "")};
+		if (dialog.cfg_certificate_coach) dialog.cfg_certificate_coach.refresh();
+		else if (tone === "error") frappe.msgprint(detail || title);
+	}
+
+	function certificate_progress_coach_state(dialog, context) {
+		const active = state.active_certificate_dialog, destination = dialog.cfg_destination?.view;
+		const totals = {good:dialog.get_value("good_qty") ?? "",reject:dialog.get_value("reject_qty") ?? 0};
+		let feedback = dialog.cfg_progress_feedback || {tone:"info",title:__("Review this micro-lot"),detail:__("Physical progress stays pending ERP settlement.")};
+		let next = {kind:"confirm",title:__("Scan Confirm"),detail:__("Final source, tag and certificate checks still apply.")};
+		if (dialog.cfg_capture_busy || destination?.busy || dialog.cfg_progress_submitting) return {totals,ready:false,
+			feedback:{tone:"checking",title:__("Checking certificate progress"),detail:__("Wait for the validation result.")},
+			next:{kind:"wait",title:__("Wait for check"),detail:__("No extra Confirm is needed while checking.")}};
+		if (dialog.certificate_progress_pending) return {totals,ready:false,feedback,
+			next:{kind:"confirm",title:__("Retry original Confirm"),detail:__("Quantities and evidence stay locked. Cancel keeps this micro-lot saved.")}};
+		if (destination?.needs_choice) {
+			feedback = {tone:"error",title:__("Review receiving tag"),detail:destination.error || destination.warning};
+			next = destination.selection ? {kind:"confirm",title:__("Confirm tag choice"),detail:destination.selection === 1 ? __("Use Separate Tag — then scan its label.") : __("Continue with the permitted standalone top-up.")} :
+				{kind:"choice",title:__("Choose receiving tag action"),detail:__("Select 1: Use Separate Tag.") + (destination.can_standalone ? " " + __("Select 2: Standalone top-up.") : "")};
+		} else if (destination?.armed || !String(dialog.get_value("output_tag") || "").trim()) {
+			next = {kind:"tag",title:__("Scan receiving tag"),detail:__("Use the actual output Stock Tag label.")};
+		} else if (dialog.cfg_data_menu) {
+			const page = dialog.cfg_data_page || 0;
+			next = {kind:"choice",title:__("Choose certificate field"),detail:(dialog.cfg_capture_fields || []).slice(page*10,page*10+10).map((field,index)=>`${index+1}. ${field.label}`).join(" · ")};
+		} else if (active?.target && active.target !== "output_tag") {
+			next = {kind:active.target.includes("serial") ? "boundary" : "tag",title:__("Scan selected field"),detail:dialog.get_value("scanner_target") || active.target};
+		} else {
+			const missing = (dialog.cfg_capture_fields || []).find(field=>{
+				const key = ["printed_expiry","first_output_serial","last_output_serial"].includes(field.field_key) ? field.field_key : "cert_data_"+field.field_key;
+				const value = dialog.get_value(key);
+				return field.required && (value === "" || value === null || value === undefined);
+			});
+			if (!Number.isFinite(Number(totals.good)) || Number(totals.good) < 0 || !Number.isFinite(Number(totals.reject)) || Number(totals.reject) < 0 || Number(totals.good) + Number(totals.reject) <= 0) {
+				next = {kind:"quantity",title:__("Scan Good / Reject quantity"),detail:__("Use this micro-lot's quantity labels.")};
+			} else if (missing) next = {kind:"choice",title:__("Capture certificate data"),detail:missing.label + " · CFG:CMD:CERTIFICATE_DATA / CMD:"+missing.scan_identifier+":…"};
+		}
+		if (destination?.error && !destination.needs_choice && feedback.tone !== "error") feedback = {tone:"error",title:__("Receiving tag needs checking"),detail:destination.error};
+		return {totals,feedback,next,ready:next.kind === "confirm" && !destination?.needs_choice && !destination?.error};
+	}
+
+	function mount_certificate_progress_coach(dialog, context) {
+		const controller = mount_progress_coach({dialog}, () => state.active_certificate_dialog?.dialog === dialog && certificate_progress_current(dialog));
+		if (!controller) return null;
+		dialog.$wrapper[0].classList.add("cfg-certificate-progress-coach-modal");
+		let detail = "";
+		return {...controller,refresh() {
+			const view = certificate_progress_coach_state(dialog, context);
+			controller.render(view);
+			const status = dialog.get_field("certificate_validation"), e = frappe.utils.escape_html;
+			const html = view.feedback.tone === "error" ? `<div class="alert alert-danger" role="alert"><strong>${e(view.feedback.title)}</strong><br>${e(view.feedback.detail)}</div>` : "";
+			if (status && html !== detail) {status.$wrapper.html(html);detail=html;}
+		}};
+	}
+
 	async function open_certificate_process_progress() {
 		const context = state.context?.certificate_process;
 		if (!context || context.run.progress_mode !== "Consolidated Partial Progress") {
@@ -4637,6 +4718,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			fields: [
 				{ fieldname: "instruction", fieldtype: "HTML", options: `<div class="alert alert-info">${__(run.unified_inputs ? "Record physical work against the confirmed input order. Scan the same output tag again to add another micro-lot, or use another unused or Active compatible main Stock Tag. Added quantity remains pending until exact source ERP settlement and submitted Repack. An existing tag must stay unchanged until settlement." : "Record this physical micro-lot. It becomes visible as Pending ERP Consolidation; ERPNext stock is posted only when the Card is closed.")}</div>` },
 				{ fieldname: "scanner_status", fieldtype: "HTML" },
+				{ fieldname: "certificate_validation", fieldtype: "HTML" },
 				{ fieldname: "good_qty", label: __("Partial Good Quantity"), fieldtype: "Float", reqd: 1, default: remaining },
 				{ fieldname: "reject_qty", label: __("Partial Reject Quantity"), fieldtype: "Float", default: 0 },
 				{ fieldname: "output_tag", default: context.output_destination?.tag_code || "", label: __(run.unified_inputs ? "Output Tag for This Group" : "Same Consolidated Output Tag"), fieldtype: "Data", reqd: 1, read_only: 1 },
@@ -4655,8 +4737,9 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			primary_action_label: __("Record Partial Progress"),
 			primary_action: async (values) => {
 				if (busy || finished || dialog.cfg_capture_busy) return;
+				if (!certificate_progress_current(dialog)) return dialog.hide();
                 if (dialog.cfg_destination && !dialog.cfg_destination.current()) return scanner_command_message(__("Operator or Certificate Card changed. Cancel and reopen the action."));
-				busy = true;
+				busy = true;dialog.cfg_progress_submitting=true;dialog.cfg_certificate_coach?.refresh();
 				try {
 					await navigator.locks.request(certificate_progress_key(run.kanban_cycle),
 						{ ifAvailable: true }, async (lock) => {
@@ -4672,7 +4755,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 						if (recovering && current?.status === "rejected") {
 							recovering = false;
 							lock_certificate_progress_fields(dialog, false);
-							frappe.msgprint(__("This attempt was rejected in another dialog. Review and correct the inputs before confirming again."));
+							certificate_progress_notice(dialog,"error",__("Progress rejected"),__("This attempt was rejected in another dialog. Review and correct the inputs before confirming again."));
 							return;
 						}
 						if (current?.status === "pending") {
@@ -4698,7 +4781,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 						const response = await frappe.call({
 							method: "cfg_kanban.services.certificate_process.record_certificate_process_progress",
 							args: { ...saved.payload, operator_session_token: state.session_token },
-							freeze: true, freeze_message: __("Recording provisional certificate progress..."),
+							silent: Boolean(dialog.cfg_certificate_coach), freeze: true, freeze_message: __("Recording provisional certificate progress..."),
 						});
 						const result = response.message;
 						if (response.exc || result?.event_token !== saved.payload.event_token ||
@@ -4711,27 +4794,36 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 							recovering = false;
 							lock_certificate_progress_fields(dialog, false);
                             if (dialog.cfg_destination) await dialog.cfg_destination.rejected({message:__("The server rejected this attempt; nothing was recorded. Review the current receiving tag before confirming again.")});
-							frappe.msgprint(__("The server confirmed that this attempt was rejected and nothing was recorded. Correct the inputs and confirm again."));
+							const message = __("The server confirmed that this attempt was rejected and nothing was recorded. Correct the inputs and confirm again.");
+							const diagnostic = response._server_messages ? material_run_error_message(response) : "";
+							certificate_progress_notice(dialog,"error",__("Progress rejected — nothing recorded"),message + (diagnostic ? " " + diagnostic : ""));
 							return;
 						}
 						finished = true;
 					});
 					if (!finished) return;
+					const current = certificate_progress_current(dialog);
 					dialog.hide();
+					if (!current) return;
 					frappe.show_alert({ message: __("Certificate progress recorded. Added output remains pending ERP consolidation."), indicator: "green" });
 					await load_card(state.context.card.qr_code || state.context.card.card_number);
 				} catch (error) {
 					if (finished) {
 						frappe.msgprint(__("Progress was acknowledged, but the panel could not refresh. Refresh before reporting the next micro-lot."));
 					} else {
-						frappe.msgprint(__("Progress was not acknowledged. Keep this browser's saved request; cancel/reopen or refresh and scan Confirm to retry the original micro-lot. Do not record it in another browser. Review recorded progress with a supervisor if it cannot be resolved."));
+						certificate_progress_notice(dialog,"error",dialog.certificate_progress_pending ? __("Micro-lot not acknowledged") : __("Report not sent"),__("Progress was not acknowledged. Keep this browser's saved request; cancel/reopen or refresh and scan Confirm to retry the original micro-lot. Do not record it in another browser. Review recorded progress with a supervisor if it cannot be resolved."));
 					}
 				} finally {
-					busy = false;
+					busy = false;dialog.cfg_progress_submitting=false;
 					rearm_certificate_scanner(dialog);
 				}
 			},
 		});
+		// Bind the view to the Employee/Card/Run, while allowing this Employee to reauthenticate for an exact retry.
+		const card = state.context.card;
+		dialog.cfg_progress_owner = {employee:state.operator?.employee,user:frappe.session?.user,
+			card:card.name || card.qr_code || card.card_number,run:run.name,cycle:run.kanban_cycle,
+			route:typeof frappe.get_route === "function" ? JSON.stringify(frappe.get_route()) : null};
 		if (saved?.status === "pending") {
 			await dialog.set_values(certificate_progress_values(saved));
 			lock_certificate_progress_fields(dialog, true);
@@ -4741,6 +4833,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		activate_certificate_dialog(dialog, "progress");
 		if (saved?.status === "pending") {
 			dialog.get_field("scanner_status").$wrapper.text(__("Unacknowledged micro-lot restored. Confirm retries its original quantities and evidence; Cancel keeps it saved."));
+			certificate_progress_notice(dialog,"info",__("Saved micro-lot restored"),__("Confirm retries the original evidence. Cancel keeps it saved."));
 		}
 	}
 
@@ -4957,10 +5050,10 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
         if (!active || active.dialog !== dialog || !["progress","complete"].includes(active.mode) || dialog.certificate_progress_pending || dialog.cfg_completing) throw new Error(__("Certificate data is unavailable in this work context."));
         const operator = state.operator?.employee, session = state.session_token;
         const cycle = dialog.cfg_capture_cycle;
-        dialog.cfg_capture_busy = true;
+        dialog.cfg_capture_busy = true;dialog.cfg_certificate_coach?.refresh();
         try {
             const response = await frappe.call({method:"cfg_kanban.services.certificate_data.preview_capture",args:{
-                cycle_name:cycle,payload,staged:certificate_capture_values(dialog),operator_session_token:session}});
+                cycle_name:cycle,payload,staged:certificate_capture_values(dialog),operator_session_token:session},silent:Boolean(dialog.cfg_certificate_coach)});
             if (state.active_certificate_dialog?.dialog !== dialog || state.session_token !== session || state.operator?.employee !== operator || state.context?.certificate_process?.run?.kanban_cycle !== cycle) throw new Error(__("Work context changed; scan the data again."));
             const values = {};
             for (const [key,value] of Object.entries(response.message || {})) values[["printed_expiry","first_output_serial","last_output_serial"].includes(key) ? key : "cert_data_"+key] = value;
@@ -4968,7 +5061,8 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
             dialog.cfg_data_menu = false;
             active.target = "output_tag";
             await dialog.set_value("scanner_target",__("Output Tag"));
-            frappe.show_alert({message:__("Certificate data applied. Review the values before Confirm."),indicator:"green"});
+            if (dialog.cfg_certificate_scan_feedback) dialog.cfg_certificate_scan_feedback("success",__("Certificate data captured"),__("Review the values before Confirm. Certified stock remains blocked until submitted Repack."));
+			else frappe.show_alert({message:__("Certificate data applied. Review the values before Confirm."),indicator:"green"});
         } finally { dialog.cfg_capture_busy = false; rearm_certificate_scanner(dialog); }
     }
 
@@ -4976,6 +5070,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		state.active_certificate_dialog = { dialog, mode, target: mode === "start" ? "source_tag" :
 			(mode === "cancel" ? "reason" : mode === "close" ? null : "output_tag") };
 		dialog.onhide = () => {
+			dialog.cfg_certificate_coach?.destroy();
 			if (state.active_certificate_dialog?.dialog === dialog) state.active_certificate_dialog = null;
 			$(document).off("hidden.bs.modal.cfg-certificate-focus");
 			focus_scanner();
@@ -4989,6 +5084,13 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
             if (field.default_value && !dialog.get_value(field.field_key)) dialog.set_value(field.field_key,field.default_value);
         }
 		dialog.show();
+		if (mode === "progress") {
+			dialog.cfg_certificate_coach = mount_certificate_progress_coach(dialog,state.context.certificate_process);
+			if (dialog.cfg_certificate_coach) {
+				dialog.cfg_certificate_scan_feedback = (tone,title,detail) => certificate_progress_notice(dialog,tone,title,detail);
+				dialog.$wrapper.on("change.cfg-certificate-coach", "[data-fieldname] input, [data-fieldname] select, [data-fieldname] textarea", () => dialog.cfg_certificate_coach?.refresh());
+			}
+		}
         const stock = dialog.get_field("stock_activity");
         if (stock) {
             stock.$wrapper.html(globalThis.cfg_finished_certificate_data?.certificateInputsHTML?.(state.context?.certificate_process,frappe.utils.escape_html,__) || "");
@@ -5008,12 +5110,13 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 				const value = scanner_field.get_value();
 				if (!value) return;
                 dialog.cfg_scan_queue = (dialog.cfg_scan_queue || Promise.resolve()).then(() => handle_certificate_dialog_scan(dialog,value)).catch(error => {
-                    scanner_command_message(error.message || __("The scan was not applied."));
+                    if (dialog.cfg_certificate_scan_feedback) dialog.cfg_certificate_scan_feedback("error",__("Scan not applied"),material_run_error_message(error));
+					else scanner_command_message(error.message || __("The scan was not applied."));
                 }).finally(() => rearm_certificate_scanner(dialog));
                 await dialog.cfg_scan_queue;
 			})
 			.on("keydown.cfg-certificate-scan", (event) => {
-				if (event.key !== "Enter" && !((dialog.cfg_item_barcode || dialog.cfg_destination) && event.key === "Tab")) return;
+				if (event.key !== "Enter" && !((dialog.cfg_item_barcode || dialog.cfg_destination || dialog.cfg_certificate_coach) && event.key === "Tab")) return;
 				event.preventDefault();
 				event.stopPropagation();
 				scanner_field.$input.trigger("change");
@@ -5038,23 +5141,34 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		if (!dialog?.$wrapper?.is(":visible")) return;
 		window.setTimeout(() => {
 			if (!dialog?.$wrapper?.is(":visible")) return;
-			dialog.get_field("scanner_command")?.set_focus();
+			if (dialog.cfg_certificate_coach) {dialog.cfg_certificate_coach.refresh();dialog.cfg_certificate_coach.focus();}
+			else dialog.get_field("scanner_command")?.set_focus();
 		}, 80);
 	}
 
 	async function handle_certificate_dialog_scan(dialog, raw_value) {
 		const active = state.active_certificate_dialog;
+		if (dialog.cfg_certificate_coach && !certificate_progress_foreground(dialog)) return;
+		if (dialog.cfg_certificate_coach && !certificate_progress_current(dialog)) return dialog.hide();
 		const value = String(raw_value || "").trim();
 		dialog.get_field("scanner_command")?.$input?.val("");
 		await dialog.set_value("scanner_command", "");
 		const upper = value.toUpperCase();
+		const scroll = /^CFG:CMD:SCROLL_(UP|DOWN|TOP|BOTTOM)$/.exec(upper);
+		if (scroll && dialog.cfg_certificate_coach) {dialog.cfg_certificate_coach.scroll(scroll[1].toLowerCase());return;}
+		if (upper === "CFG:CMD:HELP" && dialog.cfg_certificate_coach) return dispatch_scanner_command(value);
         if (dialog.cfg_starting) return rearm_certificate_scanner(dialog);
 		if (upper === "CFG:CMD:CANCEL") return dialog.hide();
         if (active.mode === "start" && dialog.cfg_destination && dialog.cfg_start_request && upper !== "CFG:CMD:CONFIRM") {
             frappe.show_alert({message:__("Start is awaiting acknowledgement. Confirm retries the original sources and receiving tag; Cancel closes safely."),indicator:"orange"});
             return rearm_certificate_scanner(dialog);
         }
-        if (dialog.cfg_destination && await dialog.cfg_destination.scan(value)) return rearm_certificate_scanner(dialog);
+        if (dialog.cfg_destination && await dialog.cfg_destination.scan(value)) {
+            const view = dialog.cfg_destination.view;
+            if (view?.error) dialog.cfg_certificate_scan_feedback?.("error",__("Receiving tag needs checking"),view.error);
+            if (view && !view.busy && !view.needs_choice && !view.armed && !view.error) dialog.cfg_certificate_scan_feedback?.("success",__("Receiving tag checked"),__("Final Batch, expiry, certificate and stock checks still apply."));
+            return rearm_certificate_scanner(dialog);
+        }
 		if (upper === "CFG:CMD:CONFIRM") {
             if (dialog.cfg_capture_busy) return rearm_certificate_scanner(dialog);
 			dialog.get_primary_btn().trigger("click");
@@ -5068,12 +5182,13 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			await dialog.set_value("reason",value);return rearm_certificate_scanner(dialog);
 		}
 		if (dialog.certificate_progress_pending) {
-			frappe.show_alert({ message: __("This micro-lot is awaiting acknowledgement. Scan Confirm to retry unchanged, or Cancel to keep it saved."), indicator: "orange" });
+			if (dialog.cfg_certificate_scan_feedback) dialog.cfg_certificate_scan_feedback("error",__("Original micro-lot is locked"),__("This micro-lot is awaiting acknowledgement. Scan Confirm to retry unchanged, or Cancel to keep it saved."));
+			else frappe.show_alert({ message: __("This micro-lot is awaiting acknowledgement. Scan Confirm to retry unchanged, or Cancel to keep it saved."), indicator: "orange" });
 			return rearm_certificate_scanner(dialog);
 		}
         if (/^CMD:/i.test(value)) {
             try { await apply_certificate_data_scan(dialog,value); }
-            catch (error) { scanner_command_message(error.message || __("Certificate scan rejected; previous values kept.")); }
+            catch (error) { if (dialog.cfg_certificate_scan_feedback) dialog.cfg_certificate_scan_feedback("error",__("Certificate scan rejected"),material_run_error_message(error)); else scanner_command_message(error.message || __("Certificate scan rejected; previous values kept.")); }
             return rearm_certificate_scanner(dialog);
         }
         if (upper === "CFG:CMD:CERTIFICATE_DATA") return certificate_data_menu(dialog);
@@ -5111,6 +5226,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			const instruction = quantity[2];
 			await dialog.set_value(fieldname, Math.max(0, instruction.startsWith("+") || instruction.startsWith("-")
 				? current + Number(instruction) : Number(instruction)));
+			dialog.cfg_certificate_scan_feedback?.("success",__("Quantity captured"),__("Review Good / Reject totals; Confirm still validates this micro-lot."));
 			return rearm_certificate_scanner(dialog);
 		}
 		const targets = {
@@ -5132,10 +5248,11 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
         const selected = (dialog.cfg_capture_fields || []).find(f => active.target === "cert_data_"+f.field_key || active.target === f.field_key);
         if (selected) {
             try { await apply_certificate_data_scan(dialog,`CMD:${selected.scan_identifier}:${value}`); }
-            catch (error) { scanner_command_message(error.message || __("Certificate value rejected.")); }
+            catch (error) { if (dialog.cfg_certificate_scan_feedback) dialog.cfg_certificate_scan_feedback("error",__("Certificate value rejected"),material_run_error_message(error)); else scanner_command_message(error.message || __("Certificate value rejected.")); }
             return rearm_certificate_scanner(dialog);
         }
 		await dialog.set_value(active.target, value);
+		dialog.cfg_certificate_scan_feedback?.("success",__("Input captured"),__("Final source, receiving-tag and certificate checks still apply."));
         if (["source_tag","output_tag"].includes(active.target)) void globalThis.cfg_finished_certificate_data?.inspectCertificateScan?.({dialog,field:active.target,scan:value,state,frappe,translate:__});
         if (active.mode === "start" && active.target === "source_tag" && dialog.cfg_unified_inputs) await add_certificate_input(dialog);
 		if (active.mode === "start") active.target = "source_tag";

@@ -2,7 +2,7 @@
 
 The standard **Report Progress** popup now uses the approved Start Material Run layout.
 This covers Production Card execution lanes and Process Cards using the same progress form.
-Certificate Process reporting and Service Task forms keep their existing workflows.
+Certificate Progress now has the same layout through its own [scanner guidance](CERTIFICATE_PROGRESS_SCAN_COACH.md); its durable micro-lot retry and settlement rules stay separate. Service Task forms keep their existing workflow.
 
 ## Operator view
 

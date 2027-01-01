@@ -40,6 +40,7 @@
             dialog.get_field("receiving_tag_review")?.$wrapper.find(".cfg-cert-destination-choice").on("click", async function () {
                 await choose(Number(this.dataset.choice));
             });
+            dialog.cfg_certificate_coach?.refresh();
         }
         function notice(text) {error = text; render(); rearm(dialog); return false;}
         async function preview() {
@@ -81,6 +82,9 @@
         const api = {
             render, current,
             get busy() {return busy;},
+            // Read-only display state; acknowledgement/proof and claims remain private.
+            get view() {return {busy,armed,needs_choice:warning(),selection,
+                can_standalone:Boolean(result?.can_standalone),warning:result?.warning || "",error};},
             async destination(value) {
                 if (dialog.cfg_start_request || dialog.certificate_progress_pending) return notice(t("An acknowledgement is pending. Retry unchanged or Cancel."));
                 if (busy || !current()) return false;
@@ -114,7 +118,7 @@
                         return true;
                     }
                 }
-                if (!upper.startsWith("CFG:CMD:") && !upper.startsWith("CFG:SELECT:") && !upper.startsWith("CFG:QTY:") &&
+                if (!/^CMD:/i.test(value) && !upper.startsWith("CFG:CMD:") && !upper.startsWith("CFG:SELECT:") && !upper.startsWith("CFG:QTY:") &&
                         (armed || (mode !== "start" && state.active_certificate_dialog?.target === "output_tag"))) {
                     await api.destination(value); return true;
                 }
