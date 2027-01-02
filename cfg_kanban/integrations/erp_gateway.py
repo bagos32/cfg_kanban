@@ -1229,6 +1229,7 @@ def update_job_card(command, payload):
     missing = [field for field in required if payload.get(field) in (None, "")]
     if missing:
         frappe.throw("Job Card progress payload is missing: " + ", ".join(missing))
+    frappe.db.sql("select name from `tabJob Card` where name=%s for update", payload["job_card"])
     job_card = frappe.get_doc("Job Card", payload["job_card"])
     if job_card.docstatus != 0:
         frappe.throw(f"Job Card {job_card.name} is not an editable Draft")
@@ -1271,8 +1272,10 @@ def update_job_card(command, payload):
     auto_submit_deferred = False
     auto_submit_deferred_reason = None
     settings = frappe.get_single("CFG Kanban Settings")
+    from cfg_kanban.services.production_completion import job_balance
+    completion = job_balance(job_card)
     if (settings.get("auto_submit_job_card") and job_card.docstatus == 0 and
-            after_qty + 0.000001 >= flt(job_card.for_quantity)):
+            completion["ready"]):
         # ERPNext requires the operation Job Card to complete before it accepts production
         # consumption. Ready/Consumption Draft WIP bins are therefore permitted here; only an
         # unsubmitted transfer or open reconciliation defers the Job Card. Cycle closure and
@@ -1295,6 +1298,7 @@ def update_job_card(command, payload):
         job_card, action="progress_updated", before_qty=before_qty,
         applied_qty=0 if existing else delta, operation_progress=progress_ref,
         duplicate=bool(existing), reject_qty=flt(payload.get("reject_qty")),
+        completion_balance=completion,
         auto_submitted=auto_submitted, auto_submit_deferred=auto_submit_deferred,
         auto_submit_deferred_reason=auto_submit_deferred_reason,
     )
@@ -1303,16 +1307,17 @@ def update_job_card(command, payload):
 
 @handler("Complete Job Card")
 def complete_job_card(command, payload):
+    from cfg_kanban.services.production_completion import assert_job_balance
+    frappe.db.sql("select name from `tabJob Card` where name=%s for update", payload["job_card"])
     job_card = frappe.get_doc("Job Card", payload["job_card"])
+    completion = assert_job_balance(job_card)
     if job_card.docstatus == 0:
-        if flt(job_card.total_completed_qty) + 0.000001 < flt(job_card.for_quantity):
-            frappe.throw(f"Job Card {job_card.name} cannot be completed: ERP completed quantity "
-                         f"is {job_card.total_completed_qty} of {job_card.for_quantity}")
         job_card.submit()
     job_card.reload()
     if job_card.status != "Completed":
         frappe.throw(f"ERPNext did not complete Job Card {job_card.name}; current status is {job_card.status}")
-    job_card._cfg_command_result = _job_card_result(job_card, action="completed")
+    completion = assert_job_balance(job_card)
+    job_card._cfg_command_result = _job_card_result(job_card, action="completed", completion_balance=completion)
     return job_card
 
 
@@ -1505,8 +1510,12 @@ def create_production_manufacture_receipt(command, payload):
     work_order = frappe.get_doc("Work Order", payload["work_order"])
     if work_order.docstatus != 1:
         frappe.throw("Manufacture receipt requires a submitted Work Order")
+    from cfg_kanban.services.production_completion import receipt_quantities, validate_receipt
+    quantities = receipt_quantities(work_order, payload["output_qty"])
+    if payload.get("completion_quantities") is not None and payload["completion_quantities"] != quantities:
+        frappe.throw("Production good/loss evidence changed; review the Manufacture confirmation again")
     entry = frappe.get_doc(make_stock_entry(
-        work_order.name, "Manufacture", qty=flt(payload["output_qty"])
+        work_order.name, "Manufacture", qty=quantities["gross_qty"]
     ))
     _exclude_submitted_wip_bin_returns(
         entry, work_order.name, command.kanban_cycle
@@ -1561,6 +1570,9 @@ def create_production_manufacture_receipt(command, payload):
     entry.cfg_kanban_controlled = 1
     entry.cfg_kanban_cycle = command.kanban_cycle
     entry.cfg_kanban_signal = command.source_signal
+    # Native v15 maps gross 100 / process loss 1 to the actual 99 finished pieces.
+    # Never repair a mismatch by overwriting native loss or inventing output.
+    validate_receipt(entry)
     entry.insert(ignore_permissions=False)
     if payload.get("submit"):
         entry.submit()

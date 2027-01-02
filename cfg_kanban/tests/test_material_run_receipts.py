@@ -195,6 +195,9 @@ class TestMaterialRunReceiptActuals(unittest.TestCase):
         mapper=types.ModuleType('erpnext.manufacturing.doctype.work_order.work_order')
         mapper.make_stock_entry=Mock(return_value=self.entry)
         stock=types.ModuleType('erpnext.stock.utils');stock.get_stock_balance=lambda *args:100
+        completion=types.ModuleType('cfg_kanban.services.production_completion')
+        completion.receipt_quantities=lambda order,qty:dict(good_qty=qty,gross_qty=qty,loss_qty=0,evidence_hash=None)
+        completion.validate_receipt=Mock()
         actuals=types.ModuleType('cfg_kanban.services.material_run_receipts')
         actuals.reconcile_manufacture_material_runs=self.ns['reconcile_manufacture_material_runs']
         self.order.production_item='FG'
@@ -205,7 +208,7 @@ class TestMaterialRunReceiptActuals(unittest.TestCase):
         ns=functions('integrations/erp_gateway.py',['create_production_manufacture_receipt','_apply_confirmed_production_lines'],{
             'frappe':self.frappe,'flt':lambda x:float(x or 0),'cint':lambda x:int(x or 0),
             '_exclude_submitted_wip_bin_returns':Mock(),'_resolve_manufacture_batch':lambda *args:None})
-        with patch.dict(sys.modules,{mapper.__name__:mapper,stock.__name__:stock,actuals.__name__:actuals}):
+        with patch.dict(sys.modules,{mapper.__name__:mapper,stock.__name__:stock,actuals.__name__:actuals,completion.__name__:completion}):
             result=ns['create_production_manufacture_receipt'](Row(kanban_cycle='CYCLE',source_signal=None),{
                 'work_order':'WO','output_qty':5,'target_warehouse':'Finished',
                 'lines':[{'item_code':'BAG','source_warehouse':'Store','qty':5}]})

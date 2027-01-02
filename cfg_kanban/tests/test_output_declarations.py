@@ -212,6 +212,7 @@ class TestOutputDeclarations(RepackHarness):
         self.declare();self.profile.kanban_role='Supervisor';self.master.manufacture_posting_mode='Submit on Operator Confirmation'
         entry=self.make_entry();entry.docstatus=0
         modules={
+            'cfg_kanban.services.production_completion':types.SimpleNamespace(receipt_quantities=lambda order,qty:dict(good_qty=qty,gross_qty=qty,loss_qty=0,evidence_hash=None)),
             'cfg_kanban.services.output_declarations':types.SimpleNamespace(receipt_plan=self.output.receipt_plan,adopt=self.output.adopt,installed=lambda:True),
             'cfg_kanban.services.operation_material_runs':types.SimpleNamespace(material_run_settlement_context=lambda wo:{'At Job Card End':[],'At Work Order Manufacture Receipt':[]},adopt_material_run_draws=lambda *args:{'adopted':0}),
             'cfg_kanban.services.wip_bin_loads':types.SimpleNamespace(manufacture_receipt_wip_bin_readiness=lambda *args:{'ready':True})}

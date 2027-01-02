@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 3.11
+**Guide version:** 3.12
 
-**Updated:** Paged genealogy History and background page revalidation (native acceptance pending)
+**Updated:** Reject-aware Job Card, Manufacture and physical Card completion (native acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**3.12 Reject-aware completion:** A Job Card can complete at **99 good + 1 recorded reject/native loss = unchanged target 100**. Exact non-cancelled progress substantiates loss; an automatically inferred shortfall does not. Material-consumption readiness, auto/deferred native submission and final Card reconciliation use the verified balance. Accepted Manufacture quantity remains **99**; the native header is **100 gross**, loss **1**, actual finished-stock row **99**. Posted ERP quantities and all existing QC/material/Company/crew/Batch/certificate/tag checks are required before Card release. No target/progress/role changes or live recovery run occurs automatically. Use the printable `CFG:CMD:COMPLETE_JOB_CARD` plus existing Prepare Receipt, numbered Select/Confirm/Cancel and Submit Materials controls. [Exact MFG-WO-07219 recovery guide and boundaries](REJECT_AWARE_PRODUCTION_COMPLETION.md) · [Acceptance record](TEST_REJECT_AWARE_PRODUCTION_COMPLETION.md).
 
 **3.11 Paged Genealogy History:** **History / Evidence Pages** replaces the Page's former full-graph load. One section loads 20 history rows or 10 fill episodes, with stable forward/back pages, a seven-site-date default, exact document reference search across older dates, applicable source-field filters, exact former-fill/trace/Run inspection and freshly authorized current-page printing. Successful background revalidation preserves the page and scroll after a minute; it does not extend Employee inactivity expiry. Revocation, a changed operator/browser and stale data that cannot be revalidated still clear protected facts with a reason. Existing native/Company-scoped mirror checks, foreign redaction and scanner controls remain. No audit records, stock records or permission assignments are changed. New printable `GENEALOGY_HISTORY`, `GENEALOGY_FILTERS`, `GENEALOGY_SEARCH`, date, inspect and container commands join the existing section, tag, page, print, cancel and scroll labels. G3 lazy graph and G4 scoped lifetime reports remain separate. [Operator/dev guide](GENEALOGY_G2_PAGED_HISTORY.md) · [Validation record](TEST_GENEALOGY_G2_PAGED_HISTORY.md).
 
@@ -2614,8 +2616,10 @@ New WIP release: 12
 
 ### Complete work
 
-When a linked Job Card is In Progress and its ERPNext completed quantity has reached its target,
-select **Complete**. ERPNext Job Card feedback updates the Process Execution. ERPNext Work Order
+When a linked Job Card is In Progress and its good output plus verified recorded reject/native
+loss accounts for its unchanged target, select **Complete** or scan `CFG:CMD:COMPLETE_JOB_CARD`.
+A remaining quantity inferred by ERPNext alone is not proof of a rejected piece. For the
+99-good/1-reject case and exact receipt steps, use [the reject-aware guide](REJECT_AWARE_PRODUCTION_COMPLETION.md). ERPNext Job Card feedback updates the Process Execution. ERPNext Work Order
 feedback moves the Cycle into In Production and later Production Complete.
 
 Every positive Kanban Good Qty creates an auditable **Update Job Card** ERP Command containing the
@@ -2625,14 +2629,14 @@ gateway creates or closes an ERPNext Job Card Time Log and links it back through
 (`cfg_kanban_progress`). A retry of the same progress reference does not add the quantity twice.
 
 If **Auto-submit Job Card at Target** is enabled, the gateway submits the draft Job Card only when
-ERPNext `total_completed_qty` reaches `for_quantity`. Otherwise the Job Card remains draft until an
+the verified good-plus-loss balance reaches `for_quantity`. Otherwise the Job Card remains draft until an
 authorised Complete action or a valid manual ERPNext submission.
 
 Submitting a linked Manufacture Stock Entry records an Event and moves the Cycle to **Waiting FG
 Receipt**. A Physical Unit or Physical Batch production Card is then recycled automatically only
 after ERPNext proves all of the following: the effective Work Order is submitted and Completed, all
-of its active Job Cards are Completed, submitted Manufacture output linked to the Cycle has reached
-the effective Cycle quantity, and the **Before Cycle Close** Process Task gate is open. The Cycle is
+of its active Job Cards are Completed, submitted Manufacture good output plus its verified loss balances
+the unchanged effective Cycle quantity, and the **Before Cycle Close** Process Task gate is open. The Cycle is
 marked Completed and the Card moves through In Production → Produced → Available with Active Cycle
 cleared. If ERP events arrived in a different order, scanning the physical Card again performs the
 same idempotent reconciliation; it never manufactures or completes ERP documents by itself.
@@ -5949,6 +5953,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 3.12 | Pending dev acceptance | Added recorded-reject-aware completion, native net/gross/loss mapping, consumption readiness and ERP-settled Card release; preserved original targets, normal checks and source history. New Complete Job Card scanner label. |
 | 3.11 | 2 January 2027 | Added root/fill-bound paged History, date/exact-reference filters, bounded trace/Run detail and page printing, scanner commands and passive reading revalidation. No stock, audit or permission mutation; native dev acceptance pending. |
 | 3.10 | 2 January 2027 | Added bounded Genealogy Current Overview, live fill balances, five recent movements, pending ERP separation, scanner/failure/freshness handling and explicit existing Full Evidence. Source/permission/session rules retained; native dev acceptance pending. |
 | 3.09 | 1 January 2027 | Added read-only Workstation bundling/receipt next actions for Floor and TV, independent of completed executions and queue depth; recorded existing display settings and remaining integration gaps. Native acceptance pending. |

@@ -1259,8 +1259,8 @@ def submit_deferred_job_card(job_card_name, production_entry_name):
     if frappe.db.get_value("Stock Entry", production_entry_name, "docstatus") != 1:
         return
     job_card = frappe.get_doc("Job Card", job_card_name)
-    if (job_card.docstatus != 0 or
-            flt(job_card.total_completed_qty) + TOLERANCE < flt(job_card.for_quantity)):
+    from cfg_kanban.services.production_completion import job_balance
+    if job_card.docstatus != 0 or not job_balance(job_card)["ready"]:
         return
     readiness = job_card_wip_bin_submit_readiness(job_card.name)
     if not readiness["ready"]:

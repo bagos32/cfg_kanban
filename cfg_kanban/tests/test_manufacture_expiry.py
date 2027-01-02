@@ -164,12 +164,15 @@ class TestManufactureExpiryAndCohorts(unittest.TestCase):
         self.frappe.get_doc.side_effect=document;self.frappe.db.get_value.side_effect=value
         mapper=types.ModuleType('erpnext.manufacturing.doctype.work_order.work_order');mapper.make_stock_entry=Mock(return_value=entry)
         actuals=types.ModuleType('cfg_kanban.services.material_run_receipts');actuals.reconcile_manufacture_material_runs=Mock()
+        completion=types.ModuleType('cfg_kanban.services.production_completion')
+        completion.receipt_quantities=lambda order,qty:dict(good_qty=qty,gross_qty=qty,loss_qty=0,evidence_hash=None)
+        completion.validate_receipt=Mock()
         printing=types.ModuleType('cfg_kanban.services.manufacture_expiry');printing.selected_manufacture_printed_expiry=self.ns['selected_manufacture_printed_expiry']
         ns=functions('integrations/erp_gateway.py',['create_production_manufacture_receipt','_resolve_manufacture_batch'],{
             'frappe':self.frappe,'flt':lambda x:float(x or 0),'cint':lambda x:int(x or 0),'cstr':lambda x:str(x or ''),
             'getdate':self.ns['getdate'],'today':self.ns['today'],
             '_exclude_submitted_wip_bin_returns':Mock()})
-        with patch.dict(sys.modules,{mapper.__name__:mapper,actuals.__name__:actuals,printing.__name__:printing}):
+        with patch.dict(sys.modules,{mapper.__name__:mapper,actuals.__name__:actuals,printing.__name__:printing,completion.__name__:completion}):
             result=ns['create_production_manufacture_receipt'](Row(kanban_cycle='CYCLE',source_signal=None),{
                 'work_order':'WO','output_qty':5,'target_warehouse':'FG STORE','batch_no':'FINISHED-NEW',
                 'use_printed_expiry':1,'printed_expiry':expiry,'printed_expiry_evidence':evidence})

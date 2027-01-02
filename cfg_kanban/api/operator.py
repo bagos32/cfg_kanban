@@ -211,6 +211,7 @@ def _scanner_command_catalog(quantity_steps=None, number_steps=None):
             ("Transfer Cycle Ownership", "CFG:CMD:TRANSFER_OWNER", ""),
             ("Report Correction", "CFG:CMD:REQUEST_CORRECTION", ""),
             ("Start Operation", "CFG:CMD:START", ""),
+            ("Complete Job Card", "CFG:CMD:COMPLETE_JOB_CARD", "Accepts verified good plus recorded reject/loss; keeps the Work Order target unchanged."),
             ("Report Progress", "CFG:CMD:REPORT_PROGRESS", ""),
             ("Go to Current Work", "CFG:CMD:GO_TO_CURRENT_WORK", ""),
             ("Close Operation Cycle", "CFG:CMD:CLOSE_CYCLE", ""),
@@ -1049,14 +1050,15 @@ def get_card_context(token, operator_session_token=None):
             execution["certificate_control"] = certificate_context(execution.name)
             execution["completion_rule"] = _execution_completion_rule(execution)
             job = frappe.db.get_value("Job Card", execution.job_card,
-                ["name", "status", "docstatus", "for_quantity", "total_completed_qty"], as_dict=True)
+                ["name", "status", "docstatus", "for_quantity", "total_completed_qty", "process_loss_qty"], as_dict=True)
             execution["job_card_status"] = job.status if job else "Missing"
             execution["job_card_docstatus"] = job.docstatus if job else None
             execution["job_card_target_qty"] = flt(job.for_quantity) if job else 0
             execution["job_card_completed_qty"] = flt(job.total_completed_qty) if job else 0
-            execution["job_card_target_reached"] = bool(
-                job and flt(job.total_completed_qty) + 0.000001 >= flt(job.for_quantity)
-            )
+            from cfg_kanban.services.production_completion import job_balance
+            completion = job_balance(job) if job else {"ready":False,"loss_qty":0,"reason":"Missing Job Card"}
+            execution["job_card_completion_balance"] = {key:value for key,value in completion.items() if key != "progress"}
+            execution["job_card_target_reached"] = completion["ready"]
             execution["job_card_needs_submit"] = bool(
                 execution["job_card_target_reached"] and job.docstatus == 0
             ) if job else False
@@ -1219,7 +1221,7 @@ def get_card_context(token, operator_session_token=None):
         "effective_work_order": effective_work_order,
         "work_order_attention": work_order_attention,
         "selected_job_card": (frappe.db.get_value("Job Card", cycle.selected_job_card,
-            ["name", "status", "docstatus", "for_quantity", "total_completed_qty"], as_dict=True)
+            ["name", "status", "docstatus", "for_quantity", "total_completed_qty", "process_loss_qty"], as_dict=True)
             if cycle and cycle.selected_job_card else None),
         "executions": executions,
         "work_orders": work_orders,
@@ -1803,7 +1805,7 @@ def complete_runtime_cycle(execution_name, notes=None, operator_session_token=No
         ["name", "status", "docstatus", "skip_transfer", "transfer_material_against"],
         as_dict=True)
     job_card = frappe.db.get_value("Job Card", execution.job_card,
-        ["name", "status", "docstatus", "for_quantity", "total_completed_qty"], as_dict=True)
+        ["name", "status", "docstatus", "for_quantity", "total_completed_qty", "process_loss_qty"], as_dict=True)
     _claim_unscoped_runtime_loose_wip_usage(execution, work_order, job_card)
     readiness = _runtime_close_readiness(execution, work_order, job_card)
     if not readiness["ready"]:
@@ -1906,7 +1908,9 @@ def complete_runtime_cycle(execution_name, notes=None, operator_session_token=No
         where job_card=%s and status='Completed'
     """, execution.job_card)[0][0])
     cumulative_completed = max(erp_completed, kanban_completed)
-    target_reached = cumulative_completed + 0.000001 >= target_qty
+    from cfg_kanban.services.production_completion import job_balance
+    completion = job_balance(frappe.get_doc("Job Card", execution.job_card))
+    target_reached = completion["ready"]
     if target_reached:
         record("Job Card Kanban Target Reached", card=card.name, cycle=cycle.name,
                execution=execution.name, qty=cumulative_completed,
@@ -1971,8 +1975,8 @@ def _runtime_close_readiness(execution, work_order, job_card):
         row.name for row in wip_bin_readiness.get("pending_wip_loads", [])
     ]
     pending_wip_entries = pending_wip_stock_entries + pending_wip_loads
-    if (flt(job_card.total_completed_qty) + 0.000001 >= flt(job_card.for_quantity) and
-            job_card.docstatus == 0):
+    from cfg_kanban.services.production_completion import job_balance
+    if (job_balance(job_card)["ready"] and job_card.docstatus == 0):
         return {"ready": False, "reason": (
             f"Cannot close the final Operation Cycle while ERPNext Job Card {job_card.name} is still Draft. "
             "Use Complete Job Card first, or enable Auto-submit Job Card at Target in Kanban Settings."
@@ -2240,8 +2244,8 @@ def submit_progress(execution_name, good_qty, reject_qty=0, processed_qty=None,
     values = frappe.parse_json(values) if isinstance(values, str) else (values or [])
     _validate_dynamic_values(execution_name, values)
     if event_token:
-        key = canonical_key("operator-progress", execution_name, event_token)
-        existing = frappe.db.get_value("CFG Kanban Event", {"device_id": key,
+        progress_key = canonical_key("operator-progress", execution_name, event_token)
+        existing = frappe.db.get_value("CFG Kanban Event", {"device_id": progress_key,
             "event_type": "Operation Progress"}, "reference_name")
         if existing:
             return {"name": existing, "duplicate": True}
@@ -2264,7 +2268,7 @@ def submit_progress(execution_name, good_qty, reject_qty=0, processed_qty=None,
     )
     erp_command = None
     erp_result = None
-    if execution.job_card and flt(good_qty):
+    if execution.job_card and (flt(good_qty) or flt(reject_qty)):
         payload = _job_card_progress_payload(execution, progress, event_token,
                                              employee=profile.employee,
                                              operator_user=session.terminal_user)
@@ -2283,7 +2287,7 @@ def submit_progress(execution_name, good_qty, reject_qty=0, processed_qty=None,
         erp_command = command.name
     if event_token:
         frappe.db.set_value("CFG Kanban Event", {"reference_doctype": progress.doctype,
-            "reference_name": progress.name, "event_type": "Operation Progress"}, "device_id", key)
+            "reference_name": progress.name, "event_type": "Operation Progress"}, "device_id", progress_key)
     return {
         "name": progress.name, "erp_command": erp_command,
         "erp_result": erp_result,

@@ -434,6 +434,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			TRANSFER_OWNER: transfer_context_job_ownership,
 			REQUEST_CORRECTION: open_context_correction_request,
 			START: () => run_context_execution_action("start"),
+            COMPLETE_JOB_CARD: () => run_context_execution_action("complete"),
 			REPORT_PROGRESS: () => run_context_execution_action("report_progress"),
 			PROGRESS_CHECKS: () => progress_check_command("CFG:CMD:PROGRESS_CHECKS"),
 			PROGRESS_MATERIALS: () => progress_check_command("CFG:CMD:PROGRESS_MATERIALS"),
@@ -583,6 +584,8 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			if (action === "start") {
 				return row.status === "Ready" && state.operator.permissions.start;
 			}
+            if (action === "complete") return row.job_card && row.job_card_target_reached &&
+                row.job_card_docstatus === 0 && state.operator.permissions.complete;
 			return ["Ready", "In Progress", "Paused"].includes(row.status) &&
 				state.operator.permissions.report_progress;
 		});
@@ -596,7 +599,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			return scanner_command_message(__("No execution lane is currently eligible for this command."));
 		}
 		if (eligible.length > 1) return select_scanner_execution_action(action, eligible);
-		if (action === "start") return job_action(eligible[0], "start");
+		if (["start", "complete"].includes(action)) return job_action(eligible[0], action);
 		return progress_dialog(eligible[0]);
 	}
 
@@ -608,7 +611,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 		const options = eligible.map((row, index) =>
 			`${index + 1}. ${row.operation || __("Operation")} · ${row.workstation || "-"} · ${row.job_card || "-"}`);
 		const dialog = new frappe.ui.Dialog({
-			title: action === "start" ? __("Select Operation to Start") : __("Select Operation for Progress"),
+			title: action === "start" ? __("Select Operation to Start") : action === "complete" ? __("Select Job Card to Complete") : __("Select Operation for Progress"),
 			fields: [
 				{ fieldtype: "HTML", options: `<div class="alert alert-info">
 					<strong>${__("Scanner selection required")}</strong><br>
@@ -616,10 +619,10 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 					${__("Scan CFG:SELECT:n, then scan Confirm. Scan Cancel to leave without action.")}
 				</div>` },
 				{ fieldname: "execution_name", label: __("Execution Lane"), fieldtype: "Select",
-					options: values.join("\n"), default: values[0] },
+					options: (action === "complete" ? ["", ...values] : values).join("\n"), default: action === "complete" ? "" : values[0] },
 				{ fieldname: "scanner_command", label: __("Scanner Command"), fieldtype: "Data" },
 			],
-			primary_action_label: action === "start" ? __("Start Operation") : __("Report Progress"),
+			primary_action_label: action === "start" ? __("Start Operation") : action === "complete" ? __("Complete Job Card") : __("Report Progress"),
 			primary_action: (form_values) => {
 				const row = eligible.find((candidate) => candidate.name === form_values.execution_name);
 				if (!row) {
@@ -627,7 +630,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 					return dialog.get_field("scanner_command").set_focus();
 				}
 				dialog.hide();
-				if (action === "start") return job_action(row, "start");
+				if (["start", "complete"].includes(action)) return job_action(row, action);
 				return progress_dialog(row);
 			},
 		});
@@ -1074,7 +1077,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			colour: "green" };
 			if (flow?.all_job_cards_completed && !flow?.material_run_job_end_pending_count &&
 				!(flow?.open_pre_receipt_drafts || []).length &&
-				flow?.remaining_output_qty > 0.000001 &&
+				flow?.remaining_output_qty > 0.000001 && !flow?.reject_completion_block_reason &&
 			flow?.wip_bin_receipt_ready !== false && permissions.production_receipt) {
 			return { key: "production-material", title: __("Receive manufactured product"),
 				detail: __("Prepare and confirm the finished-goods Manufacture receipt"),
@@ -1240,6 +1243,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 			<p><small>${__("Material Run Control is optional per operation. When enabled, scan Start Material Run, select the operation if requested, scan the first output serial/boundary when required, then scan Material Quantity and the physical source Stock Tag for each tracked component. Confirm opens the run. Prepare Receipt uses finalized Material Run actuals; unused BOM balances stay in stock. Printed expiry stays consistent within each Process Card cycle. At receipt, scan CFG:CMD:RECEIPT_USE_PRINTED_EXPIRY or CFG:CMD:RECEIPT_STANDARD_EXPIRY; CFG:CMD:RECEIPT_BATCH arms the next Finished Batch ID scan. Automatic expiry copying requires one matching consumed printed date. Save an older Manufacture Draft and reopen Scan Material Tags to refresh its inputs. Ordinary operations and No Run Tracking components retain normal material confirmation.")}</small></p>
 			<p><small>${__("Bundle / Tag Finished Output: scan PACK_FINISHED_OUTPUT, the Workstation Queue Card, select the exact Work Order with CFG:SELECT:1–10, set CFG:QTY:GOOD:n, scan an unused main tag, a compatible Active main tag for an in-place top-up, or an empty Production Output Container, then Confirm. Existing tags accept several reported increments for the same Work Order; their posted quantity stays unchanged and the tag is held until Manufacture submits. Use the exact existing Batch. Active-tag top-ups cannot use a new bin or early certification; separate new tags keep their existing early-handoff policy. OUTPUT_TAG / OUTPUT_BIN / OUTPUT_STATION re-arm identities; OUTPUT_REASON arms notes. Handoff/inherited-data bundles can combine compatible tranches with OUTPUT_COMBINE. Enter only the quantity that fits; the remaining tranche quantity stays available. First Confirm or OUTPUT_REVIEW shows the exact source allocation, then Confirm records it. OUTPUT_PROGRESS selects one exact report instead. Multiple expiry/shared-value groups require an explicit numbered group. OUTPUT_BATCH sets the planned Batch. Pending unbound, unclaimed bins accept more same-WO output; compatible ERP-backed bins retain their current fill and are held until Manufacture posts. NEXT_MATERIALS / PREVIOUS_MATERIALS page choices. CANCEL_OUTPUT_DECLARATION selects a declaration for reason-bound cancellation; PACK_FINISHED_OUTPUT returns to bundling. Cancel exits. Pending confirmations retain their original payload across reopen/refresh. These are reported-good reservations; supervisor receipt submission activates stock.")}</small></p>
 			<p><small>${__("FEFO / FIFO Isolation: STOCK_ISOLATION opens Logistics; scan tag/bin, select the exact numbered target, ISOLATE_STOCK or RELEASE_STOCK, reason and Confirm. ISOLATION_SOURCE arms a new source; Next/Previous Material Choices page targets; Cancel exits. Bin rules cover current/future loads until released; tag rules follow stock splits/replacements. Batch rules remain independent. An unrestricted Supervisor with Override permission is required. Explicit scans still enforce normal validity.")}</small></p>
+			<p><small>${__("Production rejects: recorded Good plus verified Reject/loss can reach the unchanged Job Card target. Use CFG:CMD:COMPLETE_JOB_CARD, settle materials, then CFG:CMD:PREPARE_RECEIPT for accepted good stock only. The receipt shows ERP gross and process loss separately. Unproduced work still uses Supervisor Short Close.")}</small></p>
 			<p><small>${__("Read-only genealogy: CFG:CMD:GENEALOGY opens live contents and five latest quantity/movement activities. GENEALOGY_HISTORY / GENEALOGY_DETAILS opens one 20-row History section; GENEALOGY_OVERVIEW returns to current facts. GENEALOGY_FILTERS chooses a numbered filter; scan its exact value, then CONFIRM / GENEALOGY_SEARCH. Exact-reference search covers all dates unless you deliberately set dates. GENEALOGY_ALL_DATES / TODAY / 7_DAYS / 30_DAYS selects dates; GENEALOGY_CLEAR_FILTERS resets. GENEALOGY_INSPECT selects a fill/trace/Run for bounded detail; GENEALOGY_CONTAINER returns to fill episodes. A valid reading session revalidates the displayed page in the background without resetting scroll or extending operator inactivity. GENEALOGY_TAGS / GENEALOGY_SECTIONS then Select 1–10 choose tags or views. GENEALOGY_NEXT / PREVIOUS page current contents or the selected history page. GENEALOGY_PRINT freshly authorizes and prints the selected view; GENEALOGY_REFRESH retries current facts. SCROLL_UP / DOWN / TOP / BOTTOM scroll while the scanner stays ready. CANCEL clears the investigation; LOGISTICS_PANEL returns. All suffixes use CFG:CMD:.")}</small></p>
 			<p><small>${__("Open Route: CFG:CMD:START_ROUTE_DELIVERY opens Plan/Site visit selection. PLAN_ROUTE_STOP, APPROVE_ROUTE_ORDER and SKIP_ROUTE_STOP are Supervisor actions. In the active route Session use ALLOCATE_ROUTE_STOCK, scan source or ERP Item/Batch, select prepared/unassigned stock, Material Qty and Confirm. ROUTE_CAMERA, numbered choices, paging and Cancel are supported. Trip Handover: CFG:CMD:TRIP_HANDOVER opens the full-page trip/Plan summary and per-item decisions. HANDOVER_NEXT_STEP follows the closure guide: open all Reviews, complete all movements, count the lorry once, then reuse that current count for each Plan. Its Scanner Help covers items, destinations, quantities, reasons, approval, unused cancellation and all destination movements. Old collected returns retain their QC receipt workflow. Guided leftovers: CFG:CMD:RECOVER_DISPATCH opens the active Review recovery. Select a route, RECOVERY_REASON, reason and Confirm. Scan sources; numbered loose row, Material Qty and Confirm. RECOVERY_PREPARE / POST each use Confirm. RECOVERY_CANCEL needs a new reason; Refresh/Camera/Source commands and paging are supported. Post, close a fresh D3 count and Finish Review. Close Route checks submitted delivery/proof and Plan stock without a whole-lorry count. CFG:CMD:CLOSE_DISPATCH_PLAN opens standalone Open Route Stock closure; choose the completed return Manifest, or CLOSE_PLAN_RETURN then scan it, DISPATCH_REVIEW_REASON and reason, Confirm. Use E5 for unresolved evidence. Dispatch reconciliation: CFG:CMD:REVIEW_DISPATCH opens the Plan review. FINISH_DISPATCH_REVIEW selects the closing choice; HOLD_DISPATCH_REVIEW and RESUME_DISPATCH_REVIEW need a reason. Scan a closed D3 KREC count, numbered choice and Confirm. DISPATCH_REVIEW_MOVEMENT arms submitted transfer evidence; CAMERA/COUNT/REASON/REFRESH commands are available. Close-trip stock-stays releases commitments; Continue Same Plan Overnight retains them until Resume. Panel navigation: CFG:CMD:DRIVER_ROUTE / LOGISTICS_PANEL switches the field panel, retaining the current Trip per operator. Customer product checks: VERIFY_DELIVERY_GOODS opens the current Session checklist; scan allocated Stock Tags / box or loaded bin QRs. Untagged stock: numbered Item/Batch, CFG:QTY:MATERIAL:&lt;count&gt;, CONFIRM. Green means the exact check was saved; DN submission and proof remain mandatory. Warehouse delivery/pickup: CFG:CMD:START_WAREHOUSE_DELIVERY opens prepared Plan/Site selection without a lorry. CONFIRM_CUSTOMER_ALLOCATION, CREATE_CUSTOMER_DELIVERY_NOTE and ACKNOWLEDGE_PICKUP operate on the current Customer Session. DELIVERY_RECIPIENT arms a recipient name. Numbered fields, Confirm/Cancel and DELIVERY_CAMERA are supported. Signature/photo tools use the existing private proof controls. Prepared Customer Delivery: CFG:CMD:START_PREPARED_DELIVERY opens Logistics. Scan the loaded Plan and exact Customer Site; use numbered choices and Confirm. Camera is available with PREPARED_DELIVERY_CAMERA; CANCEL exits. Continue with the existing Delivery Note/proof workflow. Release Stock Tag: CFG:CMD:RELEASE_CONTAINER_STOCK opens Logistics. Scan the source container or contained tag, select the exact numbered fill, Material Qty, an unused Main tag for internal/partial stock, reason and Confirm. A full physical-tag release can keep its existing tag. No destination bin, ERP consumption or warehouse movement is created. Intermediate Hopper WIP remains in Recover Hopper. Move / Repack received stock: CFG:CMD:MOVE_CONTAINER_STOCK opens Logistics. Tablets have Scan with Camera and source/destination/new-tag camera buttons; CFG:CMD:REPACK_CAMERA opens the general camera. Destination means an existing reusable container; unused range tags belong in Optional New Preprinted Main Tag after an empty bin is selected. Scan source, Material Qty, destination, reason and Confirm. Existing compatible destination stock keeps its tag and combines quantities. REPACK_SOURCE / REPACK_DESTINATION / REPACK_NEW_TAG / REPACK_REASON arm fields; numbered choices and Next/Previous Material Choices select fills. Cancel preserves any unacknowledged move for its original operator to retry. Operation Hopper WIP uses Recover Hopper.")}</small></p>
 			<p><small>${__("Operation Hoppers: configure Fill Hopper on Rinse and Consume Hopper on Packing with the same Hopper Warehouse. In Start Material Run, scan the boundary, the physical Hopper, then each Material Quantity/source tag and Confirm. Rinse progress loads good output; Packing progress consumes the selected fill. Loaded and available quantities use the finished Item stock UOM. A Hopper may still contain WIP after this Operation Card allocation is complete: Cancel, Close Operation Cycle, then allocate the next cycle against remaining Job Card demand. The main Production Card shows the larger Work Order scope. Close Operation Cycle releases unused raw-material reservations; used quantities remain pending ERP settlement. PPHU Hopper Change records trace context only and does not load stock.")}</small></p>
@@ -1876,6 +1880,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 				? __("A restricted production component needs attention. Contact an authorized material controller; its identity is intentionally hidden.")
 				: __("Restricted BOM component(s) are included automatically by ERPNext and are intentionally hidden from this operator view.")}</div>`);
 		}
+        if (flow.reject_completion_block_reason) $section.append(`<div class="alert alert-warning">${e(flow.reject_completion_block_reason)}</div>`);
 		render_wip_bin_reconciliations($section, flow);
 		const $actions = $section.find(".cfg-production-material-actions");
         if (state.operator?.permissions?.override && flow.short_close_enabled) {
@@ -3850,6 +3855,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 
 	function manufacture_receipt_dialog(flow, scanner_mode = false) {
 		const direct = flow.mode === "Skip WIP Transfer";
+        if (flow.reject_completion_block_reason) return frappe.msgprint(flow.reject_completion_block_reason);
 		const adopts_material_runs = Boolean(flow.material_run_receipt_pending_count);
 		const actuals = flow.material_run_receipt_actuals || [];
 		const data = (flow.materials || []).filter(row => !actuals.some(actual =>
@@ -3867,6 +3873,7 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 				...(flow.station_output_declarations_enabled ? [{fieldtype:"HTML",options:`<div class="alert alert-info"><strong>${__("Station-declared output")}: ${frappe.utils.escape_html(flow.declared_output_qty || 0)}</strong><br>${(flow.pending_output_declarations || []).map(row=>`${frappe.utils.escape_html(row.workstation)} · ${frappe.utils.escape_html(row.tag_code || row.container_code)} · ${frappe.utils.escape_html(row.qty)}`).join("<br>")}<br>${__("A Supervisor prepares the Draft from the exact pending bundles. Tags/bins will be adopted automatically. ERP submission remains the stock-posting action.")}</div>`}] : []),
 				{ fieldtype: "HTML", options: `<div class="alert alert-warning">${__("Verify actual input consumption and accepted finished quantity before creating the ERPNext Manufacture entry. Posting policy")}: <strong>${frappe.utils.escape_html(flow.manufacture_posting_mode)}</strong>${adopts_material_runs ? `<br><strong>${__("Material Run settlement")}</strong>: ${__("The earlier source-tag scans will be attached automatically. The Manufacture entry will remain Draft until its complete Material Trace is submitted; do not scan those same source quantities again.")}` : ""}</div>` },
 				...(actuals.length ? [{ fieldtype: "HTML", options: `<div class="alert alert-info"><strong>${__("Recorded Material Run consumption")}</strong><br>${actuals.map(actual => `${frappe.utils.escape_html(actual.item_code)}: ${actual.used_qty} ${frappe.utils.escape_html(actual.stock_uom)} ${__("used")}, ${actual.settled_qty} ${__("already posted")}, ${actual.pending_qty} ${__("to post now")}`).join("<br>")}<br>${__("Unused BOM balances remain in stock and are excluded. Correct recorded usage through Correct Material Use before preparation.")}</div>` }] : []),
+                ...(flow.reject_completion ? [{fieldtype:"HTML",options:`<div class="alert alert-success"><strong>${__("Reject-aware completion")}</strong><br>${__("Original WO target")}: ${frappe.utils.escape_html(flow.reject_completion.target_qty)} · ${__("Accepted to receive")}: ${frappe.utils.escape_html(flow.remaining_output_qty)} · ${__("Recorded process loss")}: ${frappe.utils.escape_html(flow.reject_completion.loss_qty)} · ${__("ERP gross quantity")}: ${frappe.utils.escape_html(Number(flow.remaining_output_qty)+Number(flow.reject_completion.loss_qty))}<br>${__("Accepted Finished Quantity is good stock only. Native ERPNext retains gross quantity and loss separately; the original target remains unchanged.")}</div>`}] : []),
 				{ fieldname: "output_qty", label: __("Accepted Finished Quantity"), fieldtype: "Float", reqd: 1, default: flow.station_output_declarations_enabled ? flow.declared_output_qty : flow.remaining_output_qty },
 				{ fieldname: "target_warehouse", label: __("Finished Goods Warehouse"), fieldtype: "Link", options: "Warehouse", reqd: 1, default: flow.output_warehouse },
 				{ fieldname: "use_printed_expiry", fieldtype: "Check", label: __("Use consumed material's printed expiry for Finished Batch"), default: 0, read_only: !flow.finished_batch_controlled,
@@ -6915,6 +6922,12 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 				}
 			}
 			if (["Ready", "In Progress", "Paused"].includes(row.status) && state.operator.permissions.report_progress) add_action($buttons, __("Report Progress"), "btn-default", () => progress_dialog(row));
+            if (row.job_card_completion_balance?.loss_qty > 0) {
+                const balance = row.job_card_completion_balance;
+                if (balance.ready) $buttons.before(`<div class="alert alert-success"><strong>${e(balance.good_qty)} ${__("Good")} + ${e(balance.loss_qty)} ${__("Recorded reject / loss")} = ${e(balance.target_qty)} ${__("Target")}</strong><br>${__("Accounted for. Complete the Job Card; finished-stock receipt remains separate.")}</div>`);
+                else if (Number(row.processed_qty || 0) >= Number(row.target_qty || 0)) $buttons.before(`<div class="alert alert-warning"><strong>${__("Review completion quantities")}</strong><br>${e(balance.reason || __("Review recorded reject evidence before completion."))}</div>`);
+            }
+
 			if (row.status === "In Progress" && !row.runtime_allocation && state.operator.permissions.complete) add_action($buttons, __("Complete"), "btn-default", () => job_action(row, "complete"));
 			if (row.runtime_allocation && row.job_card_needs_submit && state.operator.permissions.complete) {
 				add_action($buttons, __("Complete Job Card"), "btn-primary", () => job_action(row, "complete"));
@@ -7546,12 +7559,18 @@ frappe.pages["kanban-operator"].on_page_load = function (wrapper) {
 	}
 
 	async function job_action(row, action) {
-		await frappe.call({ method: "cfg_kanban.api.operator.run_job_card_action",
-			args: { execution_name: row.name, action, event_token: frappe.utils.get_random(16),
-				operator_session_token: state.session_token }, freeze: true });
-		frappe.show_alert({ message: __("Job Card updated"), indicator: "green" });
-		await load_card(state.context.card.qr_code);
-	}
+        try {
+            await frappe.call({ method: "cfg_kanban.api.operator.run_job_card_action",
+                args: { execution_name: row.name, action, event_token: frappe.utils.get_random(16),
+                    operator_session_token: state.session_token }, freeze: true });
+            frappe.show_alert({ message: __("Job Card updated"), indicator: "green" });
+            await load_card(state.context.card.qr_code);
+        } catch (error) {
+            scanner_command_message(material_run_error_message(error));
+        } finally {
+            restore_scanner_focus();
+        }
+    }
 
 	function progress_feedback(active, tone, title, detail = "") {
 		active.feedback = {tone,title,detail:String(detail || "")};

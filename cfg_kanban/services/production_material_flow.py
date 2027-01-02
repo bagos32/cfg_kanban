@@ -276,6 +276,17 @@ def get_cycle_material_flow(cycle_name, operator_session_token=None):
     incomplete_jobs = route_readiness["incomplete_job_cards"]
     all_job_cards_completed = not incomplete_jobs and bool(jobs)
     remaining_output = max(0, flt(work_order.qty) - flt(work_order.produced_qty))
+    reject_completion = None
+    reject_completion_reason = None
+    if all_job_cards_completed:
+        from cfg_kanban.services.production_completion import order_balance
+        try:
+            outcome = order_balance(work_order)
+            if outcome["enabled"]:
+                reject_completion = {key:outcome[key] for key in ("target_qty","good_qty","loss_qty")}
+                remaining_output = max(0, outcome["good_qty"] - flt(work_order.produced_qty))
+        except frappe.ValidationError as error:
+            reject_completion_reason = str(error)
     wip_bin_reconciliations = frappe.get_all(
         "CFG Kanban WIP Bin Reconciliation",
         {"kanban_cycle": cycle.name, "work_order": work_order.name, "status": "Open"},
@@ -352,6 +363,8 @@ def get_cycle_material_flow(cycle_name, operator_session_token=None):
         "planned_batch": cycle.get("batch_no"),
         "planned_output_qty": flt(cycle.planned_qty),
         "remaining_output_qty": remaining_output,
+        "reject_completion": reject_completion,
+        "reject_completion_block_reason": reject_completion_reason,
         "materials": rows,
         "jobs": jobs,
         "wip_bin_reconciliations": wip_bin_reconciliations,
@@ -1084,6 +1097,8 @@ def prepare_manufacture_receipt(cycle_name, output_qty, lines=None,
         if not locked_order:frappe.throw("Work Order no longer exists")
         work_order.update(locked_order[0])
     qty = flt(output_qty)
+    from cfg_kanban.services.production_completion import receipt_quantities
+    completion_quantities = receipt_quantities(work_order, qty)
     output_declarations=receipt_plan(work_order,master,qty,profile)
     if cycle.get('certificate_bindings_json') and any(row.get('target_context') == 'Finished Stock Tag'
             for row in frappe.parse_json(cycle.certificate_bindings_json).get('rules', [])):
@@ -1186,6 +1201,7 @@ def prepare_manufacture_receipt(cycle_name, output_qty, lines=None,
         "request_payload": frappe.as_json({
             "work_order": work_order.name,
             "output_qty": qty,
+            "completion_quantities": completion_quantities,
             "use_printed_expiry": use_printed_expiry,
             "printed_expiry": printed_expiry,
             "printed_expiry_evidence": printed_evidence,
@@ -1450,7 +1466,7 @@ def operation_consumption_submission_readiness(work_order_name, job_card,
     job = frappe.db.get_value(
         "Job Card",
         {"name": job_card, "work_order": work_order_name, "docstatus": ["<", 2]},
-        ["name", "status", "docstatus", "for_quantity", "total_completed_qty"],
+        ["name", "status", "docstatus", "for_quantity", "total_completed_qty", "process_loss_qty"],
         as_dict=True,
     )
     if not job:
@@ -1462,17 +1478,21 @@ def operation_consumption_submission_readiness(work_order_name, job_card,
         }
     target_qty = flt(required_qty) or flt(job.for_quantity) or flt(work_order.qty)
     completed_qty = flt(job.total_completed_qty)
+    from cfg_kanban.services.production_completion import job_balance
+    completion = job_balance(job)
+    completed_basis = completed_qty + (completion["loss_qty"] if completion["ready"] else 0)
     ready = bool(
         job.docstatus == 1
         and job.status == "Completed"
-        and completed_qty + 0.000001 >= target_qty
+        and completed_basis + 0.000001 >= target_qty
+        and (completion["loss_qty"] <= 0.000001 or completion["ready"])
     )
     reason = None
     if not ready:
         reason = (
             f"Complete owning Job Card {job.name} for {target_qty} before posting this "
             f"operation's WIP-bin consumption. Current ERP status: {job.status}; "
-            f"completed quantity: {completed_qty}. Downstream operations are not required."
+            f"good quantity: {completed_qty}; verified loss: {completion['loss_qty'] if completion['ready'] else 0}. Downstream operations are not required."
         )
     return {
         "ready": ready,
@@ -1505,8 +1525,16 @@ def erp_consumption_submission_readiness(work_order_name, jobs=None, required_qt
     for job in jobs:
         jobs_by_operation.setdefault(job.get("operation") or "", []).append(job["name"])
     operation_gaps = []
+    loss_verified = False
+    loss_reason = None
+    if not incomplete and any(flt(row.get("process_loss_qty")) > 0.000001 for row in work_order.get("operations") or []):
+        from cfg_kanban.services.production_completion import order_balance
+        try:
+            loss_verified = order_balance(work_order)["enabled"]
+        except frappe.ValidationError as error:
+            loss_reason = str(error)
     for row in work_order.get("operations") or []:
-        completed_qty = flt(row.get("completed_qty"))
+        completed_qty = flt(row.get("completed_qty")) + (flt(row.get("process_loss_qty")) if loss_verified else 0)
         if completed_qty + 0.000001 >= target_qty:
             continue
         operation_gaps.append({
@@ -1516,9 +1544,11 @@ def erp_consumption_submission_readiness(work_order_name, jobs=None, required_qt
             "required_qty": target_qty,
             "job_cards": jobs_by_operation.get(row.operation or "", []),
         })
-    ready = bool(jobs) and not incomplete and not operation_gaps
+    ready = bool(jobs) and not incomplete and not operation_gaps and not loss_reason
     reason = None
-    if not jobs:
+    if loss_reason:
+        reason = loss_reason
+    elif not jobs:
         reason = (
             f"ERP consumption for Work Order {work_order_name} is waiting for its Job Cards."
         )

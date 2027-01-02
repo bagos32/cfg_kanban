@@ -18,16 +18,17 @@ async function test(name,fn){await fn();count++;console.log('PASS '+name);}
   assert(view.html({expiry_date:'2027-06-30',status:'Pending ERP',fields:[]},escape).includes('Pending ERP'));
   assert(view.fromSnapshot('bad json','2027-06-30',escape).includes('supervisor review'));
  });
- await test('inherited fields require exact numbered Progress without enabling certification',async()=>{
+ await test('inherited fields retain exact numbered source groups without enabling certification',async()=>{
   const calls=[],saved=new Map();
   const choice={work_order:'WO',available_qty:200,stock_uom:'Nos',output_data_enabled:true,handoff_enabled:false,
    progress_choices:[{name:'P1',available_qty:100,expiry_date:'2027-06-30'},{name:'P2',available_qty:100,expiry_date:'2027-07-31'}]};
   const c=createController({owner:()=> 'EMP',nonce:()=> 'ONCE',render(){},close(){},success(){},
    storage:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)},locks:{request:async(_,fn)=>fn()},
-   rpc:async(method,args)=>{calls.push({method,args});return method==='station_output_context'?{station_scan:'STATION',workstation:'WS',choices:[choice]}:method==='classify_output_identity'?{kind:'tag',code:args.scan_value}:{name:'DECL'};}});
-  await c.scan('STATION');c.quantity(100);await c.identity('TAG');await assert.rejects(()=>c.confirm(),/exact Production Progress/);
+   rpc:async(method,args)=>{calls.push({method,args});if(method==='preview_output_bundle')return args.group_key?{sources:[{source_progress:'P2',qty:100}],qty:100}:{needs_group:true,groups:[{key:'G1',available_qty:100},{key:'G2',available_qty:100}]};return method==='station_output_context'?{station_scan:'STATION',workstation:'WS',choices:[choice]}:method==='classify_output_identity'?{kind:'tag',code:args.scan_value}:{name:'DECL'};}});
+  await c.scan('STATION');c.quantity(100);await c.identity('TAG');await c.confirm();
+  assert.equal(c.state.selectGroups,true);assert.equal(calls.filter(row=>row.method==='declare_output').length,0);
   await c.scan('CFG:SELECT:2');await c.scan('CFG:CMD:CONFIRM');await c.scan('CFG:CMD:CONFIRM');
-  const rows=calls.filter(row=>row.method==='declare_output');assert.equal(rows.length,1);assert.equal(rows[0].args.source_progress,'P2');assert.equal(rows[0].args.planned_batch,null);
+  const rows=calls.filter(row=>row.method==='declare_output');assert.equal(rows.length,1);assert.equal(rows[0].args.sources[0].source_progress,'P2');assert.equal(rows[0].args.planned_batch,null);
  });
  await test('binding setup exposes generic fields and allows expiry only for shared Dates',async()=>{
   const hooks={},updates=[],row={certificate_type:'PRINT',source_field:'printed_expiry',target_context:'Finished Stock Tag',target_field:'source_evidence'};

@@ -452,6 +452,7 @@ class BindingFixture(unittest.TestCase):
         insert=Mock(return_value=(Row(name="COMMAND"),True))
         result=dict(batch_values={"expiry_date":"2027-06-30"},resolved=[{"evidence":"proven"}])
         modules={
+            'cfg_kanban.services.production_completion':types.SimpleNamespace(receipt_quantities=lambda order,qty:dict(good_qty=qty,gross_qty=qty,loss_qty=0,evidence_hash=None)),
             'cfg_kanban.services.output_declarations':types.SimpleNamespace(receipt_plan=lambda *a:[],adopt=lambda *a:{'adopted':0},installed=lambda:False),
             'cfg_kanban.services.operation_material_runs':types.SimpleNamespace(material_run_settlement_context=lambda *a:{'At Job Card End':[],'At Work Order Manufacture Receipt':[]},adopt_material_run_draws=lambda *a:{'adopted':0}),
             'cfg_kanban.services.wip_bin_loads':types.SimpleNamespace(manufacture_receipt_wip_bin_readiness=lambda *a:{'ready':True}),

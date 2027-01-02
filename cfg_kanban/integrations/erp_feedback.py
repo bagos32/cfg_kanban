@@ -492,7 +492,7 @@ def reconcile_physical_production_cycle(
     if not cycle.work_order:
         return {"completed": False, "reason": "Cycle has no effective Work Order"}
     work_order = frappe.db.get_value(
-        "Work Order", cycle.work_order, ["name", "docstatus", "status"], as_dict=True
+        "Work Order", cycle.work_order, ["name", "docstatus", "status", "process_loss_qty"], as_dict=True
     )
     from cfg_kanban.services.production_short_close import closure_qty
     short_close_qty = closure_qty(cycle, work_order) if work_order else None
@@ -555,7 +555,14 @@ def reconcile_physical_production_cycle(
     received_qty = _submitted_finished_goods_qty(
         cycle.name, cycle.work_order, cycle.item_code
     )
-    required_qty = (short_close_qty if short_close_qty is not None else
+    reject_good_qty = None
+    if short_close_qty is None and flt(work_order.get("process_loss_qty")) > 0.000001:
+        from cfg_kanban.services.production_completion import closure_good_qty
+        try:
+            reject_good_qty = closure_good_qty(cycle, frappe.get_doc("Work Order", cycle.work_order), received_qty)
+        except frappe.ValidationError as error:
+            return {"completed":False,"reason":str(error)}
+    required_qty = (short_close_qty if short_close_qty is not None else reject_good_qty if reject_good_qty is not None else
                     flt(cycle.effective_cycle_qty or cycle.planned_qty))
     if received_qty + 0.000001 < required_qty:
         return {
@@ -855,6 +862,8 @@ def validate_stock_entry(doc, method=None):
     if doc.get("cfg_kanban_cycle") and doc.get("purpose") == "Manufacture":
         from cfg_kanban.services.certificate_bindings import validate_submission
         validate_submission(doc)
+    from cfg_kanban.services.production_completion import validate_receipt as validate_reject_receipt
+    validate_reject_receipt(doc)
     from cfg_kanban.services.output_declarations import validate_receipt
     validate_receipt(doc)
     from cfg_kanban.services.production_trace import validate_stock_entry_trace
