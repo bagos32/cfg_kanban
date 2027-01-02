@@ -37,8 +37,9 @@ def enable_operation_scoped_consumption_validation(entry):
     cannot post its own consumption until downstream Moulding is complete.
 
     CFG Kanban narrows only this one validation for entries carrying its audited Job Card link.
-    The owning Job Card must already be submitted and completed for the required quantity. No
-    downstream Job Card is consulted. All other native Stock Entry validation and submission
+    The owning Job Card must already be submitted and completed for the required quantity.
+    Recorded reject evidence may account for native process loss; inferred missing work cannot.
+    No downstream Job Card is consulted. All other native Stock Entry validation and submission
     behaviour remains in force.
     """
     if (entry.doctype != "Stock Entry"
@@ -61,9 +62,17 @@ def enable_operation_scoped_consumption_validation(entry):
         work_order = frappe.get_doc("Work Order", doc.work_order)
         required_qty = flt(doc.fg_completed_qty) + flt(work_order.produced_qty)
         completed_qty = flt(job.total_completed_qty)
-        if completed_qty + TOLERANCE < required_qty:
+        from cfg_kanban.services.production_completion import job_balance
+        completion = job_balance(job)
+        if completion["loss_qty"] > TOLERANCE and not completion["ready"]:
+            frappe.throw(completion["reason"])
+        verified_loss = completion["loss_qty"] if completion["ready"] else 0
+        # This is a processed-work gate only. Keep actual input consumption, native
+        # quantities and targets unchanged, and re-read the proof on save/submit.
+        if completed_qty + verified_loss + TOLERANCE < required_qty:
             frappe.throw(
-                f"Job Card {job.name} has completed {completed_qty} of {required_qty}; "
+                f"Job Card {job.name} accounts for {completed_qty} good + "
+                f"{verified_loss} verified loss of {required_qty}; "
                 "post the owning operation progress before consuming its WIP Bin"
             )
 

@@ -32,6 +32,11 @@ source progress references are counted once. Native automatically inferred loss 
 Kanban reject evidence remains incomplete. Invalid or unowned progress and unsigned corrections
 require controlled review.
 
+The operation-owned native consumption validator also uses this verified balance. It runs while
+creating/saving the consumption Draft and again before native submission, including Skip-WIP
+Material Run settlement and controlled WIP-bin consumption. The gate counts **99 good + 1 verified
+loss** against 100 processed; it does not change actual input quantities or manufacture stock.
+
 The Manufacture dialog continues to ask for **Accepted Finished Quantity**. For this case that is
 **99**, while the native ERP header is **100 gross**, with **1 process loss** and **99 actual finished
 stock**. The app uses the native mapper with the correct gross quantity and verifies its result;
@@ -102,6 +107,21 @@ contract. This is source-method verification, not a substitute for native Bench 
 The source quantities above were supplied by the owner. Verify current saved state again before
 acting if other operators or documents have changed since diagnosis. A failed submission preserves
 the Draft for review; it does not justify creating another receipt.
+
+### If consumption Draft creation showed “has completed 99.0 of 100.0”
+
+This was a second validation gap in the native operation-owned consumption check, after the Job
+Card had already passed its Submitted/Completed check. The follow-up fix replaces that good-only
+comparison with the same verified good/reject balance used elsewhere. It retains ownership,
+submission, native permissions, required processed quantity and stock/tag checks.
+
+After the owner deploys this follow-up to dev, hard-refresh and rescan the main Production Card.
+Keep PO-JOB13066 completed and KPR-00229/00230/00231 unchanged. Return to **Settle Material Runs**
+or the same consumption preparation action that failed. If an existing Draft is listed, review and
+continue it; otherwise create the Draft again. Review the original adopted input tags and actual
+consumption, submit that entry, then continue with the **99-good Manufacture receipt** above.
+Do not report another good piece or reject, reduce the target, or use unproduced Short Close to
+work around this error.
 
 ## Supported boundaries
 

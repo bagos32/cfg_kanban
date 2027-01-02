@@ -4,7 +4,7 @@ import importlib.util
 import json
 from pathlib import Path
 import sys
-from types import ModuleType
+from types import MethodType, ModuleType
 import unittest
 from unittest.mock import Mock, patch
 
@@ -76,6 +76,19 @@ class TestRejectCompletion(unittest.TestCase):
         self.order.produced_qty=sum(e['items'][0].transfer_qty for e in self.entries)
         self.order.process_loss_qty=sum(e.process_loss_qty for e in self.entries)
         self.order.status='Completed' if self.order.produced_qty+self.order.process_loss_qty==100 else 'In Process'
+
+    def consumption_entry(self):
+        return Row(doctype='Stock Entry',name=None,company='A',purpose='Material Consumption for Manufacture',
+            work_order=self.order.name,docstatus=0,cfg_kanban_controlled=1,cfg_kanban_cycle='CYCLE',
+            cfg_kanban_job_card=self.job.name,fg_completed_qty=100,
+            items=[Row(name='RAW-ROW',item_code='RAW',s_warehouse='WIP',t_warehouse=None,
+                qty=80,transfer_qty=80,conversion_factor=1,stock_uom='Kg')])
+
+    def bind_consumption_validator(self,entry):
+        ns=functions('services/wip_bin_loads.py',['enable_operation_scoped_consumption_validation'],dict(
+            frappe=self.f,flt=self.utils.flt,TOLERANCE=0.000001,MethodType=MethodType,
+            _purpose=lambda doc:doc.purpose))
+        return ns['enable_operation_scoped_consumption_validation'](entry)
 
     def test_99_good_one_recorded_reject_balances_unchanged_100(self):
         self.job.docstatus=0;self.job.status='Work In Progress'
@@ -353,6 +366,117 @@ class TestRejectCompletion(unittest.TestCase):
         self.assertFalse(first['duplicate']);self.assertTrue(retry['duplicate'])
         self.assertEqual(saved,{'operator-progress:EXEC:SAME-SCAN':'REJECT-REPORT'})
         report.assert_called_once();insert.assert_called_once();execute.assert_called_once()
+
+    def test_consumption_native_validator_accepts_verified99_plus_loss1_without_changing_inputs(self):
+        entry=self.consumption_entry();self.bind_consumption_validator(entry)
+        before=(self.order.qty,self.order.produced_qty,self.order.process_loss_qty,self.job.total_completed_qty,
+            self.job.process_loss_qty,entry.fg_completed_qty,entry['items'][0].transfer_qty)
+        for i in range(2):entry.check_if_operations_completed()
+        self.assertEqual(before,(self.order.qty,self.order.produced_qty,self.order.process_loss_qty,self.job.total_completed_qty,
+            self.job.process_loss_qty,entry.fg_completed_qty,entry['items'][0].transfer_qty))
+        self.assertFalse(self.event.called)
+
+    def test_consumption_validator_refuses_inferred_or_mismatched_rejects(self):
+        entry=self.consumption_entry();self.bind_consumption_validator(entry)
+        for reject,processed in [(0,99),(2,101)]:
+            self.rows[0].reject_qty=reject;self.rows[0].processed_qty=processed
+            with self.subTest(reject=reject),self.assertRaisesRegex(ValueError,'recorded Kanban'):
+                entry.check_if_operations_completed()
+
+    def test_consumption_validator_keeps_owning_job_and_submission_checks(self):
+        entry=self.consumption_entry();self.bind_consumption_validator(entry)
+        for key,value in [('work_order','OTHER'),('docstatus',2),('docstatus',0),('status','Work In Progress')]:
+            old=self.job[key];self.job[key]=value
+            with self.subTest(key=key,value=value),self.assertRaises(ValueError):entry.check_if_operations_completed()
+            self.job[key]=old
+
+    def test_consumption_validator_keeps_full_good_path_and_ignores_downstream_work(self):
+        self.job.total_completed_qty=100;self.job.process_loss_qty=0
+        self.jobs.append(Row(name='DOWNSTREAM',work_order=self.order.name,docstatus=0,status='Open'))
+        entry=self.consumption_entry();self.bind_consumption_validator(entry);entry.check_if_operations_completed()
+        self.f.get_all.assert_not_called()
+
+    def test_consumption_validator_cannot_cover_more_than_verified_processed_work(self):
+        entry=self.consumption_entry();entry.fg_completed_qty=101;self.bind_consumption_validator(entry)
+        with self.assertRaises(ValueError):entry.check_if_operations_completed()
+        self.assertEqual(entry['items'][0].transfer_qty,80)
+
+    def test_consumption_validator_retains_existing_received_quantity_in_required_basis(self):
+        self.order.produced_qty=25
+        entry=self.consumption_entry();entry.fg_completed_qty=75;self.bind_consumption_validator(entry)
+        entry.check_if_operations_completed()
+        entry.fg_completed_qty=76
+        with self.assertRaises(ValueError):entry.check_if_operations_completed()
+
+    def test_consumption_validator_does_not_override_unrelated_native_entries(self):
+        for key,value in [('cfg_kanban_controlled',0),('cfg_kanban_job_card',None),('work_order',None),
+                ('purpose','Manufacture'),('purpose','Material Transfer for Manufacture')]:
+            entry=self.consumption_entry();entry[key]=value;native=Mock();entry.check_if_operations_completed=native
+            self.bind_consumption_validator(entry);entry.check_if_operations_completed()
+            native.assert_called_once()
+        self.f.get_all.assert_not_called()
+
+    def test_consumption_validator_rereads_progress_before_native_submit(self):
+        entry=self.consumption_entry();self.bind_consumption_validator(entry);entry.check_if_operations_completed()
+        self.rows[0].reject_qty=0;self.rows[0].processed_qty=99
+        with self.assertRaisesRegex(ValueError,'recorded Kanban'):entry.check_if_operations_completed()
+        self.assertEqual(entry.docstatus,0);self.assertEqual(self.order.produced_qty,0)
+
+    def test_wip_draft_and_submit_gateways_validate99_plus1_and_submit_once(self):
+        self.order.skip_transfer=0;self.order.transfer_material_against='Job Card'
+        entry=self.consumption_entry();mapper=ModuleType('erpnext.manufacturing.doctype.work_order.work_order')
+        mapper.make_stock_entry=Mock(return_value=entry)
+        bins=ModuleType('cfg_kanban.services.wip_bin_loads')
+        bins.enable_operation_scoped_consumption_validation=self.bind_consumption_validator
+        bins.finalize_wip_bin_consumption_entry=lambda name:entry
+        self.f.get_doc.side_effect=lambda dt,name=None:dt if isinstance(dt,Row) else self.job if dt=='Job Card' else self.order if dt=='Work Order' else entry
+        def insert(**kwargs):
+            entry.check_if_operations_completed();entry.name='CONSUMPTION';return entry
+        def submit():
+            entry.check_if_operations_completed();entry.docstatus=1
+        entry.insert=Mock(side_effect=insert);entry.submit=Mock(side_effect=submit)
+        ns=functions('integrations/erp_gateway.py',['create_production_material_consumption','submit_production_stock_entry'],dict(
+            frappe=self.f,flt=self.utils.flt,_set_wip_bin_consumption_items=Mock()))
+        command=Row(kanban_cycle='CYCLE',source_signal=None)
+        with patch.dict(sys.modules,{mapper.__name__:mapper,bins.__name__:bins}):
+            ns['create_production_material_consumption'](command,dict(work_order=self.order.name,
+                wip_bin_consumption=1,job_card=self.job.name,lines=[dict(item_code='RAW',source_warehouse='WIP',qty=80)]))
+            self.assertEqual(entry.docstatus,0)
+            for i in range(2):ns['submit_production_stock_entry'](command,{'stock_entry':entry.name})
+        entry.insert.assert_called_once_with(ignore_permissions=False);entry.submit.assert_called_once()
+        self.assertEqual(entry['items'][0].transfer_qty,80);self.assertEqual(self.order.qty,100)
+        self.assertEqual((self.order.produced_qty,self.order.process_loss_qty),(0,0))
+
+    def test_reported_skip_wip_draft_uses_before_validate_hook_and_original_three_reports(self):
+        self.rows=[Row(name=name,process_execution='EXEC',source='Operator',good_qty=good,reject_qty=reject,
+            processed_qty=processed,correction_request=None,adjustment_proposal=None) for name,good,reject,processed in
+            [('KPR-00229',20,0,20),('KPR-00230',29,1,30),('KPR-00231',50,0,50)]]
+        self.order.skip_transfer=1;self.order.transfer_material_against='Job Card'
+        entry=self.consumption_entry();entry.meta=Row(has_field=lambda field:True)
+        entry.set=lambda field,value:entry.__setitem__(field,[Row(r) for r in value] if field=='items' else value)
+        mapper=ModuleType('erpnext.manufacturing.doctype.work_order.work_order');mapper.make_stock_entry=Mock(return_value=entry)
+        runs=ModuleType('cfg_kanban.services.operation_material_runs');runs.material_run_settlement_context=lambda *args:{'At Job Card End':[]}
+        recovery=ModuleType('cfg_kanban.services.material_source_recovery');recovery.validate_settlement_draws=Mock();recovery.remap_approved_inputs=Mock()
+        bins=ModuleType('cfg_kanban.services.wip_bin_loads');bins.enable_operation_scoped_consumption_validation=self.bind_consumption_validator
+        self.f.db.exists.return_value=True
+        self.f.db.get_value.side_effect=lambda dt,*args,**kwargs:self.cycle if dt=='CFG Kanban Cycle' else None
+        self.f.get_doc.side_effect=lambda dt,name=None:dt if isinstance(dt,Row) else self.job if dt=='Job Card' else self.order
+        hook=functions('integrations/erp_feedback.py',['prepare_stock_entry'],dict(frappe=self.f,
+            _link_value=lambda value:value,_cycle=lambda doc:doc.cfg_kanban_cycle))['prepare_stock_entry']
+        def insert(**kwargs):
+            hook(entry);entry.check_if_operations_completed();entry.name='SKIP-WIP-CONSUMPTION';return entry
+        entry.insert=Mock(side_effect=insert);entry.submit=Mock()
+        ns=functions('integrations/erp_gateway.py',['create_production_material_consumption'],dict(
+            frappe=self.f,flt=self.utils.flt,_apply_confirmed_production_lines=Mock()))
+        with patch.dict(sys.modules,{m.__name__:m for m in (mapper,runs,recovery,bins)}):
+            result=ns['create_production_material_consumption'](Row(kanban_cycle='CYCLE',source_signal=None),
+                dict(work_order=self.order.name,job_card=self.job.name,
+                    lines=[dict(item_code='RAW',source_warehouse='WIP',qty=80)]))
+        self.assertEqual(result.name,'SKIP-WIP-CONSUMPTION');self.assertEqual(result.docstatus,0)
+        entry.insert.assert_called_once_with(ignore_permissions=False);entry.submit.assert_not_called()
+        self.assertEqual(result['items'][0].qty,80);self.assertEqual(result.fg_completed_qty,100)
+        self.assertEqual([r.name for r in self.rows],['KPR-00229','KPR-00230','KPR-00231'])
+        self.assertFalse(self.event.called);self.assertEqual(self.order.qty,100)
 
 
 if __name__=='__main__':unittest.main()

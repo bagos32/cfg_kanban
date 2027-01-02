@@ -42,6 +42,24 @@ No live Work Order, Job Card, progress, stock, permissions or server changes wer
 
 ## Native dev acceptance
 
+Follow-up regression: the reported consumption Draft failure was reproduced by executing the
+actual `enable_operation_scoped_consumption_validation` callback with 99 good / 1 loss / target
+100. The original callback raised the exact reported error. The fixed callback reuses
+`job_balance()` at validation time, including after a prepare/submit gap. Tests also exercise
+the actual Skip-WIP consumption gateway plus `prepare_stock_entry` before-validate hook, using
+the three existing KPR records, and the controlled WIP Draft/submit gateways. They verify unchanged
+actual input quantities and targets, no extra progress, submit-once behaviour, invalid/inferred
+loss rejection, exact owning Job Card/submitted state, prior received quantity in the required
+basis, unchanged unrelated native validation and no dependency on downstream operations.
+These are local adapters; the affected dev-site Draft preparation and submission still require
+native verification. No live records or server state were changed.
+
+Follow-up local results: **353 relevant Python tests passed**, including **38 focused
+reject-completion tests** (10 new native consumption validation/gateway regressions), and all
+**7 completion scanner/UI checks passed**. The original error was captured before the fix and
+the same callback succeeded after it. No frontend layout, command payload or scanner control
+was changed for this follow-up.
+
 | Test | Expected | Dev result |
 |---|---|---|
 | New 100-piece example, genuine 99 good / 1 reject | Submitted JC 99/1; targets 100 unchanged | Pending |
@@ -50,6 +68,7 @@ No live Work Order, Job Card, progress, stock, permissions or server changes wer
 | Native Company/Submit denial; Company-scoped Employee | Existing permissions apply; no terminal fallback | Pending |
 | Before-completion/FG-release QC, crew, material/stock gates | Native and Kanban blockers preserved | Pending |
 | At Job Card End actual consumption, then Manufacture | Actual inputs posted once; already posted use excluded | Pending |
+| Operation-owned consumption Draft: exact reported 99/1 case | Draft validation and submission accept verified 100 processed; input actuals unchanged | Pending |
 | Receipt-timed draws and output declarations | Exact original tags/bins adopted; 99 FG posted and activated | Pending |
 | Native header/row/WO check | Gross 100, loss 1, stock row 99; WO produced 99/loss 1/Completed | Pending |
 | Double Confirm / lost acknowledgment | No duplicate JC good, loss, input consumption or FG posting | Pending |
