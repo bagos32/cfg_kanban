@@ -67,7 +67,7 @@ class Fixture:
         self.stack.enter_context(patch.dict(sys.modules,{driver.__name__:driver,mobile.__name__:mobile,resolver.__name__:resolver}))
         self.auth=self.load('operator_auth');self.access=self.load('genealogy_access');self.graph=self.load('genealogy_graph')
         self.evidence=self.load('genealogy_evidence');self.cert=self.load('genealogy_certificate_evidence')
-        self.printing=self.load('genealogy_printing');self.overview=self.load('genealogy_overview');self.service=self.load('genealogy')
+        self.printing=self.load('genealogy_printing');self.overview=self.load('genealogy_overview');self.history=self.load('genealogy_history');self.service=self.load('genealogy')
 
     def close(self):self.stack.close()
     @staticmethod

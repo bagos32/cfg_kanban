@@ -134,3 +134,16 @@ def render_overview(data):
         '<h1>Material Genealogy — Current Overview</h1><p>Read-only current facts, not a lifetime report.</p>' +
         ''.join('<p>' + text(value) + '</p>' for value in notices) + summary + rows +
         '<p>ERPNext remains the stock authority. Pending declarations and certification holds do not release stock.</p></body></html>')
+
+
+def render_history(data):
+    facts = [('Root', data.get('root')), ('Selected fill', data.get('episode') or 'Current identity'),
+        ('Section', data.get('title')), ('Page', (data.get('pagination') or {}).get('page')),
+        ('Filters', data.get('filters')), ('Generated', data.get('generated_on')), ('Scope', data.get('print_scope'))]
+    summary = '<table>' + ''.join('<tr><th>' + text(label) + '</th><td>' + cell(value) + '</td></tr>' for label, value in facts) + '</table>'
+    body = table('history', data.get('title'), data.get('columns') or [], data.get('rows') or [])
+    return ('<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">'
+        '<title>Genealogy History Page</title><style>@page{size:A4 landscape;margin:12mm}body{font:11px Arial}'
+        'table{width:100%;border-collapse:collapse;margin:10px 0}td,th{border:1px solid #bbb;padding:5px;vertical-align:top}'
+        'thead{display:table-header-group}</style></head><body><h1>Genealogy History Page</h1>' + summary + body +
+        '<p>Bounded authorized selection, not a complete lifetime report. Further pages or restricted evidence may exist.</p></body></html>')

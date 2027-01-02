@@ -11,7 +11,7 @@ function fixture(){
  return {state,client};
 }
 const overview=(name='HU-A')=>({view:'overview',authenticated:true,erp_user:'terminal',scope_stamp:'SCOPE',focus:{name,visible_code:'TAG-'+name},current_contents:{items:[],page:1},recent_activity:{items:[]}});
-const full=()=>({...overview(),view:undefined,relationships:[],pagination:{}});
+const full=()=>({...overview(),view:'history',root:'HU-A',section:'timeline',filters:{all_dates:true},rows:[{name:'EVENT'}],page_token:'PAGE',pagination:{page:1,next:'NEXT'}});
 async function load(fx){const p=fx.client.scan('TAG-A');fx.state.requests.at(-1).resolve(overview());await p;}
 test('normal scan uses only the overview endpoint and keeps operator credential in POST args',async()=>{
  const fx=fixture();await load(fx);assert.equal(fx.state.requests.length,1);
@@ -30,10 +30,23 @@ test('rapid second scan aborts when possible and rejects a late older result',as
  assert.equal(fx.state.aborts,1);fx.state.requests[1].resolve(overview('SECOND'));await second;
  fx.state.requests[0].resolve(overview('FIRST'));await first;assert.equal(fx.client.data.focus.name,'SECOND');
 });
-test('expired displayed facts clear protected data while scanner retry and operator credential remain',async()=>{
- const fx=fixture();await load(fx);fx.state.time+=60000;await fx.client.check();
- assert.equal(fx.client.data,null);assert.equal(fx.client.canRefresh,true);assert.equal(fx.state.token,'OP-A');
- assert.equal(fx.state.statuses.at(-1).state,'expired');assert.equal(fx.state.requests.length,1);
+test('60-second freshness revalidates current facts without blanking or removing credentials',async()=>{
+ const fx=fixture();await load(fx);fx.state.time+=60000;const before=fx.state.cleared.length,p=fx.client.check();
+ fx.state.requests.at(-1).resolve({erp_user:'terminal',authenticated:true,scope_stamp:'SCOPE'});await new Promise(setImmediate);
+ assert.ok(fx.client.data);assert.equal(fx.state.requests.at(-1).args.passive,1);
+ fx.state.requests.at(-1).resolve(overview());await p;
+ assert.ok(fx.client.data);assert.equal(fx.state.cleared.length,before);assert.equal(fx.state.token,'OP-A');
+});
+test('background refresh preserves the exact history page and passively rechecks it',async()=>{
+ const fx=fixture();await load(fx);let p=fx.client.investigate(null,{section:'timeline',filters:{all_dates:true}});fx.state.requests.at(-1).resolve(full());await p;
+ fx.state.time+=60000;p=fx.client.check();fx.state.requests.at(-1).resolve({erp_user:'terminal',authenticated:true,scope_stamp:'SCOPE'});await new Promise(setImmediate);
+ fx.state.requests.at(-1).resolve(overview());await new Promise(setImmediate);
+ assert.match(fx.state.requests.at(-1).method,/get_genealogy_history$/);assert.equal(fx.state.requests.at(-1).args.cursor,'PAGE');assert.equal(fx.state.requests.at(-1).args.passive,1);
+ fx.state.requests.at(-1).resolve(full());await p;assert.equal(fx.client.details.page_token,'PAGE');
+});
+test('network interruption at stale boundary clears facts with an explicit reason and retains retry',async()=>{
+ const fx=fixture();await load(fx);fx.state.time+=60000;const p=fx.client.check();fx.state.requests.at(-1).reject(new Error('Network interrupted'));await p;
+ assert.equal(fx.client.data,null);assert.equal(fx.client.canRefresh,true);assert.equal(fx.state.token,'OP-A');assert.match(fx.state.statuses.at(-1).message,/Unable to revalidate/);
 });
 test('scope revocation clears already displayed contents without native fallback',async()=>{
  const fx=fixture();await load(fx);const p=fx.client.check();fx.state.requests.at(-1).resolve({erp_user:'terminal',authenticated:true,scope_stamp:'REVOKED'});await p;
@@ -41,12 +54,12 @@ test('scope revocation clears already displayed contents without native fallback
 });
 test('technical authorization-check error also clears sensitive facts but does not pretend logout',async()=>{
  const fx=fixture();await load(fx);const p=fx.client.check();fx.state.requests.at(-1).reject(new Error('Network interrupted'));await p;
- assert.equal(fx.client.data,null);assert.equal(fx.client.canRefresh,true);assert.equal(fx.state.token,'OP-A');
+ assert.ok(fx.client.data);assert.equal(fx.client.canRefresh,true);assert.equal(fx.state.token,'OP-A');
  assert.equal(fx.state.errors.at(-1).meta.panel,'authorization');
 });
 test('Full Evidence is requested explicitly, using the exact authorized root',async()=>{
  const fx=fixture();await load(fx);const p=fx.client.investigate();
- assert.match(fx.state.requests.at(-1).method,/get_handling_unit_genealogy$/);assert.equal(fx.state.requests.at(-1).args.scan_value,'HU-A');
+ assert.match(fx.state.requests.at(-1).method,/get_genealogy_history$/);assert.equal(fx.state.requests.at(-1).args.handling_unit,'HU-A');
  fx.state.requests.at(-1).resolve(full());await p;assert.ok(fx.client.details);assert.equal(fx.client.data.view,'overview');
 });
 test('technical Full Evidence failure retains fresh overview and offers panel retry',async()=>{
@@ -111,7 +124,7 @@ test('Cancel clears pending protected requests and cannot be undone by a late re
 test('new command labels have global routes, production dispatch, catalogue and help',()=>{
  const root=path.join(__dirname,'..'),ui=require('../public/js/field_ui.js'),routes=[];global.frappe={set_route:(...a)=>routes.push(a)};
  const catalogue=fs.readFileSync(path.join(root,'api/operator.py'),'utf8'),production=fs.readFileSync(path.join(root,'cfg_kanban/page/kanban_operator/kanban_operator.js'),'utf8');
- for(const name of ['GENEALOGY_DETAILS','GENEALOGY_OVERVIEW']){
+ for(const name of ['GENEALOGY_DETAILS','GENEALOGY_OVERVIEW','GENEALOGY_HISTORY','GENEALOGY_FILTERS','GENEALOGY_SEARCH','GENEALOGY_ALL_DATES','GENEALOGY_TODAY','GENEALOGY_7_DAYS','GENEALOGY_30_DAYS','GENEALOGY_CLEAR_FILTERS','GENEALOGY_INSPECT','GENEALOGY_CONTAINER']){
   assert.equal(ui.command('CFG:CMD:'+name,{}),true);assert.deepEqual(routes.at(-1),['material-genealogy']);
   assert.ok(catalogue.includes('CFG:CMD:'+name));assert.ok(production.includes("'"+name+"'"));
  }

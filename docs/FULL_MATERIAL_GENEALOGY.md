@@ -1,5 +1,8 @@
 # Full Material Genealogy — native and Employee-bound Stock Users and Drivers
 
+> Current UI update: [G2 paged History](GENEALOGY_G2_PAGED_HISTORY.md) replaces the Explorer's former full-graph load and hard sixty-second blanking. The original G1/audit history below is retained. Native G2 acceptance remains pending.
+
+
 Implemented 31 December 2026. Native ERPNext/Frappe v15 and kiosk acceptance remain pending;
 no live permissions, sessions, stock or ERP records were changed during development.
 

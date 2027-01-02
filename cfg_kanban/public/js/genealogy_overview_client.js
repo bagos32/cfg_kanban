@@ -1,8 +1,8 @@
-/* Current-state transport. The legacy graph is requested only by investigate(). */
+/* Current state and bounded history transport. No full graph from this Page. */
 (function(root,factory){
- const legacy=typeof module==='object'&&module.exports?require('./genealogy_client.js'):root.cfg_genealogy_client;
- const api=factory(legacy);if(typeof module==='object'&&module.exports)module.exports=api;else root.cfg_genealogy_overview_client=api;
-})(typeof window==='undefined'?globalThis:window,function(legacy){
+ const history=typeof module==='object'&&module.exports?require('./genealogy_history_client.js'):root.cfg_genealogy_history_client;
+ const api=factory(history);if(typeof module==='object'&&module.exports)module.exports=api;else root.cfg_genealogy_overview_client=api;
+})(typeof window==='undefined'?globalThis:window,function(history){
  'use strict';
  const BASE='cfg_kanban.services.genealogy.';
  function create(options){
@@ -16,7 +16,7 @@
    serial++;request?.abort?.();request=null;data=null;detailsData=null;loadedAt=0;
    contentCursor=null;contentPages=[null];contentPage=0;
    if(!remember)last=null;
-   clearing=true;details.clear();clearing=false;options.clear(message);
+   clearing=true;details.clear(remember);clearing=false;options.clear(message);
   }
   function accept(value){
    if(value?.erp_user&&value.erp_user!==options.user()){
@@ -31,18 +31,18 @@
   }
   function fail(error,panel='overview'){
    if(panel==='overview'||permissionError(error)||!data||now()-loadedAt>=60000){clear('',true);status('error','Read failed. Refresh or scan again to recheck access.');}
-   else status('error',panel==='details'?'Full Evidence failed. Current overview remains fresh. Retry Full Evidence.':
+   else status('error',panel==='details'?'History page failed. Current overview remains fresh. Search / Apply retries the selected page.':
     panel==='print'?'Print failed. Current overview remains fresh. Retry Print.':'Reference could not be opened. Current overview remains fresh.',panel);
    options.error(error,{panel,retained:!!data});
   }
-  const details=legacy.create({...options,
-   clear(message){detailsData=null;if(clearing)return;options.details?.(null);if(message)status('expired',message,'details');},
-   context(value){if(value.sections)options.context?.(value);},
-   data(value){
+  const details=history.create({...options,root:()=>data?.focus?.name||null,
+   clear(meta){detailsData=null;if(clearing)return;options.details?.(null,{...meta,history:!!details.query});},
+   data(value,meta){
     if(!active(detailsVersion,key)||!data)return;
     if(value.scope_stamp!==data.scope_stamp){clear('Genealogy authorization changed. Refresh the identity.',true);return;}
-    detailsData=value;options.details?.(value);status('ready','Explicit Full Evidence loaded. This is the existing bounded investigation.','details');
-   },error(error){if(active(detailsVersion,key))fail(error,'details');}
+    detailsData=value;options.details?.(value,meta);
+    if(!meta?.passive)status('ready','History page loaded. Further evidence is available in separate pages.','details');
+   },error(error,meta){if(active(detailsVersion,key))fail(error,meta?.panel||'details');}
   });
   async function start(){
    const version=serial,expected=identity();key=expected;
@@ -89,10 +89,10 @@
    const root=data.focus.name;contentPage=index;
    return scan(null,root,cursor,true);
   }
-  async function investigate(cursor=null){
+  async function investigate(cursor=null,values={}){
    if(!data?.focus)return null;
-   detailsVersion=serial;status('loading','Loading explicit Full Evidence. Current overview remains visible.','details');
-   return details.scan(cursor?null:data.focus.name,cursor,data.focus.name);
+   detailsVersion=serial;status('loading','Loading the selected history page. Current overview remains visible.','details');
+   return details.open(data.focus.name,values,cursor);
   }
   function overview(){
    details.clear();detailsData=null;options.details?.(null);status(data?'ready':'expired',
@@ -128,23 +128,38 @@
   async function check(){
    if(!options.active()){if(data)clear();return;}
    if(key&&key!==identity()){clear('Operator or ERP login changed. Identify the current operator.');context=null;key=identity();return start();}
-   if(data&&now()-loadedAt>=60000){clear('Displayed facts expired. Refresh to recheck authorization and live contents.',true);
-    status('expired','Displayed facts expired. Your operator credential has not been removed. Refresh or scan again.');return;}
    if(!data||polling)return;
    polling=true;const version=serial,expected=identity(),stamp=data.scope_stamp;
    try{
     const result=await options.call(BASE+'get_genealogy_access_context',{
      handling_unit:data.focus?.name,operator_session_token:options.token()||null});
-    if(active(version,expected)&&accept(result)&&(!result.authenticated||result.scope_stamp!==stamp)){
+    if(!active(version,expected)||!accept(result))return;
+    if(!result.authenticated||result.scope_stamp!==stamp){
      clear('Genealogy authorization changed. Refresh or identify the operator.',true);
-     status('expired','Authorization changed. Protected facts were cleared. Refresh to recheck access.');
+     status('expired','Authorization changed. Protected facts were cleared. Refresh to recheck access.');return;
     }
-   }catch(error){if(active(version,expected)){clear('',true);status('error','Authorization check interrupted. Refresh to recheck access.');options.error(error,{panel:'authorization',retained:false});}}
+    if(now()-loadedAt>=60000){
+     const args={operator_session_token:options.token()||null,passive:1};
+     if(data.focus?.name)args.handling_unit=data.focus.name;else if(last?.rootName)args.handling_unit=last.rootName;else args.scan_value=last?.scanValue;
+     if(contentCursor)args.content_cursor=contentCursor;
+     const fresh=await options.call(BASE+'get_handling_unit_overview',args);
+     if(!active(version,expected)||!accept(fresh))return;
+     if(fresh.scope_stamp!==stamp){clear('Authorization changed. Refresh the identity.',true);return;}
+     data=fresh;loadedAt=now();contentCursor=fresh.current_contents?.refresh_cursor||contentCursor;
+     options.data(fresh,{passive:true,preserveView:true});
+    }
+    if(details.needsRefresh)await details.revalidate();
+   }catch(error){if(active(version,expected)){
+    const stale=!data||now()-loadedAt>=60000;
+    if(permissionError(error)||stale)clear('',true);
+    status('error',stale?'Unable to revalidate displayed facts. Refresh this identity to retry.':'Access check interrupted; retrying. Current facts remain visible while fresh.');
+    options.error(error,{panel:'authorization',retained:!!data});
+   }}
    finally{polling=false;}
   }
   return {start,scan,refresh,pageContents,investigate,overview,print,reference,check,clear,
    get data(){return data;},get context(){return context;},get details(){return detailsData;},
-   get canPreviousContents(){return contentPage>0;},get canRefresh(){return !!last;}};
+   get historyQuery(){return details.query;},get canPreviousContents(){return contentPage>0;},get canRefresh(){return !!last;}};
  }
  return {create};
 });

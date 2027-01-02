@@ -89,17 +89,58 @@ def get_genealogy_access_context(operator_session_token=None, handling_unit=None
     if handling_unit:
         _resolve_root(reader, handling_unit=handling_unit)
     from cfg_kanban.services.genealogy_printing import TABLES
+    from cfg_kanban.services.genealogy_history import sections
     return dict(reader.public(), authenticated=True, scope_stamp=reader.scope_stamp(),
-                sections=[{'key': key, 'title': title, 'columns': columns} for key, title, columns in TABLES])
+                sections=[{'key': key, 'title': title, 'columns': columns} for key, title, columns in TABLES], history_sections=sections())
 
 
 @frappe.whitelist(methods=['POST'])
 def get_handling_unit_overview(scan_value=None, handling_unit=None, operator_session_token=None,
-                               content_cursor=None):
+                               content_cursor=None, passive=0):
     from cfg_kanban.services.genealogy_overview import build
-    reader = Reader(operator_session_token, touch_activity=True)
+    reader = Reader(operator_session_token, touch_activity=not cint(passive))
     identity, root = _resolve_root(reader, scan_value, handling_unit)
     return build(reader, identity, root, content_cursor)
+
+
+@frappe.whitelist(methods=['POST'])
+def get_genealogy_history(handling_unit, section='timeline', filters=None, episode=None,
+                          cursor=None, page_size=None, operator_session_token=None, passive=0):
+    from cfg_kanban.services.genealogy_history import build
+    reader = Reader(operator_session_token, touch_activity=not cint(passive))
+    _identity, root = _resolve_root(reader, handling_unit=identity_text(handling_unit))
+    if not root:
+        deny('This registered identity has no activated stock history.')
+    return build(reader, root, section, filters, episode, cursor, page_size)
+
+
+@frappe.whitelist(methods=['POST'])
+def get_genealogy_history_print(handling_unit, section='timeline', filters=None, episode=None,
+                                cursor=None, page_size=None, operator_session_token=None):
+    from cfg_kanban.services.genealogy_history import build
+    from cfg_kanban.services.genealogy_printing import render_history
+    reader = Reader(operator_session_token, touch_activity=True)
+    _identity, root = _resolve_root(reader, handling_unit=identity_text(handling_unit))
+    if not root:
+        deny('This registered identity has no activated stock history.')
+    data = build(reader, root, section, filters, episode, cursor, page_size)
+    return dict(reader.public(), html=render_history(data), scope_stamp=data['scope_stamp'])
+
+
+@frappe.whitelist(methods=['POST'])
+def open_genealogy_history_reference(handling_unit, reference_doctype, reference_name, section='timeline',
+                                      filters=None, episode=None, cursor=None, page_size=None, operator_session_token=None):
+    from cfg_kanban.services.genealogy_history import build
+    reader = Reader(operator_session_token, touch_activity=True)
+    if reader.terminal:
+        deny('Terminal genealogy references remain read-only in this Explorer; native ERP forms are not delegated.')
+    _identity, root = _resolve_root(reader, handling_unit=identity_text(handling_unit))
+    if not root:
+        deny('This registered identity has no activated stock history.')
+    data = build(reader, root, section, filters, episode, cursor, page_size)
+    if not _has_reference(data, reference_doctype, reference_name):
+        deny()
+    return dict(doctype=reference_doctype, name=reference_name, scope_stamp=data['scope_stamp'], erp_user=reader.user)
 
 
 @frappe.whitelist(methods=['POST'])

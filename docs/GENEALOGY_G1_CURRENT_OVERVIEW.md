@@ -1,5 +1,8 @@
 # Genealogy G1: live contents and five latest activities
 
+> Current UI update: [G2 paged History](GENEALOGY_G2_PAGED_HISTORY.md) replaces the Explorer's former full-graph load and hard sixty-second blanking. The original G1/audit history below is retained. Native G2 acceptance remains pending.
+
+
 Prepared for development testing, 2 January 2027. Native Bench and physical-scanner acceptance
 remain pending. Production has not been changed by this implementation.
 

@@ -22,11 +22,28 @@ def generate(destination):
         fx.put('CFG Kanban Container Content', 'CURRENT', container_handling_unit='AUDIT-TANK',
             content_handling_unit='HU-A', company='A', warehouse='WH-A', state='Loaded',
             item_code='FG', stock_uom='Nos', qty=50, loaded_on='2026-12-30 10:00:00')
-        for i in range(8):
+        for i in range(47):
             fx.put('CFG Kanban Handling Unit Quantity Ledger', 'RECENT-'+str(i),
                 source_handling_unit='HU-A', source_company='A', source_warehouse='WH-A',
                 item_code='FG', stock_uom='Nos', event_type='Production Consume', stock_qty=1,
                 posting_datetime='2026-12-31 09:00:00')
+        fx.production()
+        fx.certificates(extra_reports=45)
+        fx.put('CFG Kanban Container Content', 'PAST', container_handling_unit='AUDIT-TANK',
+            content_handling_unit='RAW-A', company='A', warehouse='WH-A', state='Unloaded',
+            item_code='RAW', stock_uom='Nos', qty=25, loaded_on='2026-12-25 10:00:00')
+        history={}
+        for section in fx.history.DEFINITIONS:
+            first=fx.service.get_genealogy_history(handling_unit='AUDIT-TANK',section=section)
+            pages=[first]
+            if first['pagination'].get('next'):
+                pages.append(fx.service.get_genealogy_history(handling_unit='AUDIT-TANK',section=section,cursor=first['pagination']['next']))
+            history[section]=pages
+        history['episode']=[fx.service.get_genealogy_history(handling_unit='AUDIT-TANK',episode='PAST',filters={'all_dates':1})]
+        fx.put('CFG Kanban Handling Unit Quantity Ledger','EXACT-OLD',source_handling_unit='HU-A',source_company='A',source_warehouse='WH-A',
+            posting_datetime='2020-01-01 10:00:00',event_type='Stock Adoption',reference_name='OLD-REFERENCE')
+        history['exact']=[fx.service.get_genealogy_history(handling_unit='AUDIT-TANK',filters={'exact_reference':'OLD-REFERENCE'})]
+        (destination/'history.json').write_text(json.dumps(history, default=str))
         context = fx.service.get_genealogy_access_context()
         full = fx.service.get_handling_unit_genealogy(handling_unit='AUDIT-TANK')
         (destination/'context.json').write_text(json.dumps(context, default=str))

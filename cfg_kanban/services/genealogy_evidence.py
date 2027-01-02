@@ -334,13 +334,19 @@ class Evidence:
 
     def production(self):
         marks = ','.join(['%s'] * len(self.units))
-        names = frappe.db.sql('select distinct parent from `tabCFG Kanban Material Trace Line` '
-            'where handling_unit in (' + marks + ") and status in ('Confirmed','Reversed') "
-            'order by parent limit %s offset %s', (*self.units, self.page_size + 1,
-                self.offsets.get('production_records', 0)), as_dict=True)
+        history_rows = getattr(self, 'history_rows', None)
+        if history_rows is not None:
+            names = []  # Already root-bound, filtered and limited by the history query.
+        else:
+            names = frappe.db.sql('select distinct parent from `tabCFG Kanban Material Trace Line` '
+                'where handling_unit in (' + marks + ") and status in ('Confirmed','Reversed') "
+                'order by parent limit %s offset %s', (*self.units, self.page_size + 1,
+                    self.offsets.get('production_records', 0)), as_dict=True)
         self.more['production_records'] = len(names) > self.page_size
         traces = self.rows(TRACE, ['company', 'status', 'purpose', 'stock_entry_reference', 'work_order', 'kanban_cycle'],
             {'name': ['in', [row.parent for row in names[:self.page_size]]]}) if names else []
+        if history_rows is not None and self.requested_section == 'production_records':
+            traces = history_rows
         result, cycles, trace_names = [], set(), set()
         for row in traces:
             data = self.project(row, ['name', 'company', 'status', 'purpose', 'stock_entry_reference', 'work_order', 'kanban_cycle'])
@@ -382,7 +388,7 @@ class Evidence:
             if unit.get('kanban_cycle') and self.reader.field(HU, unit, unit.inventory_company, 'kanban_cycle', self.contexts[unit.name]):
                 cycles.add(unit.kanban_cycle)
         jobs = self.page_rows('executions', execution_dt, ['kanban_cycle', 'operation', 'workstation', 'job_card', 'status', 'processed_qty', 'good_qty'],
-            {'kanban_cycle': ['in', sorted(cycles)]}) if cycles else []
+            {'kanban_cycle': ['in', sorted(cycles)]}) if cycles or getattr(self, 'requested_section', None) == 'executions' else []
         executions = []
         for row in jobs:
             company = self.company(row)
@@ -392,6 +398,8 @@ class Evidence:
                 executions.append(data)
         # Untagged rows are ERP-row evidence, never fabricated Handling Units.
         untagged = []
+        if history_rows is not None and self.requested_section == 'untagged_materials':
+            trace_names.update(row.parent for row in history_rows)
         for row in self.page_rows('untagged_materials', LINE, ['parent', 'direction', 'handling_unit', 'item_code', 'batch_no', 'warehouse', 'qty', 'stock_uom', 'status'],
                 {'parent': ['in', sorted(trace_names)], 'handling_unit': ['is', 'not set']}) if trace_names else []:
             if row.handling_unit:

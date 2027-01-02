@@ -123,7 +123,7 @@ def _next(reader, root, row, scope, page):
     token = secrets.token_urlsafe(32)
     frappe.cache.set_value(CURSOR_PREFIX + token, dict(root=root.name, binding=reader.binding(),
         scope=scope, revision=_revision(root), after=[str(row.loaded_on) if row.loaded_on else None, row.name],
-        page=page), expires_in_sec=60)
+        page=page), expires_in_sec=600)
     return token
 
 
@@ -177,7 +177,12 @@ def _contents(reader, root, scope, cursor=None):
     incomplete = incomplete or (any_loaded and not items)
     more = len(rows) > CONTENT_PAGE
     page = (current or {}).get('page', 1)
-    return dict(items=items, incomplete=incomplete, has_more=more,
+    refresh_cursor = None
+    if current:
+        refresh_cursor = secrets.token_urlsafe(32)
+        frappe.cache.set_value(CURSOR_PREFIX + refresh_cursor, dict(current, scope=scope,
+            binding=reader.binding(), revision=_revision(root)), expires_in_sec=600)
+    return dict(items=items, incomplete=incomplete, has_more=more, refresh_cursor=refresh_cursor,
         next_cursor=_next(reader, root, rows[CONTENT_PAGE - 1], scope, page + 1) if more else None,
         page=page, empty=not any_loaded), units
 

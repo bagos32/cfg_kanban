@@ -15,6 +15,9 @@ def _run_condition(names, codes):
 
 
 def _page(evidence, section, doctype, fields):
+    requested = getattr(evidence, 'requested_section', None)
+    if requested is not None:
+        return evidence.history_rows if requested == section else []
     names, codes = sorted(evidence.units), sorted(unit.handling_unit_id for unit in evidence.units.values())
     condition, params = _run_condition(names, codes)
     columns = [key for key in ['name', 'owner', *fields] if key in ('name', 'owner') or frappe.get_meta(doctype).has_field(key)]
@@ -34,6 +37,7 @@ def _page(evidence, section, doctype, fields):
 
 def pages(evidence):
     e, reader = evidence, evidence.reader
+    requested = getattr(e, 'requested_section', None)
     fields = ['handling_unit', 'inventory_company', 'certificate_type', 'certificate_set', 'certificate_code_snapshot',
         'certificate_name_snapshot', 'revision_snapshot', 'status', 'certified_qty', 'stock_uom', 'valid_from',
         'valid_until', 'issued_on', 'source_reference_doctype', 'source_reference_name', 'superseded_by', 'work_order', 'job_card', 'posting_stock_entry']
@@ -55,12 +59,12 @@ def pages(evidence):
         # A source certificate is an authorized reference, never raw inherited
         # source JSON. Its own Company/document scope is checked on every read.
         certificates.append(data)
-    for unit in e.units.values():
+    for unit in e.units.values() if requested is None else []:
         if unit.get('process_certificate_set') and reader.field(unit.doctype, unit, unit.inventory_company,
                 'process_certificate_set', e.contexts[unit.name]):
             sets.add((unit.process_certificate_set, unit.inventory_company))
     set_rows = []
-    for name, company in sorted(sets):
+    for name, company in sorted(sets) if requested is None else []:
         row = reader.doc('CFG Process Certificate Set', name)
         data = e.project(row, ['name', 'set_code', 'set_name', 'active', 'member_codes', 'created_on'], company) if row else None
         if data:

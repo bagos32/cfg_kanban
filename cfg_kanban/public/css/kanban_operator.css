@@ -401,7 +401,7 @@
 .cfg-genealogy-unused { border-left: 6px solid var(--orange-500); }
 
 /* Genealogy's normal scan stays small; all content/details remain scrollable. */
-.cfg-genealogy-current-scanner { position: sticky; top: var(--navbar-height, 60px); z-index: 12; box-shadow: 0 3px 10px rgba(0,0,0,.08); }
+.cfg-genealogy-current-scanner { background: var(--card-bg, #fff); position: sticky; top: var(--navbar-height, 60px); z-index: 12; box-shadow: 0 3px 10px rgba(0,0,0,.08); }
 .cfg-genealogy-current-scanner .cfg-genealogy-scan-row { grid-template-columns: minmax(180px, 1fr) repeat(3, auto); }
 .cfg-genealogy-current-scanner .genealogy-scan-input { width: 100%; min-width: 0; }
 .cfg-genealogy-scan-heading, .cfg-genealogy-current-item-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -1656,3 +1656,13 @@
 .cfg-mobile-panel .cfg-mobile-input-help.cfg-mobile-reason-required { display:block; }
 .cfg-mobile-panel .cfg-mobile-reason-help[hidden] { display:none; }
 .cfg-mobile-panel [data-cfg-print-field="reason"].cfg-mobile-reason-required textarea { border:2px solid #b45309; }
+
+/* G2 keeps one bounded evidence table and a compact, scanner-operable filter form. */
+.genealogy-history-filters {display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:16px 0;}
+.genealogy-history-filters label {display:flex;flex-direction:column;gap:4px;min-width:0;}
+.genealogy-history-filter-actions {display:flex;flex-wrap:wrap;gap:8px;align-items:end;}
+.cfg-genealogy-history .table-responsive {max-width:100%;overflow-x:auto;}
+.cfg-genealogy-history td {overflow-wrap:anywhere;}
+.cfg-genealogy-history .genealogy-inspect {margin:3px;}
+
+.cfg-genealogy-history .genealogy-loaded-episode {background:var(--green-50,#eaf8ef);border-left:4px solid var(--green-500,#29a56a);}

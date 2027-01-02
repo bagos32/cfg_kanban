@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset="utf-8"><title>Genealogy G1 browser checks</title><link rel="stylesheet" href="/style.css">
+<!doctype html><html><head><meta charset="utf-8"><title>Genealogy G2 browser checks</title><link rel="stylesheet" href="/style.css">
 <style>body{font:16px Arial;margin:20px;color:#182d46}.frappe-card{border:1px solid #ccd4dd;padding:16px;margin:12px 0}.cfg-genealogy-facts{display:flex;gap:16px;flex-wrap:wrap}.cfg-genealogy-facts>div{display:flex;flex-direction:column}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:5px}.btn{padding:8px}.cfg-genealogy-columns{display:flex;gap:12px}.cfg-genealogy-columns>section{flex:1}.genealogy-scan-input{width:350px}</style></head><body><main></main>
 <script>
 // Audit-only DOM/Frappe adapters. No site, credentials or production APIs.
@@ -15,7 +15,7 @@ class Query{
   if(this.nodes.some(n=>n.classList.contains('cfg-genealogy-result')))audit.render.push({htmlParseMs:performance.now()-start,responseToDomMs:performance.now()-audit.responseReady});return this;}
  text(value){if(value===undefined)return this.nodes[0]?.textContent;for(const n of this.nodes)n.textContent=value;return this;}
  empty(){for(const n of this.nodes)n.replaceChildren();return this;}
- on(event,fn){for(const n of this.nodes)n.addEventListener(event,fn);return this;}
+ on(event,fn){for(const n of this.nodes)for(const e of event.split(/\s+/))n.addEventListener(e,fn);return this;}
  val(value){if(value===undefined)return this.nodes[0]?.value;for(const n of this.nodes)n.value=value;return this;}
  trigger(event){for(const n of this.nodes){if(event==='focus')n.focus();else n.dispatchEvent(new Event(event));}return this;}
  select(){this.nodes[0]?.select?.();return this;}
@@ -32,7 +32,7 @@ window.frappe={pages:{'material-genealogy':{}},session:{user:'manager'},utils:{e
  set_route:(...route)=>{audit.route=route;audit.routeChanges.forEach(fn=>fn());if(route[0]==='material-genealogy')frappe.pages['material-genealogy'].on_page_show(audit.wrapper);},require:async()=>{},
  call:({method,args})=>{audit.calls.push({method,args});const controller=new AbortController();
   const promise=(async()=>{
-   if(method.endsWith('get_genealogy_access_context'))return {message:await(await fetch('/context.json')).json()};
+   if(method.endsWith('get_genealogy_access_context')){const message=await(await fetch('/context.json')).json();if(audit.revoked)message.scope_stamp='REVOKED';return {message};}
    if(method.endsWith('get_handling_unit_overview_print'))return {message:{erp_user:'manager',scope_stamp:audit.scope,html:'<html>Fresh authorized current overview</html>'}};
    if(method.endsWith('get_handling_unit_overview')){
     if(audit.failOverview)throw new Error('Synthetic overview timeout');
@@ -41,12 +41,16 @@ window.frappe={pages:{'material-genealogy':{}},session:{user:'manager'},utils:{e
     if(args.scan_value==='SECOND'||args.scan_value==='ROUTE-NEW'){message.focus.name=args.scan_value;message.focus.visible_code=args.scan_value;}
     audit.scope=message.scope_stamp;audit.responseReady=performance.now();return {message};
    }
-   if(method.endsWith('get_handling_unit_genealogy')){
+   if(method.endsWith('get_genealogy_history_print'))return {message:{erp_user:'manager',scope_stamp:audit.scope,html:'<html>Fresh authorized history page</html>'}};
+   if(method.endsWith('get_genealogy_history')){
     if(audit.failDetails)throw new Error('Synthetic detail timeout');
-    const message=await(await fetch('/full.json')).json();message.scope_stamp=audit.scope;return {message};
+    const bundle=await(await fetch('/history.json')).json(),section=args.episode?'episode':args.filters?.exact_reference?'exact':args.section||'timeline',pages=bundle[section];
+    const index=args.cursor===pages[0]?.pagination.next?1:args.cursor===pages[1]?.page_token?1:0;
+    const message=structuredClone(pages[index]||pages[0]);
+    message.root=args.handling_unit;message.section=args.section;message.scope_stamp=audit.scope;message.filters={...message.filters,...args.filters};audit.responseReady=performance.now();return {message};
    }
    throw new Error('Unexpected browser fixture API: '+method);
   })();promise.abort=()=>controller.abort();return promise;
  }};
-</script><script src="/client.js"></script><script src="/overview-client.js"></script><script src="/page.js"></script>
+</script><script src="/history-client.js"></script><script src="/overview-client.js"></script><script src="/page.js"></script>
 <script>audit.wrapper={};frappe.pages['material-genealogy'].on_page_load(audit.wrapper).then(()=>audit.ready=true).catch(e=>audit.error=String(e.stack||e));</script></body></html>

@@ -2,7 +2,7 @@ frappe.pages['material-genealogy'].on_page_load = async function(wrapper) {
  const page=frappe.ui.make_app_page({parent:wrapper,title:__('Material Genealogy Explorer'),single_column:true});
  const SESSION='cfg_kanban_operator_session';
  const state={data:null,details:null,sections:[],section:'contents',choices:null,choicePage:0,identifying:false,
-  view:'overview',status:null,routeKey:null,sync:null,syncVersion:0};
+  view:'overview',status:null,routeKey:null,sync:null,syncVersion:0,historySections:[],historySection:'timeline',historyFilters:{},episode:'',filterField:null,dateExplicit:false};
  const e=value=>frappe.utils.escape_html(String(value==null?'Unavailable':value)).replace(/"/g,'&quot;').replace(/'/g,'&#39;');
  const active=()=>frappe.get_route()[0]==='material-genealogy';
  const token=()=>{try{return localStorage.getItem(SESSION);}catch(_){return null;}};
@@ -17,12 +17,12 @@ frappe.pages['material-genealogy'].on_page_load = async function(wrapper) {
   <div class="genealogy-choices"></div><button class="btn btn-default genealogy-retry" hidden>${__('Refresh / Retry')}</button>
  </div>`).appendTo(page.main);
  const $result=$('<div class="cfg-genealogy-result mt-3"></div>').appendTo(page.main);
- function focus(){if(active()&&window.matchMedia('(min-width: 768px) and (hover: hover)').matches)setTimeout(()=>{
+ function focus(){if(document.activeElement?.matches?.('.genealogy-history-filters input,.genealogy-history-filters select'))return;if(active()&&window.matchMedia('(min-width: 768px) and (hover: hover)').matches)setTimeout(()=>{
   const input=$scanner.find('.genealogy-scan-input')[0];if(input&&active()){input.focus({preventScroll:true});input.select();}
  },40);}
  function message(value){$scanner.find('.genealogy-message').text(value);}
  function clear(value){state.data=null;state.details=null;state.choices=null;state.view='overview';
-  state.status=null;$result.empty();$scanner.find('.genealogy-choices').empty();
+  state.status=null;state.historyFilters={};state.episode='';state.filterField=null;state.dateExplicit=false;$result.empty();$scanner.find('.genealogy-choices').empty();
   $scanner.find('.genealogy-retry').prop('hidden',!(value&&client?.canRefresh));
   $scanner.find('.genealogy-message').attr('data-state','idle');message(value||__('Scanner ready'));}
  function setStatus(value){state.status=value;
@@ -38,13 +38,13 @@ frappe.pages['material-genealogy'].on_page_load = async function(wrapper) {
  }
  function call(method,args){const request=frappe.call({method,args});const result=Promise.resolve(request).then(r=>r.message);
   if(typeof request?.abort==='function')result.abort=()=>request.abort();return result;}
- await frappe.require('/assets/cfg_kanban/js/genealogy_client.js');
+ await frappe.require('/assets/cfg_kanban/js/genealogy_history_client.js');
  await frappe.require('/assets/cfg_kanban/js/genealogy_overview_client.js');
  client=window.cfg_genealogy_overview_client.create({call,token,user:()=>frappe.session.user,active,clear,error,status:setStatus,
-  context(value){state.identifying=value.authenticated===false;if(value.sections)state.sections=value.sections;
+  context(value){state.identifying=value.authenticated===false;if(value.sections)state.sections=value.sections;if(value.history_sections)state.historySections=value.history_sections;
    $scanner.find('.genealogy-identity').text(value.operator_required?(value.employee?__('Employee: {0}',[value.employee]):__('Scan your operator QR before stock tags.')):__('Native ERPNext read permissions'));
-  },data(value){state.data=value;state.view='overview';state.section='contents';render();focus();},
-  details(value){state.details=value;if(value)state.view='details';else state.view='overview';if(state.data)render();},
+  },data(value,meta={}){state.data=value;if(!meta.preserveView){state.view='overview';state.section='contents';}render(meta.passive);if(!meta.passive)focus();},
+  details(value,meta={}){state.details=value;if(value){state.view='details';if(!meta.passive){state.historySection=value.section;state.episode=value.episode||'';state.historyFilters={...value.filters};}}else state.view=meta.history?'details':'overview';if(state.data)render(meta.passive);},
   openPrint:()=>window.open('','_blank'),openReference:value=>frappe.set_route('Form',value.doctype,value.name)
  });
  function reference(value){if(!value)return '<span class="text-muted">—</span>';
@@ -58,23 +58,11 @@ frappe.pages['material-genealogy'].on_page_load = async function(wrapper) {
   if(typeof value==='object'){
    if(value.restricted)return e(value.label||value.visible_code||__('Restricted Company segment'));
    if(value.doctype)return reference(value);
-   if(value.visible_code)return e(value.visible_code);
+   if(value.visible_code)return value.name?`<button class="btn btn-link open-unit" data-code="${e(value.name)}">${e(value.visible_code)}</button>`:e(value.visible_code);
    return Object.entries(value).map(([key,item])=>`${e(key)}: ${cell(item)}`).join('<br>');
   }
   return e(value);
  }
- function cards(title,rows){return `<section class="frappe-card"><h3>${__(title)}</h3>${(rows||[]).map(row=>row.restricted?
-  `<div class="alert alert-warning">${e(row.visible_code)} · ${__('Details restricted; this is not an alternate Stock Tag.')}</div>`:
-  `<button class="btn btn-default open-unit" data-code="${e(row.visible_code)}"><strong>${e(row.visible_code)}</strong> · ${e(row.item_code)} · ${__('Generation')} ${Math.abs(row.level||0)}</button>`).join('')||`<p>${__('No authorized tags on this page')}</p>`}</section>`;}
- function paging(key){const value=state.details?.pagination?.[key];if(!value)return '';
-  return `<div class="genealogy-paging"><button class="btn btn-default genealogy-page" data-section="${e(key)}" data-direction="previous" ${value.previous?'':'disabled'}>${__('Previous Page')}</button>
-   <span>${__('Page')} ${value.page}</span><button class="btn btn-default genealogy-page" data-section="${e(key)}" data-direction="next" ${value.next?'':'disabled'}>${__('Next Page')}</button></div>`;}
- function table(section){const rows=state.details[section.key]||[],columns=section.columns;
-  return `<section class="frappe-card cfg-genealogy-table" data-section="${e(section.key)}"><h3>${__(section.title)}</h3>${paging(section.key)}
-   <div class="table-responsive"><table class="table table-bordered table-sm"><thead><tr>${columns.map(([,label])=>`<th>${__(label)}</th>`).join('')}</tr></thead><tbody>
-   ${rows.map(row=>row.restricted?`<tr><td colspan="${columns.length}">${__('Restricted Company or source evidence')}</td></tr>`:
-    `<tr>${columns.map(([field])=>`<td>${cell(row[field])}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${columns.length}">${__('No authorized evidence on this page')}</td></tr>`}
-   </tbody></table></div></section>`;}
  function contentRows(){const content=state.data.current_contents||{},items=content.items||[];
   return `<section class="frappe-card cfg-genealogy-current-contents" data-current-section="contents"><h3>${__('Live Current Contents')}</h3>
    ${content.incomplete?`<div class="alert alert-warning">${e(content.note||__('Some current contents are unavailable under the current permissions or need controlled review. No complete total is implied.'))}</div>`:''}
@@ -100,7 +88,7 @@ frappe.pages['material-genealogy'].on_page_load = async function(wrapper) {
    ${(recent.items||[]).map(row=>`<article class="cfg-genealogy-activity"><strong>${e(row.event_type)}</strong> · ${e(row.posting_datetime)}
     <p>${e(row.stock_qty)} ${e(row.stock_uom)} · ${cell(row.source_tag)} → ${cell(row.destination_tag)}</p>
     <p>${e(row.source_warehouse)} → ${e(row.destination_warehouse)} · ${reference(row.reference)}</p></article>`).join('')||`<p>${__('No permitted recent movements were returned.')}</p>`}
-   ${recent.has_more||recent.incomplete?`<p>${__('More or restricted activity may exist. Full Evidence is available separately.')}</p>`:''}
+   ${recent.has_more||recent.incomplete?`<p>${__('More or restricted activity may exist. Older activities are available in History pages.')}</p>`:''}
   </section>`;
  }
  function pendingRows(){const pending=state.data.pending_output||{};if(!pending.items?.length&&!pending.incomplete)return '';
@@ -109,16 +97,38 @@ frappe.pages['material-genealogy'].on_page_load = async function(wrapper) {
    <p>${__('These declared quantities are not added to the live posted balances above.')}</p>
    ${pending.has_more||pending.incomplete?`<p>${__('Additional or restricted declarations may exist.')}</p>`:''}</section>`;
  }
- function fullRows(){const data=state.details;if(!data)return '';
-  return `<section class="cfg-genealogy-full-details"><div class="frappe-card"><h3>${__('Full Evidence')}</h3>
-   <p>${__('Additional history was explicitly requested. Existing evidence limits and permission checks still apply.')}</p>
-   <button class="btn btn-default print-full-genealogy">${__('Print Fresh Full Evidence')}</button>
-   ${(data.notices||[]).map(value=>`<p class="text-warning">${e(value)}</p>`).join('')}
-   <h4>${__('Inherited Product Attributes / Expiry')}</h4>${(data.focus?.inherited_fields||[]).map(field=>`<p><strong>${e(field.label)}</strong>: ${cell(field.value_scope==='Shared Value'?field.value:field.reports)} · ${e(field.provenance)}</p>`).join('')||'<p>—</p>'}</div>
-   ${paging('nodes')}<div class="cfg-genealogy-columns">${cards('Upstream Materials',data.upstream)}${cards('Downstream Products',data.downstream)}</div>${cards('Related Recorded Materials',data.related)}
-   ${state.sections.filter(section=>!['upstream','downstream','related'].includes(section.key)).map(table).join('')}</section>`;
+ function supportedFilters(){return state.historySections.find(row=>row.key===state.historySection)?.filters||['date_from','date_to','exact_reference'];}
+ function historyFilters(){const values=state.historyFilters||{};
+  return `<div class="genealogy-history-filters"><label>${__('History section')}<select class="form-control" data-history-section>
+   ${state.historySections.map(row=>`<option value="${e(row.key)}" ${row.key===state.historySection?'selected':''}>${e(row.title)}</option>`).join('')}</select></label>
+   ${[['date_from','From date','date'],['date_to','To date','date'],['exact_reference','Exact document reference','text'],['item_code','Item','text'],['work_order','Work Order','text'],['job_card','Job Card','text'],['event_type','Movement type','text']]
+    .filter(([key])=>supportedFilters().includes(key)).map(([key,label,type])=>`<label>${__(label)}<input class="form-control" type="${type}" data-history-filter="${key}" value="${e(values[key]||'')}" autocomplete="off"></label>`).join('')}
+   <div class="genealogy-history-filter-actions"><button class="btn btn-primary genealogy-search">${__('Search / Apply')}</button>
+    <button class="btn btn-default genealogy-all-dates">${__('All dates')}</button>
+    ${[['today','Today'],['7','Last 7 days'],['30','Last 30 days']].map(([value,label])=>`<button class="btn btn-default genealogy-date-preset" data-preset="${value}">${__(label)}</button>`).join('')}<button class="btn btn-default genealogy-clear-filters">${__('Reset filters')}</button></div></div>`;
  }
- function render(){const data=state.data;if(!data)return;
+ function fullRows(){if(state.view!=='details')return '';const data=state.details;
+  return `<section class="cfg-genealogy-history"><div class="frappe-card"><h3>${__('Paged History')}</h3>
+   <p>${__('One section at a time: 20 history rows or 10 fill episodes per page. History records remain intact; only the selected page is loaded.')}</p>
+   ${state.episode?`<p>${__('Selected fill')}: ${e(data?.focus_code||state.episode)} <button class="btn btn-default genealogy-container-history">${__('Back to container fills')}</button></p>`:''}
+   ${historyFilters()}
+   <p class="genealogy-history-applied">${__('Applied filters')}: ${cell(data?.filters||{})}</p>
+   <button class="btn btn-default print-history-genealogy" ${data?'':'disabled'}>${__('Print Current History Page')}</button></div>
+   ${data?`<div class="frappe-card cfg-genealogy-table"><h3>${e(data.title)}</h3><div class="genealogy-paging">
+    <button class="btn btn-default genealogy-history-page" data-direction="previous" ${data.pagination?.previous?'':'disabled'}>${__('Previous Page')}</button>
+    <span>${__('Page')} ${e(data.pagination?.page||1)}</span><button class="btn btn-default genealogy-history-page" data-direction="next" ${data.pagination?.next?'':'disabled'}>${__('Next Page')}</button></div>
+    <div class="table-responsive"><table class="table table-bordered table-sm"><thead><tr>${data.columns.map(([,label])=>`<th>${e(label)}</th>`).join('')}<th>${__('Inspect')}</th></tr></thead><tbody>
+    ${data.rows.map((row,index)=>`<tr class="${data.section==='container_history'&&row.state==='Loaded'?'genealogy-loaded-episode':''}">${data.columns.map(([key])=>`<td>${cell(row[key])}</td>`).join('')}<td>
+     ${row.can_select_episode?`<button class="btn btn-default genealogy-inspect" data-index="${index}" data-kind="episode">${__('Inspect Fill')}</button>`:''}
+     ${row.trace_detail?`<button class="btn btn-default genealogy-inspect" data-index="${index}" data-kind="trace">${__('Materials / Outputs')}</button>`:''}
+     ${row.run_detail?['inputs','outputs','reports'].map(kind=>`<button class="btn btn-default genealogy-inspect" data-index="${index}" data-kind="${kind}">${__(kind)}</button>`).join(''):''}</td></tr>`).join('')||`<tr><td colspan="${data.columns.length+1}">${__('No permitted records match these filters. Try All dates or a different section.')}</td></tr>`}
+    </tbody></table></div>${data.incomplete?`<p>${__('This selection reached a permission/read budget. Further pages may contain more permitted records.')}</p>`:''}
+    ${(data.notices||[]).map(value=>`<p>${e(value)}</p>`).join('')}</div>`:`<div class="frappe-card">${__('History page is unavailable. Search / Apply retries the selected scope.')}</div>`}</section>`;
+ }
+ function scrollPosition(){let host=$result[0]?.parentElement;while(host&&!(host.scrollHeight>host.clientHeight&&/auto|scroll/.test(getComputedStyle(host).overflowY)))host=host.parentElement;
+  return {host:host||window,top:host?host.scrollTop:window.scrollY,left:host?host.scrollLeft:window.scrollX};}
+ function render(passive=false){const data=state.data;if(!data)return;const position=passive?scrollPosition():null;
+  const field=passive&&document.activeElement?.dataset.historyFilter,selection=field?{start:document.activeElement.selectionStart,end:document.activeElement.selectionEnd}:null;
   if(!data.activated){$result.html(`<div class="frappe-card"><h3>${e(data.identity?.visible_code)}</h3><p>${__('This registered identity has no activated Handling Unit. No posted stock is implied.')}</p></div>${pendingRows()}`);return;}
   const unit=data.focus;
   $result.html(`<div class="frappe-card cfg-genealogy-focus"><h2>${e(unit.visible_code)}</h2>
@@ -126,33 +136,57 @@ frappe.pages['material-genealogy'].on_page_load = async function(wrapper) {
    <p>${__('Generated')}: ${e(data.generated_on)} · ${e(data.permission_mode)}</p>
    <p>${e([unit.identity_state,unit.movement_state,unit.quality_state].filter(Boolean).join(' · '))}</p>
    <div class="cfg-genealogy-view-actions"><button class="btn btn-default genealogy-overview">${__('Overview')}</button>
-    <button class="btn btn-default genealogy-details">${__('Load Full Evidence')}</button><button class="btn btn-default print-genealogy">${__('Print Current Overview')}</button></div>
-   <p class="text-muted">${__('The normal scan shows live contents and five recent movements. Additional history loads only when requested.')}</p>
+    <button class="btn btn-default genealogy-details">${__('History / Evidence Pages')}</button><button class="btn btn-default print-genealogy">${__('Print Current Overview')}</button></div>
+   <p class="text-muted">${__('The normal scan shows current contents and five recent movements. History loads in separate pages.')}</p>
    ${(data.notices||[]).map(value=>`<p class="text-warning">${e(value)}</p>`).join('')}</div>
-   ${contentRows()}${pendingRows()}${recentRows()}${fullRows()}`);
+   ${state.view==='details'?fullRows():contentRows()+pendingRows()+recentRows()}`);
   $result.find('.open-unit').on('click',function(){load($(this).data('code'));});
   $result.find('.genealogy-overview').on('click',showOverview);
   $result.find('.genealogy-details').on('click',()=>fullEvidence().finally(focus));
   $result.find('.print-genealogy').on('click',()=>client.print().finally(focus));
-  $result.find('.print-full-genealogy').on('click',()=>client.print(true).finally(focus));
-  $result.find('.genealogy-reference').on('click',function(){client.reference({doctype:$(this).data('doctype'),name:$(this).data('name'),can_open:true},$(this).closest('.cfg-genealogy-full-details').length>0).finally(focus);});
+  $result.find('.print-history-genealogy').on('click',()=>client.print(true).finally(focus));
+  $result.find('[data-history-section]').on('change',function(){state.historySection=this.value;for(const key of Object.keys(state.historyFilters))if(key!=='all_dates'&&!supportedFilters().includes(key))delete state.historyFilters[key];render();});
+  $result.find('[data-history-filter]').on('input change',function(){const key=$(this).data('historyFilter');state.historyFilters[key]=this.value;if(key.startsWith('date_')){state.historyFilters.all_dates=false;state.dateExplicit=true;}});
+  $result.find('.genealogy-search').on('click',()=>searchHistory().finally(focus));
+  $result.find('.genealogy-all-dates').on('click',()=>preset('all'));
+  $result.find('.genealogy-date-preset').on('click',function(){preset($(this).data('preset'));});
+  $result.find('.genealogy-clear-filters').on('click',()=>{state.historyFilters={};state.dateExplicit=false;searchHistory();});
+  $result.find('.genealogy-history-page').on('click',function(){changePage('history',$(this).data('direction'));});
+  $result.find('.genealogy-container-history').on('click',()=>{state.episode='';state.historySection='container_history';searchHistory();});
+  $result.find('.genealogy-inspect').on('click',function(){inspectHistory(Number($(this).data('index')),$(this).data('kind'));});
+  $result.find('.genealogy-reference').on('click',function(){client.reference({doctype:$(this).data('doctype'),name:$(this).data('name'),can_open:true},$(this).closest('.cfg-genealogy-history').length>0).finally(focus);});
   $result.find('.genealogy-page').on('click',function(){changePage($(this).data('section'),$(this).data('direction'));});
   $result.find('.genealogy-content-page').on('click',function(){client.pageContents($(this).data('direction')).finally(focus);});
+  if(field){const input=$result.find(`[data-history-filter="${field}"]`)[0];input?.focus({preventScroll:true});if(input&&selection&&input.type!=='date')input.setSelectionRange(selection.start,selection.end);}
+  if(position)position.host.scrollTo({top:position.top,left:position.left,behavior:'auto'});
  }
  async function changePage(section,direction){
   if(section==='contents')await client.pageContents(direction);
-  else{const cursor=state.details?.pagination?.[section]?.[direction];if(cursor){state.section=section;await client.investigate(cursor);}}
+  else{const cursor=state.details?.pagination?.[direction];if(cursor){state.section=section;await client.investigate(cursor);}}
   focus();
  }
  function showOverview(){state.section='contents';client.overview();focus();}
- function fullEvidence(){state.section='nodes';return client.investigate();}
+ function fullEvidence(){state.section='history';return searchHistory();}
+ function queryFilters(){const values=Object.fromEntries(Object.entries(state.historyFilters).filter(([key])=>key==='all_dates'||supportedFilters().includes(key)));if(values.exact_reference&&!state.dateExplicit){values.date_from='';values.date_to='';values.all_dates=false;}return values;}
+ function searchHistory(){state.section='history';state.view='details';render();return client.investigate(null,{section:state.historySection,filters:queryFilters(),episode:state.episode});}
+ function preset(kind){const today=String(state.data?.generated_on||'').slice(0,10)||new Date().toISOString().slice(0,10);const date=new Date(today+'T12:00:00Z');
+  state.dateExplicit=true;
+  if(kind==='all')state.historyFilters={...state.historyFilters,all_dates:true,date_from:'',date_to:''};
+  else{date.setUTCDate(date.getUTCDate()-(kind==='today'?0:kind==='30'?29:6));state.historyFilters={...state.historyFilters,all_dates:false,date_from:date.toISOString().slice(0,10),date_to:today};}
+  return searchHistory().finally(focus);}
+ function inspectHistory(index,kind){const row=state.details?.rows?.[index];if(!row)return;
+  if(kind==='episode'&&row.can_select_episode){state.episode=row.episode;state.historySection='timeline';state.historyFilters={all_dates:true};state.dateExplicit=false;}
+  else if(kind==='trace'&&row.trace_detail){state.historySection='trace_lines';state.historyFilters={...state.historyFilters,trace:row.trace_detail,exact_reference:''};}
+  else if(row.run_detail&&['inputs','outputs','reports'].includes(kind)){state.historySection='certificate_'+kind;state.historyFilters={...state.historyFilters,run:row.run_detail,exact_reference:''};}
+  return searchHistory().finally(focus);}
+ function filterChoices(){state.choices={kind:'filters',rows:[['exact_reference','Exact document reference'],['date_from','From date YYYY-MM-DD'],['date_to','To date YYYY-MM-DD'],['item_code','Item'],['work_order','Work Order'],['job_card','Job Card'],['event_type','Movement type']].filter(([key])=>supportedFilters().includes(key)).map(([key,label])=>({key,label:__(label)}))};state.choicePage=0;renderChoices();}
+
  function choices(kind){let rows;
   if(kind==='sections'){
    rows=[{key:'overview',label:__('Overview')},{key:'contents',label:__('Current contents')},{key:'activity',label:__('Recent activity')},
-    {key:'details',label:__('Load Full Evidence')},{key:'print',label:__('Print current overview')}];
-   if(state.details)rows.push({key:'nodes',label:__('Tag generations')},...state.sections.filter(s=>state.details.pagination?.[s.key]).map(s=>({key:s.key,label:__(s.title)})));
-  }else rows=(state.view==='details'?[...(state.details?.upstream||[]),...(state.details?.downstream||[]),...(state.details?.related||[])]:
-    state.data?.current_contents?.items||[]).filter(r=>!r.restricted).map(r=>({key:r.name,label:r.visible_code}));
+    {key:'details',label:__('Paged History')},{key:'print',label:__('Print current overview')}];
+   rows.push(...state.historySections.map(row=>({key:'history:'+row.key,label:__(row.title)})));
+  }else{const found=new Map();function tags(value){if(!value||typeof value!=='object')return;if(value.visible_code&&value.name&&!value.restricted)found.set(value.name,{key:value.name,label:value.visible_code});else Object.values(value).forEach(tags);}tags(state.view==='details'?state.details?.rows:state.data?.current_contents?.items);rows=[...found.values()];}
   state.choices={kind,rows};state.choicePage=0;renderChoices();
  }
  function renderChoices(){if(!state.choices)return;
@@ -161,6 +195,10 @@ frappe.pages['material-genealogy'].on_page_load = async function(wrapper) {
  }
  async function select(choice,kind){if(!choice)return;
   if(kind==='tags')return client.scan(choice.key);
+  if(kind==='inspect'){const row=state.details?.rows.find(row=>row.name===choice.key),index=state.details?.rows.indexOf(row);if(row?.can_select_episode)return inspectHistory(index,'episode');if(row?.trace_detail)return inspectHistory(index,'trace');if(row?.run_detail){state.choices={kind:'runInspect',rows:[['inputs','Inputs'],['outputs','Outputs'],['reports','Reports']].map(([key,label])=>({key,record:choice.key,label:__(label)}))};state.choicePage=0;return renderChoices();}return message(__('This row changed or has no further detail. Scan Inspect again or choose another section.'));}
+  if(kind==='runInspect'){const index=state.details?.rows.findIndex(row=>row.name===choice.record);if(index>=0)return inspectHistory(index,choice.key);return message(__('The selected record changed. Scan Inspect again.'));}
+  if(kind==='filters'){state.filterField=choice.key;message(__('Scan {0}, then Confirm / Search to apply.',[choice.label]));return;}
+  if(choice.key.startsWith('history:')){state.historySection=choice.key.slice(8);delete state.historyFilters.trace;delete state.historyFilters.run;return searchHistory();}
   if(choice.key==='details')return fullEvidence();
   if(choice.key==='print')return client.print();
   if(choice.key==='overview')return showOverview();
@@ -191,7 +229,16 @@ frappe.pages['material-genealogy'].on_page_load = async function(wrapper) {
    if(['CFG:CMD:CANCEL','CFG:CMD:NEXT_CARD'].includes(command)){client.clear();return;}
    if(command==='CFG:CMD:SWITCH_OPERATOR')return identify();
    if(command==='CFG:CMD:GENEALOGY_PRINT')return await client.print(state.view==='details');
-   if(command==='CFG:CMD:GENEALOGY_DETAILS')return await fullEvidence();
+   if(['CFG:CMD:GENEALOGY_DETAILS','CFG:CMD:GENEALOGY_HISTORY'].includes(command))return await fullEvidence();
+   if(command==='CFG:CMD:GENEALOGY_FILTERS')return filterChoices();
+   if(['CFG:CMD:GENEALOGY_SEARCH','CFG:CMD:CONFIRM'].includes(command)&&state.view==='details')return await searchHistory();
+   if(command==='CFG:CMD:GENEALOGY_ALL_DATES')return await preset('all');
+   if(command==='CFG:CMD:GENEALOGY_7_DAYS')return await preset('7');
+   if(command==='CFG:CMD:GENEALOGY_30_DAYS')return await preset('30');
+   if(command==='CFG:CMD:GENEALOGY_TODAY')return await preset('today');
+   if(command==='CFG:CMD:GENEALOGY_CLEAR_FILTERS'){state.historyFilters={};state.dateExplicit=false;return await searchHistory();}
+   if(command==='CFG:CMD:GENEALOGY_INSPECT'){state.choices={kind:'inspect',rows:(state.details?.rows||[]).filter(row=>row.can_select_episode||row.trace_detail||row.run_detail).map((row,index)=>({key:row.name,label:row.name||row.episode||String(index+1)}))};state.choicePage=0;return renderChoices();}
+   if(command==='CFG:CMD:GENEALOGY_CONTAINER'){state.episode='';state.historySection='container_history';return await searchHistory();}
    if(command==='CFG:CMD:GENEALOGY_OVERVIEW')return showOverview();
    if(command==='CFG:CMD:GENEALOGY_SECTIONS')return choices('sections');
    if(command==='CFG:CMD:GENEALOGY_TAGS')return choices('tags');
@@ -201,11 +248,12 @@ frappe.pages['material-genealogy'].on_page_load = async function(wrapper) {
    if(['CFG:CMD:GENEALOGY_REFRESH','CFG:CMD:GENEALOGY'].includes(command))return await client.refresh();
    if(command==='CFG:CMD:CAMERA_CARD')return camera();
    if(/^CFG:CMD:SCROLL_(UP|DOWN|TOP|BOTTOM)$/.test(command))return scroll(command.slice(8));
-   if(command==='CFG:CMD:HELP'){message(__('Genealogy: scan a tag/bin for current contents and five movements. GENEALOGY_SECTIONS / TAGS then Select 1–10 choose a view or tag. GENEALOGY_NEXT / PREVIOUS page contents or the selected evidence section. GENEALOGY_DETAILS loads Full Evidence; GENEALOGY_OVERVIEW returns. GENEALOGY_PRINT prints the selected view after fresh authorization. GENEALOGY_REFRESH retries current facts. SCROLL_UP / DOWN / TOP / BOTTOM scroll. CANCEL clears; LOGISTICS_PANEL returns. All commands use CFG:CMD:.'));return;}
+   if(command==='CFG:CMD:HELP'){message(__('Genealogy: scan a tag/bin for current contents and five movements. GENEALOGY_SECTIONS / TAGS then Select 1–10 choose a view or tag. GENEALOGY_NEXT / PREVIOUS page contents or the selected evidence section. GENEALOGY_HISTORY / DETAILS opens 20-row history pages. GENEALOGY_FILTERS selects a field; scan its value then CONFIRM / GENEALOGY_SEARCH. GENEALOGY_ALL_DATES / TODAY / 7_DAYS / 30_DAYS choose dates. GENEALOGY_INSPECT selects a row/fill/trace. GENEALOGY_CONTAINER returns to container fills; GENEALOGY_OVERVIEW returns. GENEALOGY_PRINT prints the selected view after fresh authorization. GENEALOGY_REFRESH retries current facts. SCROLL_UP / DOWN / TOP / BOTTOM scroll. CANCEL clears; LOGISTICS_PANEL returns. All commands use CFG:CMD:.'));return;}
    const selected=/^(?:CFG:SELECT:)?([1-9]|10)$/.exec(command);
    if(selected&&state.choices){const choice=state.choices.rows[state.choicePage*10+Number(selected[1])-1],kind=state.choices.kind;
     state.choices=null;$scanner.find('.genealogy-choices').empty();return await select(choice,kind);}
    if(command.startsWith('CFG:CMD:'))return message(__('This command does not apply to read-only genealogy.'));
+   if(state.filterField){state.historyFilters[state.filterField]=value;if(state.filterField.startsWith('date_')){state.dateExplicit=true;state.historyFilters.all_dates=false;}state.filterField=null;render();message(__('Filter captured. Scan Confirm / Search to apply.'));return;}
    if(state.identifying)return await login(value);
    return await client.scan(value);
   }finally{focus();}

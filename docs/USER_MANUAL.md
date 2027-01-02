@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 3.10
+**Guide version:** 3.11
 
-**Updated:** Genealogy current overview, live container contents and five latest movements (native acceptance pending)
+**Updated:** Paged genealogy History and background page revalidation (native acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**3.11 Paged Genealogy History:** **History / Evidence Pages** replaces the Page's former full-graph load. One section loads 20 history rows or 10 fill episodes, with stable forward/back pages, a seven-site-date default, exact document reference search across older dates, applicable source-field filters, exact former-fill/trace/Run inspection and freshly authorized current-page printing. Successful background revalidation preserves the page and scroll after a minute; it does not extend Employee inactivity expiry. Revocation, a changed operator/browser and stale data that cannot be revalidated still clear protected facts with a reason. Existing native/Company-scoped mirror checks, foreign redaction and scanner controls remain. No audit records, stock records or permission assignments are changed. New printable `GENEALOGY_HISTORY`, `GENEALOGY_FILTERS`, `GENEALOGY_SEARCH`, date, inspect and container commands join the existing section, tag, page, print, cancel and scroll labels. G3 lazy graph and G4 scoped lifetime reports remain separate. [Operator/dev guide](GENEALOGY_G2_PAGED_HISTORY.md) · [Validation record](TEST_GENEALOGY_G2_PAGED_HISTORY.md).
 
 **3.10 Genealogy current overview:** The existing Full Genealogy entry now first shows authorized live Stock Tag/container contents and five latest quantity/movement activities without traversing its graph. Original loaded quantity and the permanent container's own zero never replace a live fill. Pending ERP declarations stay separate; unavailable or restricted contents are not reported as empty. Ten-row current-content pages, a fixed scanner, clear loading/retry and explicit **Load Full Evidence** preserve access to existing histories. New `GENEALOGY_DETAILS` / `GENEALOGY_OVERVIEW` labels join existing choice, page, refresh, print, cancel, camera and return controls; SCROLL labels work here too. Current print is freshly authorized and bounded. The 60-second displayed-facts boundary and all native/Employee/Company/source/browser checks remain; a technical error or view expiry does not remove the operator credential. [Operator/dev guide](GENEALOGY_G1_CURRENT_OVERVIEW.md) · [Pending native acceptance](TEST_GENEALOGY_G1_CURRENT_OVERVIEW.md).
 
@@ -3176,25 +3178,28 @@ See [Full Genealogy setup and permission matrix](FULL_MATERIAL_GENEALOGY.md).
 3. Review up to five latest permitted quantity/movement activities. Current contents page ten at a
    time. WIP/hopper/resource balances use different controlled records; G1 marks these unavailable
    instead of inferring an empty container from zero. It adds no WIP source permission.
-4. Choose **Load Full Evidence** only when additional history is needed. The existing authorized
-   upstream/downstream, WO/Job Card, Manufacture/Repack, material, certificate, container/serial,
-   manifest, delivery and history tables remain available. These retain their earlier limits of
-   50 source rows per history page and 100 related tags, within a 20-generation/1,000-node graph.
-   G2 filtered History and G3 lazy trace are separate later packages.
-5. **Print Current Overview** fetches fresh bounded current facts. An explicitly loaded Full Evidence
-   view retains **Print Fresh Full Evidence**. Native references open only with actual target-document
-   Read; terminals remain in the read-only Explorer. Every linked tag rechecks a new root.
+4. Choose **History / Evidence Pages** for additional evidence. Only the selected section's 20-row
+   page loads, defaulting to the last seven site calendar dates. **All dates** or an exact recorded
+   document reference can find older history. Item/WO/Job Card/movement filters appear where the
+   source actually records those fields. Use fill episodes and trace/Run Inspect to narrow scope.
+5. **Print Current Overview** or **Print Current History Page** rebuilds that bounded selection under
+   current authorization. Native references require target-document Read; terminals remain within
+   the read-only Explorer. Successful background revalidation preserves page and scroll. Actual
+   session expiry/revocation or stale facts that cannot be revalidated clear them with a reason.
+   See [G2 scanner and setup guide](GENEALOGY_G2_PAGED_HISTORY.md) for the complete flow.
 
 The investigation never reserves, moves, consumes, posts or modifies stock. `CFG:CMD:GENEALOGY`
-opens it from field/production scanners. `GENEALOGY_DETAILS` loads Full Evidence and
+opens it from field/production scanners. `GENEALOGY_DETAILS` / `GENEALOGY_HISTORY` opens paged History and
 `GENEALOGY_OVERVIEW` returns. `GENEALOGY_TAGS` / `GENEALOGY_SECTIONS`, numbered Select 1–10,
 `GENEALOGY_NEXT` / `GENEALOGY_PREVIOUS`, `GENEALOGY_REFRESH` and `GENEALOGY_PRINT` use the selected
 view (each suffix prefixed `CFG:CMD:`). SCROLL_UP/DOWN/TOP/BOTTOM, Enter/Tab, camera, Cancel and
-Back to Logistics remain available. The scanner stays visible while reading; a technical Full
-Evidence failure retains a fresh overview. Initial errors, actual authorization loss and facts
-older than sixty seconds clear protected results while leaving a scan/retry shell. View expiry does
-not remove the operator credential or extend its inactivity limit. Refresh reauthorizes live facts.
-See [G1 guide](GENEALOGY_G1_CURRENT_OVERVIEW.md) and [native/dev acceptance](TEST_GENEALOGY_G1_CURRENT_OVERVIEW.md).
+Back to Logistics remain available. The scanner stays visible while reading. Scope and active-source
+access are checked every ten seconds; the current page is freshly revalidated at sixty seconds.
+Success preserves page and scroll. Revoked/expired access or stale facts that cannot be revalidated
+clear protected results with a reason and keep a scan/retry shell. Polling does not extend Employee
+inactivity expiry or remove the operator credential.
+See [G2 guide](GENEALOGY_G2_PAGED_HISTORY.md) and [native/dev acceptance](TEST_GENEALOGY_G2_PAGED_HISTORY.md).
+
 
 ### Reusable containers with one or many Stock Tags
 
@@ -5944,6 +5949,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 3.11 | 2 January 2027 | Added root/fill-bound paged History, date/exact-reference filters, bounded trace/Run detail and page printing, scanner commands and passive reading revalidation. No stock, audit or permission mutation; native dev acceptance pending. |
 | 3.10 | 2 January 2027 | Added bounded Genealogy Current Overview, live fill balances, five recent movements, pending ERP separation, scanner/failure/freshness handling and explicit existing Full Evidence. Source/permission/session rules retained; native dev acceptance pending. |
 | 3.09 | 1 January 2027 | Added read-only Workstation bundling/receipt next actions for Floor and TV, independent of completed executions and queue depth; recorded existing display settings and remaining integration gaps. Native acceptance pending. |
 | 3.08 | 1 January 2027 | Applied fixed scan guidance, micro-lot totals and expanded scrollable details to Certificate Progress, preserving receiving-tag review, released certificate data, durable exact retry and ERP settlement gates. Native acceptance pending. |

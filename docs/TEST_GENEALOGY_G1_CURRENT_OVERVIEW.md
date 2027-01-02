@@ -1,5 +1,8 @@
 # G1 Current Overview acceptance record
 
+> Current UI update: [G2 paged History](GENEALOGY_G2_PAGED_HISTORY.md) replaces the Explorer's former full-graph load and hard sixty-second blanking. The original G1/audit history below is retained. Native G2 acceptance remains pending.
+
+
 Status: prepared for development; native Bench/device acceptance pending. No production update.
 Setup and exact scanner commands: [G1 guide](GENEALOGY_G1_CURRENT_OVERVIEW.md).
 
