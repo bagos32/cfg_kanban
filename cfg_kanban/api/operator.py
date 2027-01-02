@@ -187,7 +187,9 @@ def _scanner_command_catalog(quantity_steps=None, number_steps=None):
         ("Read-only Material Genealogy", [
             ("Open Full Material Genealogy", "CFG:CMD:GENEALOGY", ""),
             ("Genealogy: Refresh", "CFG:CMD:GENEALOGY_REFRESH", ""),
-            ("Genealogy: Print Fresh Trace", "CFG:CMD:GENEALOGY_PRINT", ""),
+            ("Genealogy: Load Full Evidence", "CFG:CMD:GENEALOGY_DETAILS", ""),
+            ("Genealogy: Current Overview", "CFG:CMD:GENEALOGY_OVERVIEW", ""),
+            ("Genealogy: Print Selected View", "CFG:CMD:GENEALOGY_PRINT", ""),
             ("Genealogy: Choose Linked Tag", "CFG:CMD:GENEALOGY_TAGS", ""),
             ("Genealogy: Choose History Section", "CFG:CMD:GENEALOGY_SECTIONS", ""),
             ("Genealogy: Next Page", "CFG:CMD:GENEALOGY_NEXT", ""),

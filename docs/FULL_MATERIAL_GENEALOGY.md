@@ -1,10 +1,12 @@
 # Full Material Genealogy — native and Employee-bound Stock Users and Drivers
 
 Implemented 31 December 2026. Native ERPNext/Frappe v15 and kiosk acceptance remain pending;
-o live permissions, sessions, stock or ERP records were changed during development.
+no live permissions, sessions, stock or ERP records were changed during development.
 
-The existing `/app/material-genealogy` Page and **Logistics → Full Genealogy** show the same
-read-only investigation. The fixed print report rebuilds its evidence under current authorization.
+The existing `/app/material-genealogy` Page and **Logistics → Full Genealogy** now first show a
+small live Current Overview and five recent quantity/movement activities. **Load Full Evidence**
+explicitly opens the earlier read-only investigation. Both fixed print paths rebuild their selected
+evidence under current authorization. [G1 operation and development tests](GENEALOGY_G1_CURRENT_OVERVIEW.md).
 The [approved authorization audit](MATERIAL_GENEALOGY_AUTHORIZATION_AUDIT.md) records the baseline,
 findings and permission matrix. This package adds no stock transaction authority.
 
@@ -82,7 +84,7 @@ No permission is added to the terminal by the migration.
    legacy manager behavior.
 4. Keep applicable Warehouse, Item, Batch, Handling Unit and source-document restrictions. Native
    descendant Warehouse permissions continue through Frappe's resolved User Permission values.
-5. Open **Material Genealogy Explorer**, scan an authorized Stock Tag, and select **Print Trace Report**.
+5. Open **Material Genealogy Explorer**, scan an authorized Stock Tag, and select **Print Current Overview**. Use **Load Full Evidence** for the earlier investigation/print.
    Test an unauthorized tag as well. No broad native ERP stock role is required solely for this Page.
 
 ## 4. Configure mirrored access
@@ -143,7 +145,7 @@ and printing, then test a foreign Company root and an HR-only Employee as negati
    it does not imply activated stock or a material history.
 3. Review the focus Item, Batch, Company, location, quantities, packed date, expiry and origin.
    Missing facts say **Unavailable**; a genuine zero stays zero.
-4. Review upstream/downstream/related tags and the evidence tables: transformation and split
+4. Select **Load Full Evidence** to review upstream/downstream/related tags and the evidence tables: transformation and split
    relationships; Manufacture/Repack trace references; exact Job Card/operation links; material
    Draws; ERP rows without tags; certificate sets/revisions/status/history; exact certification
    input claims, output increments and reports; container/serial membership; manifests, deliveries
@@ -153,7 +155,7 @@ and printing, then test a foreign Company root and an HR-only Employee as negati
    on either side remain connected through the restricted segment without foreign business details.
 6. Use a section's **Next Page / Previous Page**. Each history page contains up to 50 source rows;
    unauthorized rows may reduce the visible count. Tag pages show up to 100 authorized related tags.
-7. Select **Print Trace Report**. Allow its browser print window. Printing fetches fresh fixed,
+7. Select **Print Current Overview**, or **Print Fresh Full Evidence** inside the explicitly loaded investigation. Allow its browser print window. Printing fetches fresh fixed,
    escaped HTML under the same current actor; it does not print previously cached screen HTML.
    A terminal must use this Page's print action; native printview cannot delegate Employee rights.
 
@@ -187,10 +189,12 @@ Use `CFG:CMD:` for each action below:
 |---|---|
 | `GENEALOGY` | Open the existing Explorer from Production/Logistics/field navigation; refresh the current root inside it |
 | `GENEALOGY_TAGS` | Show authorized linked-tag numbered choices |
-| `GENEALOGY_SECTIONS` | Choose a pageable history section |
-| `GENEALOGY_NEXT`, `GENEALOGY_PREVIOUS` | Page the chosen section (tag generations by default) |
+| `GENEALOGY_SECTIONS` | Choose Overview, current contents, recent activity, explicit Full Evidence, print or a loaded pageable section |
+| `GENEALOGY_NEXT`, `GENEALOGY_PREVIOUS` | Page current contents or the chosen loaded history section |
 | `GENEALOGY_REFRESH` | Fresh scan of the current root |
-| `GENEALOGY_PRINT` | Fresh authorized fixed report |
+| `GENEALOGY_PRINT` | Fresh authorized overview or selected Full Evidence report |
+| `GENEALOGY_DETAILS`, `GENEALOGY_OVERVIEW` | Explicitly load Full Evidence / return to the small current view |
+| `SCROLL_UP`, `SCROLL_DOWN`, `SCROLL_TOP`, `SCROLL_BOTTOM` | Scroll while retaining scanner readiness |
 | `NEXT_MATERIALS`, `PREVIOUS_MATERIALS` | Page the current choice list |
 | `SWITCH_OPERATOR` | Clear investigation and identify the next Employee |
 | `CANCEL`, `NEXT_CARD` | Clear the investigation safely |
@@ -205,19 +209,25 @@ that modal first. Browser/OS print dialogs still need the device's configured pr
 ## 7. Freshness, security and performance
 
 Every read, cursor, linked-root selection, reference navigation and print resolves current
-permissions. No business-result cache is used. Only opaque 10-minute continuation tokens are
+permissions. No business-result cache is used. Opaque 10-minute full-investigation continuation tokens and 60-second current-content tokens are
 stored server-side, bound to ERP User, actual browser, Employee session, scope fingerprint and
-root graph digest. Changing identity/scope/topology requires a fresh scan. Tokens contain no
+root graph digest for the full reader. Current-content cursors bind their ordering key and actual
+root Company/location/context revision instead; they read live memberships, not a frozen count.
+Changing actor/scope/root revision requires a fresh scan. Refresh restarts contents if loading or
+unloading changes between pages. Tokens contain no
 browser-visible scope, hidden stock IDs or serialized stock result.
 
 The browser checks identity/root authorization every 10 seconds and clears changed/denied results.
-An investigation also expires after 60 seconds even if permissions are unchanged. In-flight
+Displayed facts also expire after 60 seconds even if permissions are unchanged. G1 leaves the
+scanner and a refresh action visible without removing the operator credential. A technical details
+failure retains only a still-fresh overview; real authorization loss clears protected facts. In-flight
 responses from a previous scan/operator/page are discarded. This limits already displayed data;
 no web application can revoke a printout/screenshot already obtained while authorized. API and
 fixed/native genealogy print responses use no-store headers; there is no public saved genealogy
 report or prepared-result download path.
 
-Traversal is bounded to 20 generations, 1,000 private graph nodes, 5,000 edges, bounded source
+The G1 normal scan does not traverse this graph or collect unopened history. The explicitly
+requested Full Evidence traversal is bounded to 20 generations, 1,000 private graph nodes, 5,000 edges, bounded source
 queries and a 5-second structural traversal budget. Foreign topology is only used privately to
 preserve restricted boundaries. Source histories are separately paged; supporting evidence has
 an explicit read budget. Print includes authorized graph nodes within that budget and up to 500

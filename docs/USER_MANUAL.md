@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 3.09
+**Guide version:** 3.10
 
-**Updated:** Workstation output bundling and receipt visibility (native acceptance pending)
+**Updated:** Genealogy current overview, live container contents and five latest movements (native acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**3.10 Genealogy current overview:** The existing Full Genealogy entry now first shows authorized live Stock Tag/container contents and five latest quantity/movement activities without traversing its graph. Original loaded quantity and the permanent container's own zero never replace a live fill. Pending ERP declarations stay separate; unavailable or restricted contents are not reported as empty. Ten-row current-content pages, a fixed scanner, clear loading/retry and explicit **Load Full Evidence** preserve access to existing histories. New `GENEALOGY_DETAILS` / `GENEALOGY_OVERVIEW` labels join existing choice, page, refresh, print, cancel, camera and return controls; SCROLL labels work here too. Current print is freshly authorized and bounded. The 60-second displayed-facts boundary and all native/Employee/Company/source/browser checks remain; a technical error or view expiry does not remove the operator credential. [Operator/dev guide](GENEALOGY_G1_CURRENT_OVERVIEW.md) · [Pending native acceptance](TEST_GENEALOGY_G1_CURRENT_OVERVIEW.md).
 
 **3.09 Workstation output next actions:** Station Display, Plant Queue, Supervisor Sequence Control and paired TVs now show reported output **waiting to bundle/tag** and declarations **awaiting Manufacture**, even when the operation is complete and Show Completed is off. Enable **Show Output Bundling / Receipt Next Actions** in the Dashboard Profile and select the real Washing station; keep the Production Master's existing Output Packing Workstation aligned with physical work. Partial receipts, other-station declarations and cumulative top-ups are counted once. Pending receipt references and feedback exceptions remain visible, separately from dispatch and Good/Target KPIs. [Settings, feature integration audit and dev checks](WORKSTATION_OUTPUT_DISPLAY.md).
 
@@ -3167,26 +3169,32 @@ Company bridge's **Allow Material Genealogy**. Native terminal roles never repla
 See [Full Genealogy setup and permission matrix](FULL_MATERIAL_GENEALOGY.md).
 
 1. Scan an authorized Stock Tag, internal HUT ID or UUID; camera scanning is available. The root is
-   checked before traversal. An unused identity reports no activated material history.
-2. Review Item, Batch, Company, location, packed date, quantities, expiry, inherited attributes and
-   recorded origin. Missing values say **Unavailable**. Foreign segments have opaque restricted
-   placeholders, with no navigable hidden tag identities.
-3. Follow authorized upstream/downstream tags. The same provider shows exact trace and recorded
-   WO/Job Card links, material Draws, certificate sets/revisions/claims/increments/reports,
-   Manufacture/Repack, container/serial membership, manifests, delivery and movement history.
-   Reported use, WO-scope relationships, pending claims and submitted stock have different labels.
-4. Page histories (50 source rows) and related tags (100 authorized tags). Limits are explicit;
-   follow another authorized tag when the bounded graph reaches 20 generations/1,000 private nodes.
-5. Select **Print Trace Report** for fresh fixed authorized HTML. Stock Entry/WO/Job Card references
-   are reference-only unless a personal User currently has native target-document Read. Terminals
-   remain inside the read-only Explorer. Native printview does not delegate Employee access.
+   checked before returning a small Current Overview. No full graph/history is fetched on this scan.
+2. Review live content-tag quantity, Item/Batch/UOM, expiry, Company/location and origin. Containers
+   use current Loaded members, not their own zero or the original loaded amount. Missing/hidden
+   facts say **Unavailable**. Pending ERP output is separate and never added to posted quantities.
+3. Review up to five latest permitted quantity/movement activities. Current contents page ten at a
+   time. WIP/hopper/resource balances use different controlled records; G1 marks these unavailable
+   instead of inferring an empty container from zero. It adds no WIP source permission.
+4. Choose **Load Full Evidence** only when additional history is needed. The existing authorized
+   upstream/downstream, WO/Job Card, Manufacture/Repack, material, certificate, container/serial,
+   manifest, delivery and history tables remain available. These retain their earlier limits of
+   50 source rows per history page and 100 related tags, within a 20-generation/1,000-node graph.
+   G2 filtered History and G3 lazy trace are separate later packages.
+5. **Print Current Overview** fetches fresh bounded current facts. An explicitly loaded Full Evidence
+   view retains **Print Fresh Full Evidence**. Native references open only with actual target-document
+   Read; terminals remain in the read-only Explorer. Every linked tag rechecks a new root.
 
 The investigation never reserves, moves, consumes, posts or modifies stock. `CFG:CMD:GENEALOGY`
-opens it from the field/production scanners. `GENEALOGY_TAGS` / `GENEALOGY_SECTIONS`, numbered
-Select 1–10, `GENEALOGY_NEXT` / `GENEALOGY_PREVIOUS`, `GENEALOGY_REFRESH` and `GENEALOGY_PRINT`
-use the same controls (each action prefixed `CFG:CMD:`). Enter/Tab, camera, Cancel and return to
-Logistics remain available. Operator changes/denial clear prior data; snapshots expire after
-60 seconds and each read/print rechecks scope. [Native/kiosk acceptance](TEST_FULL_MATERIAL_GENEALOGY.md).
+opens it from field/production scanners. `GENEALOGY_DETAILS` loads Full Evidence and
+`GENEALOGY_OVERVIEW` returns. `GENEALOGY_TAGS` / `GENEALOGY_SECTIONS`, numbered Select 1–10,
+`GENEALOGY_NEXT` / `GENEALOGY_PREVIOUS`, `GENEALOGY_REFRESH` and `GENEALOGY_PRINT` use the selected
+view (each suffix prefixed `CFG:CMD:`). SCROLL_UP/DOWN/TOP/BOTTOM, Enter/Tab, camera, Cancel and
+Back to Logistics remain available. The scanner stays visible while reading; a technical Full
+Evidence failure retains a fresh overview. Initial errors, actual authorization loss and facts
+older than sixty seconds clear protected results while leaving a scan/retry shell. View expiry does
+not remove the operator credential or extend its inactivity limit. Refresh reauthorizes live facts.
+See [G1 guide](GENEALOGY_G1_CURRENT_OVERVIEW.md) and [native/dev acceptance](TEST_GENEALOGY_G1_CURRENT_OVERVIEW.md).
 
 ### Reusable containers with one or many Stock Tags
 
@@ -5936,6 +5944,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 3.10 | 2 January 2027 | Added bounded Genealogy Current Overview, live fill balances, five recent movements, pending ERP separation, scanner/failure/freshness handling and explicit existing Full Evidence. Source/permission/session rules retained; native dev acceptance pending. |
 | 3.09 | 1 January 2027 | Added read-only Workstation bundling/receipt next actions for Floor and TV, independent of completed executions and queue depth; recorded existing display settings and remaining integration gaps. Native acceptance pending. |
 | 3.08 | 1 January 2027 | Applied fixed scan guidance, micro-lot totals and expanded scrollable details to Certificate Progress, preserving receiving-tag review, released certificate data, durable exact retry and ERP settlement gates. Native acceptance pending. |
 | 3.07 | 31 December 2026 | Applied fixed scan guidance, Good/Reject totals and expanded scrollable details to Production/Process Report Progress; added scanner operation-check entry while preserving configured field rules, material-use semantics, backend validation and operator scope. Native acceptance pending. |

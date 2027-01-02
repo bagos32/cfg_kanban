@@ -99,3 +99,38 @@ def render(data):
         <h1>MATERIAL GENEALOGY TRACE REPORT</h1><p>Exact Handling Unit and separately labelled recorded evidence. Read-only.</p>''' + \
         notices + summary + inherited + tables + '<p>ERPNext remains the stock system of record. Restricted segments are not fully disclosed. '
         'Reported use, pending claims, printed boundaries and submitted ERP stock are distinct evidence.</p></body></html>')
+
+
+def render_overview(data):
+    """Current page only; printing an overview never requests a lifetime graph."""
+    unit = data.get('focus') or {}
+    contents = data.get('current_contents') or {}
+    recent = data.get('recent_activity') or {}
+    pending = data.get('pending_output') or {}
+    facts = [('Physical identity', unit.get('visible_code')), ('Company', unit.get('inventory_company')),
+        ('Warehouse', unit.get('current_warehouse')), ('Role', unit.get('reusable_container_role') or unit.get('tag_kind')),
+        ('Generated', data.get('generated_on')), ('Scope', data.get('print_scope'))]
+    summary = '<table>' + ''.join('<tr><th>' + text(label) + '</th><td>' + cell(value) + '</td></tr>' for label, value in facts) + '</table>'
+    columns = (('visible_code', 'Stock identity'), ('item_code', 'Item'), ('batch_no', 'Batch'),
+        ('current_qty', 'Live qty'), ('reserved_qty', 'Tag reserved'), ('available_qty', 'Tag available'),
+        ('stock_uom', 'UOM'), ('expiry_date', 'Expiry'), ('certificate_set', 'Certificate Set'),
+        ('origin', 'ERP origin'), ('pending_certification', 'Pending certification hold'))
+    rows = table('current_contents', 'Live current contents (visible page)', columns, contents.get('items') or [])
+    rows += table('pending_output', 'Pending ERP output (excluded from posted quantities)',
+        (('name', 'Declaration'), ('item_code', 'Item'), ('qty', 'Declared qty'), ('stock_uom', 'UOM'),
+         ('status', 'Status'), ('work_order', 'Work Order')), pending.get('items') or [])
+    definition = next(value for value in TABLES if value[0] == 'timeline')
+    rows += table('recent_activity', 'Five latest authorized quantity / movement activities',
+                  definition[2], recent.get('items') or [])
+    partial = any(section.get('incomplete') or section.get('has_more') for section in (contents, recent, pending))
+    notices = list(data.get('notices') or [])
+    if partial:
+        notices.append('This is a bounded selection. More or restricted evidence may exist; no complete-history claim is made.')
+    return ('<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">'
+        '<title>Genealogy Current Overview</title><style>@page{size:A4 landscape;margin:12mm}'
+        'body{font:11px Arial;color:#172b4d}table{width:100%;border-collapse:collapse;margin:10px 0}'
+        'td,th{border:1px solid #ccd4dd;padding:5px;vertical-align:top;overflow-wrap:anywhere}'
+        'thead{display:table-header-group}tr{break-inside:avoid}</style></head><body>'
+        '<h1>Material Genealogy — Current Overview</h1><p>Read-only current facts, not a lifetime report.</p>' +
+        ''.join('<p>' + text(value) + '</p>' for value in notices) + summary + rows +
+        '<p>ERPNext remains the stock authority. Pending declarations and certification holds do not release stock.</p></body></html>')

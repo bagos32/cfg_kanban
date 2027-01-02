@@ -93,6 +93,49 @@ def get_genealogy_access_context(operator_session_token=None, handling_unit=None
                 sections=[{'key': key, 'title': title, 'columns': columns} for key, title, columns in TABLES])
 
 
+@frappe.whitelist(methods=['POST'])
+def get_handling_unit_overview(scan_value=None, handling_unit=None, operator_session_token=None,
+                               content_cursor=None):
+    from cfg_kanban.services.genealogy_overview import build
+    reader = Reader(operator_session_token, touch_activity=True)
+    identity, root = _resolve_root(reader, scan_value, handling_unit)
+    return build(reader, identity, root, content_cursor)
+
+
+@frappe.whitelist(methods=['POST'])
+def get_handling_unit_overview_print(handling_unit, operator_session_token=None, content_cursor=None):
+    from cfg_kanban.services.genealogy_overview import build
+    from cfg_kanban.services.genealogy_printing import render_overview
+    reader = Reader(operator_session_token, touch_activity=True)
+    identity, root = _resolve_root(reader, handling_unit=identity_text(handling_unit))
+    if not root:
+        deny('Activate this physical stock identity through its normal workflow before printing genealogy.')
+    data = build(reader, identity, root, content_cursor)
+    return dict(reader.public(), html=render_overview(data), scope_stamp=data['scope_stamp'],
+                generated_on=data['generated_on'])
+
+
+@frappe.whitelist(methods=['POST'])
+def open_genealogy_overview_reference(handling_unit, reference_doctype, reference_name,
+                                      operator_session_token=None, content_cursor=None):
+    from cfg_kanban.services.genealogy_overview import build
+    reader = Reader(operator_session_token, touch_activity=True)
+    if reader.terminal:
+        deny('Terminal genealogy references remain read-only in this Explorer; native ERP forms are not delegated.')
+    identity, root = _resolve_root(reader, handling_unit=identity_text(handling_unit))
+    data = build(reader, identity, root, content_cursor)
+    if not _has_reference(data, reference_doctype, reference_name):
+        deny()
+    return dict(doctype=reference_doctype, name=reference_name, scope_stamp=data['scope_stamp'], erp_user=reader.user)
+
+
+def _has_reference(value, doctype, name):
+    if isinstance(value, dict):
+        return (value.get('can_open') is True and value.get('doctype') == doctype
+                and value.get('name') == name) or any(_has_reference(item, doctype, name) for item in value.values())
+    return isinstance(value, list) and any(_has_reference(item, doctype, name) for item in value)
+
+
 @frappe.whitelist()
 def get_handling_unit_genealogy(scan_value=None, handling_unit=None, max_depth=20,
                                operator_session_token=None, cursor=None):

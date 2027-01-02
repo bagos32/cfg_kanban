@@ -400,6 +400,30 @@
 .cfg-genealogy-table .btn-link { padding: 0; text-align: left; }
 .cfg-genealogy-unused { border-left: 6px solid var(--orange-500); }
 
+/* Genealogy's normal scan stays small; all content/details remain scrollable. */
+.cfg-genealogy-current-scanner { position: sticky; top: var(--navbar-height, 60px); z-index: 12; box-shadow: 0 3px 10px rgba(0,0,0,.08); }
+.cfg-genealogy-current-scanner .cfg-genealogy-scan-row { grid-template-columns: minmax(180px, 1fr) repeat(3, auto); }
+.cfg-genealogy-current-scanner .genealogy-scan-input { width: 100%; min-width: 0; }
+.cfg-genealogy-scan-heading, .cfg-genealogy-current-item-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cfg-genealogy-current-scanner .genealogy-message { padding: 7px 10px; border-radius: 5px; background: var(--subtle-fg); }
+.cfg-genealogy-current-scanner .genealogy-message[data-state="loading"] { border-left: 5px solid var(--blue-500, #2490ef); }
+.cfg-genealogy-current-scanner .genealogy-message[data-state="ready"] { border-left: 5px solid var(--green-500, #29a56a); }
+.cfg-genealogy-current-scanner .genealogy-message[data-state="error"],
+.cfg-genealogy-current-scanner .genealogy-message[data-state="expired"] { border-left: 5px solid var(--red-500, #e24c4b); }
+.cfg-genealogy-current-scanner .genealogy-choices:empty { display: none; }
+.cfg-genealogy-current-contents, .cfg-genealogy-recent, .cfg-genealogy-pending { padding: 16px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--card-bg); margin-top: 14px; scroll-margin-top: 240px; }
+.cfg-genealogy-current-item, .cfg-genealogy-activity { border-top: 1px solid var(--border-color); padding: 12px 0; }
+.cfg-genealogy-live-quantity { font-size: 32px; font-weight: 700; }
+.cfg-genealogy-live-quantity small { font-size: 18px; }
+.cfg-genealogy-current-item-title .btn-link { white-space: normal; overflow-wrap: anywhere; }
+.cfg-genealogy-view-actions, .genealogy-paging { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 767px) {
+	.cfg-genealogy-current-scanner .cfg-genealogy-scan-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+	.cfg-genealogy-current-scanner .genealogy-scan-input { grid-column: 1 / -1; }
+	.cfg-genealogy-current-scanner { top: 0; padding: 10px; }
+	.cfg-genealogy-current-scanner .btn { white-space: normal; }
+}
+
 .cfg-service-progress-summary {
 	display: flex;
 	justify-content: space-between;
