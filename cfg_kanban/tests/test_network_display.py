@@ -88,6 +88,8 @@ class Env:
         common=dict(frappe=self.frappe,dt=dt,contextlib=contextlib,contextvars=contextvars,hashlib=hashlib,
             ipaddress=ipaddress,json=json,secrets=secrets,urlsplit=urlsplit,get_datetime=self.datetime,now_datetime=lambda:self.tick,
             flt=lambda v:float(v or 0),time=time,math=math,get_permitted_fields=self.permitted_fields,readable_rows=self.get_list)
+        self.followups=Row(**load('services/workstation_followups.py',dict(common)))
+        common['workstation_followups']=self.followups
         self.net=load('services/network_display.py',dict(common))
         self.dash=Row(**load('api/dashboard.py',dict(common)))
         dispatch=load('services/dispatch.py',dict(common))
@@ -95,7 +97,7 @@ class Env:
         self.health=load('services/display_health.py',dict(common))
         self.scope=load('services/network_display_scope.py',dict(common))
         modules={}
-        for name,ns in [('display_production',self.prod),('network_display',self.net),('display_health',self.health),('network_display_scope',self.scope)]:
+        for name,ns in [('workstation_followups',self.followups),('display_production',self.prod),('network_display',self.net),('display_health',self.health),('network_display_scope',self.scope)]:
             mod=types.ModuleType('cfg_kanban.services.'+name);mod.__dict__.update(ns);modules[mod.__name__]=mod
         self.module_patch=patch.dict(sys.modules,modules);self.module_patch.start()
         self.add('User','OFFICE',enabled=1);self.add('User','OTHER',enabled=1)
@@ -103,7 +105,7 @@ class Env:
         self.add('Workstation','RINSE');self.add('Workstation','PACK')
         self.profile=self.add('CFG Kanban Dashboard Profile','PROD',company='A',profile_name='Production A',active=1,
             view_type='Station Display',access_mode='Supervisor',queue_depth=5,refresh_interval_seconds=30,column_count='2',
-            show_completed=0,show_alerts=1,show_statistics=1,warehouse=None,customer=None,item_group=None,production_line=None,
+            show_completed=0,show_output_followups=0,show_alerts=1,show_statistics=1,warehouse=None,customer=None,item_group=None,production_line=None,
             modified='one',workstations=[Row(workstation='RINSE',enabled=1,display_order=1,idx=1),Row(workstation='PACK',enabled=1,display_order=2,idx=2)])
         self.add('CFG Kanban Master','MASTER',company='A')
         self.add('Item','RAW',item_name='Rice',item_group='Food')
@@ -130,6 +132,8 @@ class Env:
             if isinstance(v,(list,tuple)):
                 op,expected=v
                 if op=='in' and actual not in expected:return False
+                if op=='not in' and actual in expected:return False
+                if op=='<' and not actual<expected:return False
                 if op=='is' and expected=='not set' and actual:return False
                 if op=='>' and not actual>expected:return False
                 if op=='like':

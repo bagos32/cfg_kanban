@@ -12,6 +12,7 @@ from frappe.model import get_permitted_fields
 from cfg_kanban.services.display_read_access import readable_rows
 from cfg_kanban.api import dashboard
 from cfg_kanban.services.dispatch import overlay_entries
+from cfg_kanban.services import workstation_followups
 
 QUEUE = 'CFG Kanban Dispatch Queue'
 QUEUE_FIELDS = ['name', 'process_execution', 'queue_position', 'sequence_source', 'expedite',
@@ -21,14 +22,14 @@ PUBLIC_FIELDS = ('name', 'operation', 'workstation', 'status', 'target_qty', 'pr
                  'work_order', 'job_card', 'item_code', 'item_name', 'effective_priority')
 
 
-def _permission_fields(doctype, fields, user):
-    if not set(fields).issubset(set(get_permitted_fields(doctype, user=user, permission_type='read'))):
+def _permission_fields(doctype, fields, user, parent_doctype=None):
+    if not set(fields).issubset(set(get_permitted_fields(doctype, parenttype=parent_doctype, user=user, permission_type='read'))):
         frappe.throw('The display authorizing user cannot read all required production fields', frappe.PermissionError)
 
 
-def _query(doctype, fields, filters, user, limit=1001):
-    _permission_fields(doctype, fields, user)
-    return readable_rows(doctype, fields=fields, filters=filters, user=user, limit_page_length=limit)
+def _query(doctype, fields, filters, user, limit=1001, parent_doctype=None):
+    _permission_fields(doctype, fields, user, parent_doctype)
+    return readable_rows(doctype, fields=fields, filters=filters, user=user, limit_page_length=limit, parent_doctype=parent_doctype)
 
 
 def _build(device, profile, stations):
@@ -45,11 +46,13 @@ def _build(device, profile, stations):
         if doctype in ('CFG Kanban Cycle', 'CFG Kanban Master', 'Job Card'):
             fields.append('company')
             filters = dict(filters, company=device.company)
-        rows = _query(doctype, fields, filters, user)
+        rows = _query(doctype, fields, filters, user, parent_doctype=kwargs.get("parent_doctype"))
         if len(rows) >= 1000:
             frappe.throw('Display scope is too large; narrow its Dashboard Profile')
-        dependencies[doctype] = {'fields': fields, 'names': [r.name for r in rows]}
-        documents[doctype] = {r.name: r for r in rows}
+        scope = dependencies.setdefault(doctype, {'fields': [], 'names': [], 'parent_doctype': kwargs.get('parent_doctype')})
+        scope['fields'] = sorted(set(scope['fields']) | set(fields))
+        scope['names'] = sorted(set(scope['names']) | {r.name for r in rows})
+        documents.setdefault(doctype, {}).update({r.name:r for r in rows})
         return rows
 
     rows = dashboard._execution_rows(profile, stations, reader=read)
@@ -73,21 +76,22 @@ def _build(device, profile, stations):
     # pure serializer; private/person fields are discarded by PUBLIC_FIELDS.
     result = overlay_entries(rows, {r.process_execution: r for r in entries})
     result, statistics = dashboard._station_projection(result)
+    followups = workstation_followups.project(profile, stations, read)
     return {'rows': [{k: r.get(k) for k in PUBLIC_FIELDS} for r in result],
-            'statistics': statistics, 'dependencies': dependencies,
+            'statistics': statistics, 'followups': followups, 'dependencies': dependencies,
             'created': time.time(), 'updated_at': str(frappe.utils.now_datetime())}
 
 
 def _revalidate(cached, device):
     for doctype, scope in cached['dependencies'].items():
-        _permission_fields(doctype, scope['fields'], device.authorized_by)
+        _permission_fields(doctype, scope['fields'], device.authorized_by, scope.get('parent_doctype'))
         names = scope['names']
         if not names:
             continue
         filters = {'name': ['in', names]}
         if doctype in ('CFG Kanban Cycle', 'CFG Kanban Master', 'Job Card', 'Work Order'):
             filters['company'] = device.company
-        allowed = _query(doctype, ['name'], filters, device.authorized_by)
+        allowed = _query(doctype, ['name'], filters, device.authorized_by, parent_doctype=scope.get('parent_doctype'))
         if set(names) != {r.name for r in allowed}:
             # Do not leak a warm cached row after native User Permission changes.
             frappe.throw('Display source permissions changed; office review required', frappe.PermissionError)
@@ -98,7 +102,7 @@ def snapshot(device, profile):
     stations = [r.workstation for r in selected]
     # Entire profile (including child filters/revision) + explicit authority scope.
     basis = {'site': frappe.local.site, 'company': device.company, 'authority': device.authorized_by,
-             'profile': profile.as_dict(), 'version': 3}
+             'profile': profile.as_dict(), 'version': 4}
     encoded = json.dumps(basis, sort_keys=True, default=str)
     key = 'cfg-display-snapshot:' + hashlib.sha256(encoded.encode()).hexdigest()
     cached = frappe.cache.get_value(key, expires=True)
@@ -112,13 +116,15 @@ def snapshot(device, profile):
     rows = [frappe._dict(r) for r in cached['rows']]
     depth = int(profile.queue_depth or 5)
     output = []
+    pending = cached.get('followups', {})
     for name in stations:
         current = [r for r in rows if r.workstation == name]
         active = [r for r in current if r.status in ('In Progress', 'Paused')]
         queued = [r for r in current if r.status not in ('In Progress', 'Paused')]
         # Active work is paginated too; queue depth only limits the upcoming queue.
         output.append({'workstation': name, 'total_queued': len(queued),
-                       'rows': [{k: r.get(k) for k in PUBLIC_FIELDS} for r in active + queued[:depth]]})
+                       'total_followups': len(pending.get(name, [])),
+                       'rows': pending.get(name, []) + [{k: r.get(k) for k in PUBLIC_FIELDS} for r in active + queued[:depth]]})
     return {'updated_at': cached['updated_at'], 'data_age_seconds': max(0, time.time() - cached['created']),
             'profile': {'title': profile.profile_name, 'columns': int(profile.column_count or 3),
                 'refresh_seconds': max(10, int(profile.refresh_interval_seconds or 30)),

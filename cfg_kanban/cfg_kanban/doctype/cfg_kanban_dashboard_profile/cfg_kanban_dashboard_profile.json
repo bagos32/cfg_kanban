@@ -16,6 +16,7 @@
   "customer",
   "item_group",
   "workstations",
+  "show_output_followups",
   "queue_depth",
   "refresh_interval_seconds",
   "column_count",
@@ -180,6 +181,14 @@
    "label": "Selected Workstations",
    "fieldtype": "Table",
    "options": "CFG Kanban Dashboard Workstation"
+  },
+  {
+   "fieldname": "show_output_followups",
+   "label": "Show Output Bundling / Receipt Next Actions",
+   "fieldtype": "Check",
+   "default": "1",
+   "description": "Show reported output waiting to bundle/tag and declarations waiting for Manufacture, independently of Show Completed and Queue Depth.",
+   "depends_on": "eval:['Station Display','Plant Queue','Supervisor Sequence Control'].includes(doc.view_type)"
   },
   {
    "fieldname": "queue_depth",

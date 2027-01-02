@@ -46,10 +46,7 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 			freeze: !state.timer&&!state.sequence, freeze_message: __("Loading Kanban Floor..."),
 		}); } catch(error) {
             if(state.profile!==requested_profile||serial!==state.loadSerial)return;
-            if(state.sequence || ['sales_order_delivery','service_task_floor','process_synchronization','stock_balance'].includes(state.data?.mode) || ['Profile Sequence','Sales Order Delivery Queue','Service Task Floor','Process Synchronization Board','Stock Balance'].includes(state.profiles.find(p=>p.name===requested_profile)?.view_type)){
-                dashboard_error();return;
-            }
-            throw error;
+            dashboard_error();return;
         }
 		if (state.profile!==requested_profile||serial!==state.loadSerial) return;
         const sequence=response.message.mode==='profile_sequence'?response.message.sequence:null;
@@ -80,7 +77,11 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 			schedule(response.message.profile.refresh_interval_seconds || 30);
 			return;
 		}
+        clearTimeout(state.staleTimer);
         apply_snapshot(response.message,sequence);
+        state.syncExpires=requested_at+Math.min(300,Math.max(30,2*Number(response.message.profile.refresh_interval_seconds||30)))*1000;
+        if(!check_sync_age()){schedule(10);return;}
+        state.staleTimer=setTimeout(check_sync_age,Math.max(0,state.syncExpires-performance.now()));
 		try{render(response.message);}catch(error){dashboard_error();return;}
         sequence_rendered(1,requested_at);
 		schedule(response.message.profile.refresh_interval_seconds || 30);
@@ -254,14 +255,28 @@ frappe.pages["kanban-floor"].on_page_load = function (wrapper) {
 			<small>${__("Queued")}: ${station.total_queued || queue.length}</small></header></section>`).appendTo($grid);
 		const $body = $("<div class='cfg-station-body'></div>").appendTo($station);
 		if (current.length) current.forEach((row) => $body.append(execution_card(row, true)));
-		else $body.append(`<div class="cfg-idle">${__("No active work")}</div>`);
+		else if (!(station.followups || []).length) $body.append(`<div class="cfg-idle">${__("No active work")}</div>`);
 		if (paused.length) {
 			$body.append(`<div class="cfg-queue-title cfg-paused-title">${__("Paused Work")}</div>`);
 			paused.forEach((row) => $body.append(execution_card(row, true)));
 		}
+		if ((station.followups || []).length) {
+			$body.append(`<div class="cfg-queue-title">${__("Output next actions")} · ${station.followups.length}</div>`);
+			station.followups.forEach(row => $body.append(output_followup_card(row)));
+		}
 		$body.append(`<div class="cfg-queue-title">${__("Upcoming Queue")}</div>`);
 		if (queue.length) queue.forEach((row, index) => $body.append(execution_card(row, false, index + 1)));
 		else $body.append(`<div class="text-muted p-3">${__("Queue empty")}</div>`);
+	}
+
+	function output_followup_card(row) {
+		const e = frappe.utils.escape_html, tone = row.tone === "error" ? "error" : "warning";
+		const qty = row.qty == null || !Number.isFinite(Number(row.qty)) ? __("Unavailable") : Number(row.qty).toLocaleString(undefined,{maximumFractionDigits:3});
+		return `<article class="cfg-output-followup ${tone}"><div class="cfg-job-title"><strong>${e(row.item_code)}</strong><span class="indicator-pill ${tone === "error" ? "red" : "orange"}">${e(row.status)}</span></div>
+			<strong class="cfg-output-quantity">${e(qty)} ${e(row.stock_uom || "")}</strong>
+			<p class="cfg-output-next">${e(row.next_action)}</p>
+			${row.reported_qty != null ? `<div class="text-muted small">${__("Final operation good")}: ${e(row.reported_qty)} · ${__("ERP received")}: ${e(row.received_qty)} · ${__("Declared pending ERP")}: ${e(row.pending_declared_qty)}</div>` : ""}
+			<div class="text-muted small">${e(row.company || "")} · ${e(row.work_order || "")}<br>${e(row.reference || "")}${row.tag_code ? " · " + e(row.tag_code) : ""}</div></article>`;
 	}
 
 	function execution_card(row, active, position) {

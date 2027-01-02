@@ -28,6 +28,18 @@ window.runNetworkDisplayTests = async function () {
     const pages=CFGNetworkDisplay.chunks({...app.data,stations:[{workstation:'PACK',total_queued:10,rows:Array(10).fill(app.data.stations[0].rows[0])}]},1920,1080);
     assert(pages.pages.length===2,'automatic pagination holds all 10 queue rows');
     assert(CFGNetworkDisplay.chunks(app.data,1080,1920).columns===1,'portrait support');
+
+    const production=app.data;
+    const pending={name:'bundle:WO',kind:'followup',item_code:'WR1,5KG',item_name:'Washed finished output',status:'Waiting to bundle / tag',qty:75,stock_uom:'Nos',next_action:'Scan the Workstation Queue Card → Bundle / Tag Finished Output',work_order:'WO',reference:'WO',tone:'warning',reported_qty:100,received_qty:0,pending_declared_qty:25};
+    app.data={...production,stations:[{workstation:'WASHING',total_queued:0,total_followups:1,rows:[pending]}]};app.render();
+    assert(document.querySelector('.output-followup').textContent.includes('75 Nos'),'washing available quantity visible');
+    assert(document.querySelector('.output-next').textContent.includes('Bundle / Tag'),'next action visible');
+    assert(!document.querySelector('.output-followup .progress'),'follow-up is not a second production progress total');
+    const many=CFGNetworkDisplay.chunks({...app.data,stations:[{workstation:'WASHING',total_queued:0,total_followups:45,rows:Array.from({length:45},(_,i)=>({...pending,name:'followup-'+i}))}]},1920,1080);
+    assert(many.pages.flat().flatMap(s=>s.rows).length===45,'every follow-up reaches pagination; queue depth cannot hide it');
+    assert(many.pages.flat().every(s=>s.rows.length<=2),'follow-up panels leave room for next action');
+    app.data=production;app.render();tests.push('washing bundling quantity and receipt facts, distinct next action and complete follow-up pagination');
+
     const before=document.getElementById('display-updated').textContent;now+=16000;app.tick();
     assert(app.page===1,'automatic page rotation');tests.push('queue pagination and rotation');
     await control({good:6});app.poll();await wait(()=>!app.busy);

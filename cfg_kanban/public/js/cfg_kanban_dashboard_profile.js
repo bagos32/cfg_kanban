@@ -26,6 +26,7 @@
     }
     async function view(frm){
         const type=frm.doc.view_type,sequence=type==='Profile Sequence',stock=type==='Stock Balance',sync=type==='Process Synchronization Board',service=type==='Service Task Floor',list=listViews.includes(type);
+        frm.toggle_display('show_output_followups',['Station Display','Plant Queue','Supervisor Sequence Control'].includes(type));
         frm.toggle_display(['workstations','queue_depth','column_count','show_completed'],!list&&!stock&&!sequence);
         frm.toggle_display(['refresh_interval_seconds','show_statistics','show_alerts'],!sequence);
         frm.toggle_display('default_shift',service?frm.doc.service_completed_retention==='Current Shift':!list&&!stock&&!sequence);

@@ -1,13 +1,15 @@
 # CFG Kanban Code-Verified Operating Guide
 
 **Application:** CFG Kanban for ERPNext/Frappe v15  
-**Guide version:** 3.08
+**Guide version:** 3.09
 
-**Updated:** Fixed Certificate Progress scanner guidance (native acceptance pending)
+**Updated:** Workstation output bundling and receipt visibility (native acceptance pending)
 
 **Scope:** Current repository code; Frappe/ERPNext v15
 
 **Canonical file:** `docs/USER_MANUAL.md`
+
+**3.09 Workstation output next actions:** Station Display, Plant Queue, Supervisor Sequence Control and paired TVs now show reported output **waiting to bundle/tag** and declarations **awaiting Manufacture**, even when the operation is complete and Show Completed is off. Enable **Show Output Bundling / Receipt Next Actions** in the Dashboard Profile and select the real Washing station; keep the Production Master's existing Output Packing Workstation aligned with physical work. Partial receipts, other-station declarations and cumulative top-ups are counted once. Pending receipt references and feedback exceptions remain visible, separately from dispatch and Good/Target KPIs. [Settings, feature integration audit and dev checks](WORKSTATION_OUTPUT_DISPLAY.md).
 
 **3.08 Certificate Progress scan guidance:** **Report Certificate Progress** now uses the same fixed **Latest validation result / Next action**, visible micro-lot Good/Reject totals and scanner dock. All certificate fields, receiving-tag choices, balances and full diagnostics stay expanded below. The existing four SCROLL labels, configured compound CMD labels, certificate field selection and quantity/Confirm/Cancel controls retain their meaning. Saved-request locking, correlated rejection and exact retry across Cancel/reopen or reauthentication are preserved. Physical progress remains pending ERP; source Manufacture and submitted Repack still control certified stock release. [Operator steps and native acceptance](CERTIFICATE_PROGRESS_SCAN_COACH.md).
 
@@ -5934,6 +5936,7 @@ When using this file as context, an assistant must:
 
 | Version | Date | Change |
 |---|---|---|
+| 3.09 | 1 January 2027 | Added read-only Workstation bundling/receipt next actions for Floor and TV, independent of completed executions and queue depth; recorded existing display settings and remaining integration gaps. Native acceptance pending. |
 | 3.08 | 1 January 2027 | Applied fixed scan guidance, micro-lot totals and expanded scrollable details to Certificate Progress, preserving receiving-tag review, released certificate data, durable exact retry and ERP settlement gates. Native acceptance pending. |
 | 3.07 | 31 December 2026 | Applied fixed scan guidance, Good/Reject totals and expanded scrollable details to Production/Process Report Progress; added scanner operation-check entry while preserving configured field rules, material-use semantics, backend validation and operator scope. Native acceptance pending. |
 | 3.06 | 31 December 2026 | Added fixed Material Run next-action/result cues and scanner dock, expanded scrollable details with four printable scanner scroll commands, stable focus and persistent inline results. Existing input/validation/retry/operation-start rules retained; native scanner acceptance pending. |

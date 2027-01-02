@@ -35,11 +35,12 @@
         var stations = [];
         data.stations.forEach(function (station) {
             var rows = station.rows || [];
-            if (!rows.length) { stations.push({workstation: station.workstation, rows: [], total_queued: station.total_queued}); }
-            for (var i = 0; i < rows.length; i += perStation) {
-                stations.push({workstation: station.workstation, rows: rows.slice(i, i + perStation),
-                    total_queued: station.total_queued, part: Math.floor(i / perStation) + 1,
-                    parts: Math.ceil(rows.length / perStation)});
+            var rowLimit = rows.some(function(row){return row.kind === "followup";}) ? Math.min(2, perStation) : perStation;
+            if (!rows.length) { stations.push({workstation: station.workstation, rows: [], total_followups: station.total_followups || 0, total_queued: station.total_queued}); }
+            for (var i = 0; i < rows.length; i += rowLimit) {
+                stations.push({workstation: station.workstation, rows: rows.slice(i, i + rowLimit),
+                    total_followups: station.total_followups || 0, total_queued: station.total_queued, part: Math.floor(i / rowLimit) + 1,
+                    parts: Math.ceil(rows.length / rowLimit)});
             }
         });
         var pages = [];
@@ -294,10 +295,20 @@
         layout.pages[this.page].forEach(function (station) {
             var panel = node('section', null, 'station');
             panel.appendChild(node('h2', station.workstation));
-            panel.appendChild(node('div', 'Queued: ' + station.total_queued + (station.parts > 1 ? ' · panel ' + station.part + '/' + station.parts : ''), 'queue-total'));
+            panel.appendChild(node('div', (station.total_followups ? 'Output next actions: ' + station.total_followups + ' · ' : '') + 'Queued: ' + station.total_queued + (station.parts > 1 ? ' · panel ' + station.part + '/' + station.parts : ''), 'queue-total'));
             if (!station.rows.length) { panel.appendChild(node('p', 'No visible work', 'empty')); }
             station.rows.forEach(function (row) {
                 var job = node('article', null, 'job');
+                if (row.kind === 'followup') {
+                    job.classList.add('output-followup', row.tone === 'error' ? 'error' : 'waiting');
+                    job.appendChild(node('span', row.status, 'status'));
+                    job.appendChild(node('h3', row.item_code + (row.item_name ? ' · '+row.item_name : '')));
+                    job.appendChild(node('strong', row.qty == null ? 'Quantity unavailable' : Number(row.qty).toLocaleString(undefined,{maximumFractionDigits:3})+' '+(row.stock_uom || ''), 'output-quantity'));
+                    job.appendChild(node('p', row.next_action, 'output-next'));
+                    if (row.reported_qty != null) job.appendChild(node('p', 'Final good '+row.reported_qty+' · ERP received '+row.received_qty+' · Pending declared '+row.pending_declared_qty, 'meta'));
+                    job.appendChild(node('p', (row.work_order || '')+' · '+(row.reference || '')+(row.tag_code ? ' · '+row.tag_code : ''), 'meta'));
+                    panel.appendChild(job);return;
+                }
                 job.appendChild(node('span', row.status, 'status ' + String(row.status).toLowerCase().replace(/\s/g, '-')));
                 job.appendChild(node('h3', row.item_code + (row.item_name ? ' · ' + row.item_name : '')));
                 job.appendChild(node('p', row.operation));

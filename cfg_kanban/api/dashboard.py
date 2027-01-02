@@ -2,6 +2,7 @@ import frappe
 from frappe.utils import flt
 
 from cfg_kanban.services.dispatch import overlay_dispatch
+from cfg_kanban.services import workstation_followups
 
 
 ACTIVE_EXECUTION_STATUSES = ("Not Ready", "Ready", "In Progress", "Paused", "Waiting Input", "Blocked")
@@ -103,6 +104,7 @@ def _profile_dashboard(profile):
     for row in executions:
         by_workstation.setdefault(row.workstation or "Unassigned", []).append(row)
 
+    followups = workstation_followups.snapshot(profile, workstation_names, frappe.session.user)
     depth = int(profile.queue_depth or 5)
     stations = []
     for selected_row in selected:
@@ -118,7 +120,8 @@ def _profile_dashboard(profile):
             "paused": paused,
             "queue": queue,
             "total_queued": len(all_queue),
-            "state": "Running" if current else "Paused" if paused else "Idle",
+            "followups": followups.get(selected_row.workstation, []),
+            "state": "Running" if current else "Paused" if paused else "Follow-up pending" if followups.get(selected_row.workstation) else "Idle",
         })
 
     return {
